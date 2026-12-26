@@ -10,8 +10,8 @@ no SAT>IP source (played as it is), a channel while muted, the demo's film
 on a loop and a channel after it, an address that is no stream, a
 stream whose certificate this core will not check, and no core at all -
 and, with a settings store of the app's (nothing in it written), a channel
-and a film: the defaults every stream is given, deinterlacing Off among
-them as before, then a channel with Automatic chosen (core/deinterlace.py) -
+and a film: the defaults every stream is given, deinterlacing Automatic
+among them, then a channel with Off chosen (core/deinterlace.py) -
 and a web page yt-dlp resolved in the app (core/ytdlp.resolve): its sound
 apart as a track of that file alone with the headers its server wants, a
 web page and a channel after it with none of it, one whose sound is no
@@ -215,8 +215,8 @@ dvr["url"] = None
 run("settings_live", "http://192.0.2.1/live/u/p/1.ts", "One", local_buffer=True,
     buffer_key="live:1", before=with_settings)
 run("settings_film", "http://192.0.2.1/movie/u/p/9.mp4", "Film", 0.0, buffer_key="movie:9")
-run("settings_auto", "http://192.0.2.1/live/u/p/1.ts", "One", local_buffer=True,
-    buffer_key="live:1", before=lambda: p._settings.setValue("video_deinterlace", "auto"))
+run("settings_off", "http://192.0.2.1/live/u/p/1.ts", "One", local_buffer=True,
+    buffer_key="live:1", before=lambda: p._settings.setValue("video_deinterlace", "false"))
 p._settings = None
 # A web page the window asked yt-dlp for itself (core/ytdlp.resolve; the
 # window arms it, main_window._play_open): the picture's address loaded
@@ -415,21 +415,20 @@ def test_what_the_record_says_holds():
             assert not any("loop-file" in str(o) for o in rec["ops"]), way
     assert k["after_loop"]["buffer"]
     assert ["play", "http://127.0.0.1:41000/live.ts?t=loop"] in k["after_loop"]["ops"]
-    # With the app's settings, never written: deinterlacing Off - "no", as
-    # the old switch's false was - for a channel and a film alike; nothing
-    # changes for anyone who does not choose it (core/deinterlace.py).
+    # With the app's settings, never written: deinterlacing Automatic for a
+    # channel and a film alike (core/deinterlace.py).
     for way in ("settings_live", "settings_film"):
         ops = k[way]["ops"]
         assert [o for o in ops if o[:2] == ["set", "deinterlace"]] == [
-            ["set", "deinterlace", "no"]], way
-    # Automatic chosen: mpv's "auto", only frames flagged interlaced - told
-    # once, and otherwise the same words as the channel with it Off.
-    auto = k["settings_auto"]["ops"]
-    assert [o for o in auto if o[:2] == ["set", "deinterlace"]] == [
-        ["set", "deinterlace", "auto"]]
+            ["set", "deinterlace", "auto"]], way
+    # Off chosen: told once, and otherwise the same words as the channel
+    # with it Automatic.
+    off = k["settings_off"]["ops"]
+    assert [o for o in off if o[:2] == ["set", "deinterlace"]] == [
+        ["set", "deinterlace", "no"]]
     def _rest(ops):
         return [o for o in ops if o[:2] != ["set", "deinterlace"] and o[0] != "play"]
-    assert _rest(auto) == _rest(k["settings_live"]["ops"])
+    assert _rest(off) == _rest(k["settings_live"]["ops"])
     # Without a settings store nothing of the defaults is told at all.
     for way in ("live", "movie_resume", "tracks"):
         assert not any(o[:2] == ["set", "deinterlace"] for o in k[way]["ops"]), way

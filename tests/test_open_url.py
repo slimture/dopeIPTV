@@ -82,13 +82,6 @@ def test_an_empty_url_opens_nothing(monkeypatch):
     assert xdg.open_url("") is False
 
 
-def test_players_still_uses_the_one_environment_helper():
-    """It moved to core.xdg because opening a link needs exactly the same
-    cure; external mpv must not quietly go back to inheriting the bundle."""
-    from dopeiptv.media import players
-    assert players._system_env is xdg.system_env
-
-
 def test_on_a_desktop_qt_opens_it_with_the_system_paths_for_the_moment(
         monkeypatch):
     """Qt's opener passes the activation token that brings the browser to

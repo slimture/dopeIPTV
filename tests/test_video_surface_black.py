@@ -12,19 +12,19 @@ from pathlib import Path
 import pytest
 
 from dopeiptv.media import video_surface as vs
+from tests.own_player import CLIP
 from tests.test_fullscreen_wayland import desktop  # noqa: F401 (the compositor)
 
 ROOT = Path(__file__).resolve().parent.parent
 
 _CHILD = r"""
-import locale, os, time
+import locale, os, sys, time
 from PyQt6.QtCore import QCoreApplication, Qt, QTimer
 QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
 from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
 app = QApplication([])
 locale.setlocale(locale.LC_NUMERIC, "C")
 from dopeiptv.media.video_surface import _MpvGLWidget
-_MpvGLWidget.EASES = False      # as on macOS, whose pop-out this mirror is
 
 def spin(secs):
     end = time.monotonic() + secs
@@ -57,7 +57,9 @@ def window(surface_of=None, size=(640, 400)):
     return host, s
 
 host, s = window()
-s.mpv.play("av://lavfi:testsrc=size=640x360:rate=25")
+s.mpv["ao"] = "null"
+s.mpv["loop-file"] = "inf"
+s.mpv.play(sys.argv[1])
 print("RESULT playing", until(s, True))
 s.set_blank(True)
 spin(0.5)
@@ -88,7 +90,7 @@ os._exit(0)
 
 
 def test_the_last_picture_goes_and_the_video_comes_back(desktop):  # noqa: F811
-    got = subprocess.run([sys.executable, "-c", _CHILD], env=desktop, cwd=ROOT,
+    got = subprocess.run([sys.executable, "-c", _CHILD, str(CLIP)], env=desktop, cwd=ROOT,
                          capture_output=True, text=True, timeout=150)
     lit = dict(x.split()[1:] for x in got.stdout.splitlines() if x.startswith("RESULT"))
     assert lit == {"playing": "True", "blank": "False", "playing-again": "True",

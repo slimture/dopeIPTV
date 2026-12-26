@@ -272,7 +272,7 @@ def test_every_source_compares_only_loaded_rows_and_rechecks_before_play(monkeyp
     w._sa_made_key = lambda plans=None: ("rules",)
     w._xs_made_for = w._sa_made_key()
     played, opened = [], []
-    w.play_item = lambda item, player: played.append((item, player))
+    w.play_item = played.append
 
     def edit(d):
         opened.append(True)
@@ -306,7 +306,7 @@ def test_every_source_compares_only_loaded_rows_and_rechecks_before_play(monkeyp
     assert not played
     plans.reverse()
     mw_variants.compare(w)
-    assert played == [(rows[1], "mpv")] and played[0][0] is rows[1]
+    assert len(played) == 1 and played[0] is rows[1]
     w._profile_kids = lambda: True
     mw_variants.compare(w)
     assert len(opened) == 5

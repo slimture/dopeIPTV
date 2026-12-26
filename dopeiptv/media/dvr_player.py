@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from ..core.dvr_pool import DvrPool
     from ..core.dvr_record import BufferRecorder
     from ..core.dvr_session import DvrSession
-    from ..core.dvr_store import Segment
+    from ..core.dvr_store import Kept, Segment
 
 #: Space choices for the buffer, in GB (Settings -> Playback).
 DVR_SPACE_GB = ("1", "2", "5", "10", "20")
@@ -135,6 +135,57 @@ class DvrPlayerMixin:
     #: shared pool is never set to keep less, whatever the rewind setting.
     _dvr_server_keep = 0.0
 
+    #: Where the next channel starts (wall clock), instead of at live: one
+    #: taken over from the app's player, or handed back to it (dvr_go_on).
+    _dvr_from: tuple[str, float] | None = None
+
+    def dvr_go_on(self, key: str, wall: float | None) -> None:
+        """Arm where in its rewind buffer channel *key* starts next: wall-clock
+        time *wall*, None for live. One-shot; without that history there it
+        starts at live."""
+        self._dvr_from = (key, wall) if wall is not None else None
+
+    def _dvr_own_pool(self) -> "DvrPool":
+        if self._dvr_pool is None:
+            self._dvr_pool = self._dvr_new_pool(
+                self._live_rewind_minutes() * 60)       # type: ignore[attr-defined]
+        return self._dvr_pool
+
+    def dvr_read_by(self, reader: "Callable[[str, Any], Any] | None") -> None:
+        """Channels read by *reader*'s connections (DvrPool's factory); None: as usual."""
+        self._dvr_own_pool().reads_by(reader)
+
+    def dvr_bring(self, url: str, key: str, kept: "Kept", private: bool) -> bool:
+        """The history of channel *key* that another process of the app handed
+        over, in this player's buffer: the next play() of it goes on in it."""
+        return self._dvr_own_pool().bring(url, key, self._dvr_source(), kept, private) is not None
+
+    def dvr_place(self) -> float | None:
+        """The wall-clock time of the picture, None while it follows live
+        (or without the app's own buffer)."""
+        if self._dvr is None or getattr(self, "_local_at_live", False):
+            return None
+        return self._dvr_wall_now()
+
+    def dvr_hand_out(self, pid: int) -> "tuple[DvrSession, Kept] | None":
+        """The channel left as another is tuned to - its provider's connection
+        closed, unless something else reads it - and its history in a folder
+        of process *pid*'s: (the session, what it was given). None without the
+        app's own buffer, or where nothing of it could be given. The session
+        is the pool's still, to go on in should *pid* not manage."""
+        session = self._dvr
+        if session is None:
+            return None
+        self._end_dvr()
+        from ..core.dvr_store import session_dir
+        try:
+            kept = session.store.hand_out(
+                session_dir(session.store.root.parent, session.token, pid), session.origin)
+        except OSError as e:
+            log.warning("DVR: the history not handed over (%s)", type(e).__name__)
+            return None
+        return session, kept
+
     def _dvr_source(self) -> str:
         ask = self.source_of
         try:
@@ -214,6 +265,8 @@ class DvrPlayerMixin:
     def _dvr_start(self, url: str, key: str | None = None) -> str | None:
         """Start (or resume) the session for *url*; the address mpv should
         play, or None to play the provider's as before."""
+        armed, self._dvr_from = self._dvr_from, None
+        wall = armed[1] if armed and armed[0] == key else None
         if not self._dvr_wanted(url):
             if (self._dvr_pool is not None and not self._settings_dvr_on()
                     and not self._dvr_pool.shared
@@ -263,7 +316,26 @@ class DvrPlayerMixin:
         self._dvr_gave_up = False
         log.info("DVR: own buffer for %s (%d min, %d GB)", url_for_log(url),
                  minutes, self._dvr_space_bytes() >> 30)
-        return session.live_url()
+        seg = session.segment_at(wall) if wall is not None else None
+        if seg is not None:
+            log.info("DVR: on from segment %d, %.0f s back", seg.seq, time.time() - seg.t0)
+            self._dvr_open_wall, self._dvr_open_seq = seg.t0, seg.seq
+            # Rewound once play() has made the row ready for it (it says live).
+            QTimer.singleShot(0, self._dvr_not_live)
+            return self._dvr_named(session, session.url_for(seg))
+        return self._dvr_named(session, session.live_url())
+
+    def _dvr_not_live(self) -> None:
+        if self._dvr is not None:
+            self._dvr_live = False
+
+    def _dvr_named(self, session: "DvrSession", url: str) -> str:
+        """*url*, the session's own, with the player told which channel it is."""
+        tell = getattr(getattr(getattr(self, "video", None), "mpv", None), "plays_channel", None)
+        if callable(tell):
+            tell(url.rpartition("/")[0] + "/", session.key, lambda: session.trouble,
+                 lambda: session.state in ("failed", "stopped"))
+        return url
 
     def _dvr_adopt(self, session: "DvrSession") -> str | None:
         """Play *session*, which server mode streams already: its local
@@ -289,7 +361,7 @@ class DvrPlayerMixin:
         self._dvr_eof_since = None      # the channel before's wait is not this one's
         self._dvr_gave_up = False
         log.info("DVR: the server's connection for this channel, shared")
-        return url
+        return self._dvr_named(session, url)
 
     # -- private viewing ---------------------------------------------------------
 

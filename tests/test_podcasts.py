@@ -301,7 +301,7 @@ from dopeiptv.ui import mw_radio
 import dopeiptv.ui.main_window as mw
 from tests.test_podcasts import FEED
 
-mw.launch_player = lambda *a, **k: None
+mw.launch_window = lambda *a, **k: None
 asked = []
 pc.search = lambda words, country="": asked.append((words, country)) or [
     pc.Podcast("https://feeds.example/show.xml", "Good Show", "Ann", "https://cdn.example/a.jpg")]
@@ -416,7 +416,7 @@ os._exit(0)
 
 
 def test_podcasts_in_the_window():
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     r = subprocess.run([sys.executable, "-c", _CHILD], cwd=ROOT, env=env,
                        capture_output=True, text=True, timeout=180)
     if "POD_SKIP" in r.stdout:

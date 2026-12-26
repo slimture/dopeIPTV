@@ -86,7 +86,7 @@ from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui import main_window as mw_mod
 from dopeiptv.ui.main_window import MainWindow
 
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 w = MainWindow(DemoClient(), s, PlaylistStore(s))
 w.cover.resolver = None
 w._choice_dialog = lambda *a, **k: 0

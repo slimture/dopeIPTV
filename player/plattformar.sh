@@ -1,0 +1,81 @@
+#!/bin/sh
+# Bygger och provar biblioteket för andra system än datorns eget. Beskrivet i
+# docs/plattformar.md. Rör inte datorns egen Rust: allt hamnar i target/verktyg.
+#
+#   ./plattformar.sh verktyg          hämta kompilator, mål och bibliotek (en gång)
+#   ./plattformar.sh bygg [MÅL...]    bygg biblioteket, färdigt att använda
+#   ./plattformar.sh kolla            kompilera för Apple och Android utan att länka
+#   ./plattformar.sh windows [-v]     alla tester under wine
+#   ./plattformar.sh arm [-v]         alla tester för aarch64 under qemu
+set -e
+cd "$(dirname "$0")"
+here=$PWD
+tools=$here/target/verktyg
+version=1.98.0
+windows="x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm"
+arm=aarch64-unknown-linux-gnu
+others="aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-tvos
+aarch64-apple-tvos-sim aarch64-linux-android armv7-linux-androideabi x86_64-linux-android x86_64-pc-windows-msvc aarch64-pc-windows-msvc"
+
+export RUSTUP_HOME="$tools/rustup" CARGO_HOME="$tools/cargo" RUSTUP_TOOLCHAIN=$version
+static="-C link-self-contained=yes -C target-feature=+crt-static"
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=rust-lld CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS="$static"
+export CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER=rust-lld CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_RUSTFLAGS="$static"
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$here/tests/ombud/lank-arm.sh"
+
+tools() {
+    mkdir -p "$tools/hamtat"
+    rustup set auto-self-update disable
+    rustup toolchain install $version --profile minimal --no-self-update
+    # shellcheck disable=SC2086
+    rustup target add $windows $others $arm
+    # Det lilla från mingw-w64 som behövs för att länka, som Rust själv delar ut.
+    for target in $windows; do
+        name=rust-mingw-$version-$target
+        curl -sfL "https://static.rust-lang.org/dist/$name.tar.xz" | tar xJ -C "$tools/hamtat"
+        cp -r "$tools/hamtat/$name/rust-mingw/lib/." "$(rustc --print sysroot)/lib/"
+    done
+    python3 "$here/tests/ombud/hamta-arm.py" "$tools/arm"
+}
+
+build() {
+    for target in "$@"; do
+        cargo build --release --lib --no-default-features --target "$target"
+        find "target/$target/release" -maxdepth 1 -name '*dopeplayer.*' ! -name '*.d' -exec ls -l {} +
+    done
+}
+
+case $1 in
+verktyg) tools ;;
+bygg)
+    shift
+    # shellcheck disable=SC2086
+    [ $# -gt 0 ] || set -- $windows $arm
+    build "$@"
+    ;;
+kolla)
+    for target in $windows $arm $others; do
+        # H.264 har ingen SIMD där, så hjälpen till den blir över.
+        case $target in armv7*) export RUSTFLAGS="-A dead-code -A unused-imports" ;; *) export RUSTFLAGS="-D warnings" ;; esac
+        cargo check -q --lib --no-default-features --target "$target" && echo "$target: kompilerar"
+    done
+    ;;
+windows)
+    export WINEPREFIX="$tools/wine" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe="
+    mkdir -p "$tools/ombud"
+    # Wine ber bara om TLS 1.3 när GnuTLS själv får välja, vilket en egen fil ger.
+    : >"$tools/gnutls"
+    export GNUTLS_SYSTEM_PRIORITY_FILE="$tools/gnutls"
+    rustc --edition 2024 --target x86_64-pc-windows-gnullvm -C linker=rust-lld -C link-self-contained=yes \
+        -C target-feature=+crt-static -O tests/ombud/ombud.rs -o "$tools/ombud/ffmpeg.exe"
+    for name in ffprobe openssl python3 cc vpxdec kor; do ln -f "$tools/ombud/ffmpeg.exe" "$tools/ombud/$name.exe"; done
+    export WINEPATH="Z:$tools/ombud"
+    PROVA_TRADAR=4 PROVA_MED=wine PROVA_FLAGGOR="--no-default-features --target x86_64-pc-windows-gnullvm" \
+        python3 tests/ombud/ombud.py ./prova.sh "$2"
+    ;;
+arm)
+    # Med fler takter samtidigt hinner den härmade datorn inte med.
+    PROVA_TRADAR=2 PROVA_LANGSAM=10 PROVA_MED="qemu-aarch64 -L $tools/arm" PROVA_FLAGGOR="--no-default-features --target $arm" ./prova.sh "$2"
+    ;;
+*) sed -n '2,/^set/s/^# \{0,1\}//p' "$0" ;;
+esac

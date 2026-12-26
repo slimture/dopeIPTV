@@ -16,9 +16,9 @@ from ..core import connections, rec_priority, rec_target
 from ..core.connections import Use
 from ..core.log import log
 from ..core.privacy import for_log
-from ..core.recording import (DISK_FULL, KEYS_NEED_FFMPEG, NO_BRIDGE, NO_KEY, NO_NETWORK,
-                              NO_PRIVATE_FILE, NOT_A_STREAM, PROTECTED, SCRAMBLED,
-                              RecordingManager, format_size, free_path, safe_filename)
+from ..core.recording import (DISK_FULL, KEYS_NEED_FFMPEG, NO_BRIDGE, NO_KEY, NO_NETWORK, NO_PROXY,
+                              NO_PRIVATE_FILE, NO_RECORDER, NOT_A_STREAM, PLAYER_SAID, PROTECTED,
+                              SCRAMBLED, RecordingManager, format_size, free_path, safe_filename)
 from .notices import hub_of
 from .theme import P
 from . import message_box
@@ -49,7 +49,8 @@ _REC_REASONS = {
     "continued over a new connection": "rec_reason_continued",
     "app closed": "rec_reason_app_closed",
     "no data captured": "rec_reason_no_data",
-    "neither ffmpeg nor mpv found": "rec_reason_no_recorder",
+    NO_RECORDER: "rec_reason_no_recorder",
+    "neither ffmpeg nor mpv found": "rec_reason_no_recorder",       # kept from an older version
     "stop time passed before the app could start it": "rec_reason_too_late",
     RecordingManager.NO_ADDRESS: "rec_reason_no_address",
     rec_target.ARCHIVE_UNAVAILABLE: "rec_archive_failed",
@@ -57,6 +58,7 @@ _REC_REASONS = {
     SCRAMBLED: "rec_reason_scrambled",
     NOT_A_STREAM: "rec_reason_not_a_stream",
     NO_BRIDGE: "rec_reason_no_bridge",
+    NO_PROXY: "proxy_not_taken",
     NO_PRIVATE_FILE: "rec_reason_no_private_file",
     PROTECTED: "rec_reason_protected",
     NO_KEY: "rec_reason_no_key",
@@ -112,6 +114,11 @@ def rec_reason(reason: str) -> str:
     if (reason or "").startswith("recorder exited early (code "):
         return tr("rec_reason_exit_code",
                   code=reason[len("recorder exited early (code "):-1])
+    if (reason or "").startswith(PLAYER_SAID):
+        from ..core.own_convert import why_key
+        code = reason[len(PLAYER_SAID):]
+        key = why_key(int(code)) if code.isdecimal() else ""
+        return tr(key) if key else tr("rec_reason_stream_error")
     return reason or ""
 
 
@@ -664,7 +671,7 @@ class _RecordingMixin(_TimeshiftMixin):
     def _recorder_ready(self) -> bool:
         if self.rec.recorder()[1]:
             return True
-        self._rec_warn(tr("rec_status_recording"), tr("msg_rec_needs_ffmpeg"))
+        self._rec_warn(tr("rec_status_recording"), tr("rec_recorder_missing"))
         return False
 
     @staticmethod
@@ -2114,9 +2121,9 @@ class _RecordingMixin(_TimeshiftMixin):
             items = self._selected_recordings(it)
             many = len(items) > 1
             m.addAction(tr("btn_play"),
-                        lambda: self.play_item(it, "mpv"))
-            m.addAction(tr("ctx_play_in_vlc"),
-                        lambda: self.play_item(it, "vlc"))
+                        lambda: self.play_item(it))
+            m.addAction(tr("own_window_open"),
+                        lambda: self.play_item(it, external=True))
             self._virtual_menu(m, it, recordings=True)
             m.addSeparator()
             # Watched, as its card says (core/rec_view.WatchedMarks).

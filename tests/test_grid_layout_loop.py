@@ -179,7 +179,7 @@ os._exit(0)
 
 @pytest.mark.parametrize("style", ["plain", "mac"])
 def test_a_grid_lays_itself_out_once(style):
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     r = subprocess.run([sys.executable, "-c", _CHILD, style], cwd=_REPO_ROOT, env=env,
                        capture_output=True, text=True, timeout=600)
     assert "GRID_LOOP_OK" in r.stdout, (r.stdout[-3000:], r.stderr[-3000:])

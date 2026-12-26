@@ -6,7 +6,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests import workflows
+
 ROOT = Path(__file__).resolve().parent.parent
+workflows.need(module=True)
 FLOW = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
 CONFIG = (ROOT / ".github/codeql/codeql-config.yml").read_text(encoding="utf-8")
 

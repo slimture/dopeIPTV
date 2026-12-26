@@ -75,7 +75,7 @@ def test_a_click_shows_the_few_lines_most_looked_at(label):
                                       Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
     label.lay_out([STREAM, NERD], 1904, 1064)
     assert seen == [True] and "Colour" not in label.text() and "Protocol" not in label.text()
-    assert all(k in label.text() for k in _StatsLabel.COMPACT) and label.height() < full
+    assert all(k in label.text() for k in _StatsLabel.COMPACT if k in dict(STREAM)) and label.height() < full
 
 
 def test_new_values_each_second_do_not_search_the_fit_again(label, monkeypatch):

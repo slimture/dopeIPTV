@@ -162,3 +162,22 @@ def test_nothing_answering_is_an_empty_list():
         assert mdns.browse(SERVICE, timeout=0.3, addr=addr) == []
     finally:
         s.close()
+
+
+def test_a_name_that_is_no_text_never_stops_the_search(monkeypatch):
+    """Bytes that are no text take three each once read: such a name cannot
+    be asked about, and the others are found all the same."""
+    svc = mdns.labels(SERVICE)
+    wire = b"".join(bytes([len(p)]) + p.encode() for p in svc) + b"\0"
+    bad = b"\x3c" + b"\xff" * 60 + wire
+    junk = (struct.pack("!HHHHHH", 0, 0x8400, 0, 1, 0, 0) + wire
+            + struct.pack("!HHIH", mdns.T_PTR, 1, 120, len(bad)) + bad)
+    real = mdns._collect
+    monkeypatch.setattr(mdns, "_collect",
+                        lambda s, u, packets: packets.insert(0, (junk, "10.0.0.66")) or real(s, u, packets))
+    r = Responder()
+    try:
+        found = mdns.browse(SERVICE, timeout=0.4, addr=r.addr)
+    finally:
+        r.close()
+    assert [i.name for i in found] == ["Kodi (Living room)"]

@@ -448,8 +448,6 @@ class _PlaceRecMixin(RecServer):
         if not todo or self._rp_probing:
             return
         from ..core.workers import default_image_cache_dir
-        from ..providers.cast_bridge import ffmpeg_path
-        ff = ffmpeg_path() or ""
         tdir = str(default_image_cache_dir("thumbs"))
         self._rp_probing = True
 
@@ -457,7 +455,7 @@ class _PlaceRecMixin(RecServer):
             out = {}
             for p in todo:
                 try:
-                    out[p] = rec_view.probe(ff, tdir, p)
+                    out[p] = rec_view.probe(tdir, p)
                 except Exception as e:      # noqa: BLE001 - one file's trouble is that file's
                     log.debug("recordings: no frame for one: %s", e)
                     out[p] = rec_view.Probe()

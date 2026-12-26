@@ -45,7 +45,7 @@ store.add({"id": "pa", "name": "Pirat", "kind": "xtream", "server": "http://pa.i
 store.add({"id": "pb", "name": "Nordic", "kind": "xtream", "server": "http://pb.invalid",
            "username": "u", "password": "p", "epg_url": "", "refresh": "never"})
 store.set_active("pa")
-mw_mod.launch_player = lambda *a, **k: None                  # never a real mpv
+mw_mod.launch_window = lambda *a, **k: None                  # never a real mpv
 w = MainWindow(DemoClient(), settings, store)
 w.cover.resolver = None
 asked = []

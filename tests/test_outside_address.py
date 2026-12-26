@@ -72,7 +72,7 @@ from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui import main_window as mw
 
-mw.launch_player = lambda *a, **k: (_ for _ in ()).throw(AssertionError("external player"))
+mw.launch_window = lambda *a, **k: (_ for _ in ()).throw(AssertionError("external player"))
 s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
 s.setValue("nerd_enabled", "true")
 s.setValue("live_rewind_minutes", 0)
@@ -104,14 +104,8 @@ w._start_playback("http://127.0.0.1:9/7.ts", "TV4", None, 7, "live",
 
 player.play = real_play
 player._dvr_start = lambda url, key=None: None
-try:
-    import locale
-    import mpv
-    locale.setlocale(locale.LC_NUMERIC, "C")
-    m = player.video.mpv = mpv.MPV(vo="null", ao="null", terminal=False, idle=True)
-except Exception as e:
-    print("SKIP: no libmpv core here (%s)" % e)
-    sys.exit(0)
+from tests.own_player import playing_core
+m = player.video.mpv = playing_core()
 seen = {}
 for outside in (True, False):
     player.play("http://127.0.0.2:9/b.ts", "b", own_buffer=False, outside=outside)

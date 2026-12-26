@@ -93,7 +93,7 @@ class _Stub(_LocalFilesMixin):
         # save, with run_async no longer stubbed, aborted a later test.
         self._art_cache_save(now=True)
     # MainWindow's list generation. Read by the frame-grab path, which only
-    # runs where ffmpeg is installed - so the suite failed on such a machine.
+    # runs where the app's player is - so the suite failed on such a machine.
     _load_gen = 0
 
     def _show_busy(self, msg=None, **_kw):

@@ -670,8 +670,8 @@ class _OfflineMixin:
 
     def _offline_refused(self, kind: str = "") -> None:
         """What was asked needs the network and offline mode is on: said
-        calmly - the player's door, an external player (media/players
-        .launch_player), a web page (mw_webstreams)."""
+        calmly - the player's door, a window of its own (media/players
+        .launch_window), a web page (mw_webstreams)."""
         log.info("offline mode: %s not played - it needs the network", kind or "a stream")
         if getattr(self, "_tv_on", False) and callable(getattr(self, "_tv_tell", None)):
             # TV mode holds the notices: said as TV mode says things.

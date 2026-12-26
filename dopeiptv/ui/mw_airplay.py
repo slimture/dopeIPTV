@@ -26,8 +26,7 @@ class _AirPlayMixin:
         without AVFoundation or AVKit says so once in the debug log."""
         if sys.platform != "darwin":
             return
-        # An ffmpeg a crashed run left pulling a channel holds one of the
-        # account's connections: ended before anything plays.
+        # What a crashed run left on the disk goes.
         import threading
         from ..providers import airplay_bridge
         threading.Thread(target=airplay_bridge.sweep_leftovers, daemon=True,

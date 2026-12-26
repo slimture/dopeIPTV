@@ -48,7 +48,7 @@ import shutil
 from PyQt6.QtCore import QStandardPaths
 from PyQt6.QtGui import QKeySequence
 
-from ..core import dvr_clip, play_speed, privacy, rec_mp4, recording, snapshot
+from ..core import play_speed, privacy, rec_mp4, recording, snapshot
 from ..core.log import log
 from ..core.workers import run_async
 from ..core.xdg import open_folder
@@ -266,12 +266,14 @@ class _PlayerToolsMixin:
         rec = self.rec
 
         def job() -> str:
+            from ..core import dvr_clip
             if dvr_clip.save(store, path, until) <= 0:
                 raise OSError("nothing written")
             if not private:
                 rec.write_info(path, name, "", icon=icon, channel=channel,
                                start=until - dvr_clip.CLIP_S)
-            if not ff:
+            from ..core.player_exec import own_records
+            if not ff and not own_records():
                 return path
             return rec_mp4.remux(path, ff).path
 

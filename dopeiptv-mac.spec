@@ -12,10 +12,10 @@ import ctypes.util
 import glob
 import os
 import shutil
+import sys
 import tempfile
 
-from PyInstaller.utils.hooks import (collect_all, collect_data_files,
-                                   collect_submodules)
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 
 APP_NAME = "dopeIPTV"
@@ -122,8 +122,14 @@ def _find_libmpv():
     return [(staged, ".")]
 
 
+sys.path.insert(0, os.path.join(SPECPATH, "packaging"))
+import own_player  # noqa: E402  (packaging/own_player.py: DOPEPLAYER_DIR, DOPE_WITHOUT_MPV)
+
+OWN = own_player.for_spec()
 WHISPER_BINARIES, WHISPER_DATAS = _find_whisper()
-binaries = _find_libmpv() + _find_ffmpeg() + _find_wireguard() + WHISPER_BINARIES
+binaries = OWN["binaries"] + _find_wireguard() + WHISPER_BINARIES
+if not own_player.without_mpv():
+    binaries += _find_libmpv() + _find_ffmpeg()
 datas = list(WHISPER_DATAS)
 # Our own package data: the add-on locale JSONs (i18n loads them at import).
 datas += collect_data_files('dopeiptv')
@@ -133,13 +139,7 @@ datas += collect_data_files('dopeiptv')
 datas += [(f, 'dopeiptv/locale') for f in glob.glob('dopeiptv/locale/*.json')]
 datas += [(f, 'dopeiptv/assets/flags') for f in glob.glob('dopeiptv/assets/flags/*')]
 datas += [(f, 'dopeiptv/assets') for f in glob.glob('dopeiptv/assets/*.svg')]
-hiddenimports = ["mpv"]
-
-for pkg in ("pychromecast", "zeroconf"):
-    pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
-    datas += pkg_datas
-    binaries += pkg_binaries
-    hiddenimports += pkg_hidden
+hiddenimports = OWN["hiddenimports"] + ([] if own_player.without_mpv() else ["mpv"])
 
 hiddenimports += [
     "PyQt6.QtOpenGLWidgets",
@@ -179,14 +179,14 @@ for pkg in ("objc", "CoreFoundation", "Foundation", "AppKit", "CoreAudio",
 
 a = Analysis(
     ['dopeiptv.py'],
-    pathex=[],
+    pathex=OWN["pathex"],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
-    excludes=[],
+    runtime_hooks=OWN["runtime_hooks"],
+    excludes=OWN["excludes"],
     noarchive=False,
     optimize=0,
 )

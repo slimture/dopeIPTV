@@ -45,8 +45,11 @@ class Alignment:
         seek a player that did not respond to the previous correction.
         """
         dt = now - self._last
+        # Decoding up to the exact place takes a busy computer a moment, in
+        # which a corrected player stands still: late then, not unwell.
+        late = 2.0 if self._last == self._corrected else .5
         if (len(states) != len(self._anchors) or len(states) < 2 or not 0 < dt <= 4
-                or any(p.paused or abs((p.at - prev) - dt) > .5
+                or any(p.paused or not -late <= (p.at - prev) - dt <= .5
                        for p, prev in zip(states, self._positions, strict=True))):
             return None
         self._last = now
@@ -75,8 +78,10 @@ class Alignment:
             if drift < .65:
                 self._drifting = 0
                 return ()
-            if drift > 3 or (self._corrected is not None and now - self._corrected < 20):
+            if drift > 3:
                 return None
+            if self._corrected is not None and now - self._corrected < 20:
+                return ()           # what the last correction left: not chased, looked at again later
             self._drifting += 1
             if self._drifting < 3:
                 return ()

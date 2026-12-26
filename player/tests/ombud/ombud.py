@@ -1,0 +1,100 @@
+"""Kör facitprogrammen åt testerna under wine, se ombud.rs.
+
+    python3 ombud.py KOMMANDO...
+
+Startar KOMMANDO med OMBUD satt, och slutar när det är klart. Tar bara emot från
+den här datorn, bara med rätt hemlighet och bara programmen i listan.
+"""
+import os
+import secrets
+import socket
+import struct
+import subprocess
+import sys
+import threading
+
+PROGRAMS = {"ffmpeg", "ffprobe", "openssl", "python3", "cc", "vpxdec"}
+
+
+def take(connection, size):
+    data = b""
+    while len(data) < size:
+        part = connection.recv(size - len(data))
+        if not part:
+            raise EOFError
+        data += part
+    return data
+
+
+def message(connection):
+    kind, size = struct.unpack("<BI", take(connection, 5))
+    return kind, take(connection, size)
+
+
+def serve(connection, secret):
+    with connection:
+        connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        got, program, *arguments = message(connection)[1].decode().split("\0")
+        if not secrets.compare_digest(got, secret):
+            return
+        # "kor" kör ett program som testet självt nyss har byggt.
+        if program == "kor" and "/target/" in arguments[0] and ".." not in arguments[0]:
+            program, *arguments = arguments
+        elif program not in PROGRAMS:
+            return
+        child = subprocess.Popen([program, *arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        lock = threading.Lock()
+
+        def send(kind, data):
+            with lock:
+                connection.sendall(struct.pack("<BI", kind, len(data)) + data)
+
+        def out(kind, stream):
+            try:
+                while data := os.read(stream.fileno(), 1 << 16):
+                    send(kind, data)
+            except OSError:
+                child.kill()
+
+        def into():
+            try:
+                while data := message(connection)[1]:
+                    try:
+                        child.stdin.write(data)
+                        child.stdin.flush()
+                    except BrokenPipeError:
+                        pass
+                try:
+                    child.stdin.close()
+                except BrokenPipeError:
+                    pass
+                message(connection)
+            except (EOFError, OSError):
+                child.kill()  # Den som frågade har slutat.
+
+        threading.Thread(target=into, daemon=True).start()
+        readers = [threading.Thread(target=out, args=a) for a in ((1, child.stdout), (2, child.stderr))]
+        [r.start() for r in readers]
+        [r.join() for r in readers]
+        code = child.wait()
+        try:
+            send(3, bytes([code & 255 or (1 if code else 0)]))
+        except OSError:
+            pass
+
+
+def main():
+    secret = secrets.token_hex(16)
+    listener = socket.create_server(("127.0.0.1", 0), backlog=100)
+
+    def accept():
+        while True:
+            connection, _ = listener.accept()
+            threading.Thread(target=serve, args=(connection, secret), daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    os.environ["OMBUD"] = f"{listener.getsockname()[1]}:{secret}"
+    sys.exit(subprocess.call(sys.argv[1:]))
+
+
+main()

@@ -197,7 +197,7 @@ def _env(tmp_path: Path) -> dict[str, str]:
     env["PYTHONUSERBASE"] = site.getuserbase()
     env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
                XDG_CACHE_HOME=str(home / ".cache"), XDG_DATA_HOME=str(home / ".local"),
-               QT_QPA_PLATFORM="offscreen", TMPDIR=str(tmp_path / "tmp"), PYTHONPATH=str(ROOT))
+               QT_QPA_PLATFORM="offscreen", TMPDIR=str(tmp_path / "tmp"), PYTHONPATH=str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""))
     (tmp_path / "tmp").mkdir(exist_ok=True)
     return env
 

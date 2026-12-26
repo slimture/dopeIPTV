@@ -49,6 +49,8 @@ SUBS_KEPT = "it has teletext or subtitles, which an MP4 cannot carry"
 JOURNAL = "rec_mp4_pending"
 #: The MP4 while it is written; renamed once it passed.
 PART = ".mp4.part"
+#: What a file's name begins with while the player writes it: no recording's.
+HIDDEN = ".dope-"
 #: The title/description file beside a recording (RecordingManager).
 INFO = ".info.json"
 #: The MP4 may last this much less than the .ts: what ffmpeg reads of a
@@ -237,6 +239,26 @@ def stop_all() -> int:
     return len(procs)
 
 
+def _own(src: str, part: str, timeout: float) -> tuple[int, str, float]:
+    """The app's own player makes the MP4: (0, what an MP4 could not take,
+    its length), or (1, why, 0). It goes by the file's ending, so the file
+    has a hidden name of its own until it is *part*."""
+    from . import own_recorder, player_exec
+    if not player_exec.own_records():
+        return 1, "the player cannot", 0.0
+    making = os.path.join(os.path.dirname(part), HIDDEN + os.path.basename(part)[:-len(PART)] + ".mp4")
+    _drop(making)
+    code, said, recorder = own_recorder.repack(src, making, timeout)
+    if code == 0:
+        try:
+            os.replace(making, part)
+        except OSError as e:
+            code, said = 1, type(e).__name__
+    if code != 0:
+        _drop(making)
+    return code, said, recorder.seconds if recorder is not None else 0.0
+
+
 def _drop(path: str) -> None:
     try:
         os.remove(path)
@@ -250,6 +272,15 @@ def _drop(path: str) -> None:
 def _tail(text: str, n: int = 300) -> str:
     text = " ".join((text or "").split())
     return text[-n:]
+
+
+#: What the player calls the sound and picture an MP4 cannot take is no
+#: MP4 of the recording; its subtitles may be left out.
+_TEXTS = ("undertext", "teletext", "text-tv", "dvb", "srt", "pgs", "vobsub", "ass", "webvtt", "tx3g")
+
+
+def _only_texts(omitted: str) -> bool:
+    return all(any(t in part.lower() for t in _TEXTS) for part in omitted.split(", ") if part)
 
 
 def remux(src: str, ffmpeg: str, run: Runner = _run,
@@ -268,6 +299,19 @@ def remux(src: str, ffmpeg: str, run: Runner = _run,
         shutil.disk_usage(os.path.dirname(src) or ".").free
     if room < size * 1.05 + SPARE_BYTES:
         return Result(False, src, "too little room on the disk for the MP4")
+    if run is _run:         # a runner of the caller's own is ffmpeg's
+        _drop(part)
+        code, said, seconds = _own(src, part, BASE_TIMEOUT_S + size / BYTES_PER_S)
+        if code == 0 and said and keep_subtitles and _only_texts(said):
+            _drop(part)
+            return Result(False, src, SUBS_KEPT)
+        if code == 0 and seconds > 0 and _only_texts(said) and os.path.getsize(part) >= size * MIN_SIZE_RATIO:
+            log.info("recording: the MP4 is made by dopeplayer")
+            return _keep(src, part)
+        _drop(part)
+        if not ffmpeg:
+            return Result(False, src, f"the player made no MP4: {said}")
+        log.info("recording: the MP4 is made by ffmpeg - dopeplayer did not (%s)", for_log(said) or "too little of it")
     _code, said = run(probe_command(ffmpeg, src), PROBE_TIMEOUT_S)
     before = parse_probe(said)
     if keep_subtitles and before.subtitles:
@@ -287,6 +331,11 @@ def remux(src: str, ffmpeg: str, run: Runner = _run,
     if why:
         _drop(part)
         return Result(False, src, why)
+    return _keep(src, part)
+
+
+def _keep(src: str, part: str) -> Result:
+    """*part* passed: the recording from here on."""
     if not os.path.exists(src):
         # Deleted or moved while it was copied: the MP4 is of nothing kept.
         _drop(part)

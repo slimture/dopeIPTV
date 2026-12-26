@@ -381,56 +381,74 @@ def test_prepared_off_and_next_play_with_the_same_address(stream):
     assert m.secondary_sid == 1 and not m.secondary_sub_visibility
 
 
-def test_real_mpv_two_languages_on_one_seekable_http_request(tmp_path, monkeypatch):
+def test_the_players_own_two_languages_on_one_http_request(tmp_path, monkeypatch):
+    """The real player, a film with two languages inside: the menu shows and
+    hides the second above the picture. The first stays, and the server is
+    never asked again."""
     import shutil
     import subprocess
     import time
 
-    from PyQt6.QtCore import QSettings
+    from PyQt6.QtGui import QImage
 
-    from tests.test_open_guard import _core
     from tests.test_stream_guard import Server
 
+    try:
+        from dopeiptv.media.dope_core import MPV
+    except (ImportError, OSError) as e:
+        pytest.skip(f"no player here: {e}")
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         pytest.skip("needs ffmpeg to make a clip")
     for language, text in (("en", "Hello"), ("sv", "Hej")):
-        (tmp_path / f"{language}.srt").write_text(f"1\n00:00:00,000 --> 00:00:10,000\n{text}\n")
+        (tmp_path / f"{language}.srt").write_text(f"1\n00:00:00,000 --> 00:00:30,000\n{text}\n")
     made = subprocess.run(
-        [ffmpeg, "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=8:d=10",
+        [ffmpeg, "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x180:r=8:d=30",
          "-i", "sv.srt", "-i", "en.srt", "-map", "0", "-map", "1", "-map", "2",
-         "-c:v", "mpeg4", "-threads", "1", "-c:s", "srt", "-metadata:s:s:0", "language=swe",
+         "-c:v", "mpeg2video", "-threads", "1", "-c:s", "srt", "-metadata:s:s:0", "language=swe",
          "-metadata:s:s:1", "language=eng", "film.mkv"],
         cwd=tmp_path, capture_output=True, timeout=30, check=False)
     if made.returncode:
         pytest.skip("this ffmpeg cannot make the clip")
     monkeypatch.delenv("http_proxy", raising=False)
-    m = _core()
     server = Server({"/film.mkv": (200, {"Accept-Ranges": "bytes"}, (tmp_path / "film.mkv").read_bytes())})
+    m = MPV(vo="null", ao="null")
+
+    def written() -> tuple[bool, bool]:
+        """Whether there is text in the upper and in the lower half."""
+        m.command("screenshot-to-file", str(tmp_path / "still.png"), "subtitles")
+        image = QImage(str(tmp_path / "still.png"))
+        half = image.height() // 2
+        assert half
+        return tuple(any(image.pixelColor(x, y).lightness() > 128 for y in rows for x in range(image.width()))
+                     for rows in (range(half), range(half, image.height())))
+
+    def becomes(want: tuple[bool, bool]) -> None:
+        until = time.monotonic() + 6
+        while (now := written()) != want and time.monotonic() < until:
+            time.sleep(0.05)
+        assert now == want
+
     try:
-        if "secondary-sub-visibility" not in m.options or getattr(m, "file_local", None) is None:
-            pytest.skip("this mpv cannot hide a secondary subtitle")
-        m["vo"] = "null"
         m["sid"] = 2
-        m["subs-fallback"] = "yes"
         p = Player(f"http://127.0.0.1:{server.port}/film.mkv")
         p.video.mpv = m
-        p._settings = QSettings(str(tmp_path / "ini"), QSettings.Format.IniFormat)
-        p._settings.setValue("_prepare_second_subtitle", "true")
-        open_guard.expect(m, p.current_url)
-        second_subtitles.arm(p, m, p.current_url)
         m.play(p.current_url)
         until = time.monotonic() + 6
-        while time.monotonic() < until and not m.sub_text:
+        while time.monotonic() < until and (m.core_idle or len(p._tracks_of("sub")) < 2):
             time.sleep(0.02)
-        assert m.seekable and m.sub_text == "Hello" and not m.secondary_sub_visibility
+        becomes((False, True))
         for _ in range(2):
             off, show = p.menu()
+            assert off.isChecked()
             show.trigger()
-            assert m.secondary_sub_visibility and m.sid == 2 and m.secondary_sid == 1
-            assert m.sub_text == "Hello" and m.secondary_sub_text == "Hej"
+            assert m.sid == 2 and m.secondary_sid == 1
+            becomes((True, True))
+            off, show = p.menu()
+            assert show.isChecked()
             off.trigger()
-            assert not m.secondary_sub_visibility and m.sid == 2 and m.secondary_sid == 1
+            assert m.sid == 2 and not m.secondary_sid
+            becomes((False, True))
         assert [r["path"] for r in server.seen] == ["/film.mkv"]
     finally:
         m.terminate()

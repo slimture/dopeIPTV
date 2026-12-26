@@ -216,7 +216,9 @@ def test_vdr_lists_of_the_wrong_kind(monkeypatch):
     monkeypatch.setattr(vdr.time, "time", lambda: 1_780_000_100.0)
     guide: list[bytes] = []
     c = _box(VdrClient, {
-        "/info.json": {"vdr": {"version": "2.6", "plugins": float("nan")}},
+        # 1e999 reads as infinity in every JSON reader; NaN, which this was,
+        # requests refuses outright where simplejson is installed.
+        "/info.json": b'{"vdr": {"version": "2.6", "plugins": 1e999}}',
         "/channels.json": {"channels": [{"channel_id": "S19.2E-1", "name": "ARD"}], "total": 1},
         "/recordings.json": {"recordings": 5, "total": 1},
         "/events/S19.2E-1.json": {"events": [{"title": "T", "start_time": 1_780_000_000, "duration": 60,

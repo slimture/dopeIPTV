@@ -107,6 +107,10 @@ class CellReconnect:
         elif now - self._well_since >= WELL_S:
             self.tries = 0
 
+    def wanted(self) -> bool:
+        """Whether a channel is to be opened again by itself (Settings)."""
+        return bool(self._ask("_mv_auto_reconnect", True))
+
     def dropped(self) -> bool:
         """The stream ended or failed. True when it is opened again by
         itself: the old one let go of now, a try armed."""

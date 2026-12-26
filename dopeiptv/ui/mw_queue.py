@@ -417,7 +417,7 @@ class _QueueMixin:
         getattr(self, "_np_level", _none)(url, audio)
         try:
             style = self.settings.value("vis_style", "bars")
-            want = (self.settings.value("vis_on", "true") == "true"
+            want = (getattr(self, "_vis_wanted", _no)()
                     and not getattr(self, "_np_cover_on", _no)())
             pl.set_visualiser(want, style)
             self._vis_active = want
@@ -425,6 +425,12 @@ class _QueueMixin:
             pl.set_equaliser(gains, on)
         except Exception as e:
             log.debug("audio visuals failed: %s", e)
+
+    def _vis_wanted(self) -> bool:
+        """A visualiser is chosen, and the player can draw one: else the
+        cover and the words stand there, never a black pane."""
+        from ..media.players import lacks
+        return self.settings.value("vis_on", "true") == "true" and not lacks("lavfi-complex")
 
     def _vis_choose(self, on: bool, style: str) -> None:
         """Remember the visualiser choice and apply it to what is playing:
@@ -471,7 +477,7 @@ class _QueueMixin:
             if audio_only:
                 if getattr(self, "_vis_active", False):
                     return          # music or radio: up before it loaded
-                if self.settings.value("vis_on", "true") != "true" or getattr(self, "_np_cover_on", _no)():
+                if not self._vis_wanted() or getattr(self, "_np_cover_on", _no)():
                     return          # turned off, or Now playing: nothing written
                 pl.set_visualiser(True, self.settings.value("vis_style", "bars"),
                                   playing=True)
@@ -528,6 +534,12 @@ class _QueueMixin:
             row.addLayout(col)
             sliders.append(sl)
         v.addLayout(row)
+        from ..core import nerd
+        from ..media.players import lacks
+        if nerd.sends_untouched(self.settings) and not lacks("audio-spdif"):
+            note = QLabel(tr("sound_untouched_note"))
+            note.setWordWrap(True)
+            v.addWidget(note)
 
         def apply_now():
             vals = [s.value() for s in sliders]

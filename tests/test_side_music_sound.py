@@ -72,13 +72,13 @@ def seen(tmp_path_factory):
 
 
 def test_the_output_night_mode_and_the_equaliser_reach_the_song_that_plays(seen):
-    from dopeiptv.core import night_mode
+    from dopeiptv.media.side_music import NIGHT
     assert seen["none"] == ["", ["auto", ""]]
     device, af = seen["changed"]
     assert device == "alsa/other"
-    assert af.startswith("@") and "equalizer=f=31" in af and af.endswith("," + night_mode.entry())
+    assert af.startswith("3.0,0.0") and af.endswith(NIGHT)
     assert seen["next"] == [af]
-    assert "equalizer=f=31" in seen["refused"] and night_mode.LABEL not in seen["refused"]
+    assert seen["refused"] == af.removesuffix(NIGHT)
 
 
 def test_the_core_is_told_once_and_only_what_changed():
@@ -103,18 +103,26 @@ def test_the_core_is_told_once_and_only_what_changed():
     assert core.told[1:] == [("af", "@x:lavfi=[anull]"), ("audio-device", "auto")]
 
 
-def test_both_filters_play_for_real(tmp_path):
-    """A real core, no sound output: the chain is taken and the song plays."""
-    from dopeiptv.core import night_mode
+def test_the_equaliser_and_night_mode_reach_the_player_for_real():
+    """A real core, no sound output: both are taken, and taken off again."""
     from dopeiptv.media import players
+    from dopeiptv.media.side_music import NIGHT, SideMusic
     if players._libmpv is None:
-        pytest.skip("no libmpv here")
+        pytest.skip("no player here")
     core = players.throwaway_mpv(sound=True, vid="no")
     if core is None:
         pytest.skip("no core here")
+    gains = ",".join(["3.0"] + ["0.0"] * 9)
+    sd = SideMusic()
+    sd._core = core
     try:
         core["ao"] = "null"
-        core["af"] = f"@eq:lavfi=[equalizer=f=31:width_type=o:width=1:g=3.0],{night_mode.entry()}"
-        assert [f["label"] for f in core["af"]] == ["eq", night_mode.LABEL]
+        sd.set_sound("auto", gains + NIGHT)
+        assert core["equalizer"] == gains and core["night-mode"] == "yes"
+        sd.set_sound("auto", NIGHT)
+        assert core["equalizer"] == "" and core["night-mode"] == "yes"
+        sd.set_sound("auto", "")
+        assert core["equalizer"] == "" and core["night-mode"] == "no"
     finally:
+        sd._core = None
         core.terminate()

@@ -326,7 +326,7 @@ def test_a_flood_of_answers_fills_no_memory():
     t = threading.Thread(target=flood, daemon=True)
     t.start()
     try:
-        mdns._collect(recv, time.monotonic() + 1.0, packets)
+        mdns._collect([recv], time.monotonic() + 1.0, packets)
     finally:
         stop.set()
         t.join(2)

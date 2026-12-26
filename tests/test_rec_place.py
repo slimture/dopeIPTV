@@ -17,6 +17,8 @@ import sys
 
 import pytest
 
+from dopeiptv.core import own_convert
+
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -83,28 +85,43 @@ def test_watched_marks():
     assert f"/r/{rv.WATCHED_MAX + 49}.ts" in kept
 
 
-def test_a_frame_and_length_found_once(tmp_path):
+def test_a_frame_and_length_found_once(tmp_path, monkeypatch):
     from dopeiptv.core import rec_view as rv
     thumbs = str(tmp_path / "thumbs")
-    runs = []
+    asked = []
 
-    def run(argv, timeout):
-        runs.append(argv)
-        if argv[-1].endswith(".jpg"):
-            assert argv[argv.index("-ss") + 1] == "270"     # a tenth of the way in
-            with open(argv[-1], "wb") as fh:
-                fh.write(b"jpg")
-            return 0, ""
-        return 1, "  Duration: 00:45:00.00, start: 1.4, bitrate: 3000 kb/s\n"
-    got = rv.probe("ffmpeg", thumbs, "/r/a.ts", run)
+    def picture_file(path, seconds, width, out):
+        asked.append((path, seconds, width))
+        with open(out, "wb") as fh:
+            fh.write(b"jpg")
+        return True
+    monkeypatch.setattr(own_convert, "duration", lambda path: asked.append(path) or 2700.0)
+    monkeypatch.setattr(own_convert, "picture_file", picture_file)
+    got = rv.probe(thumbs, "/r/a.ts")
     assert got.length == 2700.0 and got.frame == rv.frame_path(thumbs, "/r/a.ts")
-    assert len(runs) == 2
-    again = rv.probe("ffmpeg", thumbs, "/r/a.ts", run)       # kept: nothing asked
-    assert again == got and len(runs) == 2
-    # No ffmpeg: nothing found, nothing run.
-    assert rv.probe("", thumbs, "/r/b.ts", run) == rv.Probe() and len(runs) == 2
-    # A name that is not UTF-8 is one as any (it had no frame, no length).
-    assert rv.probe("ffmpeg", thumbs, "/r/a\udce5.ts", run).length == 2700.0
+    assert asked == ["/r/a.ts", ("/r/a.ts", 270.0, 480)]    # a tenth of the way in
+    assert rv.probe(thumbs, "/r/a.ts") == got and len(asked) == 2    # kept: nothing asked
+    # Nothing can be read of it: nothing found, and tried from its start too.
+    monkeypatch.setattr(own_convert, "duration", lambda path: None)
+    monkeypatch.setattr(own_convert, "picture_file", lambda *a: asked.append(a[1]))
+    assert rv.probe(thumbs, "/r/b.ts") == rv.Probe() and asked[2:] == [120.0, 1.0]
+
+
+def test_a_local_video_s_frame_is_from_its_start_when_it_is_short(tmp_path, monkeypatch):
+    from dopeiptv.core import rec_view as rv
+    thumbs, asked = str(tmp_path / "thumbs"), []
+
+    def picture_file(path, seconds, width, out):
+        asked.append(seconds)
+        with open(out, "wb") as fh:
+            fh.write(b"jpg")
+        return True
+    monkeypatch.setattr(own_convert, "picture_file", picture_file)
+    for path, length, at in (("/v/long.mkv", 5400.0, 120.0), ("/v/short.mkv", 40.0, 1.0),
+                             ("/v/unknown.mkv", None, 120.0)):
+        monkeypatch.setattr(own_convert, "duration", lambda _p, n=length: n)
+        assert rv.grab(thumbs, path) == rv.frame_path(thumbs, path) and asked.pop() == at
+        assert rv.grab(thumbs, path) and not asked          # kept
 
 
 def test_a_recording_keeps_its_channel_and_start(tmp_path):
@@ -177,8 +194,8 @@ from PyQt6.QtWidgets import QApplication
 tree = sys.argv[1]
 _tmp = tempfile.mkdtemp()
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
-import dopeiptv.providers.cast_bridge as cb
-cb.ffmpeg_path = lambda: None
+import dopeiptv.core.own_convert as oc
+oc.available = lambda: False
 from dopeiptv.core._lazy_requests import requests as rq
 def offline(*_a, **_k):
     raise OSError("offline in the test")
@@ -193,7 +210,7 @@ app = QApplication.instance() or QApplication([])
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 settings.setValue("home_enabled", "false")
 settings.setValue("recordings_dir", tree)
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 w = MainWindow(DemoClient(), settings)
 w.cover.resolver = None
 played = []

@@ -4,10 +4,10 @@
   first, then the scheduled by their start), how long one has run
   (``elapsed_text``: "12:34", "1:02:03"), the day a recording is of
   (``day_of``: today, yesterday, this week, earlier - the list's groups).
-* A recording's length: what ffmpeg said of its file, else where it was
+* A recording's length: what the player said of its file, else where it was
   played to its end, else its job's times (``length_of``) - never a
   guess. Its frame and length are found off the window's thread
-  (``probe``): ffmpeg asked what the file holds, then one frame from a
+  (``probe``): the player asked how long the file is, then one frame from a
   tenth of the way in (``seek_for``) into the image cache - beside Local
   files' frames, by the same name - and the length kept next to it
   (``.len``), so neither is asked again. Never a file being recorded.
@@ -27,24 +27,20 @@ import hashlib
 import json
 import os
 import re
-import subprocess
-import sys
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .mitt import EARLIER, day_group
-from .rec_mp4 import FILES_ONLY, parse_probe
 
 __all__ = ["Probe", "WatchedMarks", "day_of", "elapsed_text", "frame_path", "length_of",
            "pending", "probe", "seek_for", "shown_title"]
 
 WATCHED_KEY = "rec_watched"
 WATCHED_MAX = 500
-#: How long a probe or a frame may take.
-PROBE_TIMEOUT_S = 30.0
-NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+#: How wide a recording's frame is made, and one for its timeline.
+FRAME_W, THUMB_W = 480, 320
 
 
 class Settings(Protocol):
@@ -117,7 +113,7 @@ def _num(v: Any) -> float:
 
 
 def length_of(probed: float = 0.0, played: float = 0.0, job: dict | None = None) -> float:
-    """A recording's length in seconds: what ffmpeg said of the file, else
+    """A recording's length in seconds: what the player says of the file, else
     the length the player found, else what its job ran for (a programme's
     own times first); 0 when nothing says."""
     for v in (probed, played):
@@ -160,22 +156,9 @@ class Probe:
     length: float = 0.0
 
 
-Runner = Callable[[list[str], float], tuple[int, str]]
-
-
-def _run(argv: list[str], timeout: float) -> tuple[int, str]:
-    try:
-        done = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.PIPE, timeout=timeout, check=False,
-                              creationflags=NO_WINDOW)
-    except (OSError, subprocess.SubprocessError):
-        return -1, ""
-    return done.returncode, done.stderr.decode("utf-8", "replace")
-
-
 def known_length(thumbs_dir: str, path: str) -> float:
     """The length kept beside a recording's frame by an earlier probe (0:
-    none yet) - a few bytes read, no ffmpeg."""
+    none yet) - a few bytes read, the file itself not opened."""
     return _read_length(length_path(thumbs_dir, path))
 
 
@@ -195,33 +178,45 @@ def _write_length(p: str, length: float) -> None:
         pass
 
 
-def probe(ffmpeg: str, thumbs_dir: str, path: str, run: Runner = _run) -> Probe:
+def probe(thumbs_dir: str, path: str) -> Probe:
     """A recording's frame and length (on a worker): kept ones read back,
-    else ffmpeg asked what the file holds and one frame taken from a tenth
-    of the way in (a short one from its start), both kept for next time."""
+    else the player asked how long the file is and for the frame a tenth of
+    the way in (a short one from its start), both kept for next time."""
+    from . import own_convert
     os.makedirs(thumbs_dir, exist_ok=True)
     fp, lp = frame_path(thumbs_dir, path), length_path(thumbs_dir, path)
-    have = os.path.isfile(fp) and os.path.getsize(fp) > 0
     length = _read_length(lp)
-    if have and length > 0:
+    if _made(fp) and length > 0:
         return Probe(fp, length)
-    if length <= 0 and ffmpeg:
-        _rc, text = run([ffmpeg, "-hide_banner", "-nostdin", *FILES_ONLY, "-i", path],
-                        PROBE_TIMEOUT_S)
-        length = _num(parse_probe(text).duration)
+    if length <= 0:
+        length = _num(own_convert.duration(path))
         if length > 0:
             _write_length(lp, length)
-    if not have and ffmpeg:
-        for ss in (seek_for(length), 1.0):
-            run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", *FILES_ONLY,
-                 "-ss", f"{ss:g}", "-i", path,
-                 "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "4", "-y", fp],
-                PROBE_TIMEOUT_S)
-            # A seek past a short one's end makes no frame at all.
-            if os.path.isfile(fp) and os.path.getsize(fp) > 0:
-                have = True
-                break
+    have = _made(fp) or any(own_convert.picture_file(path, at, FRAME_W, fp)
+                            for at in (seek_for(length), 1.0))
     return Probe(fp if have else "", length)
+
+
+def grab(thumbs_dir: str, path: str) -> str:
+    """The frame a video of Local files is shown by (on a worker): the kept
+    one, else the one two minutes in, or at the start of one that is
+    shorter. "" when none could be had."""
+    from . import own_convert
+    os.makedirs(thumbs_dir, exist_ok=True)
+    fp = frame_path(thumbs_dir, path)
+    if _made(fp):
+        return fp
+    length = _num(own_convert.duration(path))
+    first = 1.0 if 0 < length <= 120.0 else 120.0
+    return fp if any(own_convert.picture_file(path, at, FRAME_W, fp)
+                     for at in dict.fromkeys((first, 1.0))) else ""
+
+
+def _made(p: str) -> bool:
+    try:
+        return os.path.getsize(p) > 0
+    except OSError:
+        return False
 
 
 def thumb_path(thumbs_dir: str, path: str, secs: float) -> str:
@@ -230,25 +225,16 @@ def thumb_path(thumbs_dir: str, path: str, secs: float) -> str:
     return os.path.splitext(frame_path(thumbs_dir, path))[0] + f"-t{int(max(0.0, secs))}.jpg"
 
 
-def thumb_at(ffmpeg: str, thumbs_dir: str, path: str, secs: float, run: Runner = _run) -> str:
+def thumb_at(thumbs_dir: str, path: str, secs: float) -> str:
     """The frame at *secs* of a recording, small, for the picture on its
     timeline (media/thumbs.py; on a worker): one kept read back, else taken
-    by ffmpeg and kept. "" when none could be had."""
-    if not ffmpeg or not path or secs < 0:
+    by the player and kept. "" when none could be had."""
+    if not path or secs < 0:
         return ""
     os.makedirs(thumbs_dir, exist_ok=True)
+    from . import own_convert
     out = thumb_path(thumbs_dir, path, secs)
-    if os.path.isfile(out) and os.path.getsize(out) > 0:
-        return out
-    # A recording's bytes came from a provider: whatever they turn out to be
-    # (a playlist that names addresses), ffmpeg reads files alone for it.
-    run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", *FILES_ONLY,
-         "-ss", f"{secs:g}", "-i", path,
-         "-frames:v", "1", "-vf", "scale=320:-2", "-q:v", "5", "-y", out], PROBE_TIMEOUT_S)
-    try:
-        return out if os.path.getsize(out) > 0 else ""
-    except OSError:
-        return ""
+    return out if _made(out) or own_convert.picture_file(path, secs, THUMB_W, out) else ""
 
 
 # -- watched marks ------------------------------------------------------------------

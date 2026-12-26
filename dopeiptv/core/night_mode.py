@@ -97,8 +97,16 @@ def store(settings: Writable | None, on: bool) -> None:
         settings.setValue(KEY, "true" if on else "false")
 
 
+def shapes_sound(mpv: Any) -> bool:
+    """Our own player, which has night mode and the equaliser as words of its
+    own ("night-mode", "equalizer") and takes no filters."""
+    return getattr(type(mpv), "shapes_sound", False) is True
+
+
 def has_filter(mpv: Any) -> bool:
     """Whether the core carries the night filter now (its ``af`` list)."""
+    if shapes_sound(mpv):
+        return str(mpv["night-mode"]) == "yes"
     try:
         chain = mpv["af"] or []
     except Exception:
@@ -145,7 +153,7 @@ def rescue_sound(mpv: Any) -> bool:
     does not bring it, without. True when the filter was what kept it off:
     it is off this core now and the sound plays. False otherwise (nothing
     to do, or not the filter's doing - then it stays on). Never raises."""
-    if not has_filter(mpv) or sound_plays(mpv) is not False:
+    if shapes_sound(mpv) or not has_filter(mpv) or sound_plays(mpv) is not False:
         return False
     try:
         first = next(t.get("id") for t in mpv.track_list
@@ -172,6 +180,12 @@ def apply(mpv: Any, on: bool) -> bool:
     cannot build (the command fails, its audio chain stays as it was), and
     one that took the command without the entry showing is no better.
     Never raises."""
+    if shapes_sound(mpv):
+        try:
+            mpv["night-mode"] = "yes" if on else "no"
+            return True
+        except Exception:
+            return False
     if not on:
         return remove(mpv) and not has_filter(mpv)
     try:

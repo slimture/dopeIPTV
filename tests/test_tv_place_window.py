@@ -82,7 +82,7 @@ epgmod.XmltvGuide._download = lambda self: xml
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 settings.setValue("home_enabled", "false")
 settings.setValue("autoplay_preview", "false")
-mw_mod.launch_player = lambda *a, **k: None                # never a real mpv window
+mw_mod.launch_window = lambda *a, **k: None                # never a real mpv window
 w = MainWindow(Client(), settings)
 w.cover.resolver = None
 w._choice_dialog = lambda *a, **k: 0
@@ -242,7 +242,7 @@ rect = w.listw.visualRect(w.list_model.index(row_of(3)))
 w._context_menu(rect.center())
 order = [tr(k) for k in ("btn_play", "ctx_add_to_favorites", "rec_record", "upcoming_remind",
                          "cat_show_in_guide", "mv_add", "ctx_cast_to_chromecast",
-                         "ctx_open_externally", "ctx_edit_channel")]
+                         "own_window_open", "ctx_edit_channel")]
 assert [t for t in seen if t in order][:len(order)] == order, seen
 assert seen[0] == tr("btn_play") and tr("btn_refresh_epg") not in seen, seen
 seen.clear()
@@ -410,7 +410,7 @@ os._exit(0)
 
 
 def test_tv_place_in_the_real_window(tmp_path):
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT,
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""),
                XDG_CONFIG_HOME=str(tmp_path), XDG_DATA_HOME=str(tmp_path / "data"),
                XDG_CACHE_HOME=str(tmp_path / "cache"))
     r = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,

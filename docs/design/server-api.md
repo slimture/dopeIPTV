@@ -2113,14 +2113,8 @@ From the app:
 - **The ports**: the tuner, its page and the playlist on 3675 (plain http;
   `--port` another), the API for paired devices on 3676 over https with
   the server's own certificate - pairing proves it to the device.
-- **ffmpeg**: the demo's HLS channels need it. The app carries its own;
-  from a checkout `brew install ffmpeg`, with Homebrew's bin on the PATH
-  (`eval "$(/opt/homebrew/bin/brew shellenv)"`). Where Terminal's PATH
-  lacks it, the server looks in `/opt/homebrew/bin`, `/usr/local/bin` and
-  `/opt/local/bin`, but only at a folder and a file of this user's or
-  root's that other accounts may not write, nor their group unless it is
-  `admin` - as Homebrew's installer leaves its prefix; a bin another group
-  or anyone may write to is passed over. Without ffmpeg
+- **The app's player**: the demo's HLS channels are read by it (dopeplayer's
+  library, which every package carries). Without it
   the API, pairing, the channel list and the guide still work, and the
   lines after the first say so. Without the `cryptography` package - an
   Intel Mac has no wheel of it - the API is off, said there too.
@@ -3123,22 +3117,38 @@ TV - asks for a play:
   "aac", "ac3", "eac3"], "start": 0}`. `can` names the containers, picture
   and sound formats the device plays, in these words: `mp4 mov mkv webm ts
   avi`, `h264 hevc vp9 av1 mpeg2 mpeg4 vc1`, `aac ac3 eac3 mp3 opus flac
-  alac dts truehd vorbis pcm` - any other word ignored, at most 40.
-  Without `can` the file goes as it is. `start` (seconds, at most 48 hours)
+  alac dts truehd vorbis pcm`, and `progressive` - it shows whole pictures
+  alone, so H.264 in half pictures (1080i) is made over for it - any other
+  word ignored, at most 40.
+  Without `can` the file goes as it is. Three more say what is wanted of the
+  picture, each a whole number (else `422 invalid` with its `field`):
+  `max_height` (144 to 2160 lines), `max_bitrate` (200000 to 100000000 bits
+  a second for picture and sound together; its size follows when no
+  `max_height` is said) and `burn` (a subtitle of `drawable`, below, drawn
+  into the picture). What is already within them is not made over. `start` (seconds, at most 48 hours)
   is where HLS begins: a resume point, or a seek past what is made.
-- The server asks ffmpeg once what the file holds, then: the file as it is
+- The server's own player says once what the file holds, then: the file as it is
   when the device plays its container, picture and sound (`"how": "file"`);
   else HLS (`"how": "hls"`) of fMP4 segments of 6 seconds in an EVENT
   playlist - picture and sound copied in where HLS carries them and the
   device plays them (`"work": "remux"`: H.264 or HEVC, tagged `hvc1`; AAC,
-  AC-3, E-AC-3), else converted (`"work": "convert"`: H.264, and AAC
-  stereo, or AC-3 / E-AC-3 for more than two channels, as the device
-  plays). `415 cannot_play` when nothing the device plays will do.
+  AC-3, E-AC-3), a sound the device does not play or HLS does not hold made
+  E-AC-3 or AC-3 with its channels kept where it has more than two and the
+  device plays that, else AAC in stereo. Every sound of a film comes along, each a rendition of its
+  own in the master playlist. A picture that has to be made H.264 is
+  `"work": "convert"`: at most 1080 lines and 60 frames a second, half
+  pictures made whole. A server whose player is from before its encoder
+  answers `501 no_converter`. `415 cannot_play` when
+  nothing the device plays will do.
 - `201` `{"play": "p_…", "how", "duration", "expires_idle": 120, "url",
   "resume", "subtitles"}` - `resume` where the profile the device watches as
   got to in the file (19.5), so it can choose where to start; `subtitles`
   its text subtitles (19.6) -, and for HLS `work`, `start` (where it really
-  begins, 19.6), `making`, `done`, `failed`. `url` is the
+  begins, 19.6), `making`, `done`, `failed`, `why` (what the server's app
+  says of it, as a key of its words: `own_why_disk_full`...; `null` when it
+  has none), `max_height`, and where the file has subtitles that are
+  pictures `drawable` (`[{"burn", "lang", "name", "forced"}]`) and `burn`, the
+  one drawn in now. `url` is the
   file's or the playlist's address, with the play's key in its path: an
   HLS player resolves the segments against the playlist's address and drops
   a query, so the key cannot be one. The key is 128 bits from `secrets`, kept
@@ -3148,22 +3158,30 @@ TV - asks for a play:
   its last read (`GET …/play/<play>` renews it while paused), when the
   device ends it, when the device is revoked or the file no longer shared
   with it, or with the server. Its folder (0700, in the app's cache) goes
-  with it; what a crash left is swept at the next start.
-- The playlist is waited for up to 5 s while ffmpeg starts; past that, while
-  ffmpeg is still at work, the playlist and `init.mp4` answer `503 starting`
+  with it; what a crash left is swept at the next start - never the folder of
+  another copy of the app that runs, which holds a lock in it
+  (`core/run_folder.py`).
+- The playlist is waited for up to 5 s while the conversion starts; past that,
+  while it is still at work, the playlist and `init.mp4` answer `503 starting`
   with `Retry-After: 2`, so the device shows that it is preparing and asks
   again - a slow computer is never taken for a missing file. A segment not
   made yet is not waited for (`404`; the EVENT playlist lists only what is
   made). `404` otherwise means the play is gone; a play whose conversion
   failed answers `502 convert_failed` (`disk_full` when the disk filled
-  meanwhile). The server defaults to one conversion and two remuxes at
-  once. Each limit is adjustable from 1 to 16 on the server computer.
-  Excess jobs receive `503` with `Retry-After: 30`. Existing jobs finish
+  meanwhile). The server defaults to a conversion for every six
+  processors, one at least and four at most, and two remuxes at
+  once (a sound made over counts as one). Each limit is adjustable from 1 to 16 on the server computer.
+  Excess jobs receive `503 busy` with `Retry-After: 30` and the `limit`. Existing jobs finish
   when a limit is lowered. Direct reads use no slots. No conversion starts,
   and a running one stops, when the cache's disk has less than 2 GB free
   (`507`).
-- ffmpeg is the app's own, started with an argument list, reading the file
-  alone (`-protocol_whitelist file`, `file:` before the path). Its text
+- A picture made over is made no further than 15 segments past the last one
+  asked for, one more each time the playlist is: a film is not converted to
+  its end for somebody who left after a minute. A seek further than that is a
+  new play with `start`.
+- The conversion is the app's own player's (`core/own_convert.py`), in the
+  server's process: it reads the file alone - one that turns out to be a
+  playlist is refused, nothing it names is fetched. The file's text
   subtitles go beside it (19.6).
 
 ### 19.4 The desktop
@@ -3250,9 +3268,9 @@ HLS, where the picture and sound are made anew - the text tracks inside it.
   as releases pack them), for an episode those of `Subs/<the episode's own
   name>/`. A plain file each, never through a link, at most 4 MB; read as
   UTF-8 (UTF-16 with its byte order mark), else as Windows-1252.
-- **Inside it** (HLS alone): the tracks ffmpeg names `subrip`, `ass`, `ssa`,
-  `webvtt`, `mov_text` or `text`, with their language, title and whether
-  ffmpeg says forced, default or for the hearing impaired. Picture
+- **Inside it** (HLS alone): the text tracks the player finds (SRT, ASS,
+  SSA, WebVTT, MP4's own), with their language, title and whether the file
+  says forced, default or for the hearing impaired. Picture
   subtitles (PGS, VobSub, DVB) are not carried: they would have to be burnt
   into the picture.
 - At most 30 tracks a play: those beside it first, by name, then those
@@ -3269,35 +3287,32 @@ HLS, where the picture and sound are made anew - the text tracks inside it.
   `GROUP-ID="subs"`, `NAME`, `LANGUAGE` where known, `DEFAULT=NO`,
   `AUTOSELECT=YES`, `FORCED`, and for the hearing impaired Apple's
   `CHARACTERISTICS`) and the play's own `index.m3u8` as its one variant
-  (`BANDWIDTH` from the file's size, or the conversion's rate); while ffmpeg
-  starts it answers `503 starting` as `index.m3u8` does (19.3). Without
-  subtitles `url` is `index.m3u8`, as before. A track's playlist
+  (`CODECS` as the player says them, `BANDWIDTH` from the file's size at
+  least); while the conversion starts it answers `503 starting` as `index.m3u8` does (19.3). A file
+  with several sounds is given the master playlist too; with one sound and
+  no subtitles `url` is `index.m3u8`. A track's playlist
   (`sN.m3u8`) has one WebVTT segment for each segment of the picture, of the
   same length, as many as the picture has (EVENT, and ENDLIST with the
   picture's). A segment (`sN-NNNNN.vtt`) holds every cue that shows during
-  it, with its whole time (RFC 8216, 3.5), and `X-TIMESTAMP-MAP=MPEGTS:0,
-  LOCAL:00:00:00.000`: a cue's time 0 is where the play begins, as the
-  picture's is. The answer's `subtitles` list the same tracks, without `url`.
-- **Where a play begins.** With the picture copied, ffmpeg begins at the key
+  it, with its whole time (RFC 8216, 3.5), and `X-TIMESTAMP-MAP=MPEGTS:90000,
+  LOCAL:00:00:00.000`: the pictures' times begin at 1 s, so a cue's time 0
+  is where the play begins. The answer's `subtitles` list the same tracks, without `url`.
+- **Where a play begins.** With the picture copied, HLS begins at the key
   frame at or before the moment asked, up to several seconds before it. That
-  frame is found first - the same seek, one packet read - and the answer's
+  frame is found first (`own_convert.keyframe_at`) and the answer's
   `start` is it, so the subtitles, and the position a device reports
   (19.5), are the file's own times. A converted picture begins where asked.
-- **A track inside** is read by an ffmpeg of its own, from where the play
-  begins, beside the one making HLS and never inside it - nothing of it can
-  stop the picture -, into the play's folder, at most 16 MB a track; it ends
-  with the play. A
-  segment waits up to 10 s for that ffmpeg to have read past it (its
-  progress), then goes with what it has.
+- **A track inside** comes out of the same read as the picture, a part of
+  it with each segment. A segment waits up to 10 s for its words, then goes
+  with what there is.
 - **The words** are plain: the tags `<i>`, `<b>` and `<u>` kept, every
   other dropped (ASS's `{\…}` too; its `\N` a line break); `&`, `<` and `>`
   written as WebVTT's entities; no empty line inside a cue; at most 20 000
   cues a track and 500 characters a cue. Read as from outside, fuzzed.
 
 Honest limits: picture subtitles are not shown; a file neither in UTF-8 nor
-in a Western European encoding reads wrongly; from a moment in the middle, a
-track inside does not show a cue that began before the play did; and that
-track's ffmpeg reads the file a second time, from where the play begins.
+in a Western European encoding reads wrongly; and from a moment in the middle, a
+track inside does not show a cue that began before the play did.
 
 ### 19.7 Shared virtual channels
 
@@ -3796,17 +3811,28 @@ Nothing here opens a connection to a provider of its own:
 
 - **A live channel**: a session of `server_sessions` (9.1), the restream's
   one connection shared with whoever watches it; read by the server and
-  handed to ffmpeg on its input (`pipe:0` alone, `-protocol_whitelist
-  pipe`: no address in its arguments), which makes a live HLS of it - fMP4
-  segments of 4 s, a sliding list of 6, and a `master.m3u8` naming the
-  codecs. The channel's PMT says what it holds: H.264 copied, any other
-  picture made H.264, the sound made AAC.
+  handed in pieces to the app's own player (no address with it), which makes
+  a live HLS of it - fMP4 segments of 4 s, a sliding list of 6, and a
+  `master.m3u8` naming the codecs. The channel's PMT says what it holds:
+  H.264 copied - unless its own head says half pictures, or more lines than
+  were picked (`core/h264_head.py`) -, any other picture made H.264, the
+  sound made AAC. One made over leaves frames out rather than fall behind,
+  and ends 75 s after its last read.
 - **A provider's film or episode**: a file session as any device's (9.5).
   An MP4 or M4V is handed as it is (the browser asks for ranges); anything
-  else is read the same way into ffmpeg - what it holds told from its first
-  4 MB - and made HLS from its start.
+  else is read the same way into the player - what it holds told from its
+  first 4 MB - and made HLS from its start.
 - **A shared file or a recording**: `server_transcode`'s plays (19.3) for
-  what every browser plays (`mp4`, `h264`, `aac`).
+  what every browser plays (`mp4`, `h264`, `aac`, whole pictures).
+
+`POST /web/api/play` takes `max_height`, `max_bitrate` and `burn` too (19.3).
+The page's button for the quality - Original, 1080p (8 Mb/s), 720p (3.5),
+480p (1.2), kept in the browser - begins the play again where it is; a
+provider's MP4 has none (`fixed`). A file's picture subtitles stand in the CC
+menu with the others and begin it again with one drawn in. A seek more than
+45 s past what is made begins a file's play again there. `keep` answers
+`failed` and `why` once a play could not be made, and the page says it in
+the browser's language.
 
 A play is reached at `/web/media/<play>/<key>/<name>`: an 80-bit id and a
 128-bit key of its own, compared in constant time, never logged, gone
@@ -3818,13 +3844,13 @@ it and tells where a title got to (`server_continue`, for the profile the
 device watches as - none chosen, nothing kept); a title that profile got
 into offers Continue from there or From the start. Media reads are counted as the device's traffic (`web`).
 
-The page plays HLS natively where the browser says it can (Safari), else
+The page plays HLS natively in Safari (and where there is no Media Source), else
 through its own Media Source Extensions player for the server's fMP4 HLS
-(`isTypeSupported` with the CODECS ffmpeg writes; a library file's from its
+(`isTypeSupported` with the CODECS the app's player writes; a library file's from its
 init segment), else says plainly that this browser cannot play it. A native
 player that fails before its first picture falls back to the MSE one.
 
-Measured (ffmpeg 6.1.1, a generated 1280x720 stream at 4 Mb/s, 1 s
+Measured before the app's own player made the HLS (ffmpeg 6.1.1, a generated 1280x720 stream at 4 Mb/s, 1 s
 keyframes, fed in real time): the first live playlist after about 5.0 s
 copying H.264, 5.6 s making MPEG-2 into H.264; the master says
 `CODECS="avc1.64001f,mp4a.40.2"`. In Chromium a live MPEG-2 channel showed
@@ -3922,8 +3948,8 @@ at most `CUES_PAGE` (2000) cues from the n-th, in the play's own time as the
 page's `<video>` counts it (`server_subtitles.cue_list`: from where the play
 begins, a cue already over left out), the text escaped as WebVTT's
 (`<i>`, `<b>`, `<u>` alone). A file beside the video is read whole at once;
-a track inside it as its own ffmpeg reads it, its last cue held back while
-it reads. `from` is ASCII digits only, six at most (400 otherwise); a HEAD a
+a track inside it as the player reads it, its last cue held back while it
+reads. `from` is ASCII digits only, six at most (400 otherwise); a HEAD a
 405. A recording's file beside it is read only from the recording's own
 folder, never through a link. The page puts the cues in one text track of
 its own (`addTextTrack`, `VTTCue`) and asks again every 15 s until `done`.

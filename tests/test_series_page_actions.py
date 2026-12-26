@@ -59,7 +59,7 @@ store = PlaylistStore(settings)
 store.add({"id": "pa", "name": "Pirat", "kind": "xtream", "server": "http://pa.invalid",
            "username": "u", "password": "p", "epg_url": "", "refresh": "never"})
 store.set_active("pa")
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 w = MainWindow(DemoClient(), settings, store)
 w.cover.resolver = None
 w._choice_dialog = lambda *a, **k: 0

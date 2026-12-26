@@ -171,7 +171,7 @@ from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui import main_window as mw, theme
 
 i18n.set_language("en")
-mw.launch_player = lambda *a, **k: None
+mw.launch_window = lambda *a, **k: None
 s = ProfileSettings(os.path.join(tmp, "s.ini"), QSettings.Format.IniFormat)
 reg = profiles.start(s, [], "Me")
 kid = reg.add("Lisa", colour="pink", kids=True)

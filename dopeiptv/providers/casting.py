@@ -220,7 +220,7 @@ class CastHub:
                                         ("dlna", self.dlna, "set_extra", tvs),
                                         ("kodi", self.kodi, "set_extra", kodis)):
             give = getattr(mgr, method, None)
-            if not callable(give) or (key == "cc" and not ChromecastManager.available()):
+            if not callable(give):
                 continue
             try:
                 names[key] = list(give(items) if attach or key != "cc"
@@ -318,8 +318,6 @@ class CastHub:
             if got.get("login"):
                 raise LocalizedError("cast_addr_kodi_login")
             return str(self.kodi.add(got["host"], int(got["port"]), name=got["name"]))
-        if got["kind"] == "chromecast" and not ChromecastManager.available():
-            raise LocalizedError("cast_addr_no_chromecast")
         dev = cast_devices.Added.from_found(got)
         if dev is None:
             raise LocalizedError("cast_addr_nothing", address=text.strip())
@@ -350,8 +348,6 @@ class CastHub:
         far: dict[str, list[dict] | None] = {"got": None}
 
         def chromecasts() -> None:
-            if not ChromecastManager.available():
-                return
             try:
                 found["cc"] = self.chromecast.scan()
             except Exception as e:

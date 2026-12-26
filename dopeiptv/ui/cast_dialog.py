@@ -21,7 +21,6 @@ from ..core.workers import run_async
 from ..i18n import LocalizedError, tr
 from . import a11y
 from ..providers.cast_bridge import normalise_quality, probe_tracks
-from ..providers.chromecast import ChromecastManager, cast_import_error
 
 
 #: The TV cast to last, for a channel and for a title (a film, an episode, a
@@ -153,7 +152,7 @@ class CastDialog(QDialog):
         self.duration = 0.0
         # A channel, as against a thing with an end. Said outright by whoever
         # opened the dialog, because it cannot be read off the stream: mpv
-        # answers with the seekable window for a live playlist, and ffprobe
+        # answers with the seekable window for a live playlist, and a look
         # measures an archive .ts down to the second. Either number turned a
         # broadcast into a "title" on the television - a name and a bar drawn
         # over the picture, and the default receiver leaves those up for as
@@ -391,7 +390,7 @@ class CastDialog(QDialog):
 
     def _load_tracks(self) -> None:
         """What is in the stream - from the player if it is playing it, and
-        only otherwise from ffprobe, which costs a connection."""
+        only otherwise from a look into it, which costs a connection."""
         if self.tracks or not self.probe:
             self._fill_tracks(self.tracks)
             return
@@ -418,8 +417,8 @@ class CastDialog(QDialog):
         subs = (tracks or {}).get("subtitle") or []
         # Every subtitle can be offered now. A text one is handed to the
         # receiver as a WebVTT rendition beside the picture, which needs no
-        # libass and nothing drawn into the frames; a picture-based one is
-        # still drawn in with overlay, which every ffmpeg has.
+        # picture made anew; a picture-based one has to be drawn into the
+        # frames, and the cast says when that cannot be done.
         self.audio_list, self.subs_list = audio, subs
         self.audio_box.blockSignals(True)
         self.subs_box.blockSignals(True)
@@ -637,13 +636,6 @@ class CastDialog(QDialog):
                     self._add_device(name)
                 status = (tr("cast_devices_found", n=len(names)) if names
                           else none_found_text())
-                if not names and not ChromecastManager.available():
-                    # Nothing found, and Chromecasts could not even be looked
-                    # for: say why, or the empty list reads as "you have none".
-                    why = cast_import_error()
-                    status += "\n\n" + (
-                        tr("msg_cast_package_broken", why=why) if why
-                        else tr("msg_cast_needs_package"))
                 if last in self._strangers:
                     status += "\n\n" + tr("cast_other_device", name=last,
                                           address=self._hub_says("where", last))

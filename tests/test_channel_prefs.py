@@ -17,6 +17,7 @@ import pytest
 
 from dopeiptv.core import channel_prefs, health, nerd
 from dopeiptv.core.channel_prefs import STORE_KEY, ChannelPrefs
+from tests.own_player import needs_player, playing_core
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -183,16 +184,9 @@ def test_picture_deinterlace_aspect_and_the_delay():
         assert channel_prefs.delay(junk) == 0.0
 
 
-def _libmpv():
-    try:
-        import mpv
-        return mpv.MPV(vo="null", ao="null", terminal=False)
-    except Exception as e:     # no libmpv here: CI installs it, a dev box may not
-        pytest.skip(f"libmpv not available: {e}")
-
-
-def test_a_real_mpv_takes_every_value_the_settings_ask_for():
-    m = _libmpv()
+@needs_player
+def test_the_apps_own_player_takes_every_value_the_settings_ask_for():
+    m = playing_core()
     try:
         props = [("alang", channel_prefs.audio_langs({"alang": code}, "swe"))
                  for code in channel_prefs.LANGUAGES]
@@ -202,13 +196,12 @@ def test_a_real_mpv_takes_every_value_the_settings_ask_for():
         for mode in channel_prefs.ASPECTS:
             props += channel_prefs.aspect_props(mode)
         from dopeiptv.core import deinterlace as di
-        # Automatic as a libmpv that refuses "auto" gets it (tests/test_deinterlace.py).
-        props += [("deinterlace", di.mpv_value(channel_prefs.deinterlace({"deint": d}, di.OFF),
-                                               takes_auto=False))
+        props += [("deinterlace", di.mpv_value(channel_prefs.deinterlace({"deint": d}, di.OFF)))
                   for d in channel_prefs.DEINT]
         props.append(("audio-delay", channel_prefs.delay(-2.5)))
         for key, value in props:
-            m[key] = value                   # raises if this libmpv refuses it
+            m[key] = value                   # raises where the player refuses it
+            assert m[key] == value, key
     finally:
         m.terminate()
 
@@ -437,7 +430,7 @@ class FakeMpv(dict):
         return None
 
 
-mw.launch_player = external
+mw.launch_window = external
 s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
 s.setValue("playlists", json.dumps([{"id": "a", "name": "Main", "kind": "m3u",
                                      "server": "http://127.0.0.1:9/a.m3u"}]))
@@ -493,7 +486,7 @@ assert (m["alang"], m["deinterlace"], m["video-aspect-override"], m["audio-delay
     "ger,de,deu,swe,sv", "yes", "21:9", 0.25), dict(m)
 w._start_playback("http://127.0.0.1:9/8.ts", "Kanal 8", None, 8, "live", item=k8)
 assert (m["alang"], m["deinterlace"], m["video-aspect-override"], m["audio-delay"]) == (
-    "swe,sv", "no", "-1", 0.0), dict(m)
+    "swe,sv", "auto", "-1", 0.0), dict(m)
 # Its catch-up plays with them too.
 w._start_playback("http://127.0.0.1:9/timeshift/7.ts", "TV4 HD", None, 7, "live",
                   record=False, item=tv4, catchup=True)
@@ -501,7 +494,7 @@ assert (m["alang"], m["deinterlace"], m["video-aspect-override"]) == ("ger,de,de
 # A film is no channel.
 w._start_playback("http://127.0.0.1:9/movie/1.mkv", "Film", None, 1, "movie",
                   item={"name": "Film", "stream_id": 1})
-assert (m["alang"], m["deinterlace"]) == ("swe,sv", "no")
+assert (m["alang"], m["deinterlace"]) == ("swe,sv", "auto")
 
 # Changed while it plays: in force at once.
 w._start_playback("http://127.0.0.1:9/7.ts", "TV4 HD", None, 7, "live", item=tv4)
@@ -513,7 +506,7 @@ s.setValue("nerd_enabled", "false")
 nerd.install(s)
 assert entry(tv4) is None
 w._start_playback("http://127.0.0.1:9/7.ts", "TV4 HD", None, 7, "live", item=tv4)
-assert (m["alang"], m["deinterlace"], m["video-aspect-override"]) == ("swe,sv", "no", "-1")
+assert (m["alang"], m["deinterlace"], m["video-aspect-override"]) == ("swe,sv", "auto", "-1")
 assert channel_prefs.ChannelPrefs(s).get("a:7")["alang"] == "ger"
 
 # On again: Reset puts the channel back to the app's settings.

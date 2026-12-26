@@ -9,7 +9,6 @@ gets no answer is one from a compositor that is stopped for a moment."""
 from __future__ import annotations
 
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -18,17 +17,16 @@ from pathlib import Path
 
 import pytest
 
+from tests.own_player import CLIP
+from tests.test_fullscreen_wayland import COMPOSITOR, NO_DESKTOP
+
 ROOT = Path(__file__).resolve().parent.parent
-MUTTER = bool(shutil.which("mutter") and shutil.which("dbus-run-session"))
-pytestmark = pytest.mark.skipif(
-    not sys.platform.startswith("linux") or not (MUTTER or shutil.which("weston")),
-    reason="neither weston nor mutter is installed")
+pytestmark = pytest.mark.skipif(NO_DESKTOP, reason="neither weston nor mutter is installed")
 
 _CHILD = r"""
-import locale, os, sys, threading, time
+import os, sys, threading, time
 from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
 app = QApplication([])
-locale.setlocale(locale.LC_NUMERIC, "C")
 from dopeiptv.media import video_thread as vt
 if "held" in sys.argv:              # as it was: PyQt's own call
     vt._SWAP = False
@@ -54,7 +52,9 @@ s = vt.ThreadedVideoSurface(host)
 box.addWidget(s)
 host.show()
 spin(1)
-s.mpv.play("av://lavfi:testsrc=size=640x360:rate=25")
+s.mpv["ao"] = "null"
+s.mpv["loop-file"] = "inf"
+s.mpv.play(sys.argv[2])
 end = time.monotonic() + 20
 while len(swaps) < 10 and time.monotonic() < end:
     spin(0.1)
@@ -86,15 +86,9 @@ def compositor(tmp_path):
     env = {k: v for k, v in os.environ.items()
            if k not in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS")}
     env.update(XDG_RUNTIME_DIR=str(run), HOME=str(run))
-    if shutil.which("weston"):
-        args = ["weston", "--backend=headless", "--renderer=gl", "--width=1280",
-                "--height=720", "--socket=wl-test", "--idle-time=0"]
-    else:
-        args = ["dbus-run-session", "--", "mutter", "--headless", "--wayland", "--no-x11",
-                "--virtual-monitor", "1280x720", "--wayland-display", "wl-test"]
     log = open(run / "log", "wb")
     # A group of its own: all of it is stopped, let go and ended together.
-    proc = subprocess.Popen(args, env=env, stdout=log, stderr=log, start_new_session=True)
+    proc = subprocess.Popen(COMPOSITOR, env=env, stdout=log, stderr=log, start_new_session=True)
     try:
         until = time.monotonic() + 20
         while not (run / "wl-test").exists():
@@ -102,7 +96,7 @@ def compositor(tmp_path):
                 (run / "log").read_text(errors="replace")[-2000:]
             time.sleep(0.1)
         yield proc, {**env, "WAYLAND_DISPLAY": "wl-test", "QT_QPA_PLATFORM": "wayland",
-                     "PYTHONPATH": str(ROOT)}
+                     "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")}
     finally:
         for sig in (signal.SIGCONT, signal.SIGTERM, signal.SIGKILL):
             try:
@@ -116,7 +110,7 @@ def compositor(tmp_path):
 
 def _measure(compositor, how: str) -> tuple[int, int]:
     proc, env = compositor
-    child = subprocess.Popen([sys.executable, "-c", _CHILD, how], env=env, cwd=ROOT, text=True,
+    child = subprocess.Popen([sys.executable, "-c", _CHILD, how, CLIP], env=env, cwd=ROOT, text=True,
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE)
     try:

@@ -47,6 +47,20 @@ class Segment:
     closed: bool = False
 
 
+@dataclass
+class Kept:
+    """A channel's history handed to another process of the app
+    (SegmentStore.hand_out): its folder, made for that process, and what is
+    in it - (number, run, first byte, last byte, size) of each segment."""
+    root: Path
+    origin: float
+    segments: list[tuple[int, int, float, float, int]]
+
+    @property
+    def token(self) -> str:
+        return self.root.name.partition("-")[2]
+
+
 class LowDisk(OSError):
     """So little is free that a buffer may not be written at all."""
 
@@ -93,6 +107,64 @@ class SegmentStore:
         self._closed = False
         self._low_disk = False
         self.trimmed = False    # space, not time, has shortened it
+        if in_own_window:
+            mark_window(self.root)
+
+    # -- handed to another process -------------------------------------------
+
+    def hand_out(self, root: Path, origin: float) -> Kept:
+        """What is held, in the folder *root* too: another process's from now
+        (its number is the folder's name). The segments are the same bytes on
+        the disk under a second name, so nothing more is written - copied
+        where the file system has no second names. The one being written is
+        left out. A segment that could not be had ends nothing: those after
+        it are a history of their own."""
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        private_folder(str(root))
+        mark_window(root)
+        kept = Kept(root, origin, [])
+        with self._cond:
+            held = [s for s in self._segs if s.closed and s.size]
+            for s in held:              # none of them goes while it is handed out
+                self._pins[s.seq] = self._pins.get(s.seq, 0) + 1
+        try:
+            for s in held:
+                to = root / s.path.name
+                try:
+                    try:
+                        os.link(s.path, to)
+                    except OSError:
+                        with open(s.path, "rb") as a, open_private(str(to), "wb") as b:
+                            shutil.copyfileobj(a, b, 1 << 20)
+                except OSError as e:
+                    log.warning("DVR: a part of the history not handed over (%s)", type(e).__name__)
+                    self._unlink(to)
+                    kept.segments.clear()
+                    continue
+                kept.segments.append((s.seq, s.run, s.t0, s.t1, s.size))
+        finally:
+            for s in held:
+                self._unpin(s.seq)
+        return kept
+
+    def take_in(self, segments: list[tuple[int, int, float, float, int]]) -> None:
+        """The history another process handed this one, already in the
+        folder: held as if it were read here. What follows is a new run."""
+        with self._cond:
+            for seq, run, t0, t1, size in segments:
+                path = self.root / f"{int(seq):08d}.ts"
+                try:
+                    whole = path.stat().st_size >= size > 0
+                except OSError:
+                    whole = False
+                if not whole or (self._segs and seq <= self._segs[-1].seq):
+                    continue
+                seg = Segment(int(seq), int(run), float(t0), float(t1), int(size), path, closed=True)
+                self._segs.append(seg)
+                self._by_seq[seg.seq] = seg
+            if self._segs:
+                self._next_seq = self._segs[-1].seq + 1
+                self._run = self._segs[-1].run + 1
 
     # -- writing -------------------------------------------------------------
 
@@ -514,6 +586,61 @@ def mark_private(root: Path) -> None:
         pass
 
 
+#: In a folder that belongs to a window of its own (ui/own_window.py): its
+#: buffer is never for a later session, so it goes as soon as its process has.
+WINDOW_MARK = ".window"
+#: This process is such a window: every folder it makes is marked.
+in_own_window = False
+
+
+def mark_window(root: Path) -> None:
+    try:
+        (root / WINDOW_MARK).touch(mode=0o600)
+    except OSError:
+        pass
+
+
+def clear_of(pid: int, *bases: Path | None) -> int:
+    """Every folder of process *pid* under *bases* gone: this one's as it
+    ends, or that of a window known to have ended."""
+    removed = 0
+    for base in bases:
+        try:
+            entries = [e for e in base.iterdir() if _pid_of(e) == pid] if base is not None else []
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry, ignore_errors=True)
+                removed += 1
+    return removed
+
+
+def held_by_others(base: Path) -> tuple[int, int]:
+    """(processes, bytes) of the buffers other running copies of the app
+    keep under *base* - a window of its own beside the app. A segment two
+    of them hold under two names takes its space once, and is not counted."""
+    size, pids = 0, set()
+    try:
+        entries = list(base.iterdir())
+    except OSError:
+        return 0, 0
+    for entry in entries:
+        pid = _pid_of(entry)
+        if pid <= 0 or pid == os.getpid() or (pid not in pids and _gone(pid)):
+            continue
+        try:
+            with os.scandir(entry) as files:
+                for f in files:
+                    st = f.stat(follow_symlinks=False)
+                    if f.name.endswith(".ts") and st.st_nlink < 2:
+                        size += st.st_size
+                        pids.add(pid)
+        except OSError:
+            continue
+    return len(pids), size
+
+
 def _pid_of(entry: Path) -> int:
     try:
         return int(entry.name.split("-", 1)[0])
@@ -547,12 +674,17 @@ def _gone(pid: int) -> bool:
     return False
 
 
+def process_gone(pid: int) -> bool:
+    """Whether process *pid*, another copy of the app, has ended."""
+    return _gone(pid)
+
+
 def sweep_abandoned(base: Path, older_than: float = 600.0) -> int:
     """Remove session folders nobody writes to any more - left by a crash
     or a killed app. A frozen channel may stay untouched for hours in
     another copy of the app, so check the owner too. One watched
-    privately (PRIVATE_MARK) whose process has ended goes whatever its
-    age: a private channel's buffer is never for a later session."""
+    privately (PRIVATE_MARK), or a window of its own's (WINDOW_MARK), whose
+    process has ended goes whatever its age: never for a later session."""
     removed = 0
     try:
         entries = list(base.iterdir())
@@ -564,7 +696,8 @@ def sweep_abandoned(base: Path, older_than: float = 600.0) -> int:
             if not entry.is_dir() or entry.is_symlink():
                 continue
             expired = now - entry.stat().st_mtime > older_than
-            if (expired or (entry / PRIVATE_MARK).exists()) and _gone(_pid_of(entry)):
+            marked = any((entry / mark).exists() for mark in (PRIVATE_MARK, WINDOW_MARK))
+            if (expired or marked) and _gone(_pid_of(entry)):
                 shutil.rmtree(entry, ignore_errors=True)
                 removed += 1
         except OSError:
@@ -572,8 +705,8 @@ def sweep_abandoned(base: Path, older_than: float = 600.0) -> int:
     return removed
 
 
-def session_dir(base: Path, token: str) -> Path:
-    return base / f"{os.getpid()}-{token[:12]}"
+def session_dir(base: Path, token: str, pid: int | None = None) -> Path:
+    return base / f"{pid or os.getpid()}-{token[:12]}"
 
 
 # -- a private session's buffer in memory ---------------------------------------

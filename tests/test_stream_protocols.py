@@ -1,4 +1,4 @@
-"""What ffmpeg and ffprobe may read for an address the app hands them: a
+"""What ffmpeg may read for an address the app hands them: a
 stream's protocols - never this computer's files by another name (concat:,
 subfile:), a socket or a descriptor (unix:, fd:, pipe:), nor gopher:, which
 sends what the address says to any port. A playlist's line is whatever its
@@ -19,10 +19,8 @@ import threading
 
 import pytest
 
+from dopeiptv.core import own_convert
 from dopeiptv.core.player_exec import BRIDGED_PROTOCOLS, FFMPEG_PROTOCOLS
-from dopeiptv.providers import airplay_bridge as ab
-from dopeiptv.providers import cast_bridge as cb
-from dopeiptv.providers import cast_feed
 
 URL = "http://h.invalid/live/u/p/1.ts"
 FILE = "/films/a film.mkv"
@@ -50,70 +48,28 @@ def _aliased(cmd: list[str], real: str) -> str:
     return read
 
 
-def test_ffprobe_takes_the_address_as_its_input_never_as_an_option():
-    cmd = cb.probe_args("/usr/bin/ffprobe", "--version")
-    assert cmd[-2:] == ["-i", "--version"]
-    assert _listed(cb.probe_args("/usr/bin/ffprobe", URL), URL)
-    assert not _listed(cb.probe_args("/usr/bin/ffprobe", FILE), FILE)
-
-
-def test_a_casts_converter_reads_a_stream_with_a_streams_protocols(monkeypatch):
-    monkeypatch.setattr(cb, "_hw_encoder", "libx264")
-    assert _listed(cb.ffmpeg_args("ffmpeg", URL, True), URL)
-    assert _listed(cb.hls_args("ffmpeg", URL, True, "/tmp/x", subs=0), URL)
-    assert not _listed(cb.ffmpeg_args("ffmpeg", FILE, True), FILE)
-    assert _listed(cast_feed.reader_args("ffmpeg", URL), URL)
-    assert _listed(cast_feed.reader_args("ffmpeg", "http://127.0.0.1:5/t/s/1.ts"),
-                   "http://127.0.0.1:5/t/s/1.ts")       # the rewind buffer's own server
-    # What they read in its place: the alias, through the bridge alone.
-    alias = "http://" + "a" * 48 + ".stream.invalid/~/~/~/~.ts"
-    for cmd in (cb.ffmpeg_args("ffmpeg", URL, True, read=alias),
-                cb.hls_args("ffmpeg", URL, True, "/tmp/x", subs=0, read=alias),
-                cb.probe_args("/usr/bin/ffprobe", URL, alias),
-                cast_feed.reader_args("ffmpeg", URL, read=alias)):
-        assert _aliased(cmd, URL) == alias
-    # The options are still chosen by the real address: an archive's own.
-    ts = "http://h.invalid/timeshift/u/p/60/2026-11-15:20-00/1.ts"
-    assert "-reconnect" not in cb.ffmpeg_args("ffmpeg", ts, True, read=alias)
-
-
-def test_airplays_converter_the_same(monkeypatch):
-    monkeypatch.setattr(cb, "_hw_encoder", "libx264")
-    args = ab.ffmpeg_args("ffmpeg", ab.Plan(False, URL, live=True))
-    assert _listed(args, URL)
-    path = os.path.abspath(FILE)
-    assert not _listed(ab.ffmpeg_args("ffmpeg", ab.Plan(False, FILE)), path)
-    seen = {}
-
-    def fake_run(cmd, **_kw):
-        seen["cmd"] = cmd
-        return subprocess.CompletedProcess(cmd, 1, b"", b"")
-
-    monkeypatch.setattr(ab.subprocess, "run", fake_run)
-    ab.probe(URL, exe="ffmpeg")
-    _aliased(seen["cmd"], URL)
-    alias = "http://" + "a" * 48 + ".stream.invalid/~/~/~/~.ts"
-    _aliased(ab.ffmpeg_args("ffmpeg", ab.Plan(False, URL, live=True), read=alias), URL)
-
-
-def test_server_modes_hls_copy_the_same(monkeypatch):
+def test_server_modes_hls_copy_reads_with_the_bridges_protocols(monkeypatch):
     from dopeiptv.core import restream
 
     seen = {}
 
-    class FakeProc:
-        stdout = None
+    class Fake:
+        reconnects, error = 0, ""
 
-        def __init__(self, cmd, **_kw):
-            seen["cmd"] = cmd
+        def __init__(self, source, to, form, options=None, **_kw):
+            seen.update(source=source, form=form, options=dict(options or {}))
 
         def poll(self):
             return 0
 
-    with monkeypatch.context() as m:
-        m.setattr(subprocess, "Popen", FakeProc)
-        restream.ffmpeg_opener("ffmpeg", None)("https://h.invalid/x/index.m3u8")
-    _aliased(seen["cmd"], "https://h.invalid/x/index.m3u8")
+        def close(self):
+            pass
+
+    monkeypatch.setattr(own_convert, "Conversion", Fake)
+    restream.own_opener(None)("https://h.invalid/x/index.m3u8").close()
+    said = " ".join([seen["source"], *map(str, seen["options"].values())])
+    assert seen["form"] == "ts" and ".stream.invalid/" in seen["source"]
+    assert "h.invalid" not in said and seen["options"]["proxy"].startswith("http://")
 
 
 # -- the real ffmpeg ------------------------------------------------------------------

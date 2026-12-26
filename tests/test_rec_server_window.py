@@ -294,7 +294,7 @@ print("RESULT " + json.dumps(out, default=str))
 
 @pytest.fixture(scope="module")
 def seen():
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     r = subprocess.run([sys.executable, "-c", _CHILD], env=env, capture_output=True,
                        text=True, timeout=240, cwd=ROOT)
     line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT ")), None)

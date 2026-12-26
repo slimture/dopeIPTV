@@ -13,7 +13,10 @@ from pathlib import Path
 
 import pytest
 
+from tests import workflows
+
 ROOT = Path(__file__).resolve().parent.parent
+workflows.need(module=True)
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
 

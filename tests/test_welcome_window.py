@@ -73,7 +73,7 @@ def _kept_toast(self, text, duration_ms=0):
     toasts.append((text, self._welcome is not None and self._welcome.isVisible()))
     return _toast(self, text, duration_ms)
 mw_busy._BusyMixin._show_toast = _kept_toast
-mw.launch_player = lambda *a, **k: None                       # never a real player
+mw.launch_window = lambda *a, **k: None                       # never a real player
 path = os.path.join(tempfile.mkdtemp(), "s.ini")
 s = QSettings(path, QSettings.Format.IniFormat)
 s.setValue("check_updates", "false")

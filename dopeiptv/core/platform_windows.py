@@ -7,56 +7,10 @@ suite can import it anywhere.
 """
 from __future__ import annotations
 
-import glob
 import os
 import sys
 
 from .player_exec import system_program
-
-
-def _libmpv_candidate_dirs() -> list[str]:
-    """Where a bundled ``mpv-2.dll`` may sit: the frozen bundle, the exe's
-    dir, the repo's ``libmpv\\`` (source runs), a ``libmpv\\`` subdir."""
-    frozen = getattr(sys, "frozen", False)
-    meipass = getattr(sys, "_MEIPASS", None)
-    exe_dir = os.path.dirname(sys.executable) if frozen else ""
-    repo_libmpv = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-        "libmpv")
-    candidates = [meipass, exe_dir, repo_libmpv,
-                  os.path.join(meipass or "", "libmpv") if meipass else ""]
-    return list(dict.fromkeys(c for c in candidates if c))
-
-
-def _holds_libmpv(d: str) -> bool:
-    return os.path.isdir(d) and bool(
-        glob.glob(os.path.join(d, "mpv-*.dll"))
-        or glob.glob(os.path.join(d, "libmpv-*.dll")))
-
-
-def bundled_libmpv_dir() -> str | None:
-    """The first candidate directory that actually holds a libmpv DLL."""
-    return next((d for d in _libmpv_candidate_dirs() if _holds_libmpv(d)),
-                None)
-
-
-def find_libmpv() -> None:
-    """Make a bundled ``mpv-2.dll`` loadable by python-mpv.
-
-    python-mpv does ``CDLL("mpv-2.dll")`` on Windows, which searches the DLL
-    path but not our PyInstaller bundle. Register the directory that holds the
-    DLL (the frozen bundle, the exe's dir, or a ``libmpv\\`` subdir) on the DLL
-    search path. No-op if no bundled DLL is found - a system-wide mpv on PATH
-    still works then.
-    """
-    d = bundled_libmpv_dir()
-    if d is None:
-        return
-    try:
-        os.add_dll_directory(d)  # type: ignore[attr-defined,unused-ignore]         # Python 3.8+
-    except (OSError, AttributeError):
-        pass
-    os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
 
 
 def loaded_module_path(name: str) -> str | None:
@@ -183,34 +137,3 @@ def create_shortcut(desktop: bool = True, start_menu: bool = True,
     return made
 
 
-def libmpv_load_hint(say=None) -> str:
-    """What to tell the user when python-mpv could not load libmpv.
-
-    Shown after the raw error in Settings > Playback and in the log, so it
-    has to say something a user can act on. Two failures look identical from
-    python-mpv's side ("could not load it"):
-
-    - the DLL is gone - an antivirus quarantined it (Defender flags
-      PyInstaller apps, see WINDOWS-README.txt), or the exe was moved out
-      of its folder;
-    - the DLL is there but Windows refused it because a DLL *it* needs is
-      missing. libmpv hard-links ``vulkan-1.dll``, the Vulkan loader, which
-      Windows itself does not ship - graphics drivers install it, so a
-      driver older than Vulkan, a VM or the basic display adapter has none.
-      Releases now bundle the loader beside mpv-2.dll (issue #19); the
-      check stays for older builds and for a bundle that lost the file.
-    """
-    from ..i18n import english
-    say = say or english
-    d = bundled_libmpv_dir()
-    if d is None:
-        if getattr(sys, "frozen", False):
-            return " " + say("play_hint_win_quarantined")
-        return " " + say("play_hint_win_missing")
-    system32 = os.path.join(
-        os.environ.get("SystemRoot", r"C:\Windows"), "System32")
-    vulkan = next((os.path.join(p, "vulkan-1.dll") for p in (d, system32)
-                   if os.path.isfile(os.path.join(p, "vulkan-1.dll"))), None)
-    if vulkan is None:
-        return " " + say("play_hint_win_no_vulkan", folder=d)
-    return " " + say("play_hint_win_other", folder=d, vulkan=vulkan)

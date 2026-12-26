@@ -284,7 +284,7 @@ print("OK")
 
 
 def _run(script):
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     r = subprocess.run([sys.executable, "-c", script], cwd=_REPO_ROOT, env=env,
                        capture_output=True, text=True, timeout=120)
     assert "OK" in r.stdout, r.stdout + r.stderr

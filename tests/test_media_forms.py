@@ -479,7 +479,7 @@ routes = jellyfin_routes()
 for path in ("/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped"):
     routes[("POST", path)] = (lambda q, b, h: (204, b""))
 srv = FakeServer(routes)
-mw.launch_player = lambda *a, **k: (_ for _ in ()).throw(AssertionError("external player"))
+mw.launch_window = lambda *a, **k: (_ for _ in ()).throw(AssertionError("external player"))
 s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
 pl = {"id": "j", "name": "Den", "kind": "jellyfin", "server": srv.base, "username": "Anna",
       "password": "", "token": TOKEN, "options": {"user_id": UID}}

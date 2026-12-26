@@ -151,7 +151,7 @@ from dopeiptv.ui.main_window import MainWindow
 app = QApplication.instance() or QApplication([])
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 settings.setValue("home_enabled", "false")
-mw_mod.launch_player = lambda *a, **k: None                  # never a real mpv
+mw_mod.launch_window = lambda *a, **k: None                  # never a real mpv
 w = MainWindow(DemoClient(), settings)
 asked_resume = []
 w._choice_dialog = lambda *a, **k: asked_resume.append(a) or 0
@@ -423,7 +423,7 @@ assert tr("ctx_mark_watched") in texts and tr("ctx_hide") in seen_edit, (texts, 
 # The menu's groups in the order a person looks for them: Play, then what to
 # keep, the watched marks, where it can go, and Edit ▸ near the end.
 order = [tr(k) for k in ("btn_play", "ctx_add_to_favorites", "ctx_watchlist_add",
-                         "ctx_mark_watched", "ctx_cast_to_chromecast", "ctx_open_externally",
+                         "ctx_mark_watched", "ctx_cast_to_chromecast", "own_window_open",
                          "ctx_edit_title")]
 assert [t for t in texts if t in order] == order, texts
 assert texts[0] == tr("btn_play"), texts

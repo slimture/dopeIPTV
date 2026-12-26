@@ -68,8 +68,9 @@ from PyQt6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from ..core import video_mode
 from ..core.log import log
 from .players import _libmpv, _register_error_callback
-from .video_surface import (_MpvGLWidget, build_core, ends_at_exit, hwdec_choice,
-                            make_render_context)
+from .video_surface import (
+    _MpvGLWidget, build_core, hwdec_choice, make_render_context, stop_at_exit,
+)
 
 #: How long the window's thread waits for the render thread's GL context and
 #: mpv render context at the first show, before it gives up on them.
@@ -134,6 +135,8 @@ def can_start() -> str:
     it can try)."""
     if _libmpv is None:
         return "libmpv not loaded"
+    if not hasattr(_libmpv.MPV, "_do_overlay_add"):
+        return "dopeplayer does not draw the window's widgets over the picture yet"
     name = QGuiApplication.platformName()
     if name in _NO_THREAD_PLATFORMS:
         return f"the {name} platform"
@@ -1035,7 +1038,6 @@ class _Renderer(QThread):
         # and a GUI command updating an overlay at the same time.
         with gl.section():
             rctx.render(skip_rendering=True, block_for_target_time=False)
-        rctx.report_swap()
         self.pending_since = 0.0
 
     def _loop(self, gl, rctx) -> None:
@@ -1639,6 +1641,16 @@ def _stop_all() -> None:
             log.debug("video thread: shutdown at quit: %s", e)
 
 
+def _end_waiting() -> None:
+    """At exit: the surfaces that went while their render thread was in a
+    long frame. Nothing waits for them any more, so it is done here."""
+    for ending in list(_WAITING):
+        if ending.renderer is None or ending.renderer.finish():
+            _WAITING.discard(ending)
+            ending.renderer = None
+            ending.end()
+
+
 class ThreadedVideoSurface(QWidget):
     """The video surface whose picture a thread of its own draws: the same
     signals and attributes the player and multiview use on _MpvGLWidget."""
@@ -1670,11 +1682,11 @@ class ThreadedVideoSurface(QWidget):
         self._name = f"dopeiptv-video-{ThreadedVideoSurface._count}"
         _WAYLAND[0] = QGuiApplication.platformName().startswith("wayland")
         _LIVE.add(self)
-        ends_at_exit(self)
         app = QGuiApplication.instance()
         if app is not None and not _QUIT_HOOKED[0]:
             _QUIT_HOOKED[0] = True
             app.aboutToQuit.connect(_stop_all)
+        stop_at_exit(self, _end_waiting)
         self.setMinimumHeight(190)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -2261,9 +2273,31 @@ class ThreadedMirror(QWidget):
 
 #: --video-check's exit codes: drawn, could not try here, tried and failed.
 CHECK_OK, CHECK_SKIPPED, CHECK_FAILED = 0, 3, 1
-#: What it plays: a moving test picture from FFmpeg's lavfi, else a still
-#: picture made here (a libmpv whose FFmpeg has no lavfi device).
-CHECK_SOURCE = "av://lavfi:testsrc=size=320x240:rate=25"
+
+
+def _check_film(path: str, frames: int = 100, rate: int = 25) -> None:
+    """What it plays: a moving picture made here, JPEGs in an AVI."""
+    import struct
+
+    from PyQt6.QtCore import QBuffer, QIODevice
+
+    def chunk(name: bytes, data: bytes) -> bytes:
+        return name + struct.pack("<I", len(data)) + data + b"\0" * (len(data) % 2)
+
+    wide, high, movie = 320, 240, b""
+    for i in range(frames):
+        img = QImage(wide, high, QImage.Format.Format_RGB32)
+        img.fill(QColor.fromHsv(i * 7 % 360, 200, 200))
+        out = QBuffer()
+        out.open(QIODevice.OpenModeFlag.WriteOnly)
+        img.save(out, "JPG")
+        movie += chunk(b"00dc", bytes(out.data()))
+    head = chunk(b"avih", struct.pack("<14I", 1000000 // rate, 0, 0, 0, frames, 0, 1, 0, wide, high, 0, 0, 0, 0))
+    stream = chunk(b"strh", b"vidsMJPG" + struct.pack("<10I4H", 0, 0, 0, 1, rate, 0, frames, 0, 0, 0, 0, 0, wide, high))
+    stream += chunk(b"strf", struct.pack("<IiiHH4s5I", 40, wide, high, 1, 24, b"MJPG", 0, 0, 0, 0, 0))
+    lists = chunk(b"LIST", b"hdrl" + head + chunk(b"LIST", b"strl" + stream)) + chunk(b"LIST", b"movi" + movie)
+    with open(path, "wb") as f:
+        f.write(chunk(b"RIFF", b"AVI " + lists))
 
 
 def video_check(seconds: float = 20.0) -> int:
@@ -2304,25 +2338,17 @@ def video_check(seconds: float = 20.0) -> int:
             time.sleep(0.02)
         return False
 
-    still = ""
+    film = ""
     try:
         if not spin(lambda: surface.mpv is not None or bool(gave_up)) or gave_up:
             reason = gave_up[0] if gave_up else "did not start"
             log.info("video-check: skipped (%s)", reason)
             return CHECK_SKIPPED
-        surface.mpv.play(CHECK_SOURCE)
+        fd, film = tempfile.mkstemp(suffix=".avi")
+        os.close(fd)
+        _check_film(film)
+        surface.mpv.play(film)
         spin(lambda: surface.frames_shown >= 3 or bool(errors) or bool(gave_up))
-        if errors and not surface.frames_shown and not gave_up:
-            # No lavfi in this FFmpeg: a still picture made here instead.
-            img = QImage(320, 240, QImage.Format.Format_RGB32)
-            img.fill(QColor(40, 120, 200))
-            fd, still = tempfile.mkstemp(suffix=".png")
-            os.close(fd)
-            img.save(still)
-            errors.clear()
-            surface.mpv["image-display-duration"] = "inf"
-            surface.mpv.play(still)
-            spin(lambda: surface.frames_shown >= 1 or bool(errors) or bool(gave_up))
         shown = surface.frames_shown
         if shown >= 1 and not gave_up:
             where = QGuiApplication.platformName()
@@ -2340,8 +2366,8 @@ def video_check(seconds: float = 20.0) -> int:
         surface.shutdown()
         host.close()
         app.processEvents()
-        if still:
+        if film:
             try:
-                os.unlink(still)
+                os.unlink(film)
             except OSError:
                 pass

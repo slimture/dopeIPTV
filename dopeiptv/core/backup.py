@@ -133,6 +133,9 @@ _LEFT_OUT = frozenset({
     # made here when remote control or sharing is turned on). The shared
     # lists' own token likewise (whoever has it watches through here).
     "nerd_remote_token", "nerd_share_token",
+    # Which scripts of the person's are on (core/own_script_store.py): asked
+    # again where the backup is put back.
+    "own_scripts_on",
     # The phone remote: its address (the token in it), its port and whether
     # it is on belong to this computer and its home network.
     "phone_remote", "phone_remote_token", "phone_remote_port",
@@ -253,19 +256,17 @@ _LEFT_OUT_PREFIXES = ("update_", "home_pcache_", "ts_broken/", "ts_depth/", "_",
                       "nerd_mirror_", "downloads_", "review_")
 _TMDB_CACHE = re.compile(r"tmdb_.*(cache|matcher)")
 
-#: Settings naming a folder ("dir"), a JSON list of folders ("dirs") or files
-#: one per line ("files").
+#: Settings naming a folder ("dir") or a JSON list of folders ("dirs").
 _PATHS = {"recordings_dir": "dir", "local_open_dir": "dir",
-          "nerd_picon_dir": "dir", "nerd_mpv_config_dir": "dir",
-          "local_dirs": "dirs", "nerd_shaders": "files"}
+          "nerd_picon_dir": "dir",
+          "local_dirs": "dirs"}
 
 #: Settings that run something or send the connections, or what is played,
 #: elsewhere: a restore shows them before it is made. Headers by their
 #: names only (a value may be a token).
-#: The shaders run on the graphics card; the other networks let more of the
+#: The other networks let more of the
 #: network reach server mode's tuner, which takes no token.
-RISKY = ("nerd_rec_post", "nerd_mpv_options", "nerd_mpv_config_dir", "nerd_shaders",
-         "nerd_proxy", "nerd_headers", "nerd_udpxy", "nerd_hooks_urls", "nerd_hooks_header",
+RISKY = ("nerd_rec_post", "nerd_proxy", "nerd_headers", "nerd_udpxy", "nerd_hooks_urls", "nerd_hooks_header",
          "nerd_mqtt_host", "nerd_dns_url", "nerd_other_networks")
 #: Switches that let others in or send out what is played: shown when on.
 #: Server mode among them: it serves the channels to the home network, its
@@ -1651,22 +1652,13 @@ def _here(kind: str, value: Any,
         if not text or found(text):
             return True, value, False
         return False, None, True
-    if kind == "dirs":
-        items = _json(value)
-        if not isinstance(items, list) or not items:
-            return True, value, False
-        kept = [p for p in items if isinstance(p, str) and found(p)]
-        if not kept:
-            return False, None, True
-        return True, json.dumps(kept), len(kept) != len(items)
-    text = value if isinstance(value, str) else ""
-    files = [p.strip() for p in re.split(r"[\n;]", text) if p.strip()]
-    kept = [p for p in files if found(p)]
-    if files and not kept:
+    items = _json(value)
+    if not isinstance(items, list) or not items:
+        return True, value, False
+    kept = [p for p in items if isinstance(p, str) and found(p)]
+    if not kept:
         return False, None, True
-    if len(kept) != len(files):
-        return True, "\n".join(kept), True
-    return True, value, False
+    return True, json.dumps(kept), len(kept) != len(items)
 
 
 def missing_paths(b: Backup, exists: Callable[[str], bool] = os.path.exists) -> list[str]:

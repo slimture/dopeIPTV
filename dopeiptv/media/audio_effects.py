@@ -142,7 +142,11 @@ class AudioEffectsMixin:
         if getattr(self, "_vis_now", (False, "")) == want:
             return
         try:
-            if on:
+            if getattr(m, "draws_sound", False) is True:
+                # Our own player draws it: a name and a colour, no graph.
+                m["visualizer-color"] = P.get("accent", "")
+                m["visualizer"] = style if on else "no"
+            elif on:
                 if playing:
                     try:
                         # m[...] is options/<name>; this is the file's own.
@@ -210,7 +214,11 @@ class AudioEffectsMixin:
             if getattr(self, "_eq_now", None) == want:
                 return                 # already applied: leave mpv alone
             self._eq_now = want
-            if not enabled or not any(abs(g) > 0.05 for g in gains):
+            on = enabled and any(abs(g) > 0.05 for g in gains)
+            if night_mode.shapes_sound(m):
+                m["equalizer"] = ",".join(f"{g:.1f}" for g in gains) if on else ""
+                return
+            if not on:
                 night_mode.remove(m, self.EQ_LABEL)
                 return
             parts = [f"equalizer=f={f}:width_type=o:width=1:g={g:.1f}"
@@ -219,6 +227,41 @@ class AudioEffectsMixin:
                       f"@{self.EQ_LABEL}:lavfi=[" + ",".join(parts) + "]")
         except Exception as e:
             log.debug("equaliser failed: %s", e)
+
+    # -- louder than full ------------------------------------------------------
+
+    #: How many times fuller than the volume says it may be made.
+    BOOSTS = (1.0, 1.25, 1.5, 2.0)
+    BOOST_KEY = "volume_boost"
+
+    def boost(self) -> float:
+        try:
+            now = float(self._settings.value(self.BOOST_KEY, 1.0) or 1.0)
+        except (AttributeError, TypeError, ValueError):
+            return 1.0
+        return now if now in self.BOOSTS else 1.0
+
+    def set_boost(self, times: float) -> None:
+        """For sound too quiet at full volume; kept until it is turned off."""
+        if self._settings is not None:
+            self._settings.setValue(self.BOOST_KEY, str(times))
+        self._apply_boost()
+
+    def _apply_boost(self) -> None:
+        m = self.video.mpv
+        if m is not None and night_mode.shapes_sound(m) and m["volume-boost"] != self.boost():
+            m["volume-boost"] = self.boost()
+
+    def sound_untouched(self) -> bool:
+        """What plays goes to an amplifier as it is: nothing here is heard on it."""
+        m = self.video.mpv
+        try:
+            if m is None or not self.current_url or not night_mode.shapes_sound(m):
+                return False
+            said = str(m["dope-untouched"])
+            return said.startswith("skickar ") and not said.startswith("skickar inte ")
+        except Exception:
+            return False
 
     # -- night mode (the sound) ------------------------------------------------
 

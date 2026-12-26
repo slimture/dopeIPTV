@@ -66,7 +66,18 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             owner.opened(seq, seg.t0)
         else:
             seq = int(m.group(2))
-            owner.opened(seq, None)
+            t0 = None
+            if seq in owner.finished:
+                # Asked for again by itself at the end of its run (our own
+                # player opens a dropped address anew): the run after it,
+                # never the same seconds over and over.
+                seg = store.next_run_after(0.0, seq) or (
+                    store.next_run_after(0.0, seq) if owner.wait_for_first() else None)
+                if seg is None:
+                    self._not_found()
+                    return
+                seq, t0 = seg.seq, seg.t0
+            owner.opened(seq, t0)
         reader = store.read_from(seq)
         try:
             first = next(reader, None)
@@ -82,6 +93,9 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                 if owner.stopping:
                     break
                 self.wfile.write(chunk)
+            else:
+                if m.group(2):
+                    owner.finished.update((int(m.group(2)), seq))
         except (*_GONE, OSError):
             pass        # mpv went away (a seek, a channel change)
         finally:
@@ -115,6 +129,7 @@ class LocalServer:
         self.token = secrets.token_urlsafe(18)
         self.stopping = False
         self.last_opened: int | None = None
+        self.finished: set[int] = set()     # read from there to the end of the run
         self.last_opened_t0: float | None = None
         self._srv = _Server(self)
         self.port = self._srv.server_address[1]
@@ -124,6 +139,7 @@ class LocalServer:
         self._thread.start()
 
     def url(self, seq: int) -> str:
+        self.finished.discard(seq)
         return f"http://127.0.0.1:{self.port}/{self.token}/s/{seq}.ts"
 
     def live_url(self) -> str:

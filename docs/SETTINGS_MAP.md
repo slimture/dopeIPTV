@@ -669,7 +669,7 @@ Player and Remote and automation group related controls into tabs. Links
 from other pages open the corresponding tab. The Nerd switch still
 controls access to those pages and links.
 
-Status is always there (it holds the switch); the other five pages only
+Status is always there (it holds the switch); the other seven pages only
 while Nerd is on, and so are the link rows that lead to them.
 
 **Status** (`nerd`)
@@ -719,7 +719,6 @@ while Nerd is on, and so are the link rows that lead to them.
   streams that buffer does not suit; `core/local_buffer.own_buffer`)
 - Low latency: `nerd_low_latency`
 - Adaptive streams (HLS): `nerd_hls_quality`, `nerd_hls_max_kbps`
-- mpv: `nerd_mpv_config_dir`, `nerd_shaders`, `nerd_mpv_options`
 
 **Remote and automation** (`nerd_serve`)
 - Remote control: `nerd_remote`
@@ -784,3 +783,16 @@ while Nerd is on, and so are the link rows that lead to them.
 - Stream health: `nerd_health`; the worst channels, clear
 - In use now (read-only, no key): the account's connections and each box
   source's tuners, what each is used for
+
+**Player settings** (`own_settings`)
+- Your settings: the text itself, `own_settings` (docs/SCRIPTS.md), checked
+  as it is written
+- Everything that can be set: each setting, searchable; add one to the text
+- From mpv: options pasted or from an mpv.conf, translated into the text
+- How to write
+
+**Scripts** (`own_scripts`)
+- Your scripts: `own_scripts`, and which are on (`own_scripts_on`, never in
+  a backup); new, from an example, delete
+- Write: a script's name and text, what it can do, try one part of it
+- Log (in memory only), The language

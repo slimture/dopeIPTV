@@ -9,12 +9,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests import workflows
+
 ROOT = Path(__file__).resolve().parents[1]
 WANT = {"arm64": "14.0", "x86_64": "14.0"}
 
 
 def _legs() -> dict[str, str]:
-    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    text = workflows.read("release.yml")
     job = text[text.index("\n  macos-dmg:"):]
     job = job[:job.index("\n    steps:")]
     legs = {}
@@ -30,11 +32,14 @@ def test_each_macos_build_names_the_oldest_macos_it_runs_on():
     assert _legs() == WANT
 
 
-def test_the_spec_writes_it_into_the_info_plist():
-    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+def test_the_build_hands_it_to_the_spec():
+    text = workflows.read("release.yml")
     step = text[text.index("- name: PyInstaller bundle (.app)"):]
     step = step[:step.index("run: pyinstaller")]
     assert "DOPEIPTV_MACOS_MIN: ${{ matrix.macos_min }}" in step
+
+
+def test_the_spec_writes_it_into_the_info_plist():
     spec = (ROOT / "dopeiptv-mac.spec").read_text(encoding="utf-8")
     assert re.search(r"'LSMinimumSystemVersion': os\.environ\.get\(\"DOPEIPTV_MACOS_MIN\"", spec)
     assert "'LSMinimumSystemVersion': '11.0'" not in spec

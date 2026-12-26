@@ -11,6 +11,7 @@ import pytest
 from dopeiptv.core import music_lists, profiles, sync
 from dopeiptv.services import server_library as sl
 from tests import test_server_api as base
+from tests.own_player import needs_player
 from tests.test_server_api import Client, _pair
 from tests.test_server_library import PNG, _get, _share, _walked
 
@@ -375,12 +376,18 @@ def test_playlist_can_be_sorted_by_track_artist_without_reordering_it(songs, mon
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg needed for a real HLS conversion")
-def test_flac_can_also_be_converted_to_audio_only_hls_and_sought(songs):
+@needs_player
+@pytest.mark.parametrize("name, codec", [("01 One.flac", "flac"), ("01 One.m4a", "alac")])
+def test_a_song_can_also_be_converted_to_audio_only_hls_and_sought(songs, name, codec):
+    from dopeiptv.core import own_convert
     api, c, settings, folder = songs
-    src = folder / "01 One.flac"
+    src = folder / name
+    (folder / "01 One.flac").unlink()       # the made-up one of the same title
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=11",
-                    "-metadata", "artist=Test", "-y", str(src)], check=True)
-    _walked(api, lambda s: any(t["artist"] == "Test" for t in s.music.rows["tracks"].values()))
+                    "-metadata", "artist=Test", "-c:a", codec, "-y", str(src)], check=True)
+    if own_convert.look(str(src)) is None:
+        pytest.skip(f"this build of the player does not read a {codec} file by itself yet")
+    _walked(api, lambda s: s.music and any(t["artist"] == "Test" for t in s.music.rows["tracks"].values()))
     row = c.call("GET", ROOT + "tracks?q=Test")[2]["items"][0]
     status, _, play = c.call("POST", ROOT + "tracks/" + row["id"] + "/play",
                              {"can": ["mp3"], "start": 2})

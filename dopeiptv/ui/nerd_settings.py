@@ -32,7 +32,7 @@ from PyQt6.QtWidgets import (
 from ..core import nerd, nerd_check
 from ..core.log import log, log_dir
 from ..i18n import tr
-from ..media.players import throwaway_mpv
+from ..media.players import lacks, throwaway_mpv
 from . import file_pick
 from .nerd_check_line import CheckLine
 from .widgets import flash, mono_font
@@ -74,7 +74,7 @@ def combo(items: list[tuple[str, str]], current: str) -> QComboBox:
 
 
 def text_box(value: str, placeholder: str, lines: int = 4) -> QPlainTextEdit:
-    """A few lines of typed text (headers, mpv options): monospaced, as a
+    """A few lines of typed text (headers): monospaced, as a
     config file reads."""
     ed = QPlainTextEdit(value)
     ed.setPlaceholderText(placeholder)
@@ -98,7 +98,7 @@ PART_KEYS = {
             "nerd_tls_strict"),
     "boxes": ("nerd_picon_dir", "nerd_picon_override", "nerd_udpxy", "nerd_numbers_keep"),
     "player": ("nerd_spdif", "nerd_video_sync", "nerd_interpolation", "nerd_probe", "nerd_demux_max_mb",
-               "nerd_mpv_config_dir", "nerd_shaders", "nerd_mpv_options", "nerd_adelay_per_channel",
+               "nerd_adelay_per_channel",
                "nerd_hls_quality", "nerd_hls_max_kbps", "nerd_low_latency", "nerd_rewind_player"),
     "serve": ("nerd_remote", "nerd_share", "nerd_remote_lan", "nerd_remote_port", "nerd_hooks",
               "nerd_hooks_urls", "nerd_mqtt", "nerd_mqtt_host", "nerd_mqtt_port", "nerd_mqtt_tls",
@@ -835,20 +835,30 @@ def _build_lists(ctx: _Ctx) -> Callable[[], dict[str, str]]:
 
 def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     """Player: picture and sound, channel start and buffer, low latency,
-    adaptive streams and mpv itself. Returns its values()."""
-    n, at, val, check, lines, parent = ctx.n, ctx.at, ctx.val, ctx.check, ctx.lines, ctx.parent
+    adaptive streams. Returns its values()."""
+    n, at, val, check, lines = ctx.n, ctx.at, ctx.val, ctx.check, ctx.lines
     from . import net_advanced
     if "player" in ctx.sub:
-        at("player").sections([tr("set_card_stream_buffer"), tr("nerd_card_player"), tr("nerd_card_mpv")])
+        at("player").sections([tr("set_card_stream_buffer"), tr("nerd_card_player")])
     # -- the player: picture and sound -------------------------------------------------------
     c = at("player").card(tr("nerd_card_player"), section=2)
-    spdif_on = set(val("nerd_spdif").split(","))
+    # What the player cannot do yet is shown off and locked; what is stored
+    # stays as it is (values()).
+    def locked(option: str, *controls: QWidget) -> bool:
+        gone = lacks(option)
+        for control in controls:
+            control.setEnabled(not gone)
+        return gone
+
+    def words(option: str, hint: str) -> str:
+        return tr("player_lacks" if lacks(option) else hint)
+    spdif_on = set() if lacks("audio-spdif") else set(val("nerd_spdif").split(","))
     spdif = [Chip(label, key in spdif_on) for key, label in SPDIF_LABELS]
-    c.row(tr("nerd_spdif"), ChipGroups([("", spdif)]), tr("nerd_spdif_hint"), stretch_control=True,
+    c.row(tr("nerd_spdif"), ChipGroups([("", spdif)]), words("audio-spdif", "nerd_spdif_hint"), stretch_control=True,
           search="passthrough S/PDIF HDMI receiver AC3 DTS TrueHD")
     sync = combo([("", "nerd_sync_audio"), ("display-resample", "nerd_sync_resample"),
-                  ("display-vdrop", "nerd_sync_vdrop")], val("nerd_video_sync"))
-    c.row(tr("nerd_sync"), sync, tr("nerd_sync_hint"), search="video-sync display-resample")
+                  ("display-vdrop", "nerd_sync_vdrop")], "" if lacks("video-sync") else val("nerd_video_sync"))
+    c.row(tr("nerd_sync"), sync, words("video-sync", "nerd_sync_hint"), search="video-sync display-resample")
 
     def picture_pairs() -> list[tuple[str, str]]:
         out = []
@@ -863,11 +873,14 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
 
     def picture_job() -> Any:
         pairs = picture_pairs()
-        return (lambda: nerd_check.check_mpv_options("", extra=pairs, make_mpv=throwaway_mpv)) if pairs else None
+        return (lambda: nerd_check.check_options(pairs, make_mpv=throwaway_mpv)) if pairs else None
     pic_line = check(picture_job, tr("nerd_ck_title_mpv"))
-    interp = ToggleSwitch(n.flag("nerd_interpolation"))
+    interp = ToggleSwitch(n.flag("nerd_interpolation") and not lacks("interpolation"))
+    locked("audio-spdif", *spdif)
+    locked("video-sync", sync)
+    locked("interpolation", interp)
     interp.setAccessibleName(tr("nerd_interpolation"))
-    c.row(tr("nerd_interpolation"), interp, tr("nerd_interpolation_hint"), below=pic_line)
+    c.row(tr("nerd_interpolation"), interp, words("interpolation", "nerd_interpolation_hint"), below=pic_line)
     for chip in spdif:
         chip.toggled.connect(pic_line.changed)
     sync.currentIndexChanged.connect(pic_line.changed)
@@ -892,11 +905,13 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     # -- the player: channel start and buffer --------------------------------------------------
     c = at("player").card(tr("nerd_card_start"), section=1)
     probe = combo([("instant", "nerd_probe_instant"), ("", "nerd_probe_fast"),
-                   ("thorough", "nerd_probe_thorough")], val("nerd_probe"))
-    c.row(tr("nerd_probe"), probe, tr("nerd_probe_hint"))
+                   ("thorough", "nerd_probe_thorough")], "" if lacks("demuxer-lavf-probesize") else val("nerd_probe"))
+    c.row(tr("nerd_probe"), probe, words("demuxer-lavf-probesize", "nerd_probe_hint"))
+    locked("demuxer-lavf-probesize", probe)
     cache = combo([(str(mb), tr("nerd_cache_auto") if not mb else f"{mb} MB") for mb in CACHE_CHOICES],
-                  str(n.num("nerd_demux_max_mb", 0)))
-    c.row(tr("nerd_cache"), cache, tr("nerd_cache_hint"), search="demuxer-max-bytes")
+                  "0" if lacks("demuxer-max-bytes") else str(n.num("nerd_demux_max_mb", 0)))
+    c.row(tr("nerd_cache"), cache, words("demuxer-max-bytes", "nerd_cache_hint"), search="demuxer-max-bytes")
+    locked("demuxer-max-bytes", cache)
     adelay = c.toggle(tr("nerd_adelay"), n.flag("nerd_adelay_per_channel", True), tr("nerd_adelay_hint"))
     # The way back to the player's own memory for rewinding live channels
     # (core/local_buffer.own_buffer): dopeIPTV's own buffer on disk is
@@ -936,67 +951,15 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     hls_spin.valueChanged.connect(hls_line.changed)
     c.note(tr("nerd_applies_stream"))
 
-    # -- the player: mpv itself ----------------------------------------------------------------
-    c = at("player").card(tr("nerd_card_mpv"), section=3)
-    conf_dir = QLineEdit(val("nerd_mpv_config_dir"))
-    conf_dir.setPlaceholderText("~/.config/mpv")
-    pick_dir = QPushButton(tr("nerd_choose"))
-
-    def choose_dir() -> None:
-        d = file_pick.folder(parent, tr("nerd_mpv_dir"), conf_dir.text() or "")
-        if d:
-            conf_dir.setText(d)
-            conf_dir.editingFinished.emit()
-    pick_dir.clicked.connect(choose_dir)
-    dir_row = QHBoxLayout()
-    dir_row.setSpacing(8)
-    dir_row.addWidget(conf_dir, 1)
-    dir_row.addWidget(pick_dir)
-
-    def dir_job() -> Any:
-        folder = conf_dir.text().strip()
-        return (lambda: nerd_check.check_mpv_dir(folder)) if folder else None
-    dir_line = check(dir_job, tr("nerd_ck_title_mpvdir"))
-    conf_dir.textChanged.connect(dir_line.changed)
-    c.row(tr("nerd_mpv_dir"), dir_row, tr("nerd_mpv_dir_hint"), stretch_control=True,
-          search="mpv.conf scripts lua", below=dir_line)
-    shaders = text_box(val("nerd_shaders"), "~/.config/mpv/shaders/FSRCNNX_x2_8-0-4-1.glsl", 2)
-    add_shader = QPushButton(tr("nerd_add_shader"))
-
-    def pick_shader() -> None:
-        files = file_pick.open_files(parent, tr("nerd_shaders"), "",
-                                     "GLSL (*.glsl *.hook);;*")
-        if files:
-            have = shaders.toPlainText().strip()
-            shaders.setPlainText("\n".join(x for x in [have, *files] if x))
-    add_shader.clicked.connect(pick_shader)
-    shader_col = QVBoxLayout()
-    shader_col.setSpacing(6)
-    shader_col.addWidget(shaders)
-    shader_col.addLayout(_hbox(add_shader))
-
-    def shader_job() -> Any:
-        text = shaders.toPlainText()
-        return (lambda: nerd_check.check_shaders(text)) if text.strip() else None
-    sh_line = check(shader_job, tr("nerd_ck_title_shaders"))
-    shaders.textChanged.connect(sh_line.changed)
-    c.row(tr("nerd_shaders"), shader_col, tr("nerd_shaders_hint"), stretch_control=True,
-          search="glsl FSRCNNX Anime4K upscaling", below=sh_line)
-    raw = text_box(val("nerd_mpv_options"), "deband=yes\nscale=ewa_lanczossharp\nvolume-max=150", 6)
-
-    def raw_job() -> Any:
-        text = raw.toPlainText()
-        return (lambda: nerd_check.check_mpv_options(text, make_mpv=throwaway_mpv)) if text.strip() else None
-    raw_line = check(raw_job, tr("nerd_ck_title_mpv"))
-    raw.textChanged.connect(raw_line.changed)
-    c.row(tr("nerd_mpv_options"), raw, tr("nerd_mpv_options_hint"), stretch_control=True,
-          search="mpv.conf options", below=raw_line)
-    c.note(tr("nerd_applies_mpv"))
-
     def values() -> dict[str, str]:
         out: dict[str, str] = {}
 
+        held = {"nerd_spdif": "audio-spdif", "nerd_video_sync": "video-sync", "nerd_interpolation": "interpolation",
+                "nerd_probe": "demuxer-lavf-probesize", "nerd_demux_max_mb": "demuxer-max-bytes"}
+
         def put(key: str, value: Any) -> None:
+            if key in held and lacks(held[key]):
+                value = val(key)                # locked: as it was stored
             out[key] = str(value)
         put("nerd_spdif", ",".join(k for (k, _l), chip in zip(SPDIF_LABELS, spdif, strict=True) if chip.isChecked()))
         put("nerd_video_sync", sync.currentData())
@@ -1007,9 +970,6 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
         put(refresh_rate.SETTING, "true" if refresh_box.isChecked() else "false")
         put("nerd_probe", probe.currentData())
         put("nerd_demux_max_mb", cache.currentData())
-        put("nerd_mpv_config_dir", conf_dir.text().strip())
-        put("nerd_shaders", shaders.toPlainText().strip())
-        put("nerd_mpv_options", raw.toPlainText().strip())
         put("nerd_adelay_per_channel", "true" if adelay.isChecked() else "false")
         put(local_buffer.PLAYER_KEY, "true" if rewind_player.isChecked() else "false")
         put("nerd_hls_quality", hls_q.currentData())
@@ -2069,7 +2029,7 @@ def video_path_text() -> str:
 
 def diagnostics(settings: Any) -> str:
     """What a bug report needs, without a single secret: versions - the
-    libmpv that plays among them -, what decodes the picture now and
+    player that plays among them -, what decodes the picture now and
     Sharpen when it is on, the system, which Nerd options are set (their
     names, and values only where they cannot carry a login)."""
     from .. import __version__
@@ -2082,17 +2042,10 @@ def diagnostics(settings: Any) -> str:
         lines.append(qt_line(qVersion(), QT_VERSION_STR, PYQT_VERSION_STR))
     except ImportError:
         pass
-    api = None
-    try:
-        import mpv
-        api = getattr(mpv, "MPV_VERSION", None)
-        lines.append(f"python-mpv: {getattr(mpv, '__version__', '?')}")
-    except Exception as e:
-        lines.append(f"libmpv: not loaded ({type(e).__name__})")
-    # The libmpv that plays, what decodes the picture now, Sharpen when it
+    # The player that plays, what decodes the picture now, Sharpen when it
     # is on (core/player_info: read from the player's core, nothing set).
     from ..core import host_libs, player_info, video_mode
-    lines += player_info.lines(api=api)
+    lines += player_info.lines()
     lines.append(video_mode.line())
     if host_libs.line():
         lines.append(host_libs.line())
@@ -2108,8 +2061,8 @@ def diagnostics(settings: Any) -> str:
         v = n.get(key)
         if v:
             lines.append(f"  {key} = {v}")
-    for key in ("nerd_user_agent", "nerd_referer", "nerd_headers", "nerd_proxy", "nerd_mpv_options",
-                "nerd_mpv_config_dir", "nerd_shaders", "nerd_vpn_iface", "nerd_hooks_urls",
+    for key in ("nerd_user_agent", "nerd_referer", "nerd_headers", "nerd_proxy",
+                "nerd_vpn_iface", "nerd_hooks_urls",
                 "nerd_hooks_header", "nerd_mqtt_host", "nerd_mqtt_user", "nerd_mqtt_pass", "nerd_dns_url"):
         if n.get(key):
             lines.append(f"  {key} = (set)")
@@ -2132,7 +2085,7 @@ def _mib(value: Any) -> str:
 
 
 def _window_memory() -> list[tuple[str, str]]:
-    """What the window holds of its memory: mpv's cache now and the most it
+    """What the window holds of its memory: the player's cache now and the most it
     may hold, the pictures its loaders keep, Python's blocks."""
     try:
         from PyQt6.QtWidgets import QApplication
@@ -2147,9 +2100,13 @@ def _window_memory() -> list[tuple[str, str]]:
     if m is not None:
         try:
             state = m.demuxer_cache_state or {}
-            out.append(("mpv's cache", f"{_mib(state.get('total-bytes'))} held "
-                        f"({_mib(state.get('fw-bytes'))} ahead), at most "
-                        f"{_mib(m.demuxer_max_bytes)} ahead and {_mib(m.demuxer_max_back_bytes)} behind"))
+            if state.get("total-bytes") is None:        # the app's own player keeps it in seconds
+                out.append(("the player's cache", f"{float(state.get('cache-duration') or 0):.0f} s ahead, "
+                            f"at most {m.dope_figures['keeps_mb']} MB behind"))
+            else:
+                out.append(("mpv's cache", f"{_mib(state.get('total-bytes'))} held "
+                                           f"({_mib(state.get('fw-bytes'))} ahead), at most "
+                                           f"{_mib(m.demuxer_max_bytes)} ahead and {_mib(m.demuxer_max_back_bytes)} behind"))
         except Exception:
             pass
     held = [int(getattr(getattr(win, name, None), "_cache_bytes", 0) or 0)

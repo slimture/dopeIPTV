@@ -1815,7 +1815,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
                     item["_series_ctx"] = ctx
                     self._play_continue_episode(item)
                 else:
-                    self.play_item(item, "mpv")
+                    self.play_item(item)
             menu.addAction(tr("hs_here"), here)
         menu.aboutToShow.connect(read)
 

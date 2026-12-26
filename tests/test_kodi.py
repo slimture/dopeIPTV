@@ -429,8 +429,6 @@ class _FakeMgr:
 def test_the_hub_puts_kodi_beside_the_others(monkeypatch):
     pytest.importorskip("PyQt6")
     from dopeiptv.providers import casting
-    monkeypatch.setattr(casting.ChromecastManager, "available",
-                        staticmethod(lambda: True))
     cc = _FakeMgr(["Kitchen"])
     tv = _FakeMgr(["Hall (DLNA)"], " (DLNA)")
     kd = _FakeMgr(["Den (Kodi)"], " (Kodi)")

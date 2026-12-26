@@ -272,29 +272,30 @@ class _RadioMixin:
 
     # -- playing -------------------------------------------------------------------------
 
-    def _radio_activate(self, it: dict, player=None, external: bool = False) -> None:
+    def _radio_activate(self, it: dict, *, external: bool = False) -> None:
         """A row in Radio (or a station from Favourites or History) chosen."""
         if it.get("_kind") in PODCAST_KINDS:
-            self._podcast_activate(it, player, external)
+            self._podcast_activate(it, external=external)
             return
         if it.get("_kind") == "radiogroup":
             kind, value = (list(it.get("_group") or []) + ["", ""])[:2]
             if kind in GROUP_KINDS and value:
                 self._radio_open_group(kind, value, it.get("name") or value)
             return
-        self._radio_play(it, player, external)
+        self._radio_play(it, external=external)
 
-    def _radio_play(self, it: dict, player=None, external: bool = False) -> None:
-        from ..media.players import launch_player
+    def _radio_play(self, it: dict, *, external: bool = False) -> None:
+        from ..media.players import launch_window
         url = it.get("url") or it.get("_url")
         if not url:
             return
         title = it.get("name") or url
         uuid = str(it.get("stationuuid") or str(it.get("_key") or "")[len("radio:"):])
-        if external or player == "vlc":
+        if external:
             # Past the playback path's door: a kids profile asked here.
             if self._kids_may_play("radio", it):
-                launch_player(player or "mpv", url, title, self)
+                launch_window(url, title, self, live=True, outside=True, kind="radio",
+                              key="radio:" + uuid, item=it)
         else:
             # Where it was played from, for the jump to what plays: Radio's
             # list (and a country, language or genre open there), else My
@@ -457,12 +458,10 @@ class _RadioMixin:
     def _stream_row_actions(self, m: QMenu, it: dict) -> None:
         """Play, open elsewhere, favourite - for a station, and (from
         mw_webstreams) a web stream: the menu wherever such a row is."""
-        m.addAction(tr("btn_play"), partial(self.play_item, it, "mpv"))
+        m.addAction(tr("btn_play"), partial(self.play_item, it))
         if it.get("_kind") == "radio":
             m.addAction(tr("ctx_cast_to_chromecast"), partial(self._open_cast_dialog, it))
-        ext = m.addMenu(tr("ctx_open_externally"))
-        ext.addAction("mpv", partial(self.play_item, it, "mpv", True))
-        ext.addAction("VLC", partial(self.play_item, it, "vlc", True))
+        m.addAction(tr("own_window_open"), partial(self.play_item, it, external=True))
         m.addSeparator()
         if it.get("_kind") == "web":
             fav = self.web_favs.is_favorite(it.get("url"))

@@ -17,7 +17,7 @@ from FFmpeg 8.1 (``takes_many``), one default key before it; an HLS stream's
 to the reader of each of its segments (``seg_format_options``: fMP4 with
 CENC, the keys given apart from the playlist - FFmpeg 5.0 and later read
 it) - and ``skips_buffer`` keeps a DASH stream, which the rewind buffer
-cannot read, out of it, and an encrypted one unless the app's own ffmpeg
+cannot read, out of it, and an encrypted one unless the app's own player
 decrypts it into the buffer (core/decrypt_here.py). A ClearKey key server
 is asked by ``fetch_license`` on a worker: the stream's key ids from its
 manifest, the server's keys for them, kept ``LICENSE_KEEP_S``.
@@ -190,7 +190,7 @@ def is_dash(url: str) -> bool:
 def skips_buffer(url: str) -> bool:
     """Whether *url* plays without the rewind buffer: a DASH manifest, which
     the buffer cannot read, and an encrypted stream - unless the app's own
-    ffmpeg decrypts it into the buffer (core/decrypt_here.ready)."""
+    player decrypts it into the buffer (core/decrypt_here.ready)."""
     got = of(url)
     if got is not None and got.encrypted:
         from . import decrypt_here

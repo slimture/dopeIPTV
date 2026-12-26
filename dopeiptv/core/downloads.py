@@ -22,12 +22,12 @@ from the start again (``MAX_RESTARTS`` times at most, then it is said). The
 bytes go to ``<name>.part``, renamed only once whole (Content-Length matched
 where it was given). An answer that is no video - a web page, a few
 kilobytes of an error - is refused as the rewind buffer refuses one
-(dvr_ingest.not_a_stream). An HLS film (an .m3u8) is read by ffmpeg through
-the app's bridge under an alias, exactly as server mode copies an HLS
-channel (core/restream.ffmpeg_opener: no address, login or token header in
-its arguments, ffmpeg kept to the bridge's protocols), and saved as MP4 the
-way a recording is (core/rec_mp4.remux); it cannot be carried on where it
-was cut - a pause starts it again.
+(dvr_ingest.not_a_stream). An HLS film (an .m3u8) is read by the app's
+own player through the app's bridge (core/own_recorder.py), no faster than
+the pace below lets it, and saved as MP4 the way a recording is
+(core/rec_mp4.remux); it cannot be carried on where it was cut - a pause
+starts it again. Only where ffmpeg is asked for (player_exec.without_mpv)
+does that try what the player could not (core/restream.ffmpeg_opener).
 
 **The files.** In the downloads folder (``DIR_KEY``; by default a folder in
 the person's own videos folder, ``default_folder``): films under Movies,
@@ -93,6 +93,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -156,6 +157,7 @@ WHY_DISK = "disk"               # the disk is nearly full
 WHY_FOLDER = "folder"           # the folder cannot be made, or leads elsewhere
 WHY_FFMPEG = "ffmpeg"           # an HLS film and no ffmpeg
 WHY_CONVERT = "convert"         # ffmpeg could not read the HLS film
+WHY_PLAYER = "player"           # the player could not read the HLS film (detail: its DOPE_REASON)
 WHY_PRIVATE_WAY = "private_way"  # no way to hand ffmpeg the address privately
 WHY_CERT = "certificate"        # its certificate does not check out
 WHY_REFUSED = "refused"         # it led where the app does not fetch from
@@ -169,7 +171,7 @@ WHY_WORDS = {
     WHY_RESUME: "the server cannot carry on a download that was cut",
     WHY_CAP: "past the downloads' space limit", WHY_DISK: "the disk is nearly full",
     WHY_FOLDER: "the downloads folder cannot be written", WHY_FFMPEG: "no ffmpeg",
-    WHY_CONVERT: "ffmpeg could not read it",
+    WHY_CONVERT: "ffmpeg could not read it", WHY_PLAYER: "the player could not read it",
     WHY_PRIVATE_WAY: "no way to hand ffmpeg its address privately",
     WHY_CERT: "its certificate does not check out",
     WHY_REFUSED: "it led where the app does not fetch from",
@@ -931,6 +933,11 @@ def _open_source(src: dict | None, url: str, **kw: Any) -> Any:
     return open_for(src, url, **kw)
 
 
+def _own_recorder() -> bool:
+    from .player_exec import own_records
+    return own_records()
+
+
 def _ffmpeg() -> str | None:
     from .recording import RecordingManager
     return RecordingManager.ffmpeg()
@@ -983,6 +990,8 @@ class Downloads:
         self.picture = picture
         self._open = opener or _open_source
         self._ffmpeg = ffmpeg or _ffmpeg
+        #: The app's own player reads the HLS films (an ffmpeg handed over is to be used).
+        self._own_reads = ffmpeg is None and _own_recorder()
         self._free = free or (lambda p: shutil.disk_usage(p).free)
         #: The least free space a job leaves where it writes.
         self.floor = _floor()
@@ -1642,13 +1651,13 @@ class Downloads:
         return Pace(pace_rate(total, job.meta.get("length") if isinstance(job.meta, dict)
                               else None))
 
-    def _paced(self, pace: Pace | None, n: int) -> None:
+    def _paced(self, pace: Pace | None, n: int, over: threading.Event | None = None) -> None:
         """After *n* bytes: a pause, if the download runs ahead of its pace -
-        in short steps, so a stop is heard at once. None at full speed."""
+        in short steps, so a stop (or *over*) is heard at once. None at full speed."""
         if self._full or pace is None:
             return
         wait = pace.wait_after(n)
-        while wait > 0 and not self._full:
+        while wait > 0 and not self._full and not (over is not None and over.is_set()):
             step = min(PACE_STEP_S, wait)
             self._halted.wait(step)
             self._check()
@@ -1908,9 +1917,15 @@ class Downloads:
         return True
 
     def _fetch_hls(self, job: Job, url: str, src: dict | None) -> str:
-        ff = self._ffmpeg()
+        ff = self._ffmpeg() or ""       # none, but where it was asked for (player_exec.without_mpv)
+        why = ""
+        if self._own_reads:
+            whole, why = self._fetch_hls_own(job, url, src)
+            if whole:
+                return whole
         if not ff:
-            raise _Failed(WHY_FFMPEG)
+            raise _Failed(WHY_PLAYER, why)
+        log.info("downloads: %s read by ffmpeg", for_log(job.title))
         from .dvr_ingest import NotAStream
         from .restream import ffmpeg_opener
         part = self._part_for(job)
@@ -1971,6 +1986,89 @@ class Downloads:
         if code != 0 or not done:
             _drop(part)
             raise _Failed(WHY_CONVERT, f"ffmpeg {code}")
+        return self._as_mp4(job, part, ff)
+
+    def _fetch_hls_own(self, job: Job, url: str, src: dict | None) -> tuple[str, str]:
+        """The HLS film read by the app's own player (own_recorder.py), as
+        fast as the pace lets it: (its file, ""), or ("", the DOPE_REASON it
+        ended with) where it could not."""
+        from . import own_recorder
+        from . import stream_extras
+        part = self._part_for(job)
+        folder = os.path.dirname(part)
+        self._room(0, folder)
+        pace = self._pace_for(job, None)
+        over = threading.Event()
+        trouble: list[_Failed] = []
+
+        with self._lock:
+            job.done, job.total = 0, 0
+        try:
+            fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _nofollow(), 0o644)
+        except OSError as e:
+            raise _Failed(WHY_FOLDER, type(e).__name__) from e
+        fh = os.fdopen(fd, "wb")
+
+        def take(data: bytes) -> bool:
+            """On the player's thread, which reads on once this is back."""
+            if over.is_set():
+                return False
+            try:
+                fh.write(data)
+                with self._lock:
+                    job.done += len(data)
+                    self._took(job.done)
+                    self.version += 1
+                self._paced(pace, len(data), over)
+            except _Stopped:
+                return False
+            except (OSError, ValueError) as e:
+                trouble.append(_Failed(WHY_FOLDER, type(e).__name__))
+                return False
+            return not over.is_set()
+
+        recorder = None
+        try:
+            try:
+                recorder = own_recorder.OwnRecorder(url, take, src, None, stream_extras.keys_for(url))
+            except Exception as e:
+                log.info("downloads: dopeplayer did not begin (%s)", type(e).__name__)
+                _drop(part)
+                return "", ""
+            log.info("downloads: %s read by dopeplayer", for_log(job.title))
+            while recorder.poll() is None:
+                self._check()
+                self._room(0, folder)
+                self._halted.wait(0.2)
+            self._check()
+            if trouble:
+                raise trouble[0]
+        except (_Stopped, _Failed):
+            _drop(part)              # an HLS film starts again: nothing to carry on
+            with self._lock:
+                job.done = 0
+            raise
+        finally:
+            over.set()
+            if recorder is not None and recorder.poll() is None:
+                recorder.terminate()
+                try:
+                    recorder.wait(5)
+                except subprocess.TimeoutExpired:
+                    pass
+            fh.close()
+        if recorder.returncode or not _size(part):
+            log.info("downloads: dopeplayer could not (%s)", for_log(recorder.error))
+            _drop(part)
+            return "", str(recorder.reason or "")
+        if recorder.missing:
+            log.warning("downloads: %s lacks %d piece(s) its server did not have", for_log(job.title), recorder.missing)
+        return self._as_mp4(job, part, self._ffmpeg() or ""), ""
+
+    def _as_mp4(self, job: Job, part: str, ff: str) -> str:
+        """The film whole in *part*, as a file of its own: MP4, or the .ts
+        where it could not be made one."""
+        folder = os.path.dirname(part)
         stem = part[:-len(PART)]
         ts, n = stem + ".ts", 2
         while os.path.lexists(ts):

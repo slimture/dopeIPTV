@@ -48,7 +48,7 @@ from dopeiptv.ui import main_window as mw, theme
 from dopeiptv.ui import mw_every_source as mw_every
 
 i18n.set_language("en")
-mw.launch_player = lambda *a, **k: None                    # never a real mpv window
+mw.launch_window = lambda *a, **k: None                    # never a real mpv window
 downloads = []
 
 
@@ -560,7 +560,7 @@ os._exit(0)
 
 
 def _child_env(tmp_path) -> dict:
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     for var in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy",
                 "ALL_PROXY", "all_proxy"):
         env.pop(var, None)

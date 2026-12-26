@@ -39,7 +39,7 @@ while the Apple TV takes over neither starts nor stops anything.
 Another channel while it casts (a zap, a track, the bridge's second try)
 is a new item in the same player (replaceCurrentItemWithPlayerItem): the
 route, Apple's button and the window stay, the Apple TV stays picked. The
-bridge stops the old ffmpeg and starts the new one; a route that goes while
+bridge stops the old converter and starts the new one; a route that goes while
 the Apple TV loads the new item does not end the cast (SWAP_GRACE_S).
 
 Whether the cast dialog lists AirPlay is AVRouteDetector's answer while the
@@ -80,6 +80,7 @@ from ..core import nerd, privacy
 from ..core.log import log, redact, redact_url
 from ..i18n import LocalizedError, tr
 from ..providers import airplay_bridge as ab
+from ..providers import cast_picture
 from .media_session import say_once
 
 #: The entry in the cast dialog's list (CastHub routes it here).
@@ -748,7 +749,7 @@ class AirPlayReceiver(QObject):
         self._fell_back = False
         log.info("airplay: cast asked (%s)", "a channel" if live else "a title")
         self._prepare({"url": url, "source": src, "codecs": list(codecs or []),
-                       "track": track, "live": live, "start": float(start or 0),
+                       "track": track, "audio": audio if track else None, "live": live, "start": float(start or 0),
                        "duration": float(duration or 0), "settle": settle,
                        "generation": gen, "feed": feed})
         if self._generation != gen:
@@ -758,18 +759,15 @@ class AirPlayReceiver(QObject):
 
     # -- getting the stream ready (a worker thread) ------------------------------
 
-    def _network(self, url: str) -> tuple[list[str], bool]:
-        """ffmpeg's input options as the source plays (Nerd), and whether
-        the source sends anything of its own the Apple TV would not - the
-        source the cast is from (nerd.cast_source). Its proxy and the
-        headers that may hold a token are the app's bridge's to add
-        (_headers, airplay_bridge.hand_over), never ffmpeg's arguments."""
+    def _network(self, url: str) -> tuple[str, bool]:
+        """The user agent the source plays with (Nerd), and whether the
+        source sends anything of its own the Apple TV would not - the
+        source the cast is from (nerd.cast_source). Its proxy and headers
+        are the app's bridge's to add (_headers, airplay_bridge.hand_over)."""
         n, src = nerd.current(), nerd.cast_source()
         ua = n.user_agent(src)
-        headers = n.headers(src)
-        proxy = n.proxy(src, url)
-        own = n.on and (bool(headers) or bool(proxy) or ua != nerd.DEFAULT_UA)
-        return ab.input_options(url, ua, headers), own
+        own = n.on and (bool(n.headers(src)) or bool(n.proxy(src, url)) or ua != nerd.DEFAULT_UA)
+        return ua, own
 
     @staticmethod
     def _headers() -> dict[str, str]:
@@ -792,7 +790,7 @@ class AirPlayReceiver(QObject):
             # The pieces are read here and the TV gets the playlist; what is
             # probed (when nothing is known) is the first piece.
             src = feed.first_url or src
-        net, own = self._network(src)
+        agent, own = self._network(src)
         codecs = list(req["codecs"])
         p = ab.plan(url, src, codecs, req["live"], req["track"],
                     own or force_bridge or feed is not None)
@@ -803,7 +801,7 @@ class AirPlayReceiver(QObject):
             # Nothing known of what is in it (a zap, a cast from a list):
             # HEVC in a provider's HLS plays on an Apple TV with a black
             # picture (ab.plan), so it is looked into first.
-            codecs, found = self._look_into(p.url, url or src, net, req)
+            codecs, found = self._look_into(p.url, url or src, agent, req)
             if codecs:
                 p = ab.plan(url, src, codecs, req["live"], req["track"],
                             own or force_bridge or feed is not None)
@@ -814,12 +812,12 @@ class AirPlayReceiver(QObject):
             log.info("airplay: the Apple TV fetches the stream itself (%s)",
                      p.why)
         else:
-            if not self.bridge.available() and self.bridge.exe is None:
-                raise LocalizedError("airplay_needs_ffmpeg")
+            if not self.bridge.available():
+                raise LocalizedError("cast_err_no_player")
             if ab.firewall_blocks():
                 raise LocalizedError("airplay_firewall")
             if req.get("settle"):
-                # Another channel on this cast: the old ffmpeg goes first,
+                # Another channel on this cast: the old converter goes first,
                 # so the provider has let go of its connection before this
                 # one asks (the old item failing meanwhile is _busy).
                 if self.bridge.running():
@@ -832,12 +830,11 @@ class AirPlayReceiver(QObject):
                 # rewind buffer is that channel, so what the bridge does with
                 # it is known - not asked of the provider once more (one
                 # more opening of the archive, seconds before the stream).
-                p = replace(p, video=last.video, audio=last.audio, hevc=last.hevc,
-                            adts=last.adts)
+                p = replace(p, video=last.video, audio=last.audio, codec=last.codec)
                 log.info("airplay: a seek in the same channel - its stream as before")
             elif not codecs or force_bridge:
                 if found is None:
-                    found = ab.probe(p.url, net, self.bridge.exe, headers=self._headers())
+                    found = ab.probe(p.url, agent, headers=self._headers())
                 p = ab.refine(p, found)
                 if not duration and found["duration"] > 0 \
                         and req["live"] is not True:
@@ -846,16 +843,20 @@ class AirPlayReceiver(QObject):
             self.preparing = True
             try:
                 target = self.bridge.start(
-                    p, req["start"], net, feed=feed,
-                    net_for=lambda u: self._network(u)[0], headers=self._headers())
+                    p, req["start"], agent, feed=feed, headers=self._headers(),
+                    audio=req.get("audio"))
                 ready = self.bridge.wait_ready(stopping=lambda: self._generation != gen)
             finally:
                 self.preparing = False
             if not ready:
-                why = self.bridge.error
+                why, unfit, key = self.bridge.error, self.bridge.unfit, self.bridge.why()
                 self.bridge.stop()
                 if self._generation != gen:
                     raise LocalizedError("cast_stopped")
+                if unfit:
+                    raise cast_picture.refusal(cast_picture.Picture(unfit))
+                if key:
+                    raise LocalizedError(key)
                 raise LocalizedError("airplay_bridge_failed", msg=why or "?")
             target, offset, seek_to = self.bridge.url, req["start"], 0.0
             log.info("airplay: the bridge has its first segments")
@@ -876,15 +877,14 @@ class AirPlayReceiver(QObject):
         while len(self._seen) > SEEN_MAX:
             self._seen.pop(next(iter(self._seen)))
 
-    def _look_into(self, target: str, address: str, net: list[str],
+    def _look_into(self, target: str, address: str, agent: str,
                    req: dict[str, Any]) -> tuple[list[str], dict[str, Any] | None]:
         """What the stream at *target* holds - remembered from this session,
-        else asked of ffmpeg - as codecs ([] when it cannot be told) and
-        ffmpeg's answer (None when remembered). A quick look - the program
-        map, a quarter of a megabyte - so a zap stays as quick as it was. On
+        else asked of the player - as codecs ([] when it cannot be told) and
+        its answer (None when remembered). A zap waits for it, so not long. On
         a zap the stream on the TV lets go first: paused - as quick as the
-        TV's own swap to the next channel - or, through the bridge, ffmpeg
-        stopped and the provider given its moment, as before."""
+        TV's own swap to the next channel - or, through the bridge, the
+        converter stopped and the provider given its moment, as before."""
         key = hashlib.sha256((address or "").encode("utf-8", "replace")).hexdigest()
         known = self._seen.get(key)
         if known:
@@ -892,7 +892,7 @@ class AirPlayReceiver(QObject):
             return list(known), None
         if req.get("settle"):
             if self.bridge.running():
-                # ffmpeg held the provider's connection: it goes first, and
+                # It held the provider's connection: it goes first, and
                 # the provider has its moment, as a zap through the bridge.
                 self.bridge.stop()
                 time.sleep(SETTLE_S)
@@ -900,8 +900,7 @@ class AirPlayReceiver(QObject):
             done = threading.Event()
             self._gui("let_go", done)
             done.wait(OPEN_WAIT_S)
-        found = ab.probe(target, net, self.bridge.exe, headers=self._headers(),
-                         quick=True)
+        found = ab.probe(target, agent, timeout=8.0, headers=self._headers())
         codecs = [c for c in [str(found.get("video") or "")]
                   + [str(a) for a in found.get("audio") or []] if c]
         self._remember(address, codecs)
@@ -1357,7 +1356,7 @@ class AirPlayReceiver(QObject):
 
     def _finish(self, why: str) -> None:
         """The cast is over by itself: the route gone, nothing picked, the
-        stream failed. The bridge is stopped off this thread - ffmpeg can
+        stream failed. The bridge is stopped off this thread - the converter can
         take a second to go."""
         if self.active is None and self._player is None:
             return
@@ -1563,7 +1562,7 @@ class AirPlayReceiver(QObject):
             text = tr("airplay_on_tv_window")
         else:
             text = tr("airplay_pick_window")
-        if self.plan is not None and self.plan.costs_cpu and self._player is not None:
+        if self.plan is not None and self.plan.picture is not None and self._player is not None:
             text += "\n" + tr("airplay_cpu")
         if label.text() != text:
             label.setText(text)

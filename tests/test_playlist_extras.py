@@ -500,9 +500,8 @@ def test_server_mode_leaves_encrypted_channels_out():
 def recorder(tmp_path, monkeypatch):
     from PyQt6.QtCore import QSettings
 
-    from dopeiptv.core import media_check, net_bridge, recording
-    # The recorder's ffmpeg here is the fake below: it reads every format.
-    monkeypatch.setattr(media_check, "ffmpeg_reads", lambda _exe, _name: True)
+    from dopeiptv.core import net_bridge, own_convert, recording
+    monkeypatch.setattr(own_convert, "available", lambda: True)
     s = QSettings("dopeIPTV-test", "recextras")
     s.clear()
     s.setValue("recordings_dir", str(tmp_path))
@@ -539,9 +538,7 @@ def recorder(tmp_path, monkeypatch):
     monkeypatch.setattr(recording.RecordingManager, "recorder",
                         staticmethod(lambda: ("ffmpeg", "/usr/bin/ffmpeg")))
     monkeypatch.setattr(net_bridge, "_bridges", type(net_bridge._bridges)())
-    # The app's ffmpeg as one that decrypts (core/decrypt_here.py) - never run.
     from dopeiptv.core import decrypt_here
-    monkeypatch.setattr(decrypt_here, "ffmpeg", lambda: "/usr/bin/ffmpeg")
     monkeypatch.setattr(decrypt_here, "version_of", lambda _exe: "7.1")
     from dopeiptv.core import player_exec
     monkeypatch.setattr(player_exec, "private_file", private)
@@ -641,12 +638,14 @@ def test_keys_need_ffmpeg_5(recorder, monkeypatch):
     rm, seen, _lists = recorder
     monkeypatch.setattr(recording, "ffmpeg_major", lambda _exe: 4)
     monkeypatch.setattr(decrypt_here, "version_of", lambda _exe: "4.4.2")
-    url = "https://h.invalid/y.mpd"
+    url = "https://h.invalid/y.m3u8"        # one the recorder reads itself
     se.note(url, px.Extras(clearkey=True, keys=((KID1, KEY1),)))
     j = _job(url)
     rm.jobs = [j]
     rm._spawn(j)
     assert not seen and j["error"] == recording.KEYS_NEED_FFMPEG
+    url = "https://h.invalid/y.mpd"         # decrypted by the app: no keys to hand over
+    se.note(url, px.Extras(clearkey=True, keys=((KID1, KEY1),)))
     # A git build says no version: new enough.
     monkeypatch.setattr(recording, "ffmpeg_major", lambda _exe: None)
     monkeypatch.setattr(decrypt_here, "version_of", lambda _exe: "N-118000-gabcdef")

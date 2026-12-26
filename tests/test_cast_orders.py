@@ -31,8 +31,8 @@ def hub(world, monkeypatch):
 
     def search(timeout=None):
         time.sleep(0.03)
-        return [Chromecast(world, n) for n in names], NS(stop_discovery=lambda: None)
-    monkeypatch.setattr(cc_mod, "_pc", lambda: NS(get_chromecasts=search))
+        return [Chromecast(world, n) for n in names]
+    monkeypatch.setattr(cc_mod, "_discover", search)
     monkeypatch.setattr(cc_mod, "_resolve_redirects", lambda url: (url, "video/mp4"))
     monkeypatch.setattr(cc_mod, "_probe_codecs", lambda url: [])
     monkeypatch.setattr(cc_mod.CastBridge, "available", staticmethod(lambda: False))
@@ -157,7 +157,7 @@ def test_a_search_leaves_the_running_cast_in_hand(hub, world):
     for _ in range(3):
         assert CC2 in hub.scan() and CC in hub.chromecast.labels()
         assert hub.active is device and device.connected
-        assert len(hub.chromecast._rounds) <= 2        # the browsers do not pile up
+        assert len(hub.chromecast.devices) <= 3        # the devices do not pile up
     hub.stop()
     assert not world.on
 
@@ -169,8 +169,8 @@ def test_stop_during_a_search_does_not_wait_for_it(hub, world, monkeypatch):
     def search(timeout=None):
         begun.set()
         go.wait(10)
-        return [], NS(stop_discovery=lambda: None)
-    monkeypatch.setattr(cc_mod, "_pc", lambda: NS(get_chromecasts=search))
+        return []
+    monkeypatch.setattr(cc_mod, "_discover", search)
     t = threading.Thread(target=hub.chromecast.scan)
     t.start()
     assert begun.wait(5)

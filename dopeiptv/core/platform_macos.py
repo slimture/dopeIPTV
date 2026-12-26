@@ -8,19 +8,6 @@ import os
 import subprocess
 
 
-def find_libmpv() -> None:
-    """Help ctypes find libmpv.dylib on macOS (Homebrew installs)."""
-    if ctypes.util.find_library("mpv"):
-        return
-    for prefix in ("/opt/homebrew/lib", "/usr/local/lib"):
-        dylib = os.path.join(prefix, "libmpv.dylib")
-        if os.path.isfile(dylib):
-            os.environ.setdefault(
-                "DYLD_LIBRARY_PATH",
-                prefix + ":" + os.environ.get("DYLD_LIBRARY_PATH", ""))
-            break
-
-
 def setup_opengl() -> None:
     """Request OpenGL 4.1 Core Profile (required for mpv render API on macOS)."""
     from PyQt6.QtCore import Qt
@@ -154,10 +141,8 @@ def cell_mpv_opts() -> dict:
 
 
 def extra_player_candidates(player: str) -> list[str]:
-    """Additional executable paths for mpv/VLC on macOS."""
-    if player == "mpv":
-        return ["/opt/homebrew/bin/mpv", "/usr/local/bin/mpv"]
-    return ["/Applications/VLC.app/Contents/MacOS/VLC"]
+    """Where Homebrew puts the recorder's mpv on macOS."""
+    return [f"/opt/homebrew/bin/{player}", f"/usr/local/bin/{player}"]
 
 
 def fix_app_name(name: str) -> None:
@@ -218,13 +203,6 @@ def set_bundle_icon(bundle: str, png: bytes | None) -> bool:
     except Exception as e:
         log.warning("macOS: the app's icon not kept on the bundle: %s", e)
         return False
-
-
-def libmpv_install_hint(say=None) -> str:
-    """Installation hint shown when libmpv is missing on macOS; *say* turns
-    a string key into text (English for the log, translated for Settings)."""
-    from ..i18n import english
-    return "\n  " + (say or english)("play_hint_macos")
 
 
 class WakeLockMacOS:

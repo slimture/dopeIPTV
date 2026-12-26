@@ -1,0 +1,78 @@
+//! HEVC på ett låtsaskort: samma bilder som i programvara, vad som än händer.
+use crate::common::{all, alone, choice, play, sound, whole_same, Log};
+use crate::tools::{self, Random};
+use crate::trasigt;
+use dopeplayer::demux::{Codec, Packet};
+use std::sync::Arc;
+use std::time::Duration;
+
+fn made(options: &[&str], params: &str) -> Vec<Packet> {
+    tools::packets(&tools::encode("testsrc2=size=160x96:rate=25", 50, options, params))
+}
+
+#[test]
+fn kortet_gar_sonder() {
+    all(Codec::Hevc, &[], &made(&[], "ctu=32:bframes=4:b-pyramid=1:ref=4:keyint=12:min-keyint=12:open-gop=1:weightb=1"), "öppna grupper", true);
+    all(Codec::Hevc, &[], &made(&["-pix_fmt", "yuv420p10le"], "ctu=16:slices=2:bframes=2:keyint=15:open-gop=0:aud=1"), "tio bitar", false);
+}
+
+#[test]
+fn kortet_gar_sonder_i_falt() {
+    let source = "testsrc2=size=160x96:rate=50,interlace";
+    all(Codec::Hevc, &[], &tools::packets(&tools::encode(source, 40, &["-flags", "+ilme"], "interlace=tff:bframes=2:keyint=16")), "fält", true);
+}
+
+#[test]
+fn trasiga_strommar_pa_kortet() {
+    let (mut shown, mut differ) = (0, 0);
+    let sources = trasigt::sources();
+    for n in 0..150 {
+        let mut r = Random::round(0xcafe, n);
+        let mut nals = sources[r.below(trasigt::OWN)].clone();
+        for _ in 0..1 + r.below(4) {
+            trasigt::damage(&mut r, &mut nals, sources);
+        }
+        let packets: Vec<Packet> = nals
+            .iter()
+            .enumerate()
+            .map(|(at, nal)| Packet { data: tools::stream([nal.as_slice()]), pts: Some(at as u64 * 3600), ..Packet::default() })
+            .collect();
+        let software = alone(Codec::Hevc, &[], &packets);
+        let log = Arc::new(Log::default());
+        let (pictures, _) = play(Codec::Hevc, &[], &packets, &choice(&log, Duration::from_secs(600), |_| None), Duration::ZERO);
+        sound(&log);
+        shown += pictures.len();
+        differ += usize::from(whole_same(&pictures, &software, &format!("omgång {n}")));
+    }
+    println!("{shown} bilder, {differ} strömmar med en bild färre");
+    assert!(differ < 5);
+}
+
+/// Samma strömmar genom Vulkan, på låtsasdrivrutinen.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn vulkan() {
+    crate::gpu::all(Codec::Hevc, &[], &made(&[], "ctu=32:bframes=4:b-pyramid=1:ref=4:keyint=12:min-keyint=12:open-gop=1:weightb=1"), "öppna grupper");
+    crate::gpu::all(Codec::Hevc, &[], &made(&["-pix_fmt", "yuv420p10le"], "ctu=16:slices=2:bframes=2:keyint=15:open-gop=0:aud=1"), "tio bitar");
+}
+
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn vulkan_trasiga_strommar() {
+    let (mut used, mut differ) = (0, 0);
+    let sources = trasigt::sources();
+    for n in 0..150 {
+        let mut r = Random::round(0xcafe, n);
+        let mut nals = sources[r.below(trasigt::OWN)].clone();
+        for _ in 0..1 + r.below(4) {
+            trasigt::damage(&mut r, &mut nals, sources);
+        }
+        let packets: Vec<Packet> =
+            nals.iter().enumerate().map(|(at, nal)| Packet { data: tools::stream([nal.as_slice()]), pts: Some(at as u64 * 3600), ..Packet::default() }).collect();
+        let software = alone(Codec::Hevc, &[], &packets);
+        let setups: Vec<_> = crate::gpu::setups().into_iter().filter(|s| s.status).collect();
+        used += crate::gpu::either(Codec::Hevc, &packets, setups[n as usize % setups.len()], &format!("omgång {n}"), |card, what| differ += usize::from(whole_same(card, &software, what)));
+    }
+    println!("{used} bilder på kortet, {differ} strömmar med en bild färre");
+    assert!(used > 500 && differ < 5);
+}

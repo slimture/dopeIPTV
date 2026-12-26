@@ -23,8 +23,8 @@ def jobs(monkeypatch):
                         lambda pool, fn, done, err=None: queued.append(
                             (pool, fn, done, err)))
     monkeypatch.setattr(mll, "run_async", ml.run_async)
-    import dopeiptv.providers.cast_bridge as cb
-    monkeypatch.setattr(cb, "ffmpeg_path", lambda: None)
+    from dopeiptv.core.recording import RecordingManager
+    monkeypatch.setattr(RecordingManager, "ffmpeg", staticmethod(lambda: None))
     from dopeiptv.core._lazy_requests import requests as _rq
 
     def offline(*_a, **_k):

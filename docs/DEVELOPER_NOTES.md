@@ -3,13 +3,13 @@
 ## Setup
 
 ```bash
-pip install -r requirements.txt   # PyQt6, requests, python-mpv, pychromecast
+pip install -r requirements.txt   # PyQt6, requests, python-mpv, cryptography
 sudo apt install mpv ffmpeg       # libmpv for the embedded player, ffmpeg for recording
 python3 dopeiptv.py
 ```
 
-Without libmpv the app still runs and opens channels in an external mpv
-window; without ffmpeg, recording falls back to mpv.
+Without the player library the app still runs and says why nothing plays;
+without ffmpeg, recording falls back to mpv.
 
 ## Package structure
 
@@ -532,14 +532,14 @@ sound. `providers/airplay_bridge.py` decides (`plan`): what is already
 HLS or MP4 with codecs it takes goes as it is (an Xtream channel's .m3u8,
 an MP4 film), and falls back to the bridge once if the TV refuses it;
 anything else - or a source that sends its own user agent, headers or
-proxy (Nerd), which the TV would not - is repackaged by the bundled ffmpeg
-as HLS with fragmented-MP4 segments (2 s; a channel's playlist rolls over
-five minutes, a film keeps every segment and is served as VOD once ffmpeg
-ends it), on a small HTTP server on the LAN address under a random token,
+proxy (Nerd), which the TV would not - is repackaged by the app's own player
+as HLS with fragmented-MP4 segments (6 s; a channel's playlist rolls over
+five minutes, a film keeps every segment and is served as VOD once it is
+whole), on a small HTTP server on the LAN address under a random token,
 removed when the cast stops. H.264/HEVC (tagged `hvc1`) and AAC/AC-3/E-AC-3
-are copied; other sound becomes AAC, MPEG-2 and other pictures H.264 (the
-panel says that costs the processor). The codecs come from mpv when the
-title is playing, else from `ffmpeg -i` (the Mac bundles no ffprobe). The
+are copied; other sound becomes E-AC-3 with its channels, or AAC, MPEG-2 and
+other pictures H.264. The codecs come from the player: what plays, else a
+look into the stream. The
 loopback rewind-buffer address never goes to the TV. A firewall that
 blocks the app (`socketfilterfw`) refuses the cast with the way to allow
 it; a TV that never reaches the bridge after 20 s is told the same.

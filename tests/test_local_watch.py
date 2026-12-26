@@ -220,7 +220,7 @@ def test_a_walk_never_lays_its_library_over_another_view(tmp_path, monkeypatch):
     again quietly - when the Folders view is picked: it ends without laying
     the library over the folder's listing; a walk says which folders it
     went through (what is watched after it)."""
-    import dopeiptv.providers.cast_bridge as cb
+    from dopeiptv.core.recording import RecordingManager
     import dopeiptv.ui.mw_local as ml
     import dopeiptv.ui.mw_local_library as mll
     from dopeiptv.core._lazy_requests import requests as rq
@@ -229,7 +229,7 @@ def test_a_walk_never_lays_its_library_over_another_view(tmp_path, monkeypatch):
     monkeypatch.setattr(ml, "run_async", lambda pool, fn, done, err=None: jobs.append(
         (pool, fn, done, err)))
     monkeypatch.setattr(mll, "run_async", ml.run_async)
-    monkeypatch.setattr(cb, "ffmpeg_path", lambda: None)
+    monkeypatch.setattr(RecordingManager, "ffmpeg", staticmethod(lambda: None))
 
     def offline(*_a, **_k):
         raise OSError("offline in the tests")
@@ -265,7 +265,7 @@ def test_a_library_never_walked_is_walked_on_a_machine_just_started(tmp_path, mo
     again (the test above failed there now and then)."""
     import types
 
-    import dopeiptv.providers.cast_bridge as cb
+    from dopeiptv.core.recording import RecordingManager
     import dopeiptv.ui.mw_local as ml
     import dopeiptv.ui.mw_local_library as mll
     from dopeiptv.core._lazy_requests import requests as rq
@@ -274,7 +274,7 @@ def test_a_library_never_walked_is_walked_on_a_machine_just_started(tmp_path, mo
     monkeypatch.setattr(ml, "run_async", lambda pool, fn, done, err=None: jobs.append(
         (pool, fn, done, err)))
     monkeypatch.setattr(mll, "run_async", ml.run_async)
-    monkeypatch.setattr(cb, "ffmpeg_path", lambda: None)
+    monkeypatch.setattr(RecordingManager, "ffmpeg", staticmethod(lambda: None))
 
     def offline(*_a, **_k):
         raise OSError("offline in the tests")

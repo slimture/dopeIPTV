@@ -2,7 +2,7 @@
 pictures described by what loading the title brings anyway, read as from
 outside; each tile, the BIF, fetched once per title and bounded, only the
 thumbnail wanted decoded; nothing fetched for a private playback, a live
-channel or once it failed; a recording's frames by ffmpeg, kept beside
+channel or once it failed; a recording's frames by the app's player, kept beside
 Local files' frames, and one of the person's own videos' the same way -
 never music, never a private playback, nothing of its file looked at on the
 window's thread; the seek bar's tip draws the picture over its time.
@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dopeiptv.core import rec_view
+from dopeiptv.core import own_convert, rec_view
 from dopeiptv.core import trickplay as tp
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -127,9 +127,8 @@ def test_the_window_gives_none_for_live_or_a_private_playback(monkeypatch):
 def test_a_local_video_gets_its_files_frames_never_music_or_a_private_one(monkeypatch, tmp_path):
     from dopeiptv.core import privacy
     from dopeiptv.media import thumbs
-    from dopeiptv.providers import cast_bridge
     from dopeiptv.ui.mw_play_extras import _PlayExtrasMixin
-    monkeypatch.setattr(cast_bridge, "ffmpeg_path", lambda: "ffmpeg")
+    monkeypatch.setattr(own_convert, "available", lambda: True)
     looked = []
     real_isfile = os.path.isfile
     monkeypatch.setattr(os.path, "isfile", lambda p: looked.append(p) or real_isfile(p))
@@ -143,10 +142,10 @@ def test_a_local_video_gets_its_files_frames_never_music_or_a_private_one(monkey
     assert _PlayExtrasMixin._timeline_thumbs("/m/a.flac", "/m/a.flac", "local", {}, None) is None
     assert _PlayExtrasMixin._timeline_thumbs("/m/a.flac", "/m/a.flac", "local", {}, None,
                                              video=False) is None
-    # No ffmpeg here: none.
-    monkeypatch.setattr(cast_bridge, "ffmpeg_path", lambda: None)
+    # No player here: none.
+    monkeypatch.setattr(own_convert, "available", lambda: False)
     assert _PlayExtrasMixin._timeline_thumbs(film, film, "local", {}, None, video=True) is None
-    monkeypatch.setattr(cast_bridge, "ffmpeg_path", lambda: "ffmpeg")
+    monkeypatch.setattr(own_convert, "available", lambda: True)
     # A private playback: none at all - and asked again before each fetch.
     private = {"on": False}
     monkeypatch.setattr(privacy, "playback_private",
@@ -160,9 +159,8 @@ def test_a_local_video_gets_its_files_frames_never_music_or_a_private_one(monkey
 
 def test_the_window_hands_a_local_video_its_pictures_and_music_none(monkeypatch, tmp_path):
     from dopeiptv.media import thumbs
-    from dopeiptv.providers import cast_bridge
     from dopeiptv.ui import mw_play_extras as mpe
-    monkeypatch.setattr(cast_bridge, "ffmpeg_path", lambda: "ffmpeg")
+    monkeypatch.setattr(own_convert, "available", lambda: True)
     monkeypatch.setattr(mpe, "run_async", lambda *a, **k: None)
     got = []
     w = SimpleNamespace(player=SimpleNamespace(set_thumbs=got.append, set_skip_marks=lambda m: None),
@@ -180,14 +178,14 @@ def test_a_file_that_gives_no_frame_is_given_up_and_one_gone_at_once(monkeypatch
     from dopeiptv.media import thumbs
     asked = []
 
-    def thumb_at(ff, tdir, path, secs, run=None):
+    def thumb_at(tdir, path, secs):
         asked.append(secs)
         return ""
     monkeypatch.setattr(rec_view, "thumb_at", thumb_at)
     film = tmp_path / "a.mkv"
     film.write_bytes(b"x")
     # Three in a row, each through the worker, and nothing more is asked.
-    src = thumbs.FileThumbs(str(film), "ffmpeg", str(tmp_path / "thumbs"))
+    src = thumbs.FileThumbs(str(film), str(tmp_path / "thumbs"))
     for i, at in enumerate((5, 15, 25, 35, 45)):
         src.want(at)
         _until(lambda n=min(i + 1, 3): len(asked) >= n)
@@ -195,7 +193,7 @@ def test_a_file_that_gives_no_frame_is_given_up_and_one_gone_at_once(monkeypatch
     assert asked == [0.0, 10.0, 20.0] and len(asked) == thumbs.FILE_FAILS_MAX
     src.close()
     # A file not there (a share away): found out on the worker, asked no more.
-    gone = thumbs.FileThumbs(str(tmp_path / "gone.mkv"), "ffmpeg", str(tmp_path / "thumbs"))
+    gone = thumbs.FileThumbs(str(tmp_path / "gone.mkv"), str(tmp_path / "thumbs"))
     asked.clear()
     assert gone.fetch(0) is None and gone._given_up and asked == []
     gone.want(10)
@@ -206,7 +204,7 @@ def test_a_frame_made_between_failures_starts_the_count_again(monkeypatch, tmp_p
     from dopeiptv.media import thumbs
     answers = iter([b"", b"", b"pic", b"", b"", b"pic", b"", b"", b""])
     calls = []
-    src = thumbs.FileThumbs(str(tmp_path / "a.mkv"), "ffmpeg", str(tmp_path))
+    src = thumbs.FileThumbs(str(tmp_path / "a.mkv"), str(tmp_path))
     src.fetch = lambda key: calls.append(key) or next(answers)
     src.cut = lambda blob, thumb: SimpleNamespace(isNull=lambda: False)
     for n in range(9):
@@ -231,26 +229,25 @@ def _until(cond, s: float = 5.0) -> bool:
     return bool(cond())
 
 
-def test_a_recordings_frame_at_a_moment_is_kept_beside_local_files_frames(tmp_path):
-    ran = []
+def test_a_recording_s_frame_is_kept_beside_its_own(monkeypatch, tmp_path):
+    asked = []
 
-    def run(argv, timeout):
-        ran.append(argv)
-        with open(argv[-1], "wb") as fh:
-            fh.write(b"jpeg")
-        return 0, ""
-    rec = str(tmp_path / "rec.ts")
-    got = rec_view.thumb_at("ffmpeg", str(tmp_path / "thumbs"), rec, 120.0, run=run)
-    assert got == rec_view.thumb_path(str(tmp_path / "thumbs"), rec, 120.0)
-    assert os.path.dirname(got) == os.path.dirname(rec_view.frame_path(str(tmp_path / "thumbs"), rec))
-    assert ran[0][ran[0].index("-ss") + 1] == "120" and ran[0][ran[0].index("-i") + 1] == rec
-    # Files alone, whatever the recording's bytes turn out to be - said before
-    # the input it is for.
-    at = ran[0].index("-protocol_whitelist")
-    assert ran[0][at + 1] == "file" and at < ran[0].index("-i")
-    assert rec_view.thumb_at("ffmpeg", str(tmp_path / "thumbs"), rec, 120.0, run=run) == got
-    assert len(ran) == 1                          # kept: not taken again
-    assert rec_view.thumb_at("", str(tmp_path), rec, 1.0, run=run) == ""
+    def picture_file(path, seconds, width, out):
+        asked.append((path, seconds, width))
+        with open(out, "wb") as fh:
+            fh.write(b"jpg")
+        return True
+    monkeypatch.setattr(own_convert, "picture_file", picture_file)
+    rec, folder = str(tmp_path / "Show.ts"), str(tmp_path / "thumbs")
+    got = rec_view.thumb_at(folder, rec, 120.0)
+    assert got == rec_view.thumb_path(folder, rec, 120.0)
+    assert os.path.dirname(got) == os.path.dirname(rec_view.frame_path(folder, rec))
+    assert asked == [(rec, 120.0, 320)]
+    # Kept: the same frame again asks for nothing.
+    assert rec_view.thumb_at(folder, rec, 120.0) == got and len(asked) == 1
+    # None to be had: none, and nothing left behind.
+    monkeypatch.setattr(own_convert, "picture_file", lambda *a: False)
+    assert rec_view.thumb_at(folder, rec, 60.0) == "" and os.listdir(folder) == [os.path.basename(got)]
 
 
 _CHILD = r"""

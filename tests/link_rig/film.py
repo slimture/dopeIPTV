@@ -89,13 +89,15 @@ if SCENE in ("film", "episode"):
     ask("down")
     fell = spin(40, lambda: w.player.at_drop())
     where = at()
-    spin(2)
+    if SCENE == "film":
+        spin(2)
     ask("up")
     if SCENE == "episode":
-        w.player.toggle_pause()         # Play pressed: at once
+        w.player.toggle_pause()         # Play pressed, before the first try: at once
+        at_once = bool(started[1:])
     spin(20, lambda: w.player.current_url and not w.player.at_drop() and at() >= where - 3)
     back = at()
-    say(fell=fell, where=where, at=back, plays=spin(10, lambda: at() > back + 1))
+    say(at_once=SCENE == "film" or at_once, fell=fell, where=where, at=back, plays=spin(10, lambda: at() > back + 1))
     if SCENE == "episode":
         started.clear()
         w.player.video.mpv.command("seek", get("duration") - 3, "absolute")

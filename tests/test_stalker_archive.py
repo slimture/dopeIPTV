@@ -20,10 +20,18 @@ import pytest
 from dopeiptv.core._lazy_requests import requests
 from dopeiptv.providers.boxes import BoxClient
 from dopeiptv.providers.client import (
-    DemoClient, M3UClient, OfflineClient, XtreamClient, b64, epg_times,
+    DemoClient,
+    M3UClient,
+    OfflineClient,
+    XtreamClient,
+    b64,
+    epg_times,
 )
 from dopeiptv.providers.stalker import (
-    StalkerClient, archive_address, archive_cmds, pick_programme,
+    StalkerClient,
+    archive_address,
+    archive_cmds,
+    pick_programme,
 )
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -491,7 +499,7 @@ def external(*_a, **_k):
     raise AssertionError("an external player was started")
 
 
-mw.launch_player = external
+mw.launch_window = external
 s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
 s.setValue("playlists", json.dumps([{"id": "p", "name": "Portal", "kind": "stalker",
                                      "server": portal.url + "/stalker_portal/c/",
@@ -566,18 +574,13 @@ assert w._ts_segment_start == prog["start_timestamp"] == w._ts_program_start
 assert w.player._seek_mode == "program", w.player._seek_mode
 assert w._last_playback["kind"] == "live" and w._last_playback["item"] is it
 
-# A real mpv plays the portal's link.
-try:
-    import mpv
-    m = mpv.MPV(vo="null", ao="null", terminal=False, keep_open="yes")
-except Exception as e:
-    print("MPV_SKIPPED", e)
-    m = None
-if m is not None:
-    from tests.test_nerd import _plays
-    assert _plays(m, url), url
-    m.terminate()
-    print("MPV_PLAYED")
+# The player plays the portal's link.
+from tests.own_player import playing_core
+from tests.test_nerd import _plays
+m = playing_core(keep_open="yes")
+assert _plays(m, url), url
+m.terminate()
+print("PLAYED")
 
 # Not seekable is no reason to leave a portal's archive: it is the portal's own link.
 w._verify_catchup(w._catchup_verify_token, recheck=True)
@@ -677,9 +680,7 @@ def test_the_window_plays_a_portal_archive_programme(tmp_path):
     if "ARCHIVE_SKIP" in out.stdout:
         pytest.skip(out.stdout.strip())
     assert "ARCHIVE_OK" in out.stdout, out.stdout + out.stderr[-4000:]
-    if "MPV_SKIPPED" in out.stdout:
-        pytest.skip("libmpv not available: the archive was asked for, not played")
-    assert "MPV_PLAYED" in out.stdout
+    assert "PLAYED" in out.stdout.splitlines()
 
 
 def test_overlap_is_compared_across_utc_midnight():

@@ -135,6 +135,6 @@ def test_video_options_keep_original_aspect():
     player = SimpleNamespace(video=SimpleNamespace(mpv=mpv), _settings=Settings(),
                              _apply_deinterlace=lambda m, choice: deint.append(choice))
     EmbeddedPlayer.apply_default_options(player)
-    assert deint == ["off"]                    # deinterlacing Off unless chosen
+    assert deint == ["auto"]                   # deinterlacing Automatic unless chosen
     assert mpv["keepaspect"] is True
     assert mpv["video-aspect-override"] == "-1"

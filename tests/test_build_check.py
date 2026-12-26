@@ -17,6 +17,7 @@ import pytest
 
 from dopeiptv.core import build_check, ed25519
 from dopeiptv.core.build_check import MODIFIED, OFFICIAL, SOURCE, Verdict
+from tests import workflows
 
 ROOT = Path(__file__).resolve().parent.parent
 SEED = bytes(range(32, 64))
@@ -674,7 +675,7 @@ def test_watch_together_and_sync_say_why_they_are_off(monkeypatch, tmp_path, net
 # -- the release workflow --------------------------------------------------------------
 
 def test_every_frozen_build_signs_its_manifest_before_it_is_packed():
-    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    text = workflows.read("release.yml")
     steps = text.split("      - name: ")
 
     def step(name_start: str, after: str) -> str:

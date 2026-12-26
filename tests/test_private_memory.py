@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from dopeiptv.core import memory_safe, privacy
+from tests.stand_in_player import hls, stand_in
 
 NO_SWAP = "Filename\tType\tSize\tUsed\tPriority\n"
 
@@ -276,6 +277,17 @@ def test_private_viewing_turned_on_opens_a_disk_buffered_channel_again_and_resen
     assert "memory_safe.sweep" in inspect.getsource(mw_privacy)
 
 
+@pytest.fixture
+def player(monkeypatch):
+    module = stand_in(monkeypatch)
+    module.make = [hls(texts=3, end=False, then=60)]
+    return module
+
+
+#: A subtitle: HLS, files at once.
+SUBS = {"index": 2, "codec": "subrip"}
+
+
 def _private_cast(monkeypatch, tmp_path, folder):
     from dopeiptv.providers import cast_bridge as cb
     privacy.set_private(True)
@@ -302,29 +314,26 @@ def test_a_private_cast_is_not_converted_without_memory_out_of_a_disks_reach(tmp
     assert bridge._server is None
 
 
-def test_a_private_casts_work_is_in_memory_with_a_cap_of_its_own(tmp_path, monkeypatch):
+def test_a_private_casts_work_is_in_memory_with_a_cap_of_its_own(tmp_path, monkeypatch, player):
     memory = tmp_path / "memory"
     memory.mkdir()
     cb, disk = _private_cast(monkeypatch, tmp_path, str(memory))
     bridge = cb.CastBridge()
     try:
-        bridge.start("http://h/live/1.ts", ["eac3"], subs=2, sub_codec="subrip")   # HLS: files at once
+        bridge.start("http://h/live/1.ts", ["eac3"], subs=SUBS)   # HLS: files at once
         assert bridge.private and bridge.hls
         assert str(bridge.hls_dir).startswith(str(memory))
         assert os.path.basename(os.path.dirname(bridge.hls_dir)).startswith(f"{os.getpid()}-cast-")
         assert not any(disk.iterdir()), "nothing on the disk"
         assert bridge._private_cap == min(bridge.cap, cb.PRIVATE_CAP, ((2 << 30) - cb.PRIVATE_LEAST) // 2)
         assert not bridge.on_disk()
-        local = tmp_path / "film.mkv"
-        local.write_bytes(b"x")
-        assert bridge._safe_source(str(local)).startswith(str(memory)), "the link in memory too"
     finally:
         bridge.stop()
     assert not any(memory.iterdir())
     privacy.set_private(False)
     plain = cb.CastBridge()
     try:
-        plain.start("http://h/live/1.ts", ["eac3"], subs=2, sub_codec="subrip")
+        plain.start("http://h/live/1.ts", ["eac3"], subs=SUBS)
         assert not plain.private and plain.on_disk() and str(plain.hls_dir).startswith(str(disk))
     finally:
         plain.stop()
@@ -342,7 +351,7 @@ def _until(cond, seconds=5.0):
     return cond()
 
 
-def test_private_viewing_begun_mid_cast_stops_a_run_on_the_disk_by_itself(tmp_path, monkeypatch):
+def test_private_viewing_begun_mid_cast_stops_a_run_on_the_disk_by_itself(tmp_path, monkeypatch, player):
     # The window may be busy sending the cast when private viewing begins:
     # the converter's own watch ends a run whose work is on the disk.
     cb, disk = _private_cast(monkeypatch, tmp_path, str(tmp_path / "memory"))
@@ -350,7 +359,7 @@ def test_private_viewing_begun_mid_cast_stops_a_run_on_the_disk_by_itself(tmp_pa
     privacy.set_private(False)
     bridge = cb.CastBridge()
     try:
-        bridge.start("http://h/live/1.ts", ["eac3"], subs=2, sub_codec="subrip")
+        bridge.start("http://h/live/1.ts", ["eac3"], subs=SUBS)
         assert bridge.on_disk() and str(bridge.hls_dir).startswith(str(disk))
         privacy.set_private(True)
         # Stopped and tidied: _stop() clears the server first, then removes
@@ -362,7 +371,7 @@ def test_private_viewing_begun_mid_cast_stops_a_run_on_the_disk_by_itself(tmp_pa
         bridge.stop()
 
 
-def test_a_casts_work_on_the_disk_stops_the_moment_private_viewing_begins(tmp_path, monkeypatch):
+def test_a_casts_work_on_the_disk_stops_the_moment_private_viewing_begins(tmp_path, monkeypatch, player):
     """Not at the watch's next look a second later: turning private viewing
     on wakes it (privacy.wait_change), so nothing more is written."""
     import time
@@ -371,7 +380,7 @@ def test_a_casts_work_on_the_disk_stops_the_moment_private_viewing_begins(tmp_pa
     privacy.set_private(False)
     bridge = cb.CastBridge()
     try:
-        bridge.start("http://h/live/1.ts", ["eac3"], subs=2, sub_codec="subrip")
+        bridge.start("http://h/live/1.ts", ["eac3"], subs=SUBS)
         assert bridge.on_disk()
         time.sleep(0.1)                         # its watch is waiting now
         began = time.monotonic()
@@ -384,7 +393,7 @@ def test_a_casts_work_on_the_disk_stops_the_moment_private_viewing_begins(tmp_pa
 
 @pytest.mark.parametrize("how", ["start", "seek", "recast", "reconnect"])
 def test_every_way_a_cast_is_sent_is_stopped_or_kept_in_memory_as_privacy_turns(
-        tmp_path, monkeypatch, how):
+        tmp_path, monkeypatch, player, how):
     # A seek, a recast and the watchdog's reconnect are each a new start():
     # each run has its own watch, whatever the window does meanwhile.
     memory = tmp_path / "memory"
@@ -393,17 +402,17 @@ def test_every_way_a_cast_is_sent_is_stopped_or_kept_in_memory_as_privacy_turns(
     monkeypatch.setattr(cb, "WATCH_EVERY", 0.02)
     privacy.set_private(False)
     bridge = cb.CastBridge()
-    args = {"start": {}, "seek": {"start_at": 600.0}, "recast": {"audio": 1},
+    args = {"start": {}, "seek": {"start_at": 600.0}, "recast": {"audio": {"index": 1}},
             "reconnect": {}}[how]
     try:
-        bridge.start("http://h/live/1.ts", ["eac3"], subs=2, sub_codec="subrip")
+        bridge.start("http://h/live/1.ts", ["eac3"], subs=SUBS)
         if how != "start":
-            bridge.start("http://h/live/1.ts", ["eac3"], subs=2, sub_codec="subrip", **args)
+            bridge.start("http://h/live/1.ts", ["eac3"], subs=SUBS, **args)
         assert bridge.on_disk()
         privacy.set_private(True)
         assert _until(lambda: bridge._server is None and bridge._tmp is None) and bridge.private_stopped
         assert not any(disk.iterdir())
-        bridge.start("http://h/live/1.ts", ["eac3"], subs=2, sub_codec="subrip", **args)
+        bridge.start("http://h/live/1.ts", ["eac3"], subs=SUBS, **args)
         assert bridge.private and not bridge.private_stopped
         assert str(bridge.hls_dir).startswith(str(memory))
         privacy.set_private(False)
@@ -413,7 +422,7 @@ def test_every_way_a_cast_is_sent_is_stopped_or_kept_in_memory_as_privacy_turns(
         bridge.stop()
 
 
-def test_a_private_casts_work_past_its_room_stops_the_converter(tmp_path, monkeypatch):
+def test_a_private_casts_work_past_its_room_stops_the_converter(tmp_path, monkeypatch, player):
     memory = tmp_path / "memory"
     memory.mkdir()
     cb, disk = _private_cast(monkeypatch, tmp_path, str(memory))
@@ -421,15 +430,15 @@ def test_a_private_casts_work_past_its_room_stops_the_converter(tmp_path, monkey
     bridge = cb.CastBridge()
     killed = []
     try:
-        bridge.start("http://h/live/1.ts", ["eac3"], subs=2, sub_codec="subrip")
+        bridge.start("http://h/live/1.ts", ["eac3"], subs=SUBS)
         assert bridge.private and not bridge.on_disk()
         monkeypatch.setattr(bridge, "kill", lambda proc: killed.append(proc))
         with bridge._lock:
-            bridge._procs = ["ffmpeg"]
+            bridge._procs = ["a run"]
         assert not _until(lambda: killed, 0.2), "within its room nothing is stopped"
         (Path(bridge._tmp) / "piece.ts").write_bytes(b"x" * 4096)
         bridge._private_cap = 1024
-        assert _until(lambda: killed == ["ffmpeg"]), "past it the converter stops"
+        assert _until(lambda: killed == ["a run"]), "past it the converter stops"
         assert bridge.fatal == "no more room in memory for a private cast"
         assert cb.folder_bytes(bridge._tmp) >= 4096 and cb.folder_bytes(None) == 0
     finally:

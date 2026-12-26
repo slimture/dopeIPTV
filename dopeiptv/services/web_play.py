@@ -4,21 +4,25 @@ provider. No Qt.
 
 * **A live channel**: a session of services/server_sessions.py, as any
   device's - the restream's one connection, shared with whoever watches it -
-  read here (``_Pipe``) and handed to ffmpeg on its input
-  (server_transcode.begin_fed: ``pipe:0`` alone, no address in its
-  arguments), which makes a live HLS of it. What the stream holds is what
-  its PMT says (core/ts_analysis.Analyzer, ``_ts_plan``): H.264 copied, any
-  other picture made H.264; the sound always AAC.
+  read here (``_Pipe``) and handed on in pieces to the player that makes a
+  live HLS of it (server_transcode.begin_fed: no address). What the stream
+  holds is what its PMT says (core/ts_analysis.Analyzer, ``_ts_plan``): a
+  picture and sound the browser plays copied, any other sound made AAC, any
+  other picture - and H.264 in half pictures, which a browser shows with
+  combs (core/h264_head.py) - made H.264.
 * **A provider's film or episode**: a file session, as any device's. An
   MP4 is played as it is (``AS_IS``: a browser asks for ranges of it,
-  server_sessions.serve_file); anything else is read the same way into
-  ffmpeg - what it holds probed from its first ``SNIFF_BYTES`` - and made
-  HLS from its start.
+  server_sessions.serve_file); anything else is read the same way - what it
+  holds told by its first ``SNIFF_BYTES`` - and made HLS from its start.
 * **A shared file** (services/server_library.py) **or a recording**
   (services/server_rec.py): server_transcode's plays as the Apple apps'
-  are, for what a browser plays (``CAN``: H.264 and AAC in MP4 or HLS - every
-  browser's; Safari plays HEVC, AC-3 and E-AC-3 too, but one set of words
-  for all keeps one way).
+  are, for what this browser plays: ``CAN`` (H.264 and AAC in MP4 or HLS -
+  every browser's) and what its page found it plays besides (``ASKED``:
+  HEVC, AC-3, E-AC-3), so those are copied where they can be.
+* **What the viewer picks**: at most so many lines and bits (``max_height``,
+  ``max_bitrate``) and, in a file, a subtitle that is a picture drawn into
+  the video (``burn``; server_transcode.Wish). A provider's MP4 is what it is
+  (``fixed``).
 
 Each play is one of server_transcode's (an id of 80 bits, a key of 128
 bits in its path, ``IDLE_S`` after its last read, the device's play before
@@ -40,13 +44,18 @@ from ..core.log import log
 from .server_api import ApiError
 
 #: What every browser plays (server_transcode.WORDS).
-CAN = frozenset({"mp4", "h264", "aac"})
+CAN = frozenset({"mp4", "h264", "aac", "progressive"})
+#: What some do: the page asks its browser and says so (``can``).
+ASKED = frozenset({"hevc", "ac3", "eac3"})
 #: A provider's films a browser is handed as they are.
 AS_IS = ("mp4", "m4v")
 #: How much of a stream is read to tell what it holds, and for how long at
 #: most; what is held meanwhile at most.
 SNIFF_BYTES = 4 * 1024 * 1024
 SNIFF_S = 15.0
+#: How much more of a channel, and for how long, is read to tell whether its
+#: H.264 is whole pictures.
+HEAD_BYTES, HEAD_S = 3 * 1024 * 1024, 5.0
 HOLD_MAX = 24 * 1024 * 1024
 _PLAY = r"p_[0-9a-f]{20}"
 #: A play's subtitle track as the page asks for its cues, and how many an
@@ -56,8 +65,8 @@ CUES_PAGE = 2000
 
 
 class _Tap:
-    """A stream on its way to ffmpeg: held from its start until ffmpeg is
-    there (``attach``) - its first bytes looked at meanwhile (*sniff*: a
+    """A stream on its way to what makes HLS of it: held from its start
+    until that is there (``attach``) - its first bytes looked at meanwhile (*sniff*: a
     plan once it can tell) -, then handed on. ``close`` stops it and lets
     go of what it reads (*on_close*)."""
 
@@ -95,7 +104,8 @@ class _Tap:
         out.write(data)
 
     def finish(self) -> None:
-        """What it reads has ended: ffmpeg's input closed, so its HLS ends."""
+        """What it reads has ended: what it hands on to closed, so its HLS
+        ends."""
         with self._lock:
             self.ended = True
             out = self._out
@@ -181,24 +191,55 @@ class _Pipe:
         pass
 
 
-def _ts_plan() -> Callable[[bytes], Any]:
-    """A sniff of an MPEG-TS stream: the plan once its PMT says what it
-    holds (server_transcode.Plan) - H.264 copied, another picture made
-    H.264, the sound made AAC. The PMT's word, never which packets came
-    first: a channel's first bytes may hold a picture's alone."""
+def can_of(body: Any) -> frozenset[str]:
+    """What the browser that sent *body* plays."""
+    from . import server_transcode as st
+    return CAN | (st.can_of(body.get("can") or []) & ASKED)
+
+
+def _ts_plan(can: frozenset[str] = CAN, wish: Any = None) -> Callable[[bytes], Any]:
+    """A sniff of an MPEG-TS stream for a browser that plays *can*: the plan
+    once its PMT says what it holds (server_transcode.Plan) - a picture it
+    plays copied, another to be made H.264, its sound as sound_plan says. The
+    PMT's word, never which packets came first: a channel's first bytes may
+    hold a picture's alone. An H.264 picture's own head then says whether
+    it is whole pictures and within what was asked for (*wish*)."""
+    from ..core.h264_head import Finder
     from ..core.ts_analysis import Analyzer
     from . import server_transcode as st
-    a = Analyzer()
+    a, finder, asked = Analyzer(), Finder(), wish or st.Wish()
+    seen, since = 0, 0.0
+
+    def over() -> bool | None:
+        """Whether an H.264 picture is to be made over; None: not told yet."""
+        if asked.bitrate:
+            return True                     # a channel does not say its bits
+        head = finder.head
+        if head is None:
+            waited = time.monotonic() - since
+            return None if seen < HEAD_BYTES and waited < HEAD_S else bool(asked.height)
+        return head.interlaced and st.PROGRESSIVE in can or bool(asked.height) and head.height > asked.height
 
     def look(data: bytes) -> Any:
+        nonlocal seen, since
         a.feed(data)
+        finder.feed(data)
+        seen += len(data)
         named = a.streams()
         video = next((c for c, k in named if k == "video"), "")
-        audio = any(k == "audio" for _c, k in named)
-        if not video and not audio:
+        sounds = tuple(c for c, k in named if k == "audio")
+        if not video and not sounds:
             return None
-        v = "copy" if video == "h264" else ("h264" if video else "")
-        return st.Plan(st.CONVERT if v == "h264" else st.REMUX, v, "aac" if audio else "")
+        since = since or time.monotonic()
+        v = "" if not video else "copy" if video in st.HLS_VIDEO and video in can else "h264"
+        if v == "copy":
+            new = over() if video == "h264" else bool(asked)
+            if new is None:
+                return None
+            v = "h264" if new else v
+        if v != "h264":
+            return st.Plan(st.REMUX, v, st.sound_plan(sounds, can))
+        return st.Plan(st.CONVERT, v, st.sound_plan(sounds, can), *st.asked_size(asked))
     return look
 
 
@@ -256,41 +297,44 @@ def begin(h: Any, api: Any, dev: Any, who: str, body: Any) -> dict[str, Any]:
     """``POST /web/api/play``: ``{"what": "live", "source", "stream"}``,
     ``{"what": "film", "source", "film"}``, ``{"what": "episode", "source",
     "series", "episode"}``, ``{"what": "file", "id"}`` or ``{"what": "rec",
-    "id"}`` (and ``start`` in seconds for the last two): the play and where
-    its media is."""
+    "id"}`` (and ``start`` in seconds for the last two; ``can`` what the
+    browser plays besides ``CAN``; ``max_height``, ``max_bitrate``, ``burn``:
+    server_transcode.wish_of): the play and where its media is."""
     from ..core.num import number
     from . import server_transcode as st
     if not isinstance(body, dict):
         raise ApiError(400, "bad_request", "the body is a JSON object")
     what = body.get("what")
+    wish = st.wish_of(body)
     _end_device_plays(api, dev)
     plays = st.plays_of(api)
     start = number(body.get("start"), 0.0, lo=0.0, hi=st.START_MAX) or 0.0
+    can = can_of(body)
     if what == "live":
         ask = {"source": body.get("source"), "stream": body.get("stream")}
         if body.get("follow") is True and not dev.kids:
             ask["follow"] = "host"      # a child's device cannot follow: watched as asked
-        play, key = _begin_live(h, api, dev, who, ask)
+        play, key = _begin_live(h, api, dev, who, ask, can, wish)
     elif what in ("film", "episode"):
         ask = {"source": body.get("source")}
         ask.update({"film": body.get("film")} if what == "film"
                    else {"series": body.get("series"), "episode": body.get("episode")})
-        play, key = _begin_title(h, api, dev, who, ask)
+        play, key = _begin_title(h, api, dev, who, ask, can, wish)
     elif what == "file":
         from . import server_library
         _shelf, it = server_library._item(api, dev, str(body.get("id") or ""))
-        play, key = plays.begin(dev, it.iid, it.path, CAN, float(start))
+        play, key = plays.begin(dev, it.iid, it.path, can, float(start), wish=wish)
     elif what == "rec":
         it = _recording(api, dev, str(body.get("id") or ""))
-        play, key = plays.begin(dev, "rec:" + it.rid, it.path, CAN, float(start))
+        play, key = plays.begin(dev, "rec:" + it.rid, it.path, can, float(start), wish=wish)
     else:
         raise ApiError(422, "invalid", "what is live, film, episode, file or rec", field="what")
     here = f"/web/media/{play.id}/{key}/"
     out = st.view(play)
     out["subtitles"] = [_track_view(t, play, here) for t in out.get("subtitles") or []]
     out.update(url=here + ("file" if play.how == st.FILE else "index.m3u8"),
-               master=None if play.how == st.FILE or not play.feed else here + "master.m3u8",
-               live=play.live)
+               master=None if play.how == st.FILE else here + "master.m3u8",
+               live=play.live, fixed=play.how == st.FILE and play.feed is not None)
     return out
 
 
@@ -306,10 +350,11 @@ def _track_view(t: dict[str, Any], play: Any, here: str) -> dict[str, Any]:
     return dict(t, url=f"{here}{t['id']}.json", by_lang=plain)
 
 
-def _begin_live(h: Any, api: Any, dev: Any, who: str, ask: dict) -> tuple[Any, str]:
+def _begin_live(h: Any, api: Any, dev: Any, who: str, ask: dict,
+                can: frozenset[str] = CAN, wish: Any = None) -> tuple[Any, str]:
     from . import server_transcode as st
     sessions, s = _session(h, api, dev, who, ask)
-    tap = _Tap(_ts_plan(), lambda: sessions.end(s, "the web player let it go"))
+    tap = _Tap(_ts_plan(can, wish), lambda: sessions.end(s, "the web player let it go"))
     alive = _paired(api, dev)
     _feed("web player live", lambda: sessions.serve(_Pipe(tap, h), s, "GET",
                                                      lambda: alive() and not tap.closed), tap)
@@ -324,7 +369,8 @@ def _begin_live(h: Any, api: Any, dev: Any, who: str, ask: dict) -> tuple[Any, s
         raise
 
 
-def _begin_title(h: Any, api: Any, dev: Any, who: str, ask: dict) -> tuple[Any, str]:
+def _begin_title(h: Any, api: Any, dev: Any, who: str, ask: dict,
+                 can: frozenset[str] = CAN, wish: Any = None) -> tuple[Any, str]:
     from . import server_sessions as ss
     from . import server_transcode as st
     sessions, s = _session(h, api, dev, who, ask)
@@ -343,16 +389,17 @@ def _begin_title(h: Any, api: Any, dev: Any, who: str, ask: dict) -> tuple[Any, 
     plays = st.plays_of(api)
     try:
         media = plays.probe_head(head)
-        p = st.plan(media, CAN)
+        p = st.plan(media, can, wish)
         if p.how == st.FILE:
-            p = st.Plan(st.REMUX, "copy" if media.video else "", "aac" if media.audio else "")
+            p = st.Plan(st.REMUX, "copy" if media.video else "",
+                        st.sound_plan(media.all_sounds, can, media.channels))
         if tap.closed:
             # More came than is held while it was looked into: said, never
             # made a film that ends where the held bytes do.
             raise ApiError(503, "busy", "the server could not keep up with the provider",
                            headers={"Retry-After": "5"})
         return plays.begin_fed(dev, iid, p, tap.attach, live=False, duration=media.duration,
-                               fmt="")
+                               drawn=media.drawn)
     except st.CannotPlay as e:
         tap.close()
         raise ApiError(415, "cannot_play", "nothing a browser plays can be made of it") from e
@@ -399,10 +446,17 @@ def _own_play(api: Any, dev: Any, body: Any) -> Any:
 def keep(api: Any, dev: Any, body: Any) -> dict[str, Any]:
     """``POST /web/api/keep`` ``{"play", "position", "length"}``: the play
     renewed - its file session too -, and where a title is kept for the
-    profile the device watches as (none: nothing kept)."""
+    profile the device watches as (none: nothing kept). One that could not
+    be made says so (``failed``, and ``why`` as a word of the page's)."""
+    play = _own_play(api, dev, body)
+    out = _kept(api, dev, play, body)
+    play.settle()
+    return dict(out, failed=play.failed, why=play.why or None) if play.failed else out
+
+
+def _kept(api: Any, dev: Any, play: Any, body: Any) -> dict[str, Any]:
     from . import server_continue as sc
     from . import server_transcode as st
-    play = _own_play(api, dev, body)
     st.plays_of(api).touch(play)
     held = play.feed
     s = getattr(held, "session", None)
@@ -535,18 +589,16 @@ def media(h: Any, server: Any, api: Any, method: str, who: str, rest: str) -> No
                 server_rec.serve_file(h, _File(play.path), head, mark=str(server.mark),
                                       alive=alive)
             return
-        if not st.NAMES.fullmatch(name) or (name == "master.m3u8" and play.feed is None):
+        if not st.NAMES.fullmatch(name):
             raise Refused(404, "not found")
         path = st.wait_for(play, name, wait=st.FIRST_WAIT_S * 2 if play.feed else None)
-        if path is None and name == "master.m3u8":
-            path = st.wait_for(play, "index.m3u8") and st.wait_for(play, name)
         if path is None:
             if play.failed:
                 raise Refused(502, "the server could not make it")
             if name in (*st.STARTS, "master.m3u8") and play.making:
                 raise Refused(503, "still starting", {"Retry-After": str(st.STARTING_RETRY_S)})
             raise Refused(404, "not made yet")
-        server_rec.serve_file(h, _File(path), head, ctype=st.TYPES.get(name, st.SEGMENT_TYPE),
+        server_rec.serve_file(h, _File(path), head, ctype=st.type_of(name),
                               mark=str(server.mark), alive=alive)
 
 
@@ -558,8 +610,8 @@ def _subtitles(h: Any, api: Any, play: Any, number: str) -> None:
     as the page's <video> counts it), at most ``CUES_PAGE`` an answer -
     ``next`` the n to ask for after them, ``done`` once there are no more
     to come: a file beside the video is read whole at once, a track inside
-    it as its own ffmpeg reads it (its last cue left for the next answer
-    while it reads: it may be cut short)."""
+    it as the play is made (its last cue left for the next answer until
+    then: it may go on)."""
     from urllib.parse import parse_qs, urlsplit
 
     from . import server_subtitles as ss
@@ -575,10 +627,8 @@ def _subtitles(h: Any, api: Any, play: Any, number: str) -> None:
         cues, done = _beside(api, play, t), True
     else:
         from . import server_library
-        cues = server_library._inside_cues(play, t, None)
-        _read, finished = ss.progress_of(play.folder)
-        proc = play.subs_proc
-        done = finished or play.ended or proc is None or proc.poll() is not None
+        done = play.ended or not play.making        # asked first: none comes after
+        cues = server_library._inside_cues(play, t)
     items = ss.cue_list(cues, play.begins)
     if not done and items:
         items = items[:-1]

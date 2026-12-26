@@ -21,6 +21,7 @@ from dopeiptv import ctl, i18n
 from dopeiptv.core import phone_remote
 from dopeiptv.core import server_admin as sadm
 from dopeiptv.core import server_pair as sp
+from dopeiptv.core.ts_analysis import Analyzer
 from dopeiptv.services import server_api as sa
 from dopeiptv.services import server_transcode as st
 from dopeiptv.services import web_asks, web_lists, web_play, web_player
@@ -144,7 +145,12 @@ def test_fuzz_a_channel_s_first_bytes():
             i += step
         if plan is not None:
             assert isinstance(plan, st.Plan) and plan.video in ("", "copy", "h264")
-            assert plan.audio in ("", "aac") and (plan.video or plan.audio)
+            assert plan.audio in ("", "aac", "copy") and (plan.video or plan.audio)
+            # As it is only when the stream names a sound every browser plays.
+            if plan.audio == "copy":
+                seen = Analyzer()
+                seen.feed(data)
+                assert {c for c, k in seen.streams() if k == "audio"} & web_play.CAN
         return plan
     fz.fuzz("web-ts-plan", target, make, seeds=[(GEN, 1), (b"", 2), (b"\x47" * 4000, 3)])
 

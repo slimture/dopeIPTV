@@ -10,6 +10,8 @@ import re
 import subprocess
 import sys
 
+from tests import workflows
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANIFEST = os.path.join(ROOT, "packaging", "flatpak", "io.github.slimture.dopeIPTV.yaml")
 
@@ -250,6 +252,9 @@ def test_the_app_finds_the_flatpaks_program(tmp_path, monkeypatch):
     assert wg.program() == str(prog)
     prog.chmod(0o644)
     assert wg.program() is None, "one that does not run is none"
-    flow = open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8").read()
+
+
+def test_the_flatpak_job_checks_that_the_app_finds_it():
+    flow = workflows.read("release.yml")
     job = flow[flow.index("\n  flatpak:\n"):]
     assert "w.program() == w.FLATPAK_PROGRAM" in job

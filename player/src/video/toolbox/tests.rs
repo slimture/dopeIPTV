@@ -1,0 +1,588 @@
+//! VideoToolbox på låtsas: en egen avkodare i programvara som bara får veta
+//! det som systemet får veta, och svarar på samma sätt. Facit är samma ström
+//! genom vår vanliga avkodare.
+use super::*;
+use crate::demux::{Demuxer, Packet, ts::TsDemuxer};
+use crate::video::card::Choice;
+use crate::video::{Picture, Samples, View};
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+#[path = "../../../tests/common/mod.rs"]
+mod common;
+#[path = "../../../tests/common/kort.rs"]
+mod kort;
+
+/// Hur låtsassystemet beter sig, och vad som har hänt.
+#[derive(Default)]
+struct World {
+    /// Lämnar hela den kodade bilden, inte bara den synliga.
+    whole: bool,
+    /// Svarar på varje bild direkt, som den riktiga ska göra. Annars i
+    /// visningsordning, och de sista när den stängs.
+    prompt: bool,
+    /// Kan inte byta parametrar i en öppen avkodare.
+    stiff: bool,
+    refuses: Option<i32>,
+    /// Fel på bilderna med de här numren, direkt eller i svaret.
+    faults: HashMap<usize, (i32, bool)>,
+    opened: Vec<bool>,
+    described: usize,
+    decoded: usize,
+}
+
+#[derive(Clone, Default)]
+struct Fake(Arc<Mutex<World>>);
+
+struct Block {
+    size: (usize, usize),
+    planes: [Vec<u8>; 2],
+    stride: usize,
+}
+
+impl Buffer for Block {
+    fn size(&self) -> (usize, usize) {
+        self.size
+    }
+
+    fn read(&self, plane: usize, f: &mut dyn FnMut(&[u8], usize)) -> bool {
+        f(&self.planes[plane], self.stride);
+        true
+    }
+}
+
+enum Soft {
+    H264(Box<h264::Decoder>),
+    Hevc(Box<hevc::Decoder>),
+}
+
+impl Soft {
+    fn new(codec: Codec) -> Self {
+        match codec {
+            Codec::H264 => Self::H264(Box::new(h264::Decoder::with_threads(1))),
+            Codec::Hevc => Self::Hevc(Box::default()),
+            Codec::Vp9 | Codec::Av1 => unreachable!("nekas i card::open"),
+        }
+    }
+
+    fn unit(&mut self, nals: &[&[u8]], time: u64) {
+        for nal in nals {
+            match self {
+                Self::H264(d) => d.push_nal(nal, Some(time)),
+                Self::Hevc(d) => d.push_nal(nal, Some(time)),
+            }
+        }
+        match self {
+            Self::H264(d) => d.end_of_access_unit(),
+            Self::Hevc(d) => d.end_of_access_unit(),
+        }
+    }
+
+    fn finish(&mut self) {
+        match self {
+            Self::H264(d) => d.finish(),
+            Self::Hevc(d) => d.finish(),
+        }
+    }
+
+    /// Tiden, bilden, och om den är hel.
+    fn next(&mut self) -> Option<(u64, Picture, bool)> {
+        match self {
+            Self::H264(d) => d.next().map(|o| (o.shown.pts.unwrap(), o.picture(), o.trust != h264::Trust::Broken && !o.damaged)),
+            Self::Hevc(d) => d.wait_frame().map(|f| (f.pts.unwrap(), f.picture(), f.trust != hevc::Trust::Broken && !f.damaged)),
+        }
+    }
+}
+
+fn block(picture: &Picture, whole: bool) -> Block {
+    let Pixels::Memory { owner, .. } = &picture.pixels else { panic!() };
+    let planes = [0, 1, 2].map(|n| if whole { owner.plane(n) } else { picture.plane(n) });
+    let stride = (planes[0].width * 2).next_multiple_of(64);
+    let shift = 16 - picture.format.depth.0;
+    let put = |out: &mut Vec<u8>, view: &View, at: usize| match view.samples {
+        Samples::U8(s) => out.push(s[at]),
+        Samples::U16(s) => out.extend((s[at] << shift).to_le_bytes()),
+    };
+    let lay = |views: &[View]| {
+        let mut out = Vec::new();
+        for y in 0..views[0].height {
+            for x in 0..views[0].width {
+                views.iter().for_each(|v| put(&mut out, v, y * v.stride + x));
+            }
+            out.resize((y + 1) * stride, 0xee);
+        }
+        out
+    };
+    Block { size: (planes[0].width, planes[0].height), planes: [lay(&planes[..1]), lay(&planes[1..])], stride }
+}
+
+struct Session {
+    inner: Mutex<(Soft, Vec<Vec<u8>>, Vec<usize>)>,
+    heard: Heard<Block>,
+    whole: bool,
+    /// Allt sedan början, när svaren ska komma direkt.
+    all: Option<Mutex<Vec<(Vec<Vec<u8>>, usize)>>>,
+}
+
+impl Session {
+    fn drain(&self, inner: &mut (Soft, Vec<Vec<u8>>, Vec<usize>)) {
+        while let Some((time, picture, good)) = inner.0.next() {
+            inner.2.retain(|&n| n as u64 != time);
+            (self.heard)(time as usize, if good { Ok(block(&picture, self.whole)) } else { Err(BAD_DATA) });
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let mut inner = std::mem::replace(self.inner.get_mut().unwrap(), (Soft::new(Codec::H264), Vec::new(), Vec::new()));
+        inner.0.finish();
+        self.drain(&mut inner);
+        // Det som avkodaren aldrig visade.
+        inner.2.iter().rev().for_each(|&number| (self.heard)(number, Err(DROPPED)));
+    }
+}
+
+impl System for Fake {
+    type Buffer = Block;
+    type Description = (Codec, Vec<Vec<u8>>);
+    type Session = Session;
+
+    fn describe(&self, codec: Codec, sets: &[&[u8]]) -> Result<Self::Description, i32> {
+        self.0.lock().unwrap().described += 1;
+        let kinds: Vec<u8> = sets.iter().map(|s| if codec == Codec::H264 { s[0] & 31 } else { s[0] >> 1 & 63 }).collect();
+        let right: &[u8] = if codec == Codec::H264 { &[7, 8] } else { &[32, 33, 34] };
+        assert!(right.iter().all(|kind| kinds.contains(kind)) && kinds.iter().filter(|k| **k != right[right.len() - 1]).count() == right.len() - 1, "{kinds:?}");
+        Ok((codec, sets.iter().map(|s| s.to_vec()).collect()))
+    }
+
+    fn open(&self, description: &Self::Description, _: &Shape, card: bool, heard: Heard<Block>) -> Result<Session, i32> {
+        let mut world = self.0.lock().unwrap();
+        if let Some(code) = world.refuses {
+            return Err(code);
+        }
+        world.opened.push(card);
+        Ok(Session { inner: Mutex::new((Soft::new(description.0), Vec::new(), Vec::new())), heard, whole: world.whole, all: world.prompt.then(Mutex::default) })
+    }
+
+    fn accepts(&self, _: &Session, _: &Self::Description) -> bool {
+        !self.0.lock().unwrap().stiff
+    }
+
+    fn decode(&self, session: &Session, description: &Self::Description, sample: &[u8], number: usize) -> Result<(), i32> {
+        let mut world = self.0.lock().unwrap();
+        world.decoded += 1;
+        let fault = world.faults.get(&number).copied();
+        drop(world);
+        match fault {
+            Some((code, true)) => return Err(code),
+            Some((code, false)) => {
+                (session.heard)(number, Err(code));
+                return Ok(());
+            }
+            None => {}
+        }
+        let mut inner = session.inner.lock().unwrap();
+        let mut nals: Vec<&[u8]> = Vec::new();
+        if inner.1 != description.1 {
+            inner.1 = description.1.clone();
+            nals.extend(description.1.iter().map(|s| &s[..]));
+        }
+        let mut rest = sample;
+        while let Some((length, more)) = rest.split_first_chunk() {
+            let (nal, next) = more.split_at(u32::from_be_bytes(*length) as usize);
+            nals.push(nal);
+            rest = next;
+        }
+        if let Some(all) = &session.all {
+            // Avkodar om allt, och tar den sista.
+            let mut all = all.lock().unwrap();
+            all.push((nals.iter().map(|n| n.to_vec()).collect(), number));
+            let mut soft = Soft::new(description.0);
+            all.iter().for_each(|(nals, number)| soft.unit(&nals.iter().map(|n| &n[..]).collect::<Vec<_>>(), *number as u64));
+            soft.finish();
+            let found = std::iter::from_fn(|| soft.next()).find(|o| o.0 == number as u64);
+            let result = found.filter(|o| o.2).map(|o| block(&o.1, session.whole)).ok_or(BAD_DATA);
+            drop((all, inner));
+            (session.heard)(number, result);
+            return Ok(());
+        }
+        inner.2.push(number);
+        inner.0.unit(&nals, number as u64);
+        session.drain(&mut inner);
+        Ok(())
+    }
+}
+
+/// Bilderna i avkodningsordning, och vad var och en ska bli.
+struct Film {
+    codec: Codec,
+    packets: Vec<Packet>,
+    h264: Vec<h264::Picture>,
+    hevc: Vec<hevc::Picture>,
+    right: HashMap<u32, (Picture, bool)>,
+}
+
+type Result3 = Result<(Pixels, bool), Fault>;
+
+impl Film {
+    fn new(codec: Codec, source: &str, encoder: &[&str], lose: &[usize]) -> Self {
+        let mut args = vec!["-f", "lavfi", "-i", source, "-c:v"];
+        args.extend(encoder);
+        args.extend(["-f", "mpegts"]);
+        let mut demuxer = TsDemuxer::new();
+        demuxer.push(&common::ffmpeg(&args, &[]));
+        demuxer.finish();
+        let mut soft = Soft::new(codec);
+        let (mut front, mut other) = (h264::Frontend::new(), hevc::Frontend::default());
+        let mut film = Self { codec, packets: Vec::new(), h264: Vec::new(), hevc: Vec::new(), right: HashMap::new() };
+        let packets: Vec<_> = std::iter::from_fn(|| demuxer.next_packet()).enumerate().filter(|(n, _)| !lose.contains(n)).map(|(_, p)| p).collect();
+        for packet in &packets {
+            match &mut soft {
+                Soft::H264(d) => (d.push(packet), front.push(packet)),
+                Soft::Hevc(d) => (d.push(packet), other.push(packet)),
+            };
+        }
+        (front.finish(), other.finish(), soft.finish());
+        film.packets = packets;
+        let mut shown = Vec::new();
+        while let Some(event) = front.next() {
+            match event {
+                h264::Event::Decode(picture) => film.h264.push(*picture),
+                h264::Event::Show(s) => shown.push(s.id),
+                h264::Event::Free(_) => {}
+            }
+        }
+        while let Some(event) = other.next() {
+            match event {
+                hevc::Event::Decode(picture) => film.hevc.push(*picture),
+                hevc::Event::Show(s) => shown.push(s.id),
+                hevc::Event::Free(_) => {}
+            }
+        }
+        for id in shown {
+            let Some((_, picture, good)) = soft.next() else { break };
+            assert!(film.right.insert(id, (picture, good)).is_none(), "numren är unika");
+        }
+        film
+    }
+
+    /// Kör allt genom motorn. Ger svaren i den ordning de kom.
+    fn run(&self, fake: &Fake) -> (Vec<(u32, Result3)>, Option<Fault>) {
+        self.through(Engine::new(fake.clone(), self.codec, true))
+    }
+
+    fn through<S: System>(&self, mut engine: Engine<S>) -> (Vec<(u32, Result3)>, Option<Fault>) {
+        let answers: Arc<Mutex<Vec<(u32, Result3)>>> = Arc::default();
+        let answer = |id: u32| -> Answer {
+            let to = answers.clone();
+            Box::new(move |result| to.lock().unwrap().push((id, result)))
+        };
+        // Bara den ena listan har något i sig. Två fält hör till samma bild.
+        let fault = (self.h264.chunk_by(|a, b| a.id == b.id))
+            .find_map(|fields| engine.h264(&fields.iter().collect::<Vec<_>>(), answer(fields[0].id)).err())
+            .or_else(|| self.hevc.iter().find_map(|p| engine.hevc(p, answer(p.id)).err()));
+        drop(engine);
+        (Arc::try_unwrap(answers).ok().unwrap().into_inner().unwrap(), fault)
+    }
+
+    fn same(&self, id: u32, pixels: &Pixels) -> bool {
+        let right = &self.right[&id].0;
+        let (Pixels::Memory { at, .. } | Pixels::Card { at, .. }) = right.pixels;
+        let mut ours = right.clone();
+        ours.pixels = match pixels {
+            Pixels::Memory { owner, .. } => Pixels::Memory { owner: owner.clone(), at },
+            Pixels::Card { owner, .. } => Pixels::Card { owner: owner.clone(), at },
+        };
+        (0..3).all(|n| points(ours.plane(n)) == points(right.plane(n)))
+    }
+}
+
+fn points(view: View) -> Vec<u16> {
+    let row = |y: usize| y * view.stride..y * view.stride + view.width;
+    (0..view.height)
+        .flat_map(|y| match view.samples {
+            Samples::U8(s) => s[row(y)].iter().map(|&v| v.into()).collect::<Vec<u16>>(),
+            Samples::U16(s) => s[row(y)].to_vec(),
+        })
+        .collect()
+}
+
+const SMALL: &str = "testsrc2=size=360x202:rate=25:duration=2";
+
+fn x264(extra: &'static str) -> Vec<&'static str> {
+    vec!["libx264", "-preset", "fast", "-pix_fmt", "yuv420p", "-x264-params", extra]
+}
+
+fn films() -> [Film; 4] {
+    [
+        Film::new(Codec::H264, SMALL, &x264("keyint=20:bframes=3:slices=3"), &[]),
+        Film::new(Codec::H264, "testsrc2=size=360x204:rate=25:duration=2", &x264("keyint=20:bframes=3:open-gop=1:tff=1"), &[]),
+        Film::new(Codec::Hevc, SMALL, &["libx265", "-pix_fmt", "yuv420p", "-x265-params", "keyint=20:log-level=error"], &[]),
+        Film::new(Codec::Hevc, SMALL, &["libx265", "-pix_fmt", "yuv420p10le", "-x265-params", "keyint=20:open-gop=1:log-level=error"], &[]),
+    ]
+}
+
+#[test]
+fn varje_bild_blir_som_i_programvaran() {
+    for (n, film) in films().iter().enumerate() {
+        for whole in [false, true] {
+            let fake = Fake::default();
+            fake.0.lock().unwrap().whole = whole;
+            let (answers, fault) = film.run(&fake);
+            assert_eq!(fault, None);
+            assert_eq!(answers.len(), 50);
+            let order: Vec<u32> = film.h264.iter().map(|p| p.id).chain(film.hevc.iter().map(|p| p.id)).collect();
+            assert!(answers.iter().map(|a| a.0).eq(order), "svaren kommer i avkodningsordning");
+            for (id, result) in &answers {
+                let (pixels, good) = result.as_ref().unwrap();
+                assert!(*good && film.same(*id, pixels), "film {n}, bild {id}");
+            }
+            assert_eq!(fake.0.lock().unwrap().opened, [true]);
+        }
+    }
+}
+
+#[test]
+fn efter_ett_hal_borjar_en_ny_avkodare_vid_nasta_startpunkt() {
+    for (codec, encoder) in [
+        (Codec::H264, x264("keyint=15:scenecut=0:bframes=2:open-gop=1")),
+        (Codec::Hevc, vec!["libx265", "-pix_fmt", "yuv420p", "-x265-params", "keyint=15:scenecut=0:open-gop=1:log-level=error"]),
+    ] {
+        let film = Film::new(codec, SMALL, &encoder, &[20]);
+        let fake = Fake::default();
+        let (answers, fault) = film.run(&fake);
+        assert_eq!(fault, None);
+        assert_eq!(answers.len(), film.h264.len() + film.hevc.len());
+        let opened = fake.0.lock().unwrap().opened.len();
+        assert!(opened == 2, "{codec:?}: {opened}");
+        let mut good = 0;
+        for (id, result) in &answers {
+            let (pixels, whole) = result.as_ref().unwrap();
+            if *whole && film.right.get(id).is_some_and(|r| r.1) {
+                assert!(film.same(*id, pixels), "{codec:?}: bild {id}");
+                good += 1;
+            }
+        }
+        println!("{codec:?}: {good} hela av {}, {opened} avkodare", answers.len());
+        assert!(good >= 40, "{good}");
+        assert!(answers.iter().rev().take(5).all(|a| a.1.as_ref().unwrap().1), "hel igen på slutet");
+    }
+}
+
+#[test]
+fn felen_betyder_olika_saker() {
+    let film = Film::new(Codec::H264, SMALL, &x264("keyint=10:bframes=0"), &[]);
+    let with = |faults: &[(usize, i32, bool)]| {
+        let fake = Fake::default();
+        fake.0.lock().unwrap().faults = faults.iter().map(|&(n, code, now)| (n, (code, now))).collect();
+        film.run(&fake)
+    };
+    // En trasig bild ersätts av den förra, men räknas inte som hel.
+    for now in [true, false] {
+        let (answers, fault) = with(&[(4, NO_REFERENCE, now)]);
+        assert_eq!((fault, answers.len()), (None, 50));
+        let (pixels, whole) = answers[3].1.as_ref().unwrap();
+        assert!(!whole && film.same(answers[2].0, pixels) && !film.same(answers[3].0, pixels));
+    }
+    // Finns ingen bild än blir den grå.
+    let (answers, _) = with(&[(1, BAD_DATA, true)]);
+    let (Pixels::Memory { owner, .. }, false) = answers[0].1.as_ref().unwrap() else { panic!() };
+    assert!(matches!(owner.plane(1), View { samples: Samples::U8(s), .. } if s.iter().all(|&v| v == 128)));
+    // Resten är slut för gott, för alla som väntar också.
+    for (code, never) in [(-12910, true), (-12903, false), (-1, false)] {
+        let (answers, fault) = with(&[(4, code, false)]);
+        assert_eq!(matches!(fault, Some(Fault::Never(_))), never, "{code}");
+        assert!(fault.is_some() && answers.len() == 4 && answers[3].1.as_ref().err() == fault.as_ref());
+    }
+    // Två startpunkter i rad som inte går: då är det inte strömmens fel.
+    let (_, fault) = with(&[(11, BAD_DATA, true), (21, BAD_DATA, true)].into_iter().chain((12..21).map(|n| (n, BAD_DATA, true))).collect::<Vec<_>>());
+    assert!(matches!(fault, Some(Fault::Gone(_))));
+}
+
+#[test]
+fn det_som_inte_gar_nekas_genast() {
+    let film = Film::new(Codec::H264, SMALL, &x264("keyint=50:bframes=0"), &[]);
+    let fake = Fake::default();
+    fake.0.lock().unwrap().refuses = Some(-12906);
+    let (answers, fault) = film.run(&fake);
+    assert!(answers.is_empty() && matches!(fault, Some(Fault::Never(_))));
+    let full = Film::new(Codec::H264, SMALL, &["libx264", "-pix_fmt", "yuv444p"], &[]);
+    let fake = Fake::default();
+    assert!(matches!(full.run(&fake).1, Some(Fault::Never(_))));
+    assert_eq!(fake.0.lock().unwrap().described, 0);
+}
+
+#[test]
+fn nya_parametrar_mitt_i_byter_bara_om_det_gar() {
+    let mut film = Film::new(Codec::H264, SMALL, &x264("keyint=20:bframes=0:scenecut=0"), &[]);
+    // Samma PPS med ett annat nummer ligger också i strömmen, från bild 5.
+    let extra = Raw::from(&[0x68, 0b0101_1111, 0x80][..]);
+    for picture in &mut film.h264[5..] {
+        picture.known = picture.known.iter().cloned().chain([extra.clone()]).collect();
+    }
+    let run = |film: &Film, stiff: bool| {
+        let fake = Fake::default();
+        fake.0.lock().unwrap().stiff = stiff;
+        let (_, fault) = film.run(&fake);
+        let world = fake.0.lock().unwrap();
+        (fault, world.opened.len(), world.described)
+    };
+    // Bara en parameter som ingen använder: väntar till nästa IDR-bild.
+    assert_eq!(run(&film, false), (None, 1, 2));
+    assert_eq!(run(&film, true), (None, 2, 2));
+    // Bilden behöver den: då måste den in genast.
+    for picture in &mut film.h264[5..] {
+        let mut pps = (*picture.pps).clone();
+        pps.raw = extra.clone();
+        picture.pps = Arc::new(pps);
+    }
+    assert_eq!(run(&film, false), (None, 1, 2));
+    assert!(matches!(run(&film, true), (Some(Fault::Gone(_)), 1, 2)));
+}
+
+impl Film {
+    /// Genom spelarens avkodare, som med vilket kort som helst. Ger så många
+    /// bilder som kortet kom ifrån sig, och vem som avkodade.
+    fn played(&self, choice: &Choice, what: &str) -> Vec<crate::video::card::Route> {
+        let codec = if self.codec == Codec::H264 { crate::demux::Codec::H264 } else { crate::demux::Codec::Hevc };
+        let software = kort::alone(codec, &[], &self.packets);
+        let (pictures, routes) = kort::play(codec, &[], &self.packets, choice, std::time::Duration::ZERO);
+        println!("{what}: {} bilder, {routes:?}", pictures.len());
+        kort::whole_same(&pictures, &software, what);
+        if software.iter().all(|p| !p.damaged) {
+            kort::same(&pictures, &software, what);
+        }
+        routes
+    }
+}
+
+#[test]
+fn som_ett_kort_i_spelaren() {
+    let fake = Fake::default();
+    fake.0.lock().unwrap().prompt = true;
+    let maker = move |codec| Ok(Box::new(Card::new(fake.clone(), codec, false)) as Box<dyn crate::video::card::Engine>);
+    let choice = Choice::Engine(Arc::new(maker), std::time::Duration::from_secs(600));
+    let lossy = Film::new(Codec::H264, SMALL, &x264("keyint=15:scenecut=0:bframes=2:open-gop=1"), &[20]);
+    for (n, film) in films().iter().chain([&lossy]).enumerate() {
+        let routes = film.played(&choice, &format!("film {n}"));
+        assert!(routes.len() == 1 && routes[0].card.as_deref() == Some("VideoToolbox"), "{routes:?}");
+    }
+}
+
+/// Det riktiga systemet, som skriver ut varje fel det ger och varje avkodare
+/// som öppnas. Kraschar något skrivs det ut var.
+#[cfg(target_vendor = "apple")]
+struct Telling(system::VideoToolbox);
+
+#[cfg(target_vendor = "apple")]
+impl Telling {
+    fn new() -> Self {
+        extern "C" fn crashed(signal: i32) {
+            let trace = std::backtrace::Backtrace::force_capture().to_string();
+            let trace: Vec<_> = trace.lines().filter(|l| !l.contains(" at ")).take(25).collect();
+            println!("KRASCH, signal {signal}, i {:?}\n{}", std::thread::current().name(), trace.join("\n"));
+            std::process::exit(128 + signal);
+        }
+        unsafe extern "C" {
+            fn signal(signal: i32, handler: extern "C" fn(i32)) -> usize;
+        }
+        // SAFETY: bara i prov, och processen är ändå slut.
+        [4, 5, 10, 11].into_iter().for_each(|n| _ = unsafe { signal(n, crashed) });
+        Self(system::VideoToolbox)
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+impl System for Telling {
+    type Buffer = system::Image;
+    type Description = crate::apple::Object;
+    type Session = system::Session;
+
+    fn describe(&self, codec: Codec, sets: &[&[u8]]) -> Result<Self::Description, i32> {
+        self.0.describe(codec, sets).inspect_err(|code| println!("parametrarna: {code}"))
+    }
+
+    fn open(&self, description: &Self::Description, shape: &Shape, card: bool, heard: Heard<Self::Buffer>) -> Result<Self::Session, i32> {
+        let told: Heard<Self::Buffer> = Arc::new(move |number, result| heard(number, result.inspect_err(|code| println!("bild {number}: {code}"))));
+        let session = self.0.open(description, shape, card, told).inspect_err(|code| println!("öppnas inte: {code}"))?;
+        println!("öppnad för {shape:?}, krets: {}", session.card());
+        Ok(session)
+    }
+
+    fn accepts(&self, session: &Self::Session, description: &Self::Description) -> bool {
+        self.0.accepts(session, description)
+    }
+
+    fn decode(&self, session: &Self::Session, description: &Self::Description, sample: &[u8], number: usize) -> Result<(), i32> {
+        self.0.decode(session, description, sample, number).inspect_err(|code| println!("bild {number}, genast: {code}"))
+    }
+}
+
+/// Det riktiga kortet i spelaren, så som "hwdec=auto" väljer det.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn videotoolbox_i_spelaren() {
+    let choice = if std::env::var_os("DOPE_NO_CARD").is_some() { Choice::Yes } else { Choice::Auto };
+    for (n, film) in films().iter().enumerate() {
+        let routes = film.played(&choice, &format!("film {n}"));
+        assert!(n == 1 || (routes.len() == 1 && routes[0].card.is_some()), "{routes:?}");
+    }
+}
+
+/// Den riktiga. Facit är vår egen programvara, bit för bit. Fält är det enda
+/// som kretsen får neka.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn videotoolbox_ger_samma_bilder() {
+    let any = std::env::var_os("DOPE_NO_CARD").is_some();
+    for (n, film) in films().iter().enumerate() {
+        let started = std::time::Instant::now();
+        let (answers, fault) = film.through(Engine::new(Telling::new(), film.codec, !any));
+        println!("film {n}, {:?}: {} svar på {:?}, {fault:?}", film.codec, answers.len(), started.elapsed());
+        if n == 1 && fault.is_some() {
+            assert!(matches!(fault, Some(Fault::Never(_))), "ska inte provas igen: {fault:?}");
+            continue;
+        }
+        assert_eq!((fault, answers.len()), (None, 50));
+        for (id, result) in &answers {
+            let (pixels, whole) = result.as_ref().unwrap();
+            assert!(*whole && film.same(*id, pixels), "film {n}, bild {id}, hel: {whole}");
+        }
+    }
+}
+
+/// Kommer den igen efter ett hål, och kraschar den inte på det trasiga?
+#[cfg(target_vendor = "apple")]
+#[test]
+fn videotoolbox_hamtar_sig_efter_ett_hal() {
+    let any = std::env::var_os("DOPE_NO_CARD").is_some();
+    let film = Film::new(Codec::H264, SMALL, &x264("keyint=15:scenecut=0:bframes=2:open-gop=1"), &[20]);
+    let (answers, fault) = film.through(Engine::new(Telling::new(), film.codec, !any));
+    let good = answers.iter().filter(|(id, r)| r.as_ref().is_ok_and(|(p, whole)| *whole && film.right.get(id).is_some_and(|r| r.1) && film.same(*id, p))).count();
+    println!("{good} rätta av {}, {fault:?}", answers.len());
+    for (id, result) in &answers {
+        let whole = result.as_ref().is_ok_and(|r| r.1);
+        let same = film.right.contains_key(id) && result.as_ref().is_ok_and(|r| film.same(*id, &r.0));
+        print!("{id}:{}{}{} ", if whole { "hel" } else { "-" }, if same { "=" } else { "" }, if film.right.get(id).is_some_and(|r| r.1) { "" } else { "(facit skadat)" });
+    }
+    println!();
+    assert!(fault.is_none() && good >= 38, "{good}");
+}
+
+/// En kanal i 4:2:0 som säger sig vara RGB: systemet ska få veta det rätta.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn felmarkt_rgb_marks_om() {
+    let film = Film::new(Codec::H264, SMALL, &[&x264("keyint=20:bframes=0")[..], &["-bsf:v", "h264_metadata=matrix_coefficients=0"]].concat(), &[]);
+    let any = std::env::var_os("DOPE_NO_CARD").is_some();
+    let (answers, fault) = film.through(Engine::new(Telling::new(), film.codec, !any));
+    assert_eq!((fault, answers.len()), (None, 50));
+    let right = &film.right[&answers[0].0].0;
+    assert_eq!(right.format.colour.matrix, crate::video::Matrix::Rgb, "märkningen kom inte med");
+    let card = Picture { pixels: answers[0].1.as_ref().unwrap().0.clone(), ..right.clone() };
+    assert!(matches!(card.pixels, Pixels::Card { .. }));
+    for picture in [card, right.clone()] {
+        assert!(crate::apple::pixels::marked_601(&crate::apple::pixels::buffer(&Arc::new(picture)).unwrap()));
+    }
+}

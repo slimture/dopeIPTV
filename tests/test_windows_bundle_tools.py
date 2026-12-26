@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import workflows
+
 _REPO = Path(__file__).resolve().parent.parent
 
 
@@ -194,8 +196,7 @@ def test_everything_the_shipped_libmpv_imports_is_inbox_except_the_loader(
 
 def test_the_windows_release_job_picks_exactly_audits_and_pins_the_loader():
     """Read as text on purpose (PyYAML is not a test dependency)."""
-    text = (_REPO / ".github/workflows/release.yml").read_text(
-        encoding="utf-8")
+    text = workflows.read("release.yml")
     # libmpv is the build packaging/build-inputs.json names by its SHA-256
     # (tools/build_inputs.py), never whatever a release API calls newest;
     # tools/pick_mpv_asset.py picks the archive when that list is changed.

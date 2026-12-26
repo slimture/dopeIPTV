@@ -45,7 +45,7 @@ GROUPS = [
     ("set_grp_content", ["playlists", "mine", "local", "metadata"]),
     ("set_grp_accounts", ["history", "sync", "integrations", "home_server"]),
     ("set_sec_system", ["general", "privacy", "appearance", "shortcuts", "profiles", "parental", "advanced"]),
-    ("nerd_page", ["nerd", "nerd_net", "nerd_boxes", "nerd_player", "nerd_serve", "nerd_diag"]),
+    ("nerd_page", ["nerd", "nerd_net", "nerd_boxes", "nerd_player", "nerd_serve", "nerd_diag", "own_settings", "own_scripts"]),
 ]
 NERD_ONLY = GROUPS[-1][1][1:]
 SINGLE_ROW_OK = {"casting"}

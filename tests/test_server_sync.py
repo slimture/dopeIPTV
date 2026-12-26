@@ -452,7 +452,7 @@ def test_the_headless_start_asks_for_the_builds_verdict_and_runs_sync():
 def _env(tmp_path: Path) -> dict[str, str]:
     env = dict(os.environ, HOME=str(tmp_path), XDG_CONFIG_HOME=str(tmp_path / "config"),
                XDG_CACHE_HOME=str(tmp_path / "cache"), XDG_DATA_HOME=str(tmp_path / "data"),
-               QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(ROOT))
+               QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""))
     env.pop("DOPEIPTV_LOG", None)
     env.pop("DOPEIPTV_LOG_FILE", None)
     return env

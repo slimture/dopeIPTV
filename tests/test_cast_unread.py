@@ -5,6 +5,7 @@ long as the app ran. A paused TV is never taken for one that has gone."""
 from __future__ import annotations
 
 import http.client
+import os
 import threading
 import time
 from types import SimpleNamespace as NS
@@ -83,6 +84,7 @@ def test_a_paused_tv_is_left_alone_however_long(run):
 
 def test_a_slow_tv_that_still_asks_is_left_alone(run):
     host, port = run._server.server_address
+    os.makedirs(run.hls_dir, exist_ok=True)
     with open(f"{run.hls_dir}/seg00001.ts", "wb") as f:
         f.write(b"x" * 188)
     run.hls_started = True

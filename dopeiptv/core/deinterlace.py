@@ -1,16 +1,16 @@
-"""Deinterlacing: Off (the default), Automatic or Always. No Qt.
+"""Deinterlacing: Automatic (the default), Always or Off. No Qt.
 
 An interlaced live channel - 1080i and 576i are common on TV - shown as it
 comes has combing on everything that moves, what people call a grainy
 picture. Automatic is mpv's ``deinterlace=auto``: only the frames the stream
 flags as interlaced are deinterlaced, so a progressive channel, a film or
 one's own file is left as it is. Always is ``yes``, Off ``no``. Either one
-doubles the frames (25i plays as 50 a second: more work), and a progressive
-stream flagged interlaced comes out softer - so nothing changes for anyone
-who does not choose it (``DEFAULT``, a playback review's word).
+doubles the frames (25i plays as 50 a second: more work). Automatic is the
+default (``DEFAULT``): the app's own player looks at each picture and
+touches only those really sent as two fields, not all that are flagged so.
 
 The setting (``KEY``, Settings > Picture and sound, and the player's Video
-menu): never written reads as the default, Off; a stored "true" - the old
+menu): never written reads as the default, Automatic; a stored "true" - the old
 switch turned on - as Always, "false" as Off (``mode``). Settings writes
 "auto", "true" or "false" (``stored``), so an older app still reads Always
 as on and anything else as off.
@@ -31,7 +31,7 @@ ALWAYS = "always"
 OFF = "off"
 MODES = (AUTO, ALWAYS, OFF)
 #: What a key never written means.
-DEFAULT = OFF
+DEFAULT = AUTO         # dopeplayer touches only pictures sent as fields
 _READ = {"auto": AUTO, "true": ALWAYS, "yes": ALWAYS, "on": ALWAYS, "always": ALWAYS,
          "false": OFF, "no": OFF, "off": OFF}
 _STORED = {AUTO: "auto", ALWAYS: "true", OFF: "false"}
@@ -39,7 +39,7 @@ _STORED = {AUTO: "auto", ALWAYS: "true", OFF: "false"}
 
 def mode(value: Any) -> str:
     """The mode a stored value means: none (never written) or anything
-    unread is the default (Off); "auto" Automatic, "true" Always, "false"
+    unread is the default (Automatic); "auto" Automatic, "true" Always, "false"
     Off."""
     if isinstance(value, bool):
         return ALWAYS if value else OFF

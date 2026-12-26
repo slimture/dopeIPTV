@@ -25,6 +25,7 @@ from ..core import audiotags, lyrics
 from ..core.log import log
 from ..core.workers import run_async
 from ..media.now_playing import NowPlaying
+from ..media.players import lacks
 from ..media.song_queue import SongRow
 from .mw_music_server import server_song
 
@@ -77,7 +78,8 @@ class _Coming(Sequence):
 class _NowPlayingMixin:
 
     def _np_cover_on(self) -> bool:
-        return str(self.settings.value(COVER_KEY, "true")) == "true"
+        # A player that draws no visualiser would leave the pane black.
+        return str(self.settings.value(COVER_KEY, "true")) == "true" or lacks("lavfi-complex")
 
     def _np_cover_choose(self, on: bool = True) -> None:
         """(the player's menu) The cover and words in the picture's place:
@@ -170,6 +172,7 @@ class _NowPlayingMixin:
             if pl.now_playing() is None:
                 self._np_gen = getattr(self, "_np_gen", 0) + 1
                 pl.set_now_playing(self._np_from_row(lp))
+            self._np_cover_inside(pl)
         elif not audio_only and not (lp.get("kind") == "local"
                                      and self._np_is_song(lp.get("url"))):
             # A picture after all - a video podcast, a station with one: it
@@ -177,6 +180,26 @@ class _NowPlayingMixin:
             # being no picture.
             if pl.now_playing() is not None:
                 pl.set_now_playing(None)
+
+    def _np_cover_inside(self, pl) -> None:
+        """The picture inside what plays (an episode's, a song's off the
+        network), as our own player has read it, where there is no other."""
+        now, cover = pl.now_playing(), getattr(pl.video.mpv, "cover", None)
+        if now is None or now.art is not None or not callable(cover):
+            return
+        gen = getattr(self, "_np_gen", 0)
+
+        def read() -> QImage | None:
+            data = cover()
+            return QImage.fromData(data) if data and len(data) <= 20_000_000 else None
+
+        def got(image) -> None:
+            now = pl.now_playing()
+            if image is not None and not image.isNull() and gen == getattr(self, "_np_gen", 0) \
+                    and now is not None and now.art is None:
+                self._np_update(art=QPixmap.fromImage(image))
+
+        run_async(self.pool, read, got, lambda _e: None)
 
     def _np_from_row(self, lp: dict) -> NowPlaying:
         """What the window holds of what plays, at once."""

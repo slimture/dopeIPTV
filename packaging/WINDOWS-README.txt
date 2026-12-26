@@ -13,17 +13,15 @@ IF SMARTSCREEN OR DEFENDER WARNS YOU
   files. If the warning persists, send the version, filename and warning
   text to support.
 
-NO VIDEO INSIDE THE APP - channels open in a separate mpv window, or
-"mpv was not found" appears
-  The built-in player is libmpv (mpv-2.dll in the _internal folder). When
-  Windows cannot load it, the app falls back to an external mpv and says
-  why under Settings -> Playback ("Embedded playback unavailable: ...").
-  Two known causes:
-    - An antivirus quarantined mpv-2.dll. Follow the warning steps above.
-    - Earlier releases needed the Vulkan runtime (vulkan-1.dll), which
-      graphics drivers install and which old drivers, virtual machines and
-      the basic display adapter do not have. This release ships its own
-      copy; on an older release, updating the graphics driver also fixes it.
+NO VIDEO INSIDE THE APP
+  The built-in player is dopeplayer (dopeplayer.dll in the _internal
+  folder). When Windows cannot load it, the app says why under
+  Settings -> Playback ("Embedded playback unavailable: ...").
+  The usual causes:
+    - An antivirus quarantined dopeplayer.dll. Follow the warning steps
+      above.
+    - dopeiptv.exe was moved away from its _internal folder. Unzip the
+      download again.
   For a bug report, capture a log: open PowerShell in this folder and run
      $env:DOPEIPTV_LOG="debug"; $env:DOPEIPTV_LOG_FILE="$env:TEMP\dopeiptv.log"; .\dopeiptv.exe
   Review %TEMP%\dopeiptv.log. Share only relevant lines after removing

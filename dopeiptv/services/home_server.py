@@ -65,7 +65,7 @@ from ..core.nerd_check import FAIL, OK, WARN, Check
 from ..core.home_gate import RateLimiter, cross_site
 from ..core.remote_api import lan_addresses
 from ..core.restream import (BOX, NO_DATA, STOPPING, TUNERS, VPN, Busy, MediaTraffic,
-                             Restreamer, channel_for_log, ffmpeg_opener, is_hls, write_media)
+                             Restreamer, channel_for_log, is_hls, own_opener, write_media)
 from . import server_dlna
 from .guide_keeper import GuideKeeper
 from .share import Share, kept_out, lineup_guide, public_logo
@@ -1488,27 +1488,27 @@ class HomeServer:
         def factory(url: str, store: Any) -> Ingest:
             if multicast.group_of(url) is not None:
                 return Ingest(url, store, opener=multicast.open_group)
-            ff = _ffmpeg() if is_hls(url) else None
-            return Ingest(url, store, opener=ffmpeg_opener(ff, src) if ff else opener)
+            return Ingest(url, store, opener=own_opener(src) if is_hls(url) else opener)
         return factory
 
     def _check(self, pid: str, sid: str, url: str, server_urls: list[str]) -> Busy | None:
         """Before a new connection: the VPN guard, and a box's tuners (an
         Enigma2 box: would it cut off a recording or what its TV shows?)."""
         try:
-            from ..core import nerd, tuners
+            from ..core import nerd, own_convert, tuners
             pl = self.source(pid) or {}
             if nerd.blocks_stream(url, pl.get("kind")):
                 return Busy(VPN, "no VPN up (Nerd's VPN guard)")
-            if is_hls(url) and not _ffmpeg():
-                return Busy(NO_DATA, "an adaptive (HLS) channel needs ffmpeg to be restreamed")
+            if is_hls(url) and not own_convert.available():
+                return Busy(NO_DATA, "an adaptive (HLS) channel needs the app's own player to be "
+                            "restreamed")
             from ..core import decrypt_here, stream_extras
             extras = stream_extras.of(url)
             if extras is not None and extras.encrypted and not decrypt_here.ready(url):
                 # Its bytes as they come would be noise to every device: the
-                # app's ffmpeg (5 or later) decrypts it, with its keys at hand.
-                return Busy(NO_DATA, "an encrypted channel is restreamed only once the app's "
-                            "ffmpeg can decrypt it")
+                # app's own player decrypts it, with its keys at hand.
+                return Busy(NO_DATA, "an encrypted channel is restreamed only once the app "
+                            "can decrypt it")
             scheme = urlsplit(url).scheme.lower()
             if scheme not in ("http", "https") and multicast.group_of(url) is None:
                 # A SAT>IP server's RTSP, a unicast udp:// - which the
@@ -1817,12 +1817,6 @@ class HomeServer:
 
 def _attr(value: Any) -> str:
     return re.sub(r"[\s\"]+", " ", str(value or "")).strip()
-
-
-def _ffmpeg() -> str | None:
-    """The app's ffmpeg (a packaged build's own, else the system's)."""
-    from ..core.recording import RecordingManager
-    return RecordingManager.ffmpeg()
 
 
 #: The name endings a home network's own names have (core/home_net.py).

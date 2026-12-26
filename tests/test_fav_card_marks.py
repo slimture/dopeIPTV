@@ -555,7 +555,7 @@ from dopeiptv.ui.series_place import SeriesCard
 
 app = QApplication.instance() or QApplication([])
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 w = MainWindow(DemoClient(), settings)
 w.cover.resolver = None
 if w.player is not None:
@@ -798,7 +798,7 @@ os._exit(0)
 
 
 def test_the_places_cards_carry_the_folders_look_in_the_window():
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     r = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
                        capture_output=True, text=True, timeout=180)
     assert "FAV_CARD_MARKS_OK" in r.stdout, (r.stdout[-3000:], r.stderr[-6000:])
@@ -825,7 +825,7 @@ from dopeiptv.ui.mw_mitt import LOOSE
 
 app = QApplication.instance() or QApplication([])
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 w = MainWindow(DemoClient(), settings)
 w.cover.resolver = None
 if w.player is not None:
@@ -1046,7 +1046,7 @@ def test_the_lock_shut_or_opened_is_followed_everywhere_in_the_window():
     for in Home's sidebar as a channel folder is; the guide's channels none
     of a folder picked that is locked now; Stations only while some can be
     shown; and the folders' locks read once, again after any change."""
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     r = subprocess.run([sys.executable, "-c", _LOCK_CHILD], cwd=_REPO_ROOT, env=env,
                        capture_output=True, text=True, timeout=180)
     assert "FAV_LOCK_FOLLOWS_OK" in r.stdout, (r.stdout[-3000:], r.stderr[-6000:])

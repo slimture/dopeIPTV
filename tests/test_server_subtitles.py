@@ -17,6 +17,7 @@ from dopeiptv.services import server_subtitles as ss
 from dopeiptv.services import server_transcode as st
 from tests.test_server_api import Client, _pair
 from tests.test_server_library import _share, _walked
+from tests.own_player import Job, found, needs_player, track
 from tests.test_server_transcode import APPLE, _raw
 from tests import test_server_api as base
 
@@ -146,27 +147,38 @@ def test_an_episode_s_own_subs_folder_and_never_a_link(tmp_path):
         assert [os.path.basename(f.path) for f in ss.beside(str(ep))] == ["2_English.srt"]
 
 
+OWN = ("#EXTM3U\n#EXT-X-VERSION:7\n"
+       '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="eng",DEFAULT=YES,URI="audio1.m3u8"\n'
+       '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="text",NAME="x",URI="text1.m3u8"\n'
+       "#EXT-X-STREAM-INF:BANDWIDTH=300,AVERAGE-BANDWIDTH=200,CODECS=\"avc1.4d401e,mp4a.40.2\","
+       'RESOLUTION=320x240,AUDIO="audio",SUBTITLES="text"\nindex.m3u8\n')
+
+
 def test_the_tracks_inside_a_file_are_its_text_ones_by_their_place():
-    text = """Input #0, matroska,webm, from 'file:/x/in.mkv':
-  Duration: 02:10:00.00, start: 0.000000, bitrate: 20000 kb/s
-  Chapters:
-    Chapter #0:0: start 0.000000, end 60.000000
-      Metadata:
-        title           : Opening
-  Stream #0:0: Video: hevc (Main 10), yuv420p10le(tv), 3840x2160, 23.98 fps (default)
-  Stream #0:1(eng): Audio: dts (DTS-HD MA), 48000 Hz, 5.1(side), s32p (24 bit) (default)
-  Stream #0:2[0x1200](eng): Subtitle: hdmv_pgs_subtitle ([144][0][0][0] / 0x0090), 1920x1080
-  Stream #0:3(swe): Subtitle: subrip (default)
-      Metadata:
-        title           : Svenska "riktiga"
-  Stream #0:4(und): Subtitle: ass (forced) (hearing impaired)
-"""
-    inside = ss.inside_of(text)
-    assert inside == (ss.Inside(1, "subrip", "sv", 'Svenska "riktiga"', default=True),
-                      ss.Inside(2, "ass", "", "", forced=True, sdh=True))
-    assert st.parse_probe(text).subtitles == inside
-    master = ss.master(ss.tracks_for("/nowhere/x.mkv", inside), 9_000_000)
+    held = found("Matroska", 7800.0, track("video", "Hevc"), track("audio", "Dts", language="eng"),
+                 track("text", "Pgs", language="eng"),
+                 track("text", "SRT", text_number=0, language="swe", name='Svenska "riktiga"',
+                       is_default=1),
+                 track("text", "Ass", text_number=1, language="und", forced=1, hearing_impaired=1),
+                 track("text", "SRT", text_number=2, language='x"\n#EXT', name="a\nb"))
+    inside = ss.inside_of(held[1])
+    assert inside == (ss.Inside(0, "SRT", "sv", 'Svenska "riktiga"', default=True),
+                      ss.Inside(1, "Ass", "", "", forced=True, sdh=True),
+                      ss.Inside(2, "SRT", "", "a b"))
+    assert st.media_from(held).subtitles == inside
+    master = ss.master(OWN, ss.tracks_for("/nowhere/x.mkv", inside), 9_000_000)
     assert 'NAME="Svenska \'riktiga\'",LANGUAGE="sv"' in master, "no quote inside a name"
+
+
+def test_a_track_inside_is_put_together_from_the_segments_it_came_in():
+    got = ss.Growing()
+    got.add("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:90000,LOCAL:00:00:00.000\n\n"
+            "00:01.000 --> 00:02.000\nOne\n\n00:05.000 --> 00:08.000\nOver\n\n"
+            "00:05.500 --> 00:06.000\nOpen\n\n")
+    got.add("WEBVTT\n\n00:05.000 --> 00:08.000\nOver\n\n00:06.000 --> 00:07.000\nOpen\n\n"
+            "00:09.000 --> 00:10.000\nOne\n\n")
+    assert [(c.start, c.end, c.text) for c in got.cues()] == [
+        (1.0, 2.0, "One"), (5.0, 8.0, "Over"), (5.5, 7.0, "Open"), (9.0, 10.0, "One")]
 
 
 # -- writing -----------------------------------------------------------------------------------
@@ -195,32 +207,16 @@ def test_a_track_s_playlist_follows_the_picture_s():
     assert "#EXT-X-TARGETDURATION:6" in text and "s0-00001.vtt" in text
     assert "#EXT-X-ENDLIST" not in text
     assert "#EXT-X-ENDLIST" in ss.track_playlist(t, ss.Segments(6, (6.0,), True))
-    master = ss.master([t], 4_000_000)
+    master = ss.master(OWN, [t], 4_000_000)
     assert ('#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Swedish",LANGUAGE="sv",'
             'DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,URI="s0.m3u8"') in master
-    assert master.endswith('#EXT-X-STREAM-INF:BANDWIDTH=4000000,SUBTITLES="subs"\nindex.m3u8\n')
-
-
-def test_where_a_copied_picture_begins_is_read_from_ffmpeg():
-    words = "#tb 0: 1/1000\n#media_type 0: video\n0,      -1057,       -977,       40,     3329, 0xa9\n"
-    assert ss.parse_keyframe(words, 13.0) == 12.023
-    assert ss.parse_keyframe("", 13.0) == 13.0
-    assert ss.parse_keyframe("#tb 0: 1/1000\n0, 5, 5, 40, 1, 0x1\n", 13.0) == 13.0
-    assert ss.parse_keyframe("#tb 0: 1/1000\n0, -99999999, -99999999, 40, 1, 0x1\n", 13.0) == 13.0
-
-
-def test_ffmpeg_reads_the_file_alone_for_the_tracks_inside():
-    t = ss.tracks_for("/nowhere/x.mkv", (ss.Inside(3, "subrip", "sv"),))
-    argv = ss.extract_args("ffmpeg", "-i evil.mkv", "/c/p_1", 12.0, t, True)
-    assert argv[argv.index("-i") + 1] == "file:-i evil.mkv"
-    assert argv[argv.index("-protocol_whitelist") + 1] == "file"
-    assert argv[argv.index("-ss") + 1] == "12.000"
-    assert argv[argv.index("-progress") + 1] == "file:" + os.path.join("/c/p_1", ss.PROGRESS)
-    assert "0:s:3" in argv and argv[-1] == "file:" + os.path.join("/c/p_1", "e3.vtt")
-    k = ss.keyframe_args("ffmpeg", "x.mkv", 12.0)
-    assert k[k.index("-ss") + 1] == "12.000", "the very seek the HLS takes"
-    hls = st.hls_args("ffmpeg", "x.mkv", "/c", st.Plan(st.REMUX, "copy", "copy"), st.Media(), 12.0)
-    assert hls[hls.index("-ss") + 1] == "12.000"
+    assert master.endswith("#EXT-X-STREAM-INF:BANDWIDTH=4000000,AVERAGE-BANDWIDTH=200,"
+                           'CODECS="avc1.4d401e,mp4a.40.2",RESOLUTION=320x240,AUDIO="audio",'
+                           'SUBTITLES="subs"\nindex.m3u8\n')
+    assert master.count("TYPE=SUBTITLES") == 1 and "text1.m3u8" not in master
+    assert "SUBTITLES" not in ss.master(OWN, [], 0)
+    # The play's 0 is the picture's second 1, which the player's HLS begins at.
+    assert ss.TIMESTAMP_MAP == "X-TIMESTAMP-MAP=MPEGTS:90000,LOCAL:00:00:00.000"
 
 
 # -- through the server ------------------------------------------------------------------------
@@ -252,7 +248,7 @@ def subs_library(served, tmp_path):
     _share(settings, (films, False))
     _walked(api, lambda snap: len(snap.films) == 2)
     work = tmp_path / "cache"
-    api.library_plays = st.Plays(api, base=str(work), ffmpeg=lambda: shutil.which("ffmpeg"))
+    api.library_plays = st.Plays(api, base=str(work))
     return api, films
 
 
@@ -287,6 +283,7 @@ def test_a_file_as_it_is_lists_the_files_beside_it_each_whole(subs_library):
 
 
 @needs_ffmpeg
+@needs_player
 def test_hls_names_the_tracks_beside_and_inside_in_a_master_playlist(subs_library):
     api, _films = subs_library
     token, _d = _pair(api, "watch")
@@ -319,18 +316,19 @@ def test_hls_names_the_tracks_beside_and_inside_in_a_master_playlist(subs_librar
     picture = ss.segments_of(index.decode())
     k = next(i for i in range(len(picture.lengths))
              if picture.window(i)[0] <= 20.0 < picture.window(i)[1])
-    for track in ("s0", "s1"):
-        status, headers, seg = _raw(api, "GET", url.replace("master.m3u8", f"{track}-{k:05d}.vtt"))
+    for sub in ("s0", "s1"):
+        status, headers, seg = _raw(api, "GET", url.replace("master.m3u8", f"{sub}-{k:05d}.vtt"))
         assert status == 200 and headers["Content-Type"] == ss.VTT_TYPE
-        assert "Second line &amp; more" in seg.decode(), (track, seg)
+        assert "Second line &amp; more" in seg.decode(), (sub, seg)
         assert abs(_first_start(seg.decode()) - 20.0) < 0.1, seg
     status, _h, _b = _raw(api, "GET", url.replace("master.m3u8", "s1-09999.vtt"))
     assert status == 404, "no segment the picture has not"
-    status, _h, _b = _raw(api, "GET", url.replace("master.m3u8", "subs-progress.txt"))
+    status, _h, _b = _raw(api, "GET", url.replace("master.m3u8", "text1.m3u8"))
     assert status == 404
 
 
 @needs_ffmpeg
+@needs_player
 def test_from_a_moment_in_the_middle_cues_count_from_where_the_play_begins(subs_library):
     api, _films = subs_library
     token, _d = _pair(api, "watch")
@@ -351,9 +349,9 @@ def test_from_a_moment_in_the_middle_cues_count_from_where_the_play_begins(subs_
     picture = ss.segments_of(index.decode())
     k = next(i for i in range(len(picture.lengths))
              if picture.window(i)[0] <= 8.0 < picture.window(i)[1])
-    for track in ("s0", "s1"):
-        _s, _h, seg = _raw(api, "GET", url.replace("master.m3u8", f"{track}-{k:05d}.vtt"))
-        assert abs(_first_start(seg.decode()) - 8.0) < 0.1, (track, seg)
+    for sub in ("s0", "s1"):
+        _s, _h, seg = _raw(api, "GET", url.replace("master.m3u8", f"{sub}-{k:05d}.vtt"))
+        assert abs(_first_start(seg.decode()) - 8.0) < 0.1, (sub, seg)
         assert "Second line" in seg.decode()
 
 
@@ -363,15 +361,12 @@ def _first_start(vtt: str) -> float:
     return int(h) * 3600 + int(m) * 60 + float(s)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="a shell script for ffmpeg")
-def test_the_master_playlist_says_starting_while_ffmpeg_starts(subs_library, tmp_path, monkeypatch):
-    from tests.test_server_transcode import MKV_MPEG2
+def test_the_master_playlist_says_starting_while_the_play_starts(subs_library, tmp_path, monkeypatch):
+    from dopeiptv.core import own_convert
     api, _films = subs_library
-    slow = tmp_path / "slow-ffmpeg"
-    slow.write_text("#!/bin/sh\nexec sleep 30\n")
-    slow.chmod(0o755)
-    api.library_plays = st.Plays(api, base=str(tmp_path / "work"), ffmpeg=lambda: str(slow),
-                                 probe=lambda _f, _p: MKV_MPEG2, encoder=lambda: "libx264")
+    monkeypatch.setattr(own_convert, "available", lambda: True)
+    api.library_plays = st.Plays(api, base=str(tmp_path / "work"), convert=Job,
+                                 look=lambda _p: found("Matroska", 9.0, track("video", "H264")))
     monkeypatch.setattr(st, "FIRST_WAIT_S", 0.3)
     token, _d = _pair(api, "watch")
     c = Client(api, token)
@@ -379,8 +374,15 @@ def test_the_master_playlist_says_starting_while_ffmpeg_starts(subs_library, tmp
     status, _h, play = c.call("POST", f"/api/v1/library/items/{clip['id']}/play",
                               {"can": sorted(APPLE)})
     assert status == 201 and play["url"].endswith("/master.m3u8"), play
-    assert [s["from"] for s in play["subtitles"]] == ["beside"], "the probe names none inside"
+    assert [s["from"] for s in play["subtitles"]] == ["beside"], "the file has none inside"
     for name in ("master.m3u8", "s0.m3u8"):
         status, headers, body = _raw(api, "GET", play["url"].replace("master.m3u8", name))
         assert status == 503 and headers["Retry-After"] == str(st.STARTING_RETRY_S), (name, body)
     c.call("DELETE", f"/api/v1/library/play/{play['play']}")
+
+
+def test_the_master_of_sounds_of_two_formats_names_each_track_once():
+    own = ('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="avc1.4d401e,ec-3",AUDIO="audio"\nindex.m3u8\n'
+           '#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="avc1.4d401e,mp4a.40.2",AUDIO="audio-2"\nindex.m3u8\n')
+    said = ss.master(own, [ss.Track("s0", "sv", "Swedish", False, False, False, ss.BESIDE)], 5)
+    assert said.count("TYPE=SUBTITLES") == 1 and said.count(f'SUBTITLES="{ss.GROUP}"') == 2

@@ -43,7 +43,7 @@ from ..core.log import log
 from ..core.profiles import adult_item
 from ..core.workers import LogoLoader, run_async, tmdb_url_from_provider
 from ..i18n import tr
-from ..media.players import launch_player
+from ..media.players import launch_window
 from .notices import hub_of
 from .series_page import EpisodeState, SeriesPage
 
@@ -1025,29 +1025,32 @@ class _SeriesPageMixin:
         finally:
             self._sp_start_once = None
 
-    def _sp_play_external(self, ep: dict, player: str) -> None:
-        # An external player starts past the playback path's door: a kids
+    def _sp_play_external(self, ep: dict) -> None:
+        # A window of its own starts past the playback path's door: a kids
         # profile is asked here, the episode with its series as context.
         if self._sp_local is not None:
             path = ep.get("_path")
             if path and self._kids_may_play("local", ep):
-                launch_player(player, path, ep.get("name") or "", self)
+                at = self._ow_ask("local", path, ep)
+                if at is not None:
+                    launch_window(path, ep.get("name") or "", self, kind="local", key=path, item=ep, at=at)
             return
         if not self._kids_may_play("episode", {**ep, "_series_ctx": self._sp_ctx}):
             return
         # A portal's address is asked for off the window's thread (as the
-        # list's Open externally does).
+        # list's Open in its own window does).
         if self._links_later(partial(self._sp_episode_url, ep),
-                             partial(self._sp_play_external, ep, player)):
+                             partial(self._sp_play_external, ep)):
             return
         url = self._sp_episode_url(ep)
-        if not url or not self._confirm_external_while_playing() \
-                or self._vpn_guard_blocks(url):
+        at = self._ow_ask("episode", self._item_key(ep), ep) if url else None
+        if at is None or self._vpn_guard_blocks(url):
             return
         title = ep.get("name") or ep.get("title") or "dopeIPTV"
         if not self._hsw_external(url, title, "episode", ep.get("id"), ep):
             return
-        launch_player(player, url, title, self)
+        launch_window(url, title, self, kind="episode", key=self._item_key(ep), item=ep, at=at,
+                      ctx=self._sp_ctx)
         saved = self.series_ctx
         self.series_ctx = self._sp_ctx
         try:
@@ -1130,9 +1133,7 @@ class _SeriesPageMixin:
         m.addSeparator()
         m.addAction(tr("ctx_cast_to_chromecast"),
                     partial(self._sp_with_series, self._open_cast_dialog, ep))
-        ext = m.addMenu(tr("ctx_open_externally"))
-        ext.addAction("mpv", partial(self._sp_play_external, ep, "mpv"))
-        ext.addAction("VLC", partial(self._sp_play_external, ep, "vlc"))
+        m.addAction(tr("own_window_open"), partial(self._sp_play_external, ep))
         m.addSeparator()
         m.addAction(tr("ctx_copy_stream_url"), partial(self._sp_copy_url, ep))
         m.exec(pos)

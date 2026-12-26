@@ -113,6 +113,7 @@ WHY_KEYS = {dl.WHY_SOURCE: "dl_why_source", dl.WHY_ADDRESS: "dl_why_address",
             dl.WHY_RESUME: "dl_why_drops", dl.WHY_CAP: "dl_why_cap", dl.WHY_DISK: "dl_why_disk",
             dl.WHY_FOLDER: "dl_why_folder", dl.WHY_FFMPEG: "dl_why_ffmpeg",
             dl.WHY_CONVERT: "dl_why_ffmpeg", dl.WHY_PRIVATE_WAY: "dl_why_ffmpeg",
+            dl.WHY_PLAYER: "dl_why_ffmpeg",
             dl.WHY_CERT: "dl_why_certificate", dl.WHY_REFUSED: "dl_why_refused",
             dl.WHY_SERVER: "dl_why_server", dl.WHY_OTHER: "dl_why_other"}
 #: How a waiting job's hold is said.
@@ -549,6 +550,9 @@ class _DownloadsMixin:
         key = WHY_KEYS.get(job.why, "dl_why_other")
         if key == "dl_why_status":
             return tr(key, code=job.detail or "?")
+        if job.why == dl.WHY_PLAYER and job.detail.isdecimal():     # the player said why
+            from ..core.own_convert import why_key
+            key = why_key(int(job.detail)) or key
         return tr(key)
 
     def _dl_state_text(self, job: dl.Job) -> str:

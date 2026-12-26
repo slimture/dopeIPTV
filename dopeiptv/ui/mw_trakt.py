@@ -16,7 +16,6 @@ from ..core import offline, profiles
 from ..core.log import log
 from ..i18n import tr
 from ..providers.metadata import PosterResolver
-from ..providers.oauth_loopback import capture_oauth_redirect
 from ..providers.trakt import (
     ACTIVATE_URL, OAUTH_PORT, new_pkce_pair,
 )
@@ -1216,6 +1215,7 @@ class _TraktMixin:
         d.finished.connect(lambda _r: state.__setitem__("cancelled", True))
         # Start the loopback listener first, then open the browser so the
         # server is already waiting when Trakt redirects back.
+        from ..providers.oauth_loopback import capture_oauth_redirect
         run_async(
             self.pool,
             lambda: capture_oauth_redirect(

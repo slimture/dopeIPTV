@@ -11,10 +11,9 @@ A key that does not fit - its key id right, the key not - decodes into a
 mess of blocks; the decoders say so at mpv's error level for nearly every
 frame, and the player stops it and says so (core/key_check.py,
 media/key_watch.py). The real test plays an encrypted DASH clip made here
-in a real libmpv core with the right key and with a wrong one."""
+in the player with the right key and with a wrong one."""
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import threading
@@ -26,6 +25,7 @@ import pytest
 
 from dopeiptv.core import decrypt_here, key_check, stream_extras
 from dopeiptv.core.playlist_extras import Extras
+from tests.own_player import playing_core, until
 
 KID = "0123456789abcdef0123456789abcdef"
 KEY = "00112233445566778899aabbccddeeff"
@@ -164,15 +164,13 @@ def test_forgotten_with_the_list():
 
 # -- a file is played straight from its server --------------------------------------
 
-def _ffmpeg_ready(monkeypatch):
-    from dopeiptv.core import media_check
-    monkeypatch.setattr(decrypt_here, "ffmpeg", lambda: "/usr/bin/ffmpeg")
-    monkeypatch.setattr(decrypt_here, "version_of", lambda _e: "7.1")
-    monkeypatch.setattr(media_check, "ffmpeg_reads", lambda _e, _k: True)
+def _player_ready(monkeypatch):
+    from dopeiptv.core import own_convert
+    monkeypatch.setattr(own_convert, "available", lambda: True)
 
 
 def test_a_file_never_goes_through_the_buffer(monkeypatch):
-    _ffmpeg_ready(monkeypatch)
+    _player_ready(monkeypatch)
     url = "https://s.example/f/chan.mpd"
     stream_extras.note(url, Extras(clearkey=True, keys=((KID, KEY),)))
     assert decrypt_here.wants_look(url) and decrypt_here.ready(url)
@@ -189,7 +187,7 @@ def test_a_file_never_goes_through_the_buffer(monkeypatch):
 def test_the_window_reads_the_manifest_first_then_opens_it(monkeypatch):
     pytest.importorskip("PyQt6.QtWidgets")
     from dopeiptv.ui import mw_stream_extras as mse
-    _ffmpeg_ready(monkeypatch)
+    _player_ready(monkeypatch)
     url = "https://s.example/g/chan.mpd"
     stream_extras.note(url, Extras(clearkey=True, keys=((KID, KEY),)))
 
@@ -361,7 +359,7 @@ def test_the_window_stops_a_stream_whose_key_does_not_fit():
     assert stopped == [1] and said == [tr("diag_key_mismatch")]
 
 
-# -- for real: a wrong key in a real libmpv ----------------------------------------------
+# -- for real: a wrong key in the player ------------------------------------------------
 
 _REAL = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("openssl")),
                            reason="needs ffmpeg and openssl")
@@ -380,22 +378,16 @@ def _serve(folder):
     return httpd
 
 
-def _decoder_errors(url: str, key: str) -> tuple[int, bool]:
-    """(the decoders' error messages, whether a picture showed) for the
-    clip at *url* decrypted with *key* in a real libmpv core."""
-    mpv = pytest.importorskip("mpv")
-    try:
-        core = mpv.MPV(vo="null", ao="null", untimed=True, ytdl=False)
-    except Exception as e:                       # noqa: BLE001 - no libmpv here
-        pytest.skip(f"no libmpv to play it ({e})")
-    errors, ended, shown = [0], threading.Event(), threading.Event()
+def _plays_with(url: str, key: str) -> tuple[bool, bool]:
+    """(whether the player says outright that the key does not fit, whether
+    a picture showed) for the clip at *url* played with *key*."""
+    core = playing_core()
+    ended, shown, wrong = threading.Event(), threading.Event(), threading.Event()
 
     def on_event(event):
         eid = event.event_id.value
-        if eid == 2:
-            data = event.data
-            if str(data.level) in key_check.LEVELS and str(data.prefix) in key_check.DECODERS:
-                errors[0] += 1
+        if eid == 2 and key_check.said_outright(event.data.prefix, event.data.text):
+            wrong.set()
         elif eid == 21:                                     # a picture shown
             shown.set()
         elif eid == 7:                                      # end-file
@@ -405,14 +397,15 @@ def _decoder_errors(url: str, key: str) -> tuple[int, bool]:
     try:
         core["demuxer-lavf-o"] = stream_extras.lavf_keys((("", key),), many=False)
         core.play(url)
-        ended.wait(60)
+        until(lambda: ended.is_set() or wrong.is_set(), 15)
     finally:
         core.terminate()
-    return errors[0], shown.is_set()
+    return wrong.is_set(), shown.is_set()
 
 
-@_REAL
-def test_a_wrong_key_floods_the_decoders_and_the_right_one_says_nothing(tmp_path):
+@pytest.fixture
+def locked_clip(tmp_path):
+    """The address of a DASH clip locked with KEY, its first picture too."""
     from tests import cenc_util
     try:
         subprocess.run([
@@ -425,17 +418,19 @@ def test_a_wrong_key_floods_the_decoders_and_the_right_one_says_nothing(tmp_path
     except (subprocess.CalledProcessError, OSError) as e:
         pytest.skip(f"this ffmpeg cannot make an encrypted DASH clip ({e})")
     httpd = _serve(tmp_path)
-    try:
-        url = f"http://127.0.0.1:{httpd.server_address[1]}/chan.mpd"
-        right, played = _decoder_errors(url, KEY)
-        if not played:
-            pytest.skip("this libmpv's FFmpeg does not play an encrypted DASH clip")
-        wrong, _ = _decoder_errors(url, WRONG)
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-    # The right key: a clean picture. A wrong one: the decoders say so
-    # for nearly every one of the clip's hundred frames.
-    assert right == 0, right
-    assert wrong >= key_check.LEAST, wrong
-    assert os.path.exists(tmp_path / "chan.mpd")
+    yield f"http://127.0.0.1:{httpd.server_address[1]}/chan.mpd"
+    httpd.shutdown()
+    httpd.server_close()
+
+
+@_REAL
+def test_the_player_plays_with_the_right_key_and_says_nothing_of_it(locked_clip):
+    assert _plays_with(locked_clip, KEY) == (False, True)
+
+
+@_REAL
+def test_the_player_says_a_wrong_key_does_not_fit(locked_clip):
+    """Not one picture comes through, and the clip is at its end at once:
+    said as the key's fault, not as a film played out."""
+    said, shown = _plays_with(locked_clip, WRONG)
+    assert said and not shown

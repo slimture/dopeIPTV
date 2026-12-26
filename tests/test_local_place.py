@@ -129,8 +129,8 @@ from PyQt6.QtWidgets import QApplication
 tree = sys.argv[1]
 _tmp = tempfile.mkdtemp()
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
-import dopeiptv.providers.cast_bridge as cb
-cb.ffmpeg_path = lambda: None
+import dopeiptv.core.own_convert as oc
+oc.available = lambda: False
 from dopeiptv.core._lazy_requests import requests as rq
 def offline(*_a, **_k):
     raise OSError("offline in the test")
@@ -146,7 +146,7 @@ settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 settings.setValue("home_enabled", "false")
 settings.setValue("music_art_online", "false")
 settings.setValue("local_dirs", json.dumps([tree]))
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 w = MainWindow(DemoClient(), settings)
 w.cover.resolver = None
 asked = []

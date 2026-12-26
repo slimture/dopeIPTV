@@ -294,7 +294,7 @@ print("TSA_WINDOW_OK")
 
 
 def test_in_the_real_window():
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     r = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
                        capture_output=True, text=True, timeout=180)
     assert "TSA_WINDOW_OK" in r.stdout, r.stdout[-2000:] + r.stderr[-4000:]

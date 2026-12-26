@@ -105,8 +105,10 @@ def _media_readers_missing() -> str:
     the app opens (core/media_check.py), "" when both can. A package's own
     ffmpeg - the frozen builds' and the Flatpak's - must be there: Windows
     shipped none and Apple Silicon one without DASH (Homebrew's), and each
-    played less than the rest without a word."""
+    played less than the rest without a word. One made without mpv and
+    FFmpeg has none, and is to have none."""
     from .core import media_check
+    from .core.player_exec import without_mpv
     from .core.recording import RecordingManager
     from .media.players import throwaway_mpv
     problems = []
@@ -125,7 +127,7 @@ def _media_readers_missing() -> str:
     packaged = getattr(sys, "frozen", False) or bool(os.environ.get("FLATPAK_ID"))
     exe = RecordingManager.ffmpeg()
     if exe is None:
-        if packaged:
+        if packaged and not without_mpv():
             problems.append("this package has no ffmpeg")
     else:
         lacks = media_check.ffmpeg_lacks(exe)
@@ -267,9 +269,6 @@ def _install_crash_hooks() -> None:
         "urllib3.exceptions.NewConnectionError",
         "urllib3.exceptions.NameResolutionError",
         "urllib3.exceptions.ConnectTimeoutError",
-        # A Chromecast let go of while its own thread was still connecting:
-        # the app's doing, and the thread ends as it should.
-        "pychromecast.error.PyChromecastStopped",
     }
 
     # A connection cut, refused or timed out, a name not found - by class:
@@ -473,7 +472,8 @@ def _settings_at_start():
     # own favorites, history, look... under its name, the household's as
     # they are.
     from .core import profiles
-    settings = profiles.ProfileSettings(ORG, ORG)
+    from .core import app_folders
+    settings = profiles.ProfileSettings(*app_folders.settings_at())
     # The supporter key and its icon switch are gone (1.6.11): what an older
     # app kept of them is removed from the settings file; 1.6.10's heart
     # switch, turned on by hand, is the picker's heart (app_icon.carry_over).
@@ -523,6 +523,12 @@ def _profile_files() -> list:
     return [QSettings(ini, user, ORG, name) for name in ("resume", "follow", "cache")]
 
 
+def _own_core() -> object:
+    """The app's own player, loaded the first time something is recorded with it."""
+    from .media.dope_core import MPV
+    return MPV
+
+
 def main() -> int:
     """Launch the application."""
     # importlib whole on this thread before any other starts: a first import
@@ -545,6 +551,8 @@ def main() -> int:
     from .core.commands import is_link, own_arguments
     sys.argv[1:] = own_arguments(sys.argv[1:])
     configure_logging()
+    from .core import player_exec
+    player_exec.own_core = _own_core
     # Nothing to dopeiptv.org until the sources are known to check it against.
     from .core import site_out
     site_out.require_settings()
@@ -557,12 +565,11 @@ def main() -> int:
     log.info("%s starting", BUILD_VERSION)
 
     if "--self-check" in sys.argv:
-        # GUI-less packaging check: did the *bundled* libmpv load? This runs
+        # GUI-less packaging check: did the *bundled* player load? This runs
         # the frozen bundle without creating a QApplication, which aborts
         # under headless CI (no GPU) long before the app would otherwise
-        # report whether libmpv is present. It lets CI prove the embedded
-        # player is wired up on a machine with no system mpv - the exact case
-        # that used to slip through because the build host had mpv installed.
+        # report whether the player is present. It lets CI prove the embedded
+        # player is wired up on a machine that has nothing of the build's.
         missing_qt = _qt_modules_missing()
         if missing_qt:
             log.error("self-check: Qt could not load %s", "; ".join(missing_qt))
@@ -575,20 +582,23 @@ def main() -> int:
         if reason:
             log.error("self-check: embedded playback DISABLED: %s", reason)
             return 1
-        from .core import host_libs
-        log.info("self-check: embedded playback OK (%s libmpv loaded)",
-                 "the system's" if host_libs.CHOSEN[0] else "bundled")
+        log.info("self-check: embedded playback OK")
+        if getattr(sys, "frozen", False) and not host_libs.own_library():
+            log.error("self-check: dopeplayer's library is not in this bundle")
+            return 1
         problem = _media_readers_missing()
         if problem:
             log.error("self-check: %s", problem)
             return 1
-        log.info("self-check: the player and ffmpeg read DASH, HLS, MP4 and MPEG-TS")
+        from .core.player_exec import without_mpv
+        log.info("self-check: the player%s read%s DASH, HLS, MP4 and MPEG-TS",
+                 *(("", "s") if without_mpv() else (" and ffmpeg", "")))
         problem = _authorities_missing()
         if problem:
             log.error("self-check: %s", problem)
             return 1
         log.info("self-check: the list of certificate authorities is in the package")
-        if sys.platform == "win32" and getattr(sys, "frozen", False):
+        if sys.platform == "win32" and getattr(sys, "frozen", False) and not without_mpv():
             # libmpv hard-links vulkan-1.dll, which Windows does not ship:
             # graphics drivers do. The build machine has one, so the load
             # above succeeds there whether or not the bundle carries its own
@@ -692,9 +702,6 @@ def main() -> int:
     if _libmpv is None:
         log.warning("Embedded playback disabled: %s", _libmpv_error)
 
-    if _libmpv is not None:
-        os.environ.setdefault("LC_NUMERIC", "C")
-
     if sys.platform == "darwin":
         from .core.platform_macos import fix_app_name
         fix_app_name(APP_NAME)
@@ -715,7 +722,8 @@ def main() -> int:
 
     # The settings files hold every login and token: this user's alone
     # before the restore below or anything else writes them.
-    from .core import settings_files
+    from .core import app_folders, settings_files
+    app_folders.point_home()
     settings_files.protect()
 
     # A backup restored over everything in Settings waits for this moment:
@@ -768,7 +776,7 @@ def main() -> int:
     if not os.environ.get("QT_SCALE_FACTOR"):
         try:
             from .ui.theme import ui_scale_factor
-            factor = ui_scale_factor(QSettings(ORG, ORG).value("ui_scale", "100"))
+            factor = ui_scale_factor(app_folders.main_settings().value("ui_scale", "100"))
             if factor:
                 os.environ["QT_SCALE_FACTOR"] = str(factor)
                 log.info("interface size %d%%", round(factor * 100))
@@ -785,13 +793,6 @@ def main() -> int:
     from .ui import file_pick
     file_pick.own_dialogs_only()
     app = QApplication(sys.argv[:1] if linked else sys.argv)
-    # QApplication has just set every locale category from the environment
-    # (a LC_ALL there wins over the LC_NUMERIC above): put the one libmpv
-    # needs back now, on this thread, before any worker makes a core
-    # (media/players.numeric_c; every core is made after it again).
-    if _libmpv is not None:
-        from .media.players import numeric_c
-        numeric_c()
     # A command (--play, --channel, a dopeiptv:// link) goes to the copy
     # already running, if there is one; this start then ends here.
     if command is not None:

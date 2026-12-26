@@ -56,19 +56,19 @@ def test_ffmpeg_and_mpv_never_come_from_the_current_folder(monkeypatch, tmp_path
     assert player_exec.find_program("ffmpeg") == str(on_path / "ffmpeg.exe")
     assert player_exec.find_program("ffmpeg.exe") == str(on_path / "ffmpeg.exe")
     from dopeiptv.core.recording import RecordingManager
+    monkeypatch.setenv("DOPE_WITHOUT_MPV", "0")           # asked for by name
     assert RecordingManager.ffmpeg() == str(on_path / "ffmpeg.exe")
     assert player_exec.find_player_executable("mpv") is None
 
 
 @pytest.mark.skipif(os.name != "posix", reason="the folders are made with POSIX paths")
 @pytest.mark.parametrize("platform", ["win32", "darwin"])
-def test_a_cast_s_ffmpeg_is_looked_for_as_the_recorder_s(monkeypatch, tmp_path, platform):
+def test_an_ffmpeg_asked_for_is_looked_for_where_only_its_owner_puts_one(monkeypatch, tmp_path, platform):
     """providers/cast_bridge.py had a lookup of its own from before
     find_program and mac_program: the current folder's and a batch file on
     Windows, a folder others may write to on a Mac. The frames and pictures
     of the lists run the same one."""
     from dopeiptv.core.recording import RecordingManager
-    from dopeiptv.providers import cast_bridge
     here, on_path, brew = (tmp_path / n for n in ("Downloads", "bin", "brew"))
     ext = ".exe" if platform == "win32" else ""
     for folder in (here, on_path, brew):
@@ -88,9 +88,10 @@ def test_a_cast_s_ffmpeg_is_looked_for_as_the_recorder_s(monkeypatch, tmp_path, 
         str(here / (name + ext)) if platform == "win32" else None))
     monkeypatch.setenv("PATH", os.pathsep.join(["", ".", str(on_path)]))
 
+    monkeypatch.setenv("DOPE_WITHOUT_MPV", "0")
+
     def found() -> tuple:
-        monkeypatch.setattr(cast_bridge, "_ffmpeg", False)
-        return cast_bridge.ffmpeg_path(), cast_bridge._ffprobe_path()
+        return player_exec.bundled_or_system("ffmpeg"), player_exec.bundled_or_system("ffprobe") or ""
 
     assert found() == (None, "")
     good = on_path if platform == "win32" else brew
@@ -100,6 +101,8 @@ def test_a_cast_s_ffmpeg_is_looked_for_as_the_recorder_s(monkeypatch, tmp_path, 
         (good / (name + ext)).chmod(0o755)
     assert found() == (str(good / ("ffmpeg" + ext)), str(good / ("ffprobe" + ext)))
     assert found()[0] == RecordingManager.ffmpeg()
+    monkeypatch.delenv("DOPE_WITHOUT_MPV")
+    assert RecordingManager.ffmpeg() is None            # the app starts none unless asked for by name
 
 
 def test_ffmpeg_and_ffprobe_are_looked_for_in_one_place():

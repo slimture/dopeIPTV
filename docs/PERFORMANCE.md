@@ -58,8 +58,8 @@ compile every module).
 | Modules imported by the first frame | 491, 279 of them the app's (December 2026: 616 on Python 3.13, 632 on 3.15, 395 of them the app's) | 645 and 405 |
 
 Never imported by the first frame: requests, urllib3, charset_normalizer,
-chardet, certifi, idna, PIL, numpy, pychromecast, zeroconf, ifaddr,
-protobuf, casttube, yt_dlp, cryptography, OpenSSL (`HEAVY`). mpv is on the
+chardet, certifi, idna, PIL, numpy, the Chromecast protocol
+(`providers/castv2.py`), yt_dlp, cryptography, OpenSSL (`HEAVY`). mpv is on the
 chain on purpose - the docked player is made with the window - and so is
 QtDBus on Linux (the system's media controls, MPRIS).
 
@@ -93,8 +93,16 @@ every page built, 24 / 200 cast windows, 18 / 150 series pages.
 | QObjects under the window | 0 | 3 |
 | Widgets | 0 | 3 |
 | Top-level windows | 0 | 0 |
-| Objects Python tracks | at most 65 (the long run: 98 after 1 000 zaps, flat from the second round) | 200 |
+| Objects Python tracks | at most 10 (the long run: 10 after 1 000 zaps, one a count and none a zap; 60 after 450 places, the notices' history, at most 300) | 100 |
 | What Python has allocated (tracemalloc) | at most 28 KB (54 KB after 1 000 zaps: the last 300 log lines an error report shows, `core/log.py`) | 128 KB |
+
+What is made once is not in the count: what PyQt fills in at the first look
+at its classes (113 objects), and a part of the app a timer reads some 10 or
+20 s after the start (`core/review_ask` 77, `core/window_notes` 28). On a busy
+machine these fell among the zaps, 218 together, and broke a budget of 200
+though no zap kept anything. A round in which something was read for the first
+time is a warm-up too now, and the time a round stood in line for a processor
+other programs had is not the window's.
 
 | Milliseconds each, the quickest round | Measured | Budget |
 |--|---------|--------|

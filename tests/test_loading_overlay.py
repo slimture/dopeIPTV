@@ -13,7 +13,9 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
@@ -294,10 +296,11 @@ url = "http://x/live/1.ts"
 p.set_loading_art(logo)
 assert p.play(url, "Kanal 1", local_buffer=True)
 # The loading indicator's own; beside them only the audio-only check's
-# (media/audio_only.py), which follows the same core.
+# (media/audio_only.py) and the deinterlacing's ear for the player's errors
+# (Automatic is the default), which follow the same core.
 LD_EVENTS = {"start-file", "playback-restart", "seek", "end-file"}
 LD_PROPS = {"paused-for-cache", "cache-buffering-state"}
-assert set(m.events) - {"file-loaded"} == LD_EVENTS, m.events
+assert set(m.events) - {"file-loaded", "log-message"} == LD_EVENTS, m.events
 assert set(m.props) - {"track-list"} == LD_PROPS, m.props
 assert not shown() and p._ld_phase == "start"
 from_mpv("start-file")
@@ -306,7 +309,7 @@ wait(100)
 assert not shown() and p._ld_phase is None
 # One core is followed once.
 assert p.play(url, "Kanal 1", local_buffer=True)
-assert set(m.events) - {"file-loaded"} == LD_EVENTS
+assert set(m.events) - {"file-loaded", "log-message"} == LD_EVENTS
 from_mpv("start-file"); from_mpv("playback-restart")
 
 # A slow one: after the delay, with its logo, its name and "Connecting…".
@@ -558,7 +561,9 @@ p.resize(640, 420)
 p.show()
 p.video.mpv = FakeMpv()
 assert p.play("http://x/live/1.ts", "Kanal 1", local_buffer=True)
-wait(80)
+end = time.monotonic() + 10             # a busy machine's timers come late
+while ov.isHidden() and time.monotonic() < end:
+    wait(20)
 assert not ov.isHidden()
 over(p.video)
 
@@ -982,18 +987,35 @@ def test_the_pop_outs_own_centre_disc_gives_way_to_it(app):
     win.deleteLater()
 
 
-def test_real_mpv_a_playlist_is_one_start(app, tmp_path):
-    """With a real libmpv: a playlist file's REDIRECT and its entry's start
-    keep the start going until the entry's picture."""
-    from pathlib import Path
-
+def test_the_player_a_playlist_is_one_start(app):
+    """A channel whose address is a playlist of one: one start, kept going
+    until its picture, and no end said on the way."""
+    from tests.own_player import CLIP
     from tests.test_nerd import _libmpv
 
+    clip = open(CLIP, "rb").read()
+    lists: list = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):  # noqa: N802 - http.server's method
+            m3u = self.path == "/list.m3u"
+            body = f"#EXTM3U\n#EXTINF:-1,tiny\n{base}/tiny.ts\n".encode() if m3u else clip
+            lists.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/x-mpegurl" if m3u else "video/mp2t")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    playlist = f"{base}/list.m3u"
     core = _libmpv()
-    entry = str(Path(__file__).parent / "data" / "tiny.ts")
-    playlist = tmp_path / "list.m3u"
-    playlist.write_text(f"#EXTM3U\n#EXTINF:-1,tiny\n{entry}\n", encoding="utf-8")
-    p = _bare_player(str(playlist))
+    p = _bare_player(playlist)
     p.video = SimpleNamespace(mpv=core)
     said: list = []
     phases: list = []
@@ -1006,19 +1028,21 @@ def test_real_mpv_a_playlist_is_one_start(app, tmp_path):
     try:
         p._ld_hook(core)
         p._ld_begin("tiny", (None, False))
-        core.play(str(playlist))
+        core.play(playlist)
         deadline = time.monotonic() + 10
         while (p._ld_phase == "start" or not any(name == "playback-restart" for name, _ in said)
                ) and time.monotonic() < deadline:
             app.processEvents()
             time.sleep(0.01)
         names = [n for n, _v in said]
-        assert ("end-file", 5) in said, said
-        assert names.count("start-file") >= 2, said
+        assert lists[:2] == ["/list.m3u", "/tiny.ts"] and names.count("start-file") == 1, (said, lists)
+        assert "playback-restart" in names, said
+        assert "end-file" not in names[:names.index("playback-restart")], said
         assert p._ld_phase is None and "wait" not in phases, (said, phases)
-        assert names.index("playback-restart") > names.index("end-file"), said
     finally:
         p._ld_clear()
         core.terminate()
+        httpd.shutdown()
+        httpd.server_close()
         p.close()
         app.processEvents()

@@ -32,8 +32,7 @@ libfribidi-dev
 libharfbuzz-dev
 libfontconfig-dev
 libuchardet-dev
-# H.264 for a cast the TV cannot take as it is (providers/airplay_bridge.py,
-# cast_bridge.py)
+# H.264 for a file a device cannot play as it is (services/server_transcode.py)
 libx264-dev
 # mpv: colour management, discs, scaling, its ytdl hook (Lua)
 liblcms2-dev

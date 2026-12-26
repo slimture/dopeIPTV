@@ -448,7 +448,7 @@ def test_the_worker_hands_back_the_error_whole(monkeypatch):
     pytest.importorskip("PyQt6.QtWidgets")
     from dopeiptv.ui import mw_webstreams
 
-    def boom(path, url):
+    def boom(path, url, **_how):
         raise YtdlpError("failed", "why", no_runtime=True)
     monkeypatch.setattr(ytdlp, "resolve", boom)
     got = mw_webstreams._resolve_page("/usr/bin/yt-dlp", PAGE)
@@ -476,16 +476,24 @@ def test_offline_modes_door_judges_the_sound_with_the_picture():
     assert may(w, home, "web") is True
 
 
-def test_an_external_mpv_in_the_players_place_is_handed_the_page():
-    """The picture's address alone would play without its sound: an
-    external mpv opens the page itself, as it does when asked for one."""
+def test_a_window_of_its_own_is_handed_the_picture_its_sound_and_headers(monkeypatch):
+    """The picture's address alone would play without its sound."""
     pytest.importorskip("PyQt6.QtWidgets")
-    from dopeiptv.ui.main_window import MainWindow
-    ext = MainWindow._external_address
-    assert ext(PICTURE, PAGE, "web") == PAGE
-    assert ext("ytdl://" + PAGE, PAGE, "web") == "ytdl://" + PAGE
-    assert ext("http://192.0.2.1/live/u/p/1.ts", "live:1", "live") == "http://192.0.2.1/live/u/p/1.ts"
-    assert ext(PICTURE, "https://example.com/not-a-page", "web") == PICTURE
+    from dopeiptv.media import players
+    from dopeiptv.ui.mw_webstreams import _WebStreamsMixin
+    opened: list = []
+    monkeypatch.setattr(players, "launch_window", lambda *a, **k: opened.append((a, k)))
+    host = SimpleNamespace(_web_gen=3, _hide_busy=lambda: None, _kids_may_play=lambda *a: True)
+    info = {"url": PICTURE, "audio": SOUND, "headers": HEADERS, "title": "A clip"}
+    _WebStreamsMixin._web_resolved(host, 2, PAGE, "x", {}, FOUND, info,
+                                   external=True)
+    assert opened == []                             # another play came between
+    _WebStreamsMixin._web_resolved(host, 3, PAGE, "x", {}, FOUND, info,
+                                   external=True)
+    [(args, how)] = opened
+    assert args == (PICTURE, "A clip", host) and how.pop("kind") == "web"
+    assert {k: how[k] for k in ("live", "web", "sound", "headers")} == {
+        "live": False, "web": True, "sound": SOUND, "headers": HEADERS}
 
 
 # -- the player's options for that file ------------------------------------------------
@@ -623,23 +631,15 @@ def test_the_web_hosts_lock_is_taken_again_by_its_own_thread():
             log_mod._web_lock.release()
     assert again
 
-def test_the_window_lines_name_a_web_play_by_its_host(monkeypatch, caplog):
-    """main_window._play_open's lines - TV mode refusing what the player
-    would not open, the external mpv in its place -, media/players'
-    launching line and mw_webstreams' line naming the page: a web play by
+def test_the_window_lines_name_a_web_play_by_its_host(caplog):
+    """main_window._play_open's line for what the player would not open and mw_webstreams' line naming the page: a web play by
     its scheme and host alone, resolved or not (kind "web" is enough)."""
     pytest.importorskip("PyQt6.QtWidgets")
-    from dopeiptv.media import players
-    from dopeiptv.ui import main_window as mw_mod
     from dopeiptv.ui.main_window import MainWindow
 
     caplog.set_level(logging.DEBUG, logger="dopeiptv")
-    launched: list = []
-    monkeypatch.setattr(mw_mod, "launch_player", lambda *a, **k: launched.append(a))
 
     class Host:
-        _external_address = staticmethod(MainWindow._external_address)
-
         def __init__(self, tv):
             self._tv_on = tv
             self.player = SimpleNamespace(refusal="", play=lambda *a, **k: False,
@@ -648,11 +648,6 @@ def test_the_window_lines_name_a_web_play_by_its_host(monkeypatch, caplog):
         def _from_outside(self, url):
             return False
 
-        def _hsw_external(self, *a, **k):
-            # The home server's door for an external player (mw_home_watch):
-            # nothing to ask here.
-            return True
-
         def __getattr__(self, name):
             return lambda *a, **k: None
 
@@ -660,13 +655,6 @@ def test_the_window_lines_name_a_web_play_by_its_host(monkeypatch, caplog):
         MainWindow._play_open(Host(tv), TOKENED, "t", None, PAGE, "web", {}, False, False, 0.0, False)
     refused = [r.getMessage() for r in caplog.records if "refused" in r.getMessage()]
     assert len(refused) == 2 and all("https://rr3---sn-a.googlevideo.example" in m for m in refused)
-    assert launched and launched[0][1] == PAGE
-
-    monkeypatch.setattr(players, "find_player_executable", lambda p: None)
-    monkeypatch.setattr(players.message_box, "warning", lambda *a, **k: None)
-    players.launch_player("mpv", TOKENED, None)
-    assert any("EXTERNAL mpv for https://rr3---sn-a.googlevideo.example" in r.getMessage()
-               for r in caplog.records)
 
     w = _window()
     w.player = SimpleNamespace(has_ytdl_hook=lambda: True, set_ytdl_path=lambda p: None)

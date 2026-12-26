@@ -460,7 +460,7 @@ os._exit(0 if len(asked) == 2 else 3)
 
 
 def test_the_real_window_stays_open_when_asked_to():
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     p = subprocess.run([sys.executable, "-c", _CHILD], capture_output=True, text=True,
                        timeout=150, cwd=_REPO_ROOT, env=env)
     assert p.returncode == 0, p.stdout[-2000:] + p.stderr[-3000:]

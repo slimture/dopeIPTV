@@ -4,15 +4,16 @@ The window opens before anything is fetched (app.py's main()), and what
 is imported before its first frame is waited for by every start. What is
 needed only on the first request, a cast or a picture's decode belongs
 after it: requests with urllib3 and certifi (core/_lazy_requests.py),
-pychromecast and zeroconf (providers/chromecast.py)... mpv is on the chain
+the Chromecast protocol (providers/castv2.py)... mpv is on the chain
 on purpose: the docked player is made with the window.
 
 A child process starts as the app does - the import chain, a source's
 client made, the window built and shown - and says what it had imported
 by its first frame, and how long each part took. The budgets are about
 three times what this took when they were set (docs/PERFORMANCE.md); the
-times are the better of two starts, the first of which may compile every
-module.
+times are the better of two starts, the first of which compiles every
+module: the compiled ones are kept for the next, as an installed app has
+them, whatever the environment the tests run in says about writing them.
 """
 from __future__ import annotations
 
@@ -28,8 +29,7 @@ from tests import perf
 #: Never imported by the first frame: each is on the first network call,
 #: cast or picture's way, after the window is up.
 HEAVY = ("requests", "urllib3", "charset_normalizer", "chardet", "certifi", "idna",
-         "PIL", "numpy", "pychromecast", "zeroconf", "ifaddr", "google.protobuf",
-         "casttube", "yt_dlp", "cryptography", "OpenSSL")
+         "PIL", "numpy", "dopeiptv.providers.castv2", "yt_dlp", "cryptography", "OpenSSL")
 
 #: Seconds, the better of two starts. Measured on the machine the budgets
 #: were set on (the most of five): the import chain 0.39, the window built
@@ -138,10 +138,14 @@ os._exit(0)
 """
 
 
-def _start() -> dict:
+def _start(compiled: str) -> dict:
+    """One start, the compiled modules in *compiled*. Without them - with
+    PYTHONDONTWRITEBYTECODE set where the tests run - every start compiled
+    the whole app, and 1.2 of its 1.6 seconds were that."""
     import tempfile
     home = tempfile.mkdtemp(prefix="perf-start-")
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPYCACHEPREFIX=compiled)
+    env.pop("PYTHONDONTWRITEBYTECODE", None)
     for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
         env[var] = os.path.join(home, var.lower())
     out = subprocess.run([sys.executable, "-c", _CHILD, ",".join(HEAVY)], cwd=perf.ROOT,
@@ -152,9 +156,10 @@ def _start() -> dict:
 
 
 @pytest.fixture(scope="module")
-def starts():
+def starts(tmp_path_factory):
     pytest.importorskip("PyQt6.QtWidgets")
-    return [_start() for _ in range(4 if perf.LONG else 2)]
+    compiled = str(tmp_path_factory.mktemp("compiled"))
+    return [_start(compiled) for _ in range(4 if perf.LONG else 2)]
 
 
 def test_heavy_modules_stay_off_the_start(starts):

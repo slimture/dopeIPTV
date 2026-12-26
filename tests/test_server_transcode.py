@@ -1,7 +1,7 @@
 """A library file played on a device (services/server_transcode.py; docs/
 design/server-api.md section 19.3): as it is where the device plays it, else
-HLS made by ffmpeg reading that file alone - its picture and sound copied
-where the device plays them, else converted -, each play opened by a key of
+HLS made by the app's own player reading that file alone - its picture copied,
+its sound copied where the device plays it, else made AAC -, each play opened by a key of
 its own in its path, ended when idle, by its device or with the server, its
 folder gone with it; a kids device never a folder not for kids."""
 from __future__ import annotations
@@ -17,41 +17,36 @@ from dopeiptv.services import server_transcode as st
 from tests.test_server_api import Client, _Conn, _pair
 from tests.test_server_library import _share, _walked
 from tests import test_server_api as base
+from tests.own_player import Job, found, needs_player, no_program, track
 
 served = base.served
 
-MKV_MPEG2 = """Input #0, matroska,webm, from 'file:/x/in.mkv':
-  Duration: 01:32:14.04, start: -0.011000, bitrate: 712 kb/s
-  Stream #0:0: Video: mpeg2video (Main), yuv420p(tv, progressive), 720x576 [SAR 16:15 DAR 4:3], 25 fps
-  Stream #0:1(swe): Audio: mp2, 48000 Hz, stereo, s16p, 256 kb/s
-"""
-MP4_H264 = """Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'file:/x/in.mp4':
-  Duration: 00:42:00.50, start: 0.000000, bitrate: 4000 kb/s
-  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 1920x1080, 23.98 fps (default)
-  Stream #0:1[0x2](eng): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 128 kb/s (default)
-  Stream #0:2: Video: mjpeg (Baseline), yuvj420p(pc), 600x900, 90k tbn (attached pic)
-"""
-MKV_HEVC_DTS = """Input #0, matroska,webm, from 'file:/x/in.mkv':
-  Duration: 02:10:00.00, start: 0.000000, bitrate: 20000 kb/s
-  Stream #0:0: Video: hevc (Main 10), yuv420p10le(tv), 3840x2160, 23.98 fps (default)
-  Stream #0:1(eng): Audio: dts (DTS-HD MA), 48000 Hz, 5.1(side), s32p (24 bit) (default)
-  Stream #0:2(eng): Subtitle: subrip
-"""
+MKV_MPEG2 = found("Matroska", 5534.04, track("video", "Mpeg2Video", width=720, height=576),
+                  track("audio", "MPEG", channels=2, language="swe"))
+MP4_H264 = found("MP4", 2520.5, track("video", "H264", width=1920, height=1080),
+                 track("audio", "AAC", channels=2))
+MKV_HEVC_DTS = found("Matroska", 7800.0, track("video", "Hevc", width=3840, height=2160),
+                     track("audio", "Dts", channels=6), track("text", "SRT", text_number=0))
 APPLE = frozenset({"mp4", "mov", "h264", "hevc", "aac", "ac3", "eac3", "mp3", "alac", "flac"})
 
 
-def test_what_a_file_holds_read_from_ffmpeg_s_words():
-    m = st.parse_probe(MKV_MPEG2)
-    assert m.containers == {"mkv"} and m.video == "mpeg2" and m.audio == "other:mp2"
+def test_what_a_file_holds_as_the_player_says_it():
+    m = st.media_from(MKV_MPEG2)
+    assert m.containers == {"mkv"} and m.video == "mpeg2" and m.audio == "mp3"
     assert m.channels == 2 and (m.width, m.height) == (720, 576)
     assert abs(m.duration - 5534.04) < 0.01
-    m = st.parse_probe(MP4_H264)
+    m = st.media_from(MP4_H264)
     assert m.containers == {"mp4", "mov"} and m.video == "h264" and m.audio == "aac"
-    assert (m.width, m.height) == (1920, 1080), "the attached poster is no picture"
-    m = st.parse_probe(MKV_HEVC_DTS)
-    assert m.video == "hevc" and m.audio == "dts" and m.channels == 6
-    assert st.parse_probe("") == st.Media()
-    assert st.parse_probe("Stream #0:0: Video: h264" + "x" * 10_000_000).video in ("", "h264")
+    assert (m.width, m.height) == (1920, 1080)
+    m = st.media_from(MKV_HEVC_DTS)
+    assert m.video == "hevc" and m.audio == "dts" and m.channels == 6 and len(m.subtitles) == 1
+    assert st.media_from(None) == st.media_from(found("", 0.0)) == st.Media()
+    ts = st.media_from(found("MPEG-TS", 0.0, track("video", "H264"), track("audio", "MPEG"),
+                             track("audio", "E-AC-3")))
+    assert ts.audio == "other:mp2", "a channel's MPEG sound is layer 2, not MP3"
+    assert ts.sounds == ("other:mp2", "eac3") and ts.duration is None
+    webm = found("Matroska", 1.0, track("video", "Vp9"), track("audio", "Opus"))
+    assert st.media_from(webm).containers == {"mkv", "webm"}
 
 
 def test_what_a_device_plays_read_as_from_outside():
@@ -61,12 +56,13 @@ def test_what_a_device_plays_read_as_from_outside():
     assert st.can_of(["mp4"] * (st.CAN_MAX + 1)) == frozenset()
 
 
-def test_the_file_as_it_is_else_what_the_device_plays_copied_and_the_rest_converted():
-    mp4, mkv2, hevc = (st.parse_probe(t) for t in (MP4_H264, MKV_MPEG2, MKV_HEVC_DTS))
+def test_the_file_as_it_is_else_what_the_device_plays_copied_and_the_sound_made_aac():
+    mp4, mkv2, hevc = (st.media_from(t) for t in (MP4_H264, MKV_MPEG2, MKV_HEVC_DTS))
     assert st.plan(mkv2, frozenset()) == st.Plan(st.FILE), "a device that plays anything"
     assert st.plan(mp4, APPLE) == st.Plan(st.FILE)
-    assert st.plan(hevc, APPLE) == st.Plan(st.REMUX, "copy", "eac3"), "5.1 kept as E-AC-3"
-    assert st.plan(hevc, APPLE - {"eac3", "ac3"}) == st.Plan(st.REMUX, "copy", "aac")
+    assert st.plan(hevc, APPLE) == st.Plan(st.REMUX, "copy", "eac3"), "its six channels kept"
+    assert st.plan(hevc, APPLE - {"eac3"}).audio == "ac3"
+    assert st.plan(hevc, APPLE - {"eac3", "ac3"}).audio == "aac"
     assert st.plan(mkv2, APPLE) == st.Plan(st.CONVERT, "h264", "aac")
     with pytest.raises(st.CannotPlay):
         st.plan(mkv2, frozenset({"mp4", "hevc", "aac"}))
@@ -74,20 +70,205 @@ def test_the_file_as_it_is_else_what_the_device_plays_copied_and_the_rest_conver
         st.plan(st.Media(), APPLE)
 
 
-def test_ffmpeg_reads_the_file_alone_and_writes_into_the_play_s_folder():
-    hevc = st.parse_probe(MKV_HEVC_DTS)
-    argv = st.hls_args("/ff", "/films/-rf name.mkv", "/c/p_1", st.Plan(st.REMUX, "copy", "eac3"),
-                       hevc, start=90.5)
-    i = argv.index("-i")
-    assert argv[i + 1] == "file:/films/-rf name.mkv", "no name reads as an option"
-    assert argv[argv.index("-protocol_whitelist") + 1] == "file"
-    assert argv.index("-protocol_whitelist") < i and argv.index("-ss") < i
-    assert argv[argv.index("-ss") + 1] == "90.500"
-    assert argv[argv.index("-tag:v") + 1] == "hvc1"
-    assert argv[-1] == os.path.join("/c/p_1", "index.m3u8")
-    conv = st.hls_args("/ff", "/a.mkv", "/c/p_2", st.Plan(st.CONVERT, "h264", "aac"),
-                       st.parse_probe(MKV_MPEG2))
-    assert "libx264" in conv and "-force_key_frames" in conv and "-ss" not in conv
+def test_a_sound_the_device_plays_is_never_made_over():
+    apple = APPLE - {"mp3"}
+    assert st.sound_plan(("aac",), apple) == "copy"
+    assert st.sound_plan(("eac3", "aac"), apple) == "copy"
+    assert st.sound_plan(("ac3", "dts"), apple) == "copy", "the DTS alone is made AAC"
+    assert st.sound_plan(("ac3",), frozenset({"aac"})) == "aac"
+    assert st.sound_plan(("dts",), apple) == "aac" and st.sound_plan((), apple) == ""
+    with pytest.raises(st.CannotPlay):
+        st.sound_plan(("dts",), frozenset({"ac3"}))
+    assert st.options_of(st.Plan(st.REMUX, "copy", "copy"))["record-audio"] == "fit"
+    assert st.options_of(st.Plan(st.REMUX, "copy", "aac"))["record-audio"] == "aac"
+
+
+def test_a_picture_that_must_be_made_over_is_refused_until_the_player_can(tmp_path, monkeypatch):
+    """A library from before the encoder says so in words."""
+    from types import SimpleNamespace
+
+    from dopeiptv.core import own_convert
+    from dopeiptv.services.server_api import ApiError
+    jobs = []
+    monkeypatch.setattr(own_convert, "available", lambda: True)
+    monkeypatch.setattr(own_convert, "makes_pictures", lambda: False)
+    monkeypatch.setattr(st, "DISK_FLOOR", 0)
+    plays = st.Plays(SimpleNamespace(), base=str(tmp_path), look=lambda _p: MKV_MPEG2,
+                     convert=lambda *a, **kw: jobs.append(Job(*a, **kw)) or jobs[-1])
+    film = tmp_path / "a.mkv"
+    film.write_bytes(b"x")
+    dev = SimpleNamespace(id="d1")
+    kept, _k = plays.begin(dev, "l_0", str(film), frozenset())
+    with pytest.raises(ApiError) as e:
+        plays.begin(dev, "l_1", str(film), APPLE)
+    assert (e.value.status, e.value.code) == (501, "no_converter") and not jobs
+    assert plays.get(kept.id) is kept, "a refusal ends nothing"
+    monkeypatch.setattr(own_convert, "makes_pictures", lambda: True)
+    plays.begin(dev, "l_1", str(film), APPLE)
+    assert jobs[0].options["record-video"] == "h264" and jobs[0].form == "hls"
+    plays.stop()
+
+
+def _media(**more):
+    return st.Media(**{"containers": frozenset({"mkv"}), "video": "h264", "audio": "aac", "channels": 2,
+                       "duration": 100.0, "width": 1920, "height": 1080, **more})
+
+
+def test_a_picture_is_made_over_for_what_the_device_asks_and_only_then():
+    can = frozenset({"mkv", "h264", "aac"})
+    assert st.plan(_media(), can, st.Wish(height=1080)).how == st.FILE
+    p = st.plan(_media(), can, st.Wish(height=720))
+    assert p == st.Plan(st.CONVERT, "h264", "copy", height=720)
+    assert st.options_of(p)["record-video-height"] == 720 and st.options_of(p)["record-live"] == "no"
+    assert st.options_of(p, live=True)["record-live"] == "yes"
+    assert st.plan(_media(), can, st.Wish(bitrate=4_000_000), 3e6).how == st.FILE
+    p = st.plan(_media(), can, st.Wish(bitrate=3_000_000), 9e6)
+    assert (p.how, p.height, p.bitrate) == (st.CONVERT, 720, 3_000_000 - st.SOUND_BITS)
+    assert st.plan(_media(), can, st.Wish(bitrate=3_000_000)).how == st.CONVERT, "its bits not known"
+    assert st.plan(_media(), frozenset(), st.Wish(height=480)).video == "h264", "one that plays anything"
+
+
+def test_half_pictures_are_made_whole_for_a_device_that_says_so():
+    half = _media(interlaced=True)
+    can = frozenset({"mkv", "h264", "aac"})
+    assert st.plan(half, can).how == st.FILE
+    assert st.plan(half, can | {st.PROGRESSIVE}).video == "h264"
+    assert st.plan(_media(), can | {st.PROGRESSIVE}).how == st.FILE
+
+
+def test_a_subtitle_that_is_a_picture_is_told_of_and_drawn_in_when_asked_for():
+    m = st.media_from(found("Matroska", 60.0, track("video", "H264", width=1920, height=1080),
+                            track("audio", "AAC", channels=2), track("text", "SRT", text_number=0),
+                            track("text", "PGS", language="swe")))
+    assert [t.index for t in m.subtitles] == [0] and [(t.index, t.lang) for t in m.drawn] == [(1, "sv")]
+    can = frozenset({"mkv", "h264", "aac"})
+    p = st.plan(m, can, st.Wish(burn=1))
+    assert p.burn == 1 and st.options_of(p)["record-burn-text"] == 1
+    with pytest.raises(st.CannotPlay):
+        st.plan(m, can, st.Wish(burn=0))
+
+
+def test_what_a_device_asks_of_the_picture_is_read_as_from_outside():
+    from dopeiptv.services.server_api import ApiError
+    assert st.wish_of({}) == st.Wish() and not st.Wish()
+    assert st.wish_of({"max_height": 720, "max_bitrate": 3_000_000, "burn": 0}) == st.Wish(720, 3_000_000, 0)
+    for bad in ({"max_height": 5}, {"max_height": "720"}, {"max_bitrate": True}, {"burn": -1}, {"burn": 1.5}):
+        with pytest.raises(ApiError) as e:
+            st.wish_of(bad)
+        assert e.value.status == 422 and e.value.more["field"] in bad
+
+
+def test_a_picture_is_made_no_further_than_its_device_has_come(tmp_path):
+    import threading
+    hls = st._Hls(str(tmp_path), {}, ahead=2)
+    n = [0]
+
+    def make():
+        while hls(f"main-{n[0]:05d}.m4s", b"x"):
+            n[0] += 1
+    t = threading.Thread(target=make, daemon=True)
+    t.start()
+
+    def stands(at):
+        end = time.monotonic() + 5
+        while n[0] != at and time.monotonic() < end:
+            time.sleep(0.01)
+        time.sleep(0.1)
+        assert n[0] == at and t.is_alive()
+    stands(2)
+    hls.asked("seg00005.m4s")
+    stands(7)
+    hls.asked("index.m3u8")                 # one that waits for a moment further on
+    stands(8)
+    hls.close()
+    t.join(5)
+    assert not t.is_alive(), "its play over: let go of at once"
+
+
+def test_a_picture_that_was_lost_is_a_failure_not_sound_alone(tmp_path):
+    hls = st._Hls(str(tmp_path), {}, picture=True)
+    assert hls("audio1-init.mp4", b"x") and hls("audio1.m3u8", b"audio1-00000.m4s\n")
+    assert not hls("master.m3u8", b"#EXT-X-STREAM-INF:BANDWIDTH=1\naudio1.m3u8\n")
+    play = st.Play("p_" + "0" * 20, b"", "d", "l_1", "/x", st.CONVERT, 0.0, job=Job(), folder=str(tmp_path), hls=hls)
+    assert st.view(play)["failed"] == "convert_failed"
+    whole = st._Hls(str(tmp_path), {}, picture=True)
+    assert whole("master.m3u8", b"#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8\n")
+
+
+def test_why_it_failed_is_said_at_once_in_the_apps_words(tmp_path):
+    job = Job()
+    play = st.Play("p_" + "0" * 20, b"", "d", "l_1", "/x", st.CONVERT, 0.0, job=job, folder=str(tmp_path))
+    job.code, job.reason = 1, 11
+    assert st.view(play)["failed"] == "disk_full" and st.view(play)["why"] == "own_why_disk_full"
+    play.failed, job.reason = "", 100
+    assert st.wait_for(play, "index.m3u8") is None and play.failed == "convert_failed"
+
+
+def test_as_many_pictures_at_once_as_the_cores_bear(monkeypatch):
+    for n, most in ((1, 1), (4, 1), (8, 1), (12, 2), (24, 4), (64, 4)):
+        monkeypatch.setattr(st, "cores", lambda n=n: float(n))
+        assert st.conversions_here() == most
+
+
+def test_the_players_files_get_the_servers_names_whole_and_its_own(tmp_path):
+    from dopeiptv.services import server_subtitles as ss
+    kept = {0: ss.Growing()}
+    hls = st._Hls(str(tmp_path), kept)
+    assert hls("main-init.mp4", b"ftyp") and hls("main-00000.m4s", b"one")
+    hls("audio1-init.mp4", b"a") and hls("audio1-00000.m4s", b"b")
+    hls("text1-00000.vtt", b"WEBVTT\n\n00:00:01.000 --> 00:00:09.000\nHi\n\n")
+    hls("text2-00000.vtt", b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nNot asked for\n\n")
+    hls("main.m3u8", b'#EXT-X-MAP:URI="main-init.mp4"\n#EXTINF:6.0,\nmain-00000.m4s\n')
+    hls("audio1.m3u8", b'#EXT-X-MAP:URI="audio1-init.mp4"\naudio1-00000.m4s\n')
+    hls("text1.m3u8", b"text1-00000.vtt\n")
+    hls("master.m3u8", b'#EXT-X-MEDIA:TYPE=AUDIO,URI="audio1.m3u8"\nmain.m3u8\n')
+    hls("main-init2.mp4", b"again")
+    hls("../main.m3u8", b"no") and hls("/etc/x", b"no")
+    names = sorted(os.listdir(tmp_path))
+    assert names == ["audio1-init.mp4", "audio1-seg00000.m4s", "audio1.m3u8", "index.m3u8",
+                     "init.mp4", "init2.mp4", "master.m3u8", "seg00000.m4s"]
+    assert all(st.NAMES.fullmatch(n) for n in names)
+    assert (tmp_path / "index.m3u8").read_text() == \
+        '#EXT-X-MAP:URI="init.mp4"\n#EXTINF:6.0,\nseg00000.m4s\n'
+    assert "audio1-seg00000.m4s" in (tmp_path / "audio1.m3u8").read_text()
+    assert (tmp_path / "master.m3u8").read_text().endswith("\nindex.m3u8\n")
+    if os.name != "nt":
+        assert os.stat(tmp_path / "seg00000.m4s").st_mode & 0o777 == 0o600
+    assert [c.text for c in kept[0].cues()] == ["Hi"]
+    hls("main-00000.m4s", None)
+    assert not (tmp_path / "seg00000.m4s").exists(), "one the playlist let go of"
+    hls.close()
+    assert hls("main-00001.m4s", b"late") is False
+    assert not (tmp_path / "seg00001.m4s").exists()
+
+
+def test_a_film_with_sound_alone_has_its_first_sound_as_the_playlist(tmp_path):
+    hls = st._Hls(str(tmp_path), {})
+    hls("audio1-init.mp4", b"i"), hls("audio1-00000.m4s", b"s"), hls("audio1.m3u8", b"audio1-00000.m4s\n")
+    assert sorted(os.listdir(tmp_path)) == ["index.m3u8", "init.mp4", "seg00000.m4s"]
+
+
+def test_a_pipe_holds_back_its_writer_and_lets_both_go():
+    import threading
+    pipe = st.Pipe()
+    pipe.write(b"abc")
+    assert pipe.read(2) == b"ab" and pipe.read(9) == b"c"
+    pipe.write(bytes(st.PIPE_MAX))
+    refused = []
+
+    def more():
+        try:
+            pipe.write(b"x")
+        except OSError:
+            refused.append(True)
+    t = threading.Thread(target=more, daemon=True)
+    t.start()
+    t.join(0.2)
+    assert t.is_alive(), "full: the stream waits"
+    pipe.close()
+    t.join(5)
+    assert refused == [True]
+    assert len(pipe.read(st.PIPE_MAX)) == st.PIPE_MAX and pipe.read(1) == b""
 
 
 def test_a_play_ends_when_idle_or_its_device_is_gone(tmp_path):
@@ -121,38 +302,30 @@ def test_independent_job_limits_are_live_and_atomic_and_direct_files_never_wait(
     from concurrent.futures import ThreadPoolExecutor
     from types import SimpleNamespace
 
+    from dopeiptv.core import own_convert
     from dopeiptv.services.server_api import ApiError
 
     settings = base.FakeSettings()
     store = SimpleNamespace(settings=settings, lock=threading.Lock(), get=lambda _id: True)
-    plays = st.Plays(SimpleNamespace(store=store), base=str(tmp_path), ffmpeg=lambda: "ffmpeg",
-                     encoder=lambda: "libx264")
-    monkeypatch.setattr(plays, "media_of", lambda path: st.parse_probe(
+    plays = st.Plays(SimpleNamespace(store=store), base=str(tmp_path),
+                     convert=lambda *a, **kw: Process(*a, **kw))
+    monkeypatch.setattr(own_convert, "makes_pictures", lambda: True)
+    monkeypatch.setitem(st.DEFAULTS, st.K_CONVERT, 1)
+    monkeypatch.setattr(own_convert, "available", lambda: True)
+    monkeypatch.setattr(plays, "media_of", lambda path: st.media_from(
         MKV_HEVC_DTS if path.endswith("mux") else MKV_MPEG2))
     monkeypatch.setattr(st, "DISK_FLOOR", 0)
 
-    class Process:
-        code = None
-
+    class Process(Job):
         def __init__(self, *a, **k):
+            super().__init__(*a, **k)
             time.sleep(0.02)  # let the other requests reach admission while this starts
-
-        def poll(self):
-            return self.code
-
-        def kill(self):
-            self.code = 0
-
-        def wait(self, _timeout):
-            return self.code
-
-    monkeypatch.setattr(st.subprocess, "Popen", Process)
 
     def open_one(name):
         try:
             return plays.begin(SimpleNamespace(id=name), name, str(tmp_path / name), APPLE)[0].how
         except ApiError as e:
-            assert e.status == 503 and e.code == "busy"
+            assert e.status == 503 and e.code == "busy" and e.more["limit"] >= 1
             return "busy"
 
     try:
@@ -177,21 +350,26 @@ def test_what_a_crash_left_is_swept_and_nothing_else(tmp_path):
     left = tmp_path / ("p_" + "0" * 20)
     left.mkdir()
     (left / "seg00000.m4s").write_bytes(b"x")
+    ago = time.time() - 3600
+    os.utime(left, (ago, ago))
+    new = tmp_path / ("p_" + "1" * 20)
+    new.mkdir()
     mine = tmp_path / "notes"
     mine.mkdir()
     plays = st.Plays(object(), base=str(tmp_path))
     plays._sweep()
     assert not left.exists() and mine.exists()
+    assert new.exists(), "made this moment: another copy of the app may be at it"
 
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="no ffmpeg here")
 
 
-def _clip(path, vcodec="mpeg2video", acodec="mp2", seconds=8):
+def _clip(path, vcodec="libx264", acodec="ac3", seconds=8):
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                     "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25",
                     "-f", "lavfi", "-i", "sine=frequency=440", "-t", str(seconds),
-                    "-c:v", vcodec, "-c:a", acodec, str(path)], check=True, timeout=60)
+                    "-c:v", vcodec, "-g", "50", "-c:a", acodec, str(path)], check=True, timeout=60)
 
 
 def _raw(api, method, path, headers=None, body=None):
@@ -220,7 +398,7 @@ def library(served, tmp_path):
     _share(settings, (films, False), (kids, True))
     _walked(api, lambda snap: len(snap.films) == 2)
     work = tmp_path / "cache"
-    api.library_plays = st.Plays(api, base=str(work), ffmpeg=lambda: shutil.which("ffmpeg"))
+    api.library_plays = st.Plays(api, base=str(work))
     return api, work
 
 
@@ -263,14 +441,16 @@ def test_a_kids_device_plays_nothing_outside_the_folders_for_kids(library):
 
 
 @needs_ffmpeg
-def test_a_file_the_device_cannot_play_becomes_hls_and_goes_with_its_play(library):
+@needs_player
+def test_a_file_the_device_cannot_play_becomes_hls_and_goes_with_its_play(library, monkeypatch):
     api, work = library
     token, _d = _pair(api, "watch")
     c = Client(api, token)
     clip = _film(api, token, "Clip")
+    started = no_program(monkeypatch)
     status, _h, play = c.call("POST", f"/api/v1/library/items/{clip['id']}/play",
                               {"can": sorted(APPLE)})
-    assert status == 201 and play["how"] == "hls" and play["work"] == "convert", play
+    assert status == 201 and play["how"] == "hls" and play["work"] == "remux", play
     assert play["duration"] and abs(play["duration"] - 8) < 1
     url = play["url"]
     status, headers, text = _raw(api, "GET", url)
@@ -287,7 +467,7 @@ def test_a_file_the_device_cannot_play_becomes_hls_and_goes_with_its_play(librar
     assert status == 200 and headers["Content-Type"] == "video/mp4" and init[4:8] == b"ftyp"
     status, headers, seg = _raw(api, "GET", url.replace("index.m3u8", "seg00000.m4s"))
     assert status == 200 and headers["Content-Type"] == st.SEGMENT_TYPE and seg
-    status, _h, _b = _raw(api, "GET", url.replace("index.m3u8", "ffmpeg.log"))
+    status, _h, _b = _raw(api, "GET", url.replace("index.m3u8", "index.m3u8.part"))
     assert status == 404, "only the HLS's own files"
     status, _h, _b = _raw(api, "GET", url.replace("index.m3u8", "..%2Fx"))
     assert status == 404
@@ -295,9 +475,11 @@ def test_a_file_the_device_cannot_play_becomes_hls_and_goes_with_its_play(librar
     assert os.path.isdir(folder) and oct(os.stat(folder).st_mode & 0o777) == "0o700"
     c.call("DELETE", f"/api/v1/library/play/{play['play']}")
     assert not os.path.exists(folder), "its folder gone with it"
+    assert started == [], "no program is started for it"
 
 
 @needs_ffmpeg
+@needs_player
 def test_a_device_that_plays_none_of_it_is_told_so(library):
     api, _work = library
     token, _d = _pair(api, "watch")
@@ -307,14 +489,11 @@ def test_a_device_that_plays_none_of_it_is_told_so(library):
     assert status == 415 and body["error"]["code"] == "cannot_play"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="a shell script for ffmpeg")
-def test_a_play_still_starting_says_so_and_never_looks_missing(library, tmp_path, monkeypatch):
+def test_a_play_still_starting_says_so_and_never_looks_missing(library, monkeypatch):
+    from dopeiptv.core import own_convert
     api, work = library
-    slow = tmp_path / "slow-ffmpeg"
-    slow.write_text("#!/bin/sh\nexec sleep 30\n")
-    slow.chmod(0o755)
-    api.library_plays = st.Plays(api, base=str(work), ffmpeg=lambda: str(slow),
-                                 probe=lambda _f, _p: MKV_MPEG2, encoder=lambda: "libx264")
+    monkeypatch.setattr(own_convert, "available", lambda: True)
+    api.library_plays = st.Plays(api, base=str(work), look=lambda _p: MKV_HEVC_DTS, convert=Job)
     monkeypatch.setattr(st, "FIRST_WAIT_S", 0.3)
     token, _d = _pair(api, "watch")
     c = Client(api, token)
@@ -323,7 +502,7 @@ def test_a_play_still_starting_says_so_and_never_looks_missing(library, tmp_path
                               {"can": sorted(APPLE)})
     assert status == 201 and play["how"] == "hls" and play["making"] is True
     assert play["done"] is False, "making and done are true or false"
-    url = play["url"]
+    url = play["url"].replace("master.m3u8", "index.m3u8")
     assert url.startswith(f"/api/v1/library/play/{play['play']}/") and url.endswith("/index.m3u8")
     started = time.monotonic()
     status, headers, body = _raw(api, "GET", url)

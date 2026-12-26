@@ -38,7 +38,6 @@ dependencies = [
     "PyQt6>=6.5,<7",
     "requests>=2.28,<3",
     "python-mpv>=1.0,<2",
-    "pychromecast>=13.0,<15",
     # The home server's API: its key and certificate are made with it alone
     # (see requirements.txt). Pinned exactly (AGENTS.md rule 10); not on an
     # Intel Mac, which has no wheel of it - the API stays off there.
@@ -98,6 +97,14 @@ ignore_missing_imports = true
 disable_error_code = ["import-untyped"]
 follow_imports = "silent"
 files = [
+    "dopeiptv/core/own_words.py",
+    "dopeiptv/core/h264_head.py",
+    "dopeiptv/core/run_folder.py",
+    "dopeiptv/core/own_settings.py",
+    "dopeiptv/core/own_script.py",
+    "dopeiptv/core/own_script_run.py",
+    "dopeiptv/core/own_script_store.py",
+    "dopeiptv/core/own_script_help.py",
     "dopeiptv/core/_alloc.py",
     "dopeiptv/core/beside.py",
     "dopeiptv/core/desktop_entry.py",
@@ -333,7 +340,6 @@ files = [
     "dopeiptv/core/player_exec.py",
     "dopeiptv/core/host_libs.py",
     "dopeiptv/core/hwdec.py",
-    "dopeiptv/core/picture_ease.py",
     "dopeiptv/core/ffmpeg_eof.py",
     "dopeiptv/core/player_info.py",
     "dopeiptv/core/mem_report.py",
@@ -445,10 +451,7 @@ files = [
 ]
 
 [tool.pytest.ini_options]
-# Only collect the real test suite. Without this, pytest also discovers
-# tools/hwdec_sub_test.py (it matches *_test.py) and tries to import it - that
-# script does `import mpv` at module load, which fails where libmpv isn't
-# installed (e.g. the CI runner), erroring collection before any test runs.
+# Only collect the real test suite, nothing in tools/ that is named like one.
 testpaths = ["tests"]
 
 [tool.ruff]

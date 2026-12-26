@@ -95,13 +95,27 @@ def test_nerd_is_a_category_whose_switch_shows_the_rest(app, settings):
     assert _shown(shell, "nerd") and not _shown(shell, "general")
 
 
-def test_the_page_stores_what_its_controls_say(app, settings):
+def test_what_the_player_cannot_do_is_off_locked_and_kept(app, settings, monkeypatch):
     from dopeiptv.ui import nerd_settings
+    from dopeiptv.ui.settings_ui import Chip
+    monkeypatch.setattr(nerd_settings, "lacks", lambda option: True)
+    settings.setValue("nerd_spdif", "ac3")
+    _shell_, page = _shell()
+    commit = nerd_settings.build(page, settings, QDialog())
+    assert not any(c.isChecked() or c.isEnabled() for c in page.findChildren(Chip) if c.text() == "AC3")
+    stored = {}
+    commit(lambda k, v: stored.__setitem__(k, v))
+    assert "nerd_spdif" not in stored and settings.value("nerd_spdif") == "ac3"
+
+
+def test_the_page_stores_what_its_controls_say(app, settings, monkeypatch):
+    from dopeiptv.ui import nerd_settings
+    monkeypatch.setattr(nerd_settings, "lacks", lambda option: False)
     from dopeiptv.ui.settings_ui import Chip
     shell, page = _shell()
     d = QDialog()
     commit = nerd_settings.build(page, settings, d)
-    from PyQt6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
+    from PyQt6.QtWidgets import QComboBox, QLineEdit
     combos = page.findChildren(QComboBox)
     ua = next(c for c in combos if c.findData("tivimate") >= 0)
     ua.setCurrentIndex(ua.findData("tivimate"))
@@ -109,14 +123,13 @@ def test_the_page_stores_what_its_controls_say(app, settings):
         chip.setChecked(chip.text() in ("AC3", "TrueHD"))
     proxy = next(e for e in page.findChildren(QLineEdit) if e.placeholderText().startswith("http://192.168.1.1"))
     proxy.setText("http://10.0.0.1:3128")
-    raw = next(t for t in page.findChildren(QPlainTextEdit) if "deband" in t.placeholderText())
-    raw.setPlainText("deband=yes")
     stored = {}
     commit(lambda k, v: stored.__setitem__(k, v))
     assert stored["nerd_user_agent"] == "tivimate"
     assert stored["nerd_spdif"] == "ac3,truehd"
     assert stored["nerd_proxy"] == "http://10.0.0.1:3128"
-    assert stored["nerd_mpv_options"] == "deband=yes"
+    # What is replaced by the player's own settings stays stored: "Fetch my old mpv options" reads it.
+    assert "nerd_mpv_options" not in stored
     # What was left as shown is not written (an untouched page writes nothing).
     assert "nerd_net_timeout" not in stored and "nerd_ip_family" not in stored
 

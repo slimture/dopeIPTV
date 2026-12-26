@@ -15,7 +15,6 @@ import pytest
 
 from dopeiptv.core import ffmpeg_eof
 from dopeiptv.core.recording import RecordingManager
-from dopeiptv.providers import airplay_bridge, cast_bridge
 
 LIST = "http://tv.example/live/1.m3u8?token=a.ts"
 STREAM = "http://tv.example/live/u/p/1.ts"
@@ -44,16 +43,13 @@ def test_only_a_network_playlist_is_an_hls_list():
 
 
 @pytest.mark.parametrize("version, kept", [("9.1", False), ("9.0.3", True)])
-def test_a_recording_and_a_cast(monkeypatch, version, kept):
+def test_a_recording_by_ffmpeg(monkeypatch, version, kept):
     monkeypatch.setattr(ffmpeg_eof, "program_version", lambda _exe: version)
     monkeypatch.setattr(RecordingManager, "ffmpeg", staticmethod(lambda: "/x/ffmpeg"))
-    monkeypatch.setattr(cast_bridge, "ffmpeg_path", lambda: "/x/ffmpeg")
-    monkeypatch.setattr(airplay_bridge, "ffmpeg_path", lambda: "/x/ffmpeg")
-    for options in (RecordingManager._input_options, cast_bridge._input_options,
-                    lambda url: airplay_bridge.input_options(url, "UA")):
-        assert ("-reconnect" in options(LIST)) is kept
-        assert "-user_agent" in options(LIST)
-        assert "-reconnect" in options(STREAM)
+    options = RecordingManager._input_options
+    assert ("-reconnect" in options(LIST)) is kept
+    assert "-user_agent" in options(LIST)
+    assert "-reconnect" in options(STREAM)
 
 
 def test_a_plain_stream_never_asks_the_program(monkeypatch):

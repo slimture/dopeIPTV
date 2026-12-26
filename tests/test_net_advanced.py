@@ -19,8 +19,19 @@ from pathlib import Path
 
 import pytest
 
-from dopeiptv.core import cert_pin, dest_guard, doh, live_latency, nerd, net_adapter, net_bridge, net_route
+from dopeiptv.core import (
+    cert_pin,
+    dest_guard,
+    doh,
+    live_latency,
+    nerd,
+    net_adapter,
+    net_bridge,
+    net_route,
+)
 from dopeiptv.core.net_route import Route
+from dopeiptv.media import players
+from tests.own_player import playing_core
 
 TS = (Path(__file__).parent / "data" / "tiny.ts").read_bytes()
 
@@ -911,11 +922,7 @@ def test_a_redirect_from_the_pinned_host_goes_no_further_unchecked(
     sends it on to another https host, which it reaches through a tunnel
     and checks itself: one whose certificate nobody signed is refused, one
     an authority it trusts signed plays."""
-    try:
-        import mpv
-        m = mpv.MPV(vo="null", ao="null", terminal=False, keep_open="yes")
-    except Exception as e:
-        pytest.skip(f"libmpv not available: {e}")
+    m = playing_core(keep_open="yes")
     ca, route, source, home, other, cdn = _pinned_and_others(servers, tmp_path, redirect_to=to)
     # The test's servers are all on this computer, standing for the home
     # network (at_home): the source lets its addresses lead there.
@@ -946,12 +953,8 @@ def test_a_redirect_from_the_pinned_host_goes_no_further_unchecked(
         net_bridge._bridges.clear()
 
 
-def test_real_mpv_plays_through_the_bridge(servers, tmp_path, at_home):
-    try:
-        import mpv
-        m = mpv.MPV(vo="null", ao="null", terminal=False, keep_open="yes")
-    except Exception as e:
-        pytest.skip(f"libmpv not available: {e}")
+def test_the_player_plays_through_the_bridge(servers, tmp_path, at_home):
+    m = playing_core(keep_open="yes")
     own = m["tls-verify"]                       # no on 0.37, yes on a newer mpv
     bridge, _plain, home, source = _bridge_case(servers, tmp_path)
     bridge.close()                              # the player's own comes from the app's path
@@ -1125,23 +1128,17 @@ def test_an_option_this_mpv_refuses_is_skipped():
     assert m["cache-pause-wait"] == 1.0
 
 
-def test_low_latency_on_a_real_mpv():
-    try:
-        import mpv
-        m = mpv.MPV(vo="null", ao="null", terminal=False)
-    except Exception as e:
-        pytest.skip(f"libmpv not available: {e}")
+def test_low_latency_on_the_player():
+    """It has one word for it all: how far behind the channel it may be."""
+    m = playing_core()
     try:
         nerd.install(S(nerd_enabled="true", nerd_low_latency="true"))
-        before = {k: m[k] for k in ("cache-pause-wait", "demuxer-readahead-secs", "video-latency-hacks",
-                                    "demuxer-lavf-o")}
-        took = live_latency.apply(m, live=True)
-        assert len(took) == len(live_latency.options())
-        assert m["demuxer-lavf-o"] == {"fflags": "+nobuffer", "live_start_index": "-1"}
-        assert m["cache-pause-wait"] == 0.5 and m["video-latency-hacks"] is True
+        before = {k: m[k] for k in ("max-behind", "demuxer-lavf-o")}
+        assert live_latency.apply(m, live=True) == ["max-behind"]
+        assert m["max-behind"] == "2" and m["demuxer-lavf-o"] == before["demuxer-lavf-o"]
         live_latency.apply(m, live=False)
         assert {k: m[k] for k in before} == before
-        check = live_latency.check(lambda: mpv.MPV(vo="null", ao="null", terminal=False))
+        check = live_latency.check(players.throwaway_mpv)
         assert check.state == "ok" and check.key == "nerd_ck_latency_ok"
     finally:
         m.terminate()
@@ -1344,12 +1341,8 @@ def test_someone_who_swaps_the_certificate_on_a_later_segment_is_refused_there(
         path.close()
 
 
-def test_a_pinned_hls_stream_naming_its_segments_in_full_plays_in_mpv(servers, tmp_path, at_home):
-    try:
-        import mpv
-        m = mpv.MPV(vo="null", ao="null", terminal=False, keep_open="yes")
-    except Exception as e:
-        pytest.skip(f"libmpv not available: {e}")
+def test_a_pinned_hls_stream_naming_its_segments_in_full_plays(servers, tmp_path, at_home):
+    m = playing_core(keep_open="yes")
     home, source, _cert = _pinned_hls(servers, tmp_path)
     nerd.install(S(nerd_enabled="true"))
     try:

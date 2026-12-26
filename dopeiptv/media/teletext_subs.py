@@ -67,7 +67,7 @@ def choice_label(c: tsubs.Choice) -> str:
 
 
 def unavailable_reason() -> str:
-    """Why this libmpv cannot show teletext subtitles; "" when it can (or
+    """Why the player cannot show teletext subtitles; "" when it can (or
     cannot tell yet)."""
     if _broken[0]:
         return tr("sub_ttx_no_libzvbi")
@@ -323,8 +323,7 @@ class TeletextSubsMixin:
             return
         if not _broken[0]:
             _broken[0] = True
-            log.warning("teletext: mpv could not start the teletext track - "
-                        "its FFmpeg has no libzvbi")
+            log.warning("teletext: the player could not start the teletext track")
             self.set_overlay_info(tr("sub_ttx_no_libzvbi_short"))
         self._ttx_current = None
 
@@ -384,6 +383,8 @@ class TeletextSubsMixin:
             note.setToolTip(why)
             menu.setToolTipsVisible(True)
             return
+        if any(t.get("teletext-page") for t in self._ttx_tracks):
+            return              # each page the channel names is in the menu: no other can be shown
         menu.addAction(tr("sub_ttx_page_pick"), self._ttx_ask_page)
 
     def _ttx_pick(self, choice: tsubs.Choice) -> None:

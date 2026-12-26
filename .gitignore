@@ -37,3 +37,5 @@ dopeiptv/_simkl_key.py
 # (tools/build_manifest.py, dopeiptv/core/build_check.py).
 dopeiptv/_build_manifest.json
 dopeiptv/_build_manifest.json.sig
+# The player's own builds (player/).
+/player/target/

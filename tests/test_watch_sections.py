@@ -122,7 +122,7 @@ os._exit(0)
 
 def test_watch_sections_and_links(tmp_path):
     root = Path(__file__).resolve().parents[1]
-    env = dict(os.environ, HOME=str(tmp_path), QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(root),
+    env = dict(os.environ, HOME=str(tmp_path), QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(root) + os.pathsep + os.environ.get("PYTHONPATH", ""),
                XDG_CONFIG_HOME=str(tmp_path), XDG_CACHE_HOME=str(tmp_path),
                XDG_DATA_HOME=str(tmp_path), XDG_STATE_HOME=str(tmp_path))
     result = subprocess.run([sys.executable, "-c", _CHILD], cwd=root, env=env,

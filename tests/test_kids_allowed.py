@@ -130,7 +130,7 @@ from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui import main_window as mw, theme
 
 i18n.set_language("en")
-mw.launch_player = lambda *a, **k: None
+mw.launch_window = lambda *a, **k: None
 
 ROWS = [{"stream_id": 1, "num": 1, "name": "News One", "stream_icon": "", "category_id": "1",
          "epg_channel_id": ""},

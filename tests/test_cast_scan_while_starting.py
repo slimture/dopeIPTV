@@ -1,8 +1,6 @@
 """A search for devices never takes one away from a cast that is starting."""
 from __future__ import annotations
 
-import subprocess
-import sys
 import threading
 from types import SimpleNamespace
 
@@ -33,9 +31,9 @@ def manager(monkeypatch):
 
     def search(timeout=None):
         searches.append(1)
-        return [Device("Living room")], SimpleNamespace(stop_discovery=lambda: None)
+        return [Device("Living room")]
 
-    monkeypatch.setattr(cc_mod, "_pc", lambda: SimpleNamespace(get_chromecasts=search))
+    monkeypatch.setattr(cc_mod, "_discover", search)
     m = cc_mod.ChromecastManager()
     m.searches = searches
     monkeypatch.setattr(m, "_watch", lambda *a: None)
@@ -76,26 +74,3 @@ def test_a_search_leaves_the_device_a_cast_is_connecting_to(manager, monkeypatch
     manager.stop()
     manager.scan()
     assert device.gone and len(manager.searches) == 3
-
-
-def test_a_device_let_go_while_it_connects_is_no_crash():
-    pytest.importorskip("pychromecast")
-    code = """
-import threading
-from dopeiptv import app
-from dopeiptv.core import report
-told = []
-report.notify_error = told.append
-app._install_crash_hooks()
-from pychromecast.error import PyChromecastStopped
-def run(e):
-    def f():
-        raise e
-    t = threading.Thread(target=f); t.start(); t.join()
-run(PyChromecastStopped("stopped"))
-assert not told, told
-run(RuntimeError("real"))
-assert len(told) == 1
-"""
-    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr

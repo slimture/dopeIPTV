@@ -1,0 +1,304 @@
+//! Skarvar ihop det som kommer efter ett avbrott med det som kom före, så
+//! att tiden bara går framåt och inget spelas två gånger.
+use super::SECOND;
+use super::clock::Unwrapper;
+use crate::demux::Packet;
+use std::collections::VecDeque;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+/// Så många paket per spår kommer vi ihåg: över en minut.
+const REMEMBER: usize = 4096;
+/// Mindre hål än så får stå kvar: tiderna är troligen desamma som förut.
+const HOLE: i64 = SECOND;
+/// Byter sändningen är det bara avrundning som får stå kvar.
+const ROUNDING: i64 = SECOND / 10;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Which {
+    Video,
+    Audio,
+}
+
+/// Så långt framåt i en sändning är en annan tid, inte ett hål.
+const LEAP: i64 = 10 * SECOND;
+/// Så nära sin plats hamnar ett spår som har följt med till de nya tiderna.
+const SAME: i64 = 3 * SECOND;
+
+/// Känner igen det som kommer en gång till efter ett avbrott.
+#[derive(Default)]
+pub(crate) struct Memory {
+    /// Tid och innehåll för de senaste paketen.
+    seen: VecDeque<u64>,
+    /// Efter ett avbrott: kan det här vara något vi redan har?
+    checking: bool,
+    /// Det senaste som kändes igen.
+    matched: Option<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Seen {
+    New,
+    /// Fortsätter precis där det tog slut: inget har hänt.
+    Onward,
+    /// Har redan kommit.
+    Again,
+    /// Utan tid går det inte att veta.
+    Unsure,
+}
+
+impl Memory {
+    /// Strömmen är hämtad på nytt.
+    pub fn lost(&mut self) {
+        self.checking = !self.seen.is_empty();
+        self.matched = None;
+    }
+
+    pub fn look(&mut self, packet: &Packet) -> Seen {
+        let mark = mark(packet);
+        let mut result = Seen::New;
+        if self.checking {
+            let Some(mark) = mark else { return Seen::Unsure };
+            let next = self.matched.map_or(0, |m| m + 1);
+            let found = match self.seen.get(next) {
+                Some(seen) if *seen == mark && self.matched.is_some() => Some(next),
+                _ => self.seen.iter().rposition(|s| *s == mark).filter(|at| *at >= next),
+            };
+            if found.is_some() {
+                self.matched = found;
+                return Seen::Again;
+            }
+            self.checking = false;
+            if self.matched.is_some_and(|m| m + 1 == self.seen.len()) {
+                result = Seen::Onward;
+            }
+        }
+        if let Some(mark) = mark {
+            self.seen.push_back(mark);
+            if self.seen.len() > REMEMBER {
+                self.seen.pop_front();
+            }
+        }
+        result
+    }
+}
+
+#[derive(Default)]
+struct Line {
+    /// Läggs till spårets tider. Spåren byter tid var för sig.
+    offset: i64,
+    settled: bool,
+    /// Den senaste tiden, och hur långt det var dit från den förra.
+    last: Option<i64>,
+    step: i64,
+    memory: Memory,
+    /// Nästa paket hänger inte ihop med det förra.
+    broken: bool,
+}
+
+#[derive(Default)]
+pub struct Join {
+    times: Unwrapper,
+    offset: i64,
+    /// Större skillnad än så rättas vid nästa paket.
+    tolerance: Option<i64>,
+    /// Nästa paket ska få den här tiden.
+    anchor: Option<i64>,
+    lines: [Line; 2],
+    remember: bool,
+    /// En sändning i ett stycke. Hoppar tiderna där är det källan som har
+    /// bytts, och då ska tiden ändå bara gå framåt.
+    pub smooth: bool,
+    /// Paket som kom en gång till och kastades.
+    pub repeated: u64,
+}
+
+pub struct Joined {
+    pub time: Option<i64>,
+    pub packet: Packet,
+    /// Avkodaren ska börja om här.
+    pub fresh: bool,
+}
+
+fn mark(packet: &Packet) -> Option<u64> {
+    let mut hasher = DefaultHasher::new();
+    (packet.pts?, &packet.data).hash(&mut hasher);
+    Some(hasher.finish())
+}
+
+impl Join {
+    pub fn new(remember: bool) -> Self {
+        Self { remember, ..Self::default() }
+    }
+
+    /// Någon har spolat: inget från före gäller.
+    pub fn restart(&mut self) {
+        *self = Self { remember: self.remember, smooth: self.smooth, repeated: self.repeated, ..Self::default() };
+    }
+
+    /// Strömmen är hämtad på nytt. Den kan börja lite före där den slutade.
+    pub fn lost(&mut self) {
+        self.hole();
+        self.lines.iter_mut().for_each(|l| l.memory.lost());
+    }
+
+    pub fn hole(&mut self) {
+        self.tolerance = Some(HOLE);
+        self.lines.iter_mut().for_each(|l| l.broken = true);
+    }
+
+    /// Något annat börjar, med sina egna tider.
+    pub fn new_part(&mut self) {
+        self.hole();
+        self.tolerance = Some(ROUNDING);
+    }
+
+    /// Börjar om, där tiden `raw` i strömmen är `time`.
+    pub fn place(&mut self, raw: u64, time: i64) {
+        self.restart();
+        self.offset = time - self.times.unwrap(raw);
+    }
+
+    pub fn at(&mut self, time: i64) {
+        self.anchor = Some(time);
+    }
+
+    /// `None` när paketet redan har kommit en gång.
+    pub fn take(&mut self, which: Which, mut packet: Packet) -> Option<Joined> {
+        let line = &mut self.lines[which as usize];
+        if self.remember {
+            match line.memory.look(&packet) {
+                Seen::New => {}
+                Seen::Onward => (line.broken, packet.discontinuity) = (false, false),
+                Seen::Again => {
+                    self.repeated += 1;
+                    return None;
+                }
+                Seen::Unsure => return None, // En bild som mest.
+            }
+        }
+        let fresh = std::mem::take(&mut line.broken);
+        packet.discontinuity |= fresh;
+        let time = packet.pts.map(|pts| self.time(which, pts));
+        Some(Joined { time, packet, fresh })
+    }
+
+    /// Tiden för något som följer med bilden och ljudet, utan att styra dem.
+    /// `None` tills de har visat hur tiderna ska räknas.
+    pub fn follow(&self, pts: u64) -> Option<i64> {
+        let settled = self.anchor.is_none() && self.tolerance.is_none();
+        settled.then(|| self.times.clone().unwrap(pts) + self.offset)
+    }
+
+    fn time(&mut self, which: Which, pts: u64) -> i64 {
+        let raw = self.times.unwrap(pts);
+        let settling = self.anchor.is_some() || self.tolerance.is_some();
+        if settling {
+            self.lines.iter_mut().for_each(|l| l.settled = false);
+        }
+        if let Some(anchor) = self.anchor.take() {
+            self.offset = anchor - raw;
+            self.tolerance = None;
+        }
+        if let Some(tolerance) = self.tolerance.take() {
+            let end = |line: &Line| line.last.map(|last| last + line.step);
+            let expected = end(&self.lines[which as usize]).or(self.lines.iter().filter_map(end).max());
+            if let Some(expected) = expected && (raw + self.offset - expected).abs() > tolerance {
+                self.offset = expected - raw;
+            }
+        }
+        let line = &mut self.lines[which as usize];
+        if let (true, false, Some(last)) = (self.smooth, !line.settled, line.last) {
+            let expected = last + line.step;
+            let off = |offset: i64| raw + offset - expected;
+            let jumps = |offset| off(offset) < -HOLE || off(offset) > LEAP;
+            if jumps(line.offset) {
+                // Har det andra spåret redan hoppat dit gäller samma tider.
+                if jumps(self.offset) || off(self.offset).abs() > SAME {
+                    self.offset = expected - raw;
+                }
+                line.offset = self.offset;
+            }
+        } else {
+            (line.offset, line.settled) = (self.offset, true);
+        }
+        let time = raw + line.offset;
+        // Bilder kommer inte i den ordning de visas.
+        if line.last.is_none_or(|last| time > last || last - time > HOLE) {
+            line.step = line.last.map_or(0, |last| (time - last).clamp(0, SECOND / 5));
+            line.last = Some(time);
+        }
+        time
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn packet(pts: u64, data: u8) -> Packet {
+        Packet { pts: Some(pts), data: vec![data; 10], ..Packet::default() }
+    }
+
+    fn feed(join: &mut Join, range: std::ops::Range<u64>, offset: u64) -> Vec<(i64, bool)> {
+        range
+            .filter_map(|i| join.take(Which::Audio, packet(i * 2000 + offset, i as u8)))
+            .map(|j| (j.time.unwrap(), j.fresh))
+            .collect()
+    }
+
+    #[test]
+    fn det_som_kommer_igen_kastas() {
+        let mut join = Join::new(true);
+        assert_eq!(feed(&mut join, 0..100, 0).len(), 100);
+        join.lost();
+        // Börjar om vid 60 och fortsätter precis där det tog slut.
+        let after = feed(&mut join, 60..110, 0);
+        assert_eq!((after.len(), after[0], join.repeated), (10, (200_000, false), 40));
+        join.lost();
+        // Ett litet hål på fem paket syns som det är.
+        let after = feed(&mut join, 115..120, 0);
+        assert_eq!((after[0], after[1]), ((230_000, true), (232_000, false)));
+        // Samma data igen utan avbrott är inte vår sak.
+        assert_eq!(feed(&mut join, 115..120, 0).len(), 5);
+    }
+
+    #[test]
+    fn tiden_gar_framat_nar_kallan_byts() {
+        for (from, to) in [(450_000_000u64, 0u64), (0, 900_000_000), (900_000, 450_000)] {
+            let mut join = Join::new(true);
+            join.smooth = true;
+            let mut out = [Vec::new(), Vec::new()];
+            let mut send = |which: Which, pts: u64| {
+                let data = vec![pts as u8, which as u8];
+                out[which as usize].push(join.take(which, Packet { pts: Some(pts), data, ..Packet::default() }).unwrap().time.unwrap());
+            };
+            for n in 0..100 {
+                // Ljudet ligger 0,2 s efter bilden, och byter alltså senare.
+                let at = |n: u64| if n < 50 { from + n * 3600 } else { to + (n - 50) * 3600 };
+                send(Which::Video, at(n));
+                if n >= 5 {
+                    send(Which::Audio, at(n - 5));
+                }
+            }
+            for times in &out {
+                assert!(times.windows(2).all(|w| w[1] - w[0] == 3600), "{from} {to}: {times:?}");
+            }
+            assert_eq!(out[0][60], out[1][60], "bild och ljud hör fortfarande ihop");
+        }
+    }
+
+    #[test]
+    fn stora_hal_och_nya_tider_fogas_ihop() {
+        let mut join = Join::new(true);
+        feed(&mut join, 0..100, 0);
+        join.lost();
+        assert_eq!(feed(&mut join, 400..402, 0), [(200_000, true), (202_000, false)]);
+        join.new_part();
+        assert_eq!(feed(&mut join, 0..2, 5_000_000_000), [(204_000, true), (206_000, false)]);
+        // Bilden får samma förskjutning som ljudet.
+        let picture = join.take(Which::Video, packet(5_000_004_500, 1)).unwrap();
+        assert_eq!((picture.time, picture.fresh), (Some(208_500), true));
+        join.at(90_000);
+        assert_eq!(feed(&mut join, 7..8, 0)[0].0, 90_000);
+    }
+}

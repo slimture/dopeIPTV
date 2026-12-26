@@ -374,7 +374,7 @@ modules:
       # Offline: install the runtime deps and build/install the app from the
       # wheels fetched into the build dir as sources (no --share=network).
       - pip3 install --no-index --find-links="${PWD}" --prefix=${FLATPAK_DEST}
-        PyQt6 requests python-mpv pychromecast .
+        PyQt6 requests python-mpv .
       # Every Qt module the app imports must load with what the runtime
       # and this bundle carry - a library one of them needs and nothing
       # here has stopped the build, not every start (#36).
@@ -407,9 +407,6 @@ modules:
         url: https://files.pythonhosted.org/packages/2e/29/69cfbb602cd91690c55d38ba9fe53e6a7e76a6fa647bf38f19c138d25449/wheel-0.48.0-py3-none-any.whl
         sha256: 3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab
       - type: file
-        url: https://files.pythonhosted.org/packages/0a/d2/0f5006892e07ea342d57dbeda46027e99a097ffb6218bee1e37f9776ed95/casttube-0.2.1-py3-none-any.whl
-        sha256: 36f118007f9eead3959cf30de03c1640b53a263569ff2a3971c0521826c835b2
-      - type: file
         url: https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl
         sha256: 7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
       - type: file
@@ -424,15 +421,6 @@ modules:
       - type: file
         url: https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl
         sha256: 31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
-      - type: file
-        url: https://files.pythonhosted.org/packages/9c/1f/19ebc343cc71a7ffa78f17018535adc5cbdd87afb31d7c34874680148b32/ifaddr-0.2.0-py3-none-any.whl
-        sha256: 085e0305cfe6f16ab12d72e2024030f5d52674afad6911bb1eee207177b8a748
-      - type: file
-        url: https://files.pythonhosted.org/packages/ab/dd/0bc7e56284e996545738a7b59fd96c41ace162f6f542aa6a9ddf6e55f670/protobuf-7.37.0-cp310-abi3-manylinux2014_x86_64.whl
-        sha256: b711b8fea9ed92527a2239b1fc22b6f70a05ef1d58ff602d4698e35f10b271c7
-      - type: file
-        url: https://files.pythonhosted.org/packages/56/ed/46dfe384d86f4dbdcbb19505bbbf39aea686a6507db9984e735544e4c6a9/pychromecast-14.1.1-py2.py3-none-any.whl
-        sha256: c7a4f56790b3b4c3790baf7426a0ee9345a0bf082effe485b1f23eb049f1ca54
       - type: file
         url: https://files.pythonhosted.org/packages/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl
         sha256: a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
@@ -454,8 +442,5 @@ modules:
       - type: file
         url: https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl
         sha256: 0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
-      - type: file
-        url: https://files.pythonhosted.org/packages/a0/d3/d0317f41a01ba2382e70568a606b330e07a7440a509e202227044863b916/zeroconf-0.154.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
-        sha256: 01c4f261f22897e9d26eea3da87b374b146f61c3b2d4131d0f1637654ce87eb5
       - type: dir
         path: ../..

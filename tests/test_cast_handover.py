@@ -654,11 +654,9 @@ def test_nothing_is_kept_without_a_known_runtime():
     assert w.resume.saved == []
 
 
-# ── the manager itself, with a stand-in for pychromecast ──────────────────
+# ── the manager itself, with a stand-in for the device (castv2.Device) ────
 
-def _fake_pychromecast(order=None):
-    import types
-
+def _fake_search(order=None):
     class FakeStatus:
         def __init__(self, state="PLAYING", why=None):
             self.player_state = state
@@ -683,10 +681,6 @@ def _fake_pychromecast(order=None):
         def block_until_active(self, timeout=10):
             pass
 
-    class FakeSocket:
-        def register_connection_listener(self, listener):
-            pass
-
     class FakeDevice:
         def __init__(self, name):
             self.name = name
@@ -695,7 +689,9 @@ def _fake_pychromecast(order=None):
             self.announced = []
             self.started_at = None
             self.media_controller = FakeMedia(self)
-            self.socket_client = FakeSocket()
+
+        def register_connection_listener(self, listener):
+            pass
 
         def refuse(self):
             self.media_controller.status = FakeStatus("IDLE", "ERROR")
@@ -707,15 +703,12 @@ def _fake_pychromecast(order=None):
             if order is not None:
                 order.append("device")
 
-    class FakeBrowser:
-        def stop_discovery(self):
-            if order is not None:
-                order.append("browser")
+    def discover():
+        if order is not None:
+            order.append("search")
+        return [FakeDevice("Alva TV")]
 
-    def get_chromecasts(timeout=6):
-        return [FakeDevice("Alva TV")], FakeBrowser()
-
-    return types.SimpleNamespace(get_chromecasts=get_chromecasts)
+    return discover
 
 
 class _Log:
@@ -761,8 +754,7 @@ def test_a_stream_that_is_not_a_playlist_is_called_out(monkeypatch):
 
 def _manager(monkeypatch, order=None):
     from dopeiptv.providers import chromecast as cm
-    monkeypatch.setattr(cm, "_pychromecast", _fake_pychromecast(order))
-    monkeypatch.setattr(cm, "_pc_checked", True)
+    monkeypatch.setattr(cm, "_discover", _fake_search(order))
     monkeypatch.setattr(cm, "_resolve_redirects",
                         lambda u: (u, "application/x-mpegURL"))
     return cm.ChromecastManager()
@@ -1026,21 +1018,25 @@ def test_an_unidentified_stream_is_converted_anyway(monkeypatch):
 
 
 def test_a_channel_the_receiver_cannot_decode_is_named(monkeypatch):
+    """By a player from before the encoder: one that has it makes the picture
+    H.264 instead."""
+    from dopeiptv.core import own_convert
     from dopeiptv.providers import chromecast as cm
+    monkeypatch.setattr(own_convert, "makes_pictures", lambda: False)
     m = _manager(monkeypatch)
     monkeypatch.setattr(cm, "_resolve_redirects",
                         lambda u: ("http://cdn/x", "application/x-mpegURL"))
     monkeypatch.setattr(cm, "_probe_codecs", lambda u: ["hevc", "ac3"])
     m.scan()
     m.devices[0].refuse()
-    with pytest.raises(RuntimeError, match="hevc \\+ ac3"):
+    with pytest.raises(RuntimeError, match="picture is HEVC"):
         m.cast("Alva TV", "http://panel/y.m3u8", "SVT1")
 
 
 def test_a_container_no_chromecast_plays_is_repackaged(monkeypatch):
     """Matroska and raw MPEG-TS are not on the Cast platform's list at all, so
     there is nothing to attempt natively. But the container is a separate
-    question from the codecs inside it: ffmpeg repackages both into fragmented
+    question from the codecs inside it: the player repackages both into fragmented
     MP4 without touching a frame of video."""
     from dopeiptv.providers import chromecast as cm
     started = []
@@ -1085,20 +1081,37 @@ def test_the_tv_is_told_to_stop_before_anything_else(monkeypatch):
     assert order == ["tv", "bridge"], order
 
 
-def test_a_rescan_drops_the_devices_before_the_browser(monkeypatch):
-    """Every device holds the browser's zeroconf instance and its socket
-    thread reaches for it on reconnect - and stop_discovery() closes that
-    instance. The other order crashed inside pychromecast's own thread:
-    'Zeroconf instance loop must be running, was it already stopped?'"""
+def test_a_rescan_lets_go_of_the_devices_before_the_next_search(monkeypatch):
+    """Every device that was connected to has a thread and a connection of
+    its own: a new round of them never stands beside the last one's."""
     order: list[str] = []
     m = _manager(monkeypatch, order)
     m.scan()
-    assert order == []                           # nothing to tear down yet
+    assert order == ["search"]                   # nothing to let go of yet
+    order.clear()
     m.scan()
-    assert order == ["device", "browser"], order
+    assert order == ["device", "search"], order
     order.clear()
     m.shutdown()
-    assert order == ["device", "browser"], order
+    assert order == ["device"] and m.devices == [], order
+
+
+def test_a_rescan_leaves_the_running_cast_its_connection(monkeypatch):
+    """The TV plays on through a search, and the buttons go on reaching it:
+    the device casting is the same one after it."""
+    order: list[str] = []
+    m = _manager(monkeypatch, order)
+    m.cast("Alva TV", "http://x/y.m3u8", "SVT1")
+    playing = m.active
+    order.clear()
+    assert m.scan() == ["Alva TV"]
+    assert order == ["search"] and m.active is playing and m.devices == [playing]
+    # It did not answer this time: kept all the same, or Stop would reach nothing.
+    from dopeiptv.providers import chromecast as cm
+    monkeypatch.setattr(cm, "_discover", lambda: [])
+    order.clear()
+    m.scan()
+    assert order == [] and m.active is playing and m.devices == [playing]
 
 
 class _Settings:
@@ -1679,20 +1692,30 @@ def test_clicking_the_timeline_moves_the_broadcast_not_a_film():
     assert abs(moved[0].timestamp() - (_t.time() - 3 * 3600)) < 30
 
 
-def test_an_unimportable_pychromecast_is_not_a_missing_one():
-    """Being told to install a package that is already installed is a wild
-    goose chase; the reason it would not import is the only thing that ends
-    it."""
-    import dopeiptv.providers.chromecast as cc
-
-    saved = (cc._pychromecast, cc._pc_checked, cc._pc_error)
-    try:
-        cc._pychromecast, cc._pc_checked, cc._pc_error = None, True, ""
-        assert cc.cast_import_error() == ""      # simply not installed
-        cc._pc_error = "ImportError: libsomething.so"
-        assert "libsomething" in cc.cast_import_error()
-    finally:
-        cc._pychromecast, cc._pc_checked, cc._pc_error = saved
+def test_casting_to_a_chromecast_needs_no_package():
+    """The protocol and the search are the app's own (providers/castv2.py,
+    mdns.py): nothing in the app, its packages or its words asks for
+    pychromecast or what it brought, and castv2 stands on the standard
+    library alone."""
+    import ast
+    import re
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    gone = ("pychromecast", "zeroconf", "casttube", "ifaddr", "protobuf")
+    files = [*(root / "dopeiptv").rglob("*.py"), *(root / "dopeiptv" / "locale").glob("*.json"),
+             *root.glob("*.spec"), *root.glob("requirements*.txt"), root / "pyproject.toml",
+             *(p for p in (root / "packaging").rglob("*") if p.suffix in (".yaml", ".py", ".txt", ".md", ".sh"))]
+    named = [f"{p.relative_to(root)}: {word}" for p in files
+             for text in [p.read_text(encoding="utf-8").lower()] for word in gone
+             if re.search(rf"\b{word}\b", text) and not (word == "protobuf" and p.name == "castv2.py")]
+    assert named == []
+    for name in ("castv2", "mdns"):
+        tree = ast.parse((root / "dopeiptv" / "providers" / f"{name}.py").read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            tops = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                [node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else []
+            assert all(t.split(".")[0] in sys.stdlib_module_names for t in tops), (name, tops)
 
 
 def test_buffering_is_not_an_ending(monkeypatch):
@@ -1732,7 +1755,7 @@ def test_buffering_is_not_an_ending(monkeypatch):
     assert asked == [began + timedelta(seconds=300)]
 
 def test_the_tv_is_told_what_kind_of_thing_it_is_playing(monkeypatch):
-    """pychromecast announces everything as LIVE unless told otherwise, so a
+    """Everything was once announced as LIVE, so a
     film got the live UI on the television: a LIVE badge, a counting bar and
     a title that never faded. A thing with an end is BUFFERED, and its length
     goes along - the converted stream is an endless pipe the receiver cannot
@@ -2204,7 +2227,7 @@ def test_the_clock_keeps_counting_between_the_receiver_s_reports(monkeypatch):
 
 
 def test_turning_the_subtitle_on_does_not_block_the_receive_thread():
-    """It ran on pychromecast's own receive thread and then waited there for
+    """It ran on the device's own receive thread and then waited there for
     an answer that could only arrive on that same thread. It locked itself
     out and gave up ten seconds later, every time:
 
@@ -2351,8 +2374,7 @@ def test_a_farewell_from_the_old_stream_is_not_an_answer_about_the_new_one():
 def test_the_subtitle_is_asked_for_when_nobody_reports_it():
     """Waiting to be told was not enough.
 
-    pychromecast keeps the previous track list when a status arrives with
-    no media in it, so a cast that began without subtitles left an empty
+    A status with no media in it leaves the track list as it was, so a cast that began without subtitles left an empty
     list standing - and the listener never saw a text track at all. Nothing
     was switched on, and nothing in the log said why.
     """
@@ -2501,7 +2523,9 @@ def test_every_path_announces_what_the_receiver_can_actually_do(monkeypatch):
     m.bridge.subs = 0
     m.cast("Alva TV", "http://p/movie/u/pw/5.mkv", "Film", duration=6000.0,
            subs={"index": 0, "codec": "subrip", "lang": "swe"})
-    assert m.devices[0].announced[-1] == ("LIVE", None, None)
+    # fMP4 segments, which a receiver takes for MPEG-TS unless told.
+    assert m.devices[0].announced[-1] == (
+        "LIVE", {"hlsSegmentFormat": "fmp4", "hlsVideoSegmentFormat": "fmp4"}, None)
     assert m.devices[0].started_at == 0.0, "a playlist starts at the top"
 
     # A channel, native: nothing, as ever.
@@ -3039,8 +3063,8 @@ def test_an_apple_tv_plays_a_channel_live_and_never_goes_back():
 def test_the_cast_window_never_names_a_track_by_its_address():
     """A web page's sound yt-dlp found plays as an external track whose
     title mpv takes from its address - tokens and the person's own IP
-    address: the cast window's track list shows it as the menus do
-    (media/tracks.shown_title), with no title of its own."""
+    address. It is no track of the stream a cast sends, and numbered with
+    them it would send the wrong one: the cast window does not list it."""
     w = _window()
     w._playing_key = 5
     w._item_key = lambda it: it.get("stream_id")
@@ -3064,4 +3088,4 @@ def test_the_cast_window_never_names_a_track_by_its_address():
     w.player = Player()
     got = w._local_tracks({"stream_id": 5})
     titles = [a["title"] for a in got["audio"]]
-    assert titles == ["", "Svenska"], titles
+    assert titles == ["Svenska"] and got["audio"][0]["index"] == 0, got

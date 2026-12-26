@@ -9,16 +9,17 @@ import os
 import sys
 import time
 import weakref
+from collections.abc import Callable
+from typing import Any
 
-from PyQt6.QtCore import QByteArray, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QByteArray, QCoreApplication, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QOpenGLContext, QPainter
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
-from ..core import hwdec, picture_ease
+from ..core import hwdec
 from ..core.log import log
-from . import open_guard
-from .players import _libmpv, _register_error_callback, numeric_c, without_curl
+from .players import _libmpv, _register_error_callback
 
 _GL_COLOR_BUFFER_BIT = 0x00004000
 
@@ -31,51 +32,15 @@ def hwdec_choice(owner) -> str:
             or hwdec.OFF)
 
 
-_GL_RENDERER = 0x1F01
-
-
-def gl_renderer(proc_fn) -> str:
-    """What the OpenGL current now calls itself, "" when it does not say."""
-    try:
-        addr = proc_fn(None, b"glGetString")
-        if not addr:
-            return ""
-        name = ctypes.CFUNCTYPE(ctypes.c_char_p, ctypes.c_uint)(addr)(_GL_RENDERER)
-        return (name or b"").decode("utf-8", "replace")
-    except Exception as e:
-        log.debug("OpenGL's name not read: %s", e)
-        return ""
-
-
-def ease_for(core, proc_fn) -> None:
-    """*core* scales the easy way where the current OpenGL is a software one,
-    or where the easy way was found to help in this run."""
-    if picture_ease.is_easy(core):
-        return
-    name = gl_renderer(proc_fn)
-    if picture_ease.software(name):
-        why = f"no graphics card draws here ({name[:60]})"
-    elif picture_ease.kept():
-        why = "it helped this computer before"
-    else:
-        return
-    if picture_ease.ease(core):
-        log.info("picture: scaled the easy way - %s", why)
-
-
-def make_render_context(core, proc_fn, choice: str, open_device=None, lib=None, easy=True):
+def make_render_context(core, proc_fn, choice: str, open_device=None, lib=None):
     """mpv's OpenGL render context against the GL context current now, and
     the GPU's render node it was handed (core/hwdec.RenderDevice: none
     unless hardware decoding is chosen on Linux) - closed by the caller once
     the context is freed. A context that will not be made with the node is
     made without it: zero-copy is a nicety, the picture is not. *lib*: the
     python-mpv module the caller plays with (its own, so a caller's is the
-    one used). Where a processor draws in a graphics card's place the
-    picture is scaled the easy way first (core/picture_ease.py) - never
-    without *easy* (``_MpvGLWidget.EASES``)."""
+    one used)."""
     mpv_lib = lib if lib is not None else _libmpv
-    if easy:
-        ease_for(core, proc_fn)
     device = (open_device or hwdec.RenderDevice.open)(choice)
     params = device.params()
     try:
@@ -128,263 +93,76 @@ def _env_num(name: str, default, cast):
 
 
 
-# mpv's own on-screen tools, which the app does not use (it draws its own
-# menus and stats). Some keep a watch on the system's audio devices, and on
-# macOS a device change - an AirPlay route coming or going - has crashed
-# libmpv in that watch (hotplug_cb, a null log) as a core closed. Init-time
-# options: an older libmpv that lacks some is tried with fewer, then none.
-_UNUSED_SCRIPTS: tuple[dict[str, str], ...] = (
-    {"load_context_menu": "no", "load_select": "no", "load_commands": "no",
-     "load_positioning": "no", "load_console": "no"},
-    {"load_select": "no", "load_commands": "no", "load_positioning": "no",
-     "load_console": "no"},
-    {"load_console": "no"},
-    {},
-)
-
-
-#: mpv's ytdl hook takes a page only when the app asks for it: the address
-#: the app gives the person's own web stream (core/ytdlp.mpv_address,
-#: "ytdl://..."). Its other way in - any http(s) address that fails to load
-#: handed to yt-dlp (its "full hook", on_load_fail) - is shut by excluding
-#: every address from it: a provider's address that answers with no stream
-#: had yt-dlp fetch it, past the bridge and the guard, through the person's
-#: own yt-dlp settings. Its pattern (a Lua pattern on what follows
-#: "http(s)://") matches every address. Set before the core starts, so the
-#: hook reads it as it loads - libmpv loads its scripts before the first
-#: file. (mpv's ytdl option per file loads the script after that file's
-#: hooks have run, and switched at run time it comes too late as often as
-#: not: measured on libmpv 0.37, the hook missed most files.)
-YTDL_OWN_ONLY = "ytdl_hook-exclude=."
-
-
-def _create_core():
-    """The player's mpv core, without mpv's unused built-in scripts where
-    this libmpv knows the options to leave them out - its ytdl hook for the
-    app's own web streams alone (YTDL_OWN_ONLY) - and a hook on what it
-    opens by itself after the file the app gave it (media/open_guard.py)."""
-    last: Exception | None = None
-    for own in ({"script_opts": YTDL_OWN_ONLY}, {}):
-        for extra in _UNUSED_SCRIPTS:
-            try:
-                core = _libmpv.MPV(vo="libmpv", terminal=False, **own, **extra)
-            except Exception as e:      # an option this libmpv does not have
-                last = e
-                continue
-            if extra:
-                log.debug("mpv: without its own %s", ", ".join(
-                    k[5:].replace("_", "-") for k in extra))
-            if not own:
-                keep_ytdl_to_own(core)
-            without_curl(core)
-            open_guard.install(core)
-            return core
-    raise last or RuntimeError("mpv could not be created")
-
-
-def keep_ytdl_to_own(core) -> bool:
-    """YTDL_OWN_ONLY on *core* again - after options that may have replaced
-    its script-opts (Nerd's mpv options). Whether it took."""
+def set_soft(core, name: str, value) -> bool:
+    """*value* as option *name* on *core*: one it refuses is skipped and
+    logged, never fatal. Whether it took."""
     try:
-        core.command("change-list", "script-opts", "append", YTDL_OWN_ONLY)
+        core[name] = value
         return True
     except Exception as e:
-        log.warning("mpv: its ytdl hook not kept to the app's own web streams (%s)", e)
+        log.debug("player option %r skipped: %s", name, e)
         return False
 
 
-#: How many decoded frames in a row may fail on the graphics card before mpv
-#: drops to the processor for that stream: mpv's own default.
-SOFTWARE_FALLBACK = "3"
-#: An option's older name, tried when a libmpv refuses the newer one: 0.38
-#: renamed vd-lavc-software-fallback hwdec-software-fallback, and 0.37
-#: knows only the old name.
-_OLDER_NAMES: dict[str, tuple[str, ...]] = {
-    "hwdec-software-fallback": ("vd-lavc-software-fallback",),
-}
-
-
-def set_soft(core, name: str, value) -> bool:
-    """*value* as option *name* on *core*, else as an older name of it
-    (_OLDER_NAMES): one this libmpv refuses is skipped and logged, never
-    fatal. Whether one took."""
-    for each in (name, *_OLDER_NAMES.get(name, ())):
-        try:
-            core[each] = value
-            return True
-        except Exception as e:
-            log.debug("mpv option %r skipped: %s", each, e)
-    return False
-
-
-def _linux_audio_outputs(core) -> str:
-    """Keep mpv's native output order. SDL2's audio subsystem is global:
-    two libmpv cores reaching it together after a channel change can hang
-    or segfault inside SDL2 on a machine without an audio server.
-    Never include file writers or replace an explicit output choice."""
-    try:
-        if core["ao"] or core["audio-device"] != "auto":
-            return ""
-        choices = core._get_property("option-info/ao/choices")
-        if not isinstance(choices, list) or "sdl" not in choices:
-            return ""
-        native = ("pipewire", "pulse", "alsa", "jack", "sndio", "oss", "openal")
-        return ",".join(name for name in choices if name in native)
-    except Exception:  # Older libmpv versions may not list the drivers.
-        return ""
-
-
 def build_core(owner, tuned: bool = False):
-    """The player's mpv core with the app's options: what every video
-    surface plays with (owner: its hwdec_pref, EXTRA_OPTS and
-    variant_picker; tuned: DOPEIPTV_GUI_RENDER=tuned's timing)."""
-    # libmpv makes no core under another numeric locale, and python-mpv
-    # then segfaults on the NULL it got (players.numeric_c): an error the
-    # surface falls back on is better than that.
-    if not numeric_c():
-        raise RuntimeError("libmpv needs LC_NUMERIC=C, and it could not be set")
-    # vo=libmpv is mandatory for the render API and exists in every
-    # libmpv build - create the instance with just that (plus a quiet
-    # terminal), then apply the rest tolerantly below.
-    log.info("Creating mpv instance...")
-    core = _create_core()
+    """The player's core with the app's options: what every video surface
+    plays with (owner: its hwdec_pref, EXTRA_OPTS and variant_picker)."""
+    core = _libmpv.MPV()
     # What this player can read, once: a channel of a kind it cannot is
     # said so, not "unsupported format" (core/media_check.py).
     from ..core import media_check
     media_check.note_player(core)
-    # Best-effort options. Some minimal libmpv builds (notably the one
-    # compiled inside our Flatpak) don't implement every option - e.g.
-    # 'osc'. Passing them all to the constructor makes ONE unknown
-    # option abort the whole player ("mpv option does not exist"), so
-    # set them one at a time and skip any this build rejects.
-    soft = {"user_agent": "dopeIPTV/1.0", "keep_open": "yes",
-            "input_default_bindings": False, "input_vo_keyboard": False,
-            # Video decoding. Default is 'no' (software) - the same default
-            # mpv itself ships. Modern CPUs decode even 4K 10-bit HEVC/HDR
-            # comfortably, and software decode is completely immune to the
-            # GPU/driver hazards of the libmpv OpenGL render API (e.g. the
-            # nvidia-open stack turning hardware-decoded video black once a
-            # subtitle composites). Users who want hardware decoding can opt
-            # in from Settings > Playback (or DOPEIPTV_HWDEC). When enabled,
-            # 'auto-copy-safe' decodes on the GPU and copies the frame back
-            # to RAM for upload as a normal texture, which works with any GL
-            # context and any GPU that has a decoder.
-            # Priority: env override > user setting > software default.
-            # Direct (zero-copy) tries copy-back after it where this libmpv
-            # takes a list (core/hwdec.py).
-            "hwdec": hwdec.mpv_value(hwdec_choice(owner),
-                                     getattr(_libmpv, "MPV_VERSION", None)),
-            # Safety net for those who opt into hardware decoding: if the
-            # hardware DECODER fails (unsupported codec on this GPU, a
-            # corrupt stream, a driver hiccup), drop to software after
-            # SOFTWARE_FALLBACK failed frames in a row instead of showing
-            # garbage - not after one: a single bad frame (a live stream's
-            # corrupt packet) sent the whole stream to the processor. Note
-            # this only catches decoder failures - it does NOT catch
-            # render-path GL errors (e.g. the nvidia-open INVALID_ENUM
-            # where the decoder succeeds but the texture upload corrupts),
-            # which is why software stays the default rather than
-            # hardware+fallback. An older libmpv knows it by its older
-            # name (_OLDER_NAMES).
-            "hwdec_software_fallback": SOFTWARE_FALLBACK,
-            # (No 'osc' option: the on-screen controller is a feature of
-            # the standalone mpv GUI and doesn't exist in the libmpv/render
-            # build we use - setting it only logged a harmless skip.)
-            # Network resilience for live streams: abort a dead connection
-            # instead of hanging forever (that then surfaces as an error we
-            # auto-reconnect from), and let ffmpeg transparently reconnect
-            # dropped HTTP streams. Any option a minimal libmpv build
-            # rejects is skipped by the per-key loop below.
-            "network-timeout": 30,
-            "demuxer-lavf-o": "reconnect=1,reconnect_streamed=1,"
-                              "reconnect_on_network_error=1,"
-                              "reconnect_delay_max=5",
-            # Faster channel switching: ffmpeg otherwise probes up to ~5 s /
-            # 5 MB of a live MPEG-TS stream before it shows the first frame.
-            # A live TS declares its codecs up front, so a shorter probe
-            # reaches the picture much sooner with no practical downside.
-            # Tunable/disable-able via env (seconds / bytes; 0 = ffmpeg's
-            # own default) for streams that need deeper probing.
-            "demuxer-lavf-analyzeduration": _env_num(
-                "DOPEIPTV_ANALYZEDURATION", 1.0, float),
-            "demuxer-lavf-probesize": _env_num(
-                "DOPEIPTV_PROBESIZE", 2_000_000, int),
-            # Never let mpv open its own window, and keep its OSD silent -
-            # otherwise it draws the media title centred on black while a
-            # stream buffers, which can surface as a stray frame.
-            "force-window": "no", "osd-level": 0}
-    if sys.platform == "darwin":
-        from ..core.platform_macos import extra_mpv_opts
-        soft.update(extra_mpv_opts())
-    elif sys.platform.startswith("linux"):
-        outputs = _linux_audio_outputs(core)
-        if outputs:
-            soft["ao"] = outputs
-    # Demuxer cache: default to mpv's own buffering (what standalone mpv
-    # uses). A hard byte cap here bounds RAM but also removes the cushion a
-    # high-bitrate VBR 4K stream needs - too small a cap starves the
-    # decoder on bitrate spikes and shows up as a periodic ~10s hitch that
-    # external mpv (bigger default cache) never has. Only cap when the user
-    # explicitly opts in via DOPEIPTV_DEMUX_MAX / DOPEIPTV_DEMUX_MAX_BACK
-    # (e.g. "192MiB"), trading a little smoothness headroom for less RAM.
-    _dmax = os.environ.get("DOPEIPTV_DEMUX_MAX")
-    _dback = os.environ.get("DOPEIPTV_DEMUX_MAX_BACK")
-    if _dmax:
-        soft["demuxer-max-bytes"] = _dmax
-    if _dback:
-        soft["demuxer-max-back-bytes"] = _dback
-    # Video timing. Default is mpv's own (audio) sync - the most tested,
-    # timing-tolerant mode, which suits our QOpenGLWidget surface (Qt
-    # composites the frame, so we can't guarantee the exact display timing
-    # that video-sync=display-resample needs). Enthusiasts can opt into a
-    # display-sync mode with DOPEIPTV_VIDEO_SYNC=display-resample.
-    _vsync = os.environ.get("DOPEIPTV_VIDEO_SYNC")
-    if _vsync:
-        soft["video-sync"] = _vsync
-    if tuned:
-        # The render no longer waits for the frame's display time, so
-        # mpv must not hand the frame over early either.
-        soft["video-timing-offset"] = 0
-    soft.update(owner.EXTRA_OPTS)
-    for key, val in soft.items():
+    # The decoder too: a multiview cell is never told one per stream, so
+    # DOPEIPTV_HWDEC reaches it here alone.
+    for key, val in {"user-agent": "dopeIPTV/1.0", "keep-open": "yes",
+                     "hwdec": hwdec.mpv_value(hwdec_choice(owner), getattr(_libmpv, "MPV_VERSION", None)),
+                     **owner.EXTRA_OPTS}.items():
         set_soft(core, key.replace("_", "-"), val)
-    # The Nerd page's options last (nothing while Nerd is off); one this
-    # libmpv rejects is skipped, never fatal.
+    # The Nerd page's options last (nothing while Nerd is off); one the
+    # player does not have is skipped, never fatal.
     try:
         from ..core import nerd
-        took = nerd.apply_core(core, picker=owner.variant_picker)
-        if any(str(k).startswith("script-opts") for k in took):
-            keep_ytdl_to_own(core)
+        nerd.apply_core(core, picker=owner.variant_picker)
     except Exception as e:
         log.warning("nerd options not applied: %s", e)
     return core
 
 
-#: Every video surface there is, of either kind, for end_all.
-_LIVE: "weakref.WeakSet[QWidget]" = weakref.WeakSet()
-_AT_EXIT = [False]
+_AT_EXIT: weakref.WeakSet[Any] = weakref.WeakSet()
+_LAST: list[Callable[[], None]] = []
+_EXIT_HOOKED: list[Any] = []            # the application, once hooked
 
 
-def ends_at_exit(surface: QWidget) -> None:
-    """*surface* is ended before PyQt's own exit handler deletes every Qt
-    object: at an error out of the app or a sys.exit nothing else ends it,
-    and mpv still draws and calls back then (a crash instead of the error).
-    A handler runs before those registered earlier, and PyQt's is there
-    since its import. A window closed as usual never comes this way."""
-    _LIVE.add(surface)
-    if not _AT_EXIT[0]:
-        _AT_EXIT[0] = True
-        atexit.register(end_all)
+def stop_at_exit(surface: Any, last: Callable[[], None] | None = None) -> None:
+    """*surface* is shut down before Python ends, however it ends (*last*,
+    once, after every surface). PyQt deletes each Qt object Python made in
+    an exit handler of its own - an error out of main(), sys.exit() in a
+    check. A picture still drawn on its own thread then lost its GL context
+    in the middle of a frame, and the program ended in a segfault instead of
+    with its error. Handlers run last first, so this one, made after PyQt's,
+    comes before it; and the application is held until then - without it
+    there is no GL to let go of."""
+    if not _EXIT_HOOKED:
+        _EXIT_HOOKED.append(QCoreApplication.instance())
+        atexit.register(_shut_down_all)
+    if last is not None and last not in _LAST:
+        _LAST.append(last)
+    _AT_EXIT.add(surface)
 
 
-def end_all() -> None:
-    for s in list(_LIVE):
+def _shut_down_all() -> None:
+    for s in list(_AT_EXIT):
         try:
             if isinstance(s, QOpenGLWidget):
-                s.makeCurrent()         # mpv frees its GL objects in it
-            s.shutdown()                # type: ignore[attr-defined]
-        except Exception as e:
+                s.makeCurrent()         # the player frees its GL objects in it
+            s.shutdown()
+        except Exception as e:  # noqa: BLE001 - the next one is stopped all the same
             log.debug("video: a surface not ended at exit: %s", e)
+    for step in list(_LAST):
+        try:
+            step()
+        except Exception as e:  # noqa: BLE001 - the next one is stopped all the same
+            log.debug("video: shutdown at exit: %s", e)
 
 
 class _MpvGLWidget(QOpenGLWidget):
@@ -403,10 +181,6 @@ class _MpvGLWidget(QOpenGLWidget):
     video_key_release = pyqtSignal(object)
 
     EXTRA_OPTS: dict = {}
-    # Whether its picture may be scaled the easy way (core/picture_ease.py).
-    # Not on macOS: the pop-out there is a second GL surface (mirror_of), and
-    # one showed nothing but black of a picture scaled that way.
-    EASES = sys.platform != "darwin"
     # The owner switches an adaptive stream to the variant Nerd's quality
     # cap allows once it is open (EmbeddedPlayer._watch_variants). Without
     # that switch (a multiview cell) a picture size cap is left off the
@@ -416,7 +190,6 @@ class _MpvGLWidget(QOpenGLWidget):
     def __init__(self, parent: QWidget | None = None,
                  mirror_of: "_MpvGLWidget | None" = None) -> None:
         super().__init__(parent)
-        ends_at_exit(self)
         if sys.platform == "darwin":
             from ..core.platform_macos import apply_widget_surface_format
             apply_widget_surface_format(self)
@@ -427,6 +200,7 @@ class _MpvGLWidget(QOpenGLWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.mpv = None
         self._ctx = None
+        self.frameSwapped.connect(self._swapped)
         # A MIRROR surface (macOS pop-out) owns no mpv and no render context:
         # it renders the OWNER widget's render context into its own FBO, so the
         # same stream shows in a second window without ever reparenting (and
@@ -435,6 +209,8 @@ class _MpvGLWidget(QOpenGLWidget):
         # the one it was created against (AA_ShareOpenGLContexts guarantees
         # that here).
         self._mirror_of = mirror_of
+        if mirror_of is None:
+            stop_at_exit(self)
         # Set on the DOCKED surface while a macOS mirror pop-out is showing the
         # stream: the docked surface then skips mpv rendering (the mirror is the
         # sole renderer) so the GPU isn't doing the work twice - what made the
@@ -450,6 +226,17 @@ class _MpvGLWidget(QOpenGLWidget):
             fmt.setSwapInterval(0)
             self.setFormat(fmt)
         self.frame_ready.connect(self._on_frame_ready)
+
+    def _swapped(self) -> None:
+        """Qt has swapped the window this surface is in: said to the player
+        there and then, not from paintGL, which is before it. The mirror is
+        the only one drawing while popped out, and says it for its owner."""
+        ctx = getattr(self._mirror_of or self, "_ctx", None)
+        if ctx is not None:
+            try:
+                ctx.report_swap()
+            except Exception as e:
+                log.debug("swap not told: %s", e)
 
     def _on_frame_ready(self) -> None:
         # While a mirror presents the stream, do NOT repaint the covered
@@ -683,7 +470,7 @@ class _MpvGLWidget(QOpenGLWidget):
         if old is not None:
             old.close()
         self._hw_device, self._ctx = make_render_context(
-            self.mpv, self._proc_address_fn, hwdec_choice(self), easy=self.EASES)
+            self.mpv, self._proc_address_fn, hwdec_choice(self))
         # mpv fires this render-update callback from its OWN render thread.
         # On Linux/macOS emitting a Qt signal from there is fine (Qt posts a
         # queued repaint). On Windows that cross-thread signal emit access-
@@ -725,6 +512,17 @@ class _MpvGLWidget(QOpenGLWidget):
         if device is not None:
             device.close()
 
+    def _paint_black(self, ctx) -> None:
+        """Black, through the player's own drawing: PyQt6 has no
+        QOpenGLContext.functions() to clear with. Before there is a player to
+        draw with, by OpenGL itself."""
+        if ctx is None:
+            self._clear_black()
+            return
+        ratio = self.devicePixelRatioF()
+        ctx.clear({"w": int(self.width() * ratio), "h": int(self.height() * ratio),
+                   "fbo": self.defaultFramebufferObject()})
+
     def _paint_mirror(self) -> None:
         """Render the OWNER's mpv render context into this mirror's own FBO
         (macOS pop-out). Only one of the two surfaces is on screen at a time
@@ -734,7 +532,7 @@ class _MpvGLWidget(QOpenGLWidget):
         owner = self._mirror_of
         ctx = owner._ctx if owner is not None else None
         if self._blank or ctx is None:
-            self._clear_black()
+            self._paint_black(owner._ctx if owner is not None else None)
             return
         try:
             ratio = (self.devicePixelRatioF()
@@ -747,14 +545,6 @@ class _MpvGLWidget(QOpenGLWidget):
                            opengl_fbo=fbo)
             else:
                 ctx.render(flip_y=True, opengl_fbo=fbo)
-            # The mirror is the SOLE renderer while popped out (the docked
-            # surface is suspended), so it reports frame timing to mpv. Its
-            # poll-render timer calls this at the display refresh, the standard
-            # present cadence.
-            try:
-                ctx.report_swap()
-            except Exception:
-                pass
             if getattr(self, "_paint_state", "") != "render":
                 self._paint_state = "render"
                 log.info("VID mirror paint -> render (glctx=%s fbo=%s "
@@ -805,7 +595,7 @@ class _MpvGLWidget(QOpenGLWidget):
             # surface (covered by a placeholder) skips the mpv render so the
             # GPU isn't doing it twice. Clear to black and return - mpv is
             # untouched.
-            self._clear_black()
+            self._paint_black(self._ctx)
             return
         # Video-trace heartbeat: proves whether paints happen AT ALL while
         # the picture looks frozen (paints running but a stale image on
@@ -892,7 +682,7 @@ class _MpvGLWidget(QOpenGLWidget):
                              self.mpv is not None,
                              self._ctx_id(QOpenGLContext.currentContext()),
                              self.width(), self.height())
-                self._clear_black()
+                self._paint_black(self._ctx)
                 return
         try:
             ratio = (self.devicePixelRatioF()
@@ -916,15 +706,6 @@ class _MpvGLWidget(QOpenGLWidget):
                          self._ctx_id(QOpenGLContext.currentContext()),
                          self.defaultFramebufferObject(),
                          self.width(), self.height(), ratio)
-            # Tell mpv a frame was just presented. Without this it can't
-            # measure the real display refresh, so its frame-timing estimate
-            # drifts and high-fps / 4K content judders and drops frames. The
-            # buffer swap happens right after paintGL returns, so reporting
-            # here (once per painted frame) is the standard approximation.
-            try:
-                self._ctx.report_swap()
-            except Exception:
-                pass
         except Exception as e:
             # Skip just THIS frame - never latch _blank here. A transient
             # render failure during a reparent (the render context being torn

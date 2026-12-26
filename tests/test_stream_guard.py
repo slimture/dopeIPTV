@@ -715,8 +715,12 @@ def test_a_recording_goes_through_nerds_proxy_as_the_player_does(tmp_path, monke
                         staticmethod(lambda: ("ffmpeg", "/usr/bin/ffmpeg")))
     url = "http://p.example/live/u/p/1.m3u8"
     try:
+        for unfit in ("socks5://10.0.0.1:1080", "https://10.0.0.1:3128"):      # nothing past it
+            nerd.install(S(nerd_enabled="true", nerd_proxy=unfit))
+            job = {"url": url, "title": "T", "stop": None, "status": "scheduled"}
+            rm._spawn(job)
+            assert job["status"] == "failed" and job["error"] == recording.NO_PROXY and "proc" not in job
         for proxy, through, alone in (("http://me:pw@10.0.0.1:3128", True, "true"),
-                                      ("socks5://10.0.0.1:1080", False, "true"),
                                       ("http://10.0.0.1:3128", False, "false")):
             nerd.install(S(nerd_enabled="true", nerd_proxy=proxy, nerd_proxy_player=alone))
             job = {"url": url, "title": "T", "stop": None, "status": "scheduled"}

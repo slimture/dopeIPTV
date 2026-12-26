@@ -1,0 +1,26 @@
+[package]
+name = "dopeplayer"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+# cdylib är det som andra program laddar, med include/dopeplayer.h.
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "dopeplayer"
+path = "src/prov/main.rs"
+required-features = ["prov"]
+
+[features]
+default = ["prov"]
+# Provfönstret kräver SDL3 och finns bara för Linux. Biblioteket behöver det inte.
+prov = []
+
+[dependencies]
+
+# Avkodarna är för långsamma att prova utan optimering.
+[profile.test]
+opt-level = 2

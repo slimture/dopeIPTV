@@ -474,6 +474,7 @@ class _MultiviewCell(QWidget):
         self._title.setText(title or "")
         self._title.adjustSize()
         self._empty.hide()
+        live = live and not stream_address.is_film(url)
         self._again.new_stream(live)
         if wait and live:
             self._again.played = True
@@ -587,6 +588,8 @@ class _MultiviewCell(QWidget):
                                        "page's picture is not played without its sound")
             elif opts:
                 load_with_options(m, url, opts)
+            elif self._again is not None and self._again.live and not self._again.wanted() and getattr(type(m), "own_reconnect", False):
+                load_with_options(m, target, {"reconnect": "no"})
             else:
                 m.play(target)
         except Exception as e:

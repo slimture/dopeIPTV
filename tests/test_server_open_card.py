@@ -503,7 +503,7 @@ for k, v in (("home_enabled", "false"), ("nerd_enabled", "true"), (hs.K_OPEN, hs
              (hs.K_OPEN_TOLD, "true"), (hs.K_PORT, "40500"), (hs.K_TUNERS, "2"),
              (PAD_BEFORE_KEY, "2")):
     s.setValue(k, v)
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 w = MainWindow(DemoClient(), s)
 w.cover.resolver = None
 w.show()
@@ -581,7 +581,7 @@ app = QApplication.instance() or QApplication([])
 s = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 for k, v in (("home_enabled", "false"), ("nerd_enabled", "true"), (hs.K_PORT, "@PORT@")) + @EXTRA@:
     s.setValue(k, v)
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 w = MainWindow(DemoClient(), s)
 w.cover.resolver = None
 w.show()

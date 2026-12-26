@@ -100,12 +100,14 @@ dopeiptv/
     podcasts.py        Apple's podcast search and a podcast's RSS feed, read as
                        hostile XML, bounded
     chromecast.py      ChromecastManager (devices by address too)
+    castv2.py          The Chromecast's protocol, CASTV2, and its search
     dlna.py            DLNA / UPnP TVs: SSDP discovery, SOAP control, file share
     casting.py         CastHub - Chromecast, DLNA and Kodi behind one object
     cast_devices.py    Devices to cast to added by their address: what was
                        typed, what is there, the ones kept
     kodi.py            Kodi as a cast target over JSON-RPC (HTTP)
-    mdns.py            mDNS discovery in plain Python (finds Kodi)
+    mdns.py            mDNS discovery in plain Python (finds Kodi
+                       and Chromecasts)
     cast_bridge.py     Local bridge that re-encodes the audio a Chromecast
                        refuses (E-AC-3) so the stream still casts
     cast_feed.py       A cast's archive or rewind buffer in pieces, read into
@@ -121,6 +123,8 @@ dopeiptv/
     profiles.py        Profiles: what is a profile's own (declared once) and
                        the household's; ProfileSettings, the PIN, kids profiles
     local_buffer.py    Seekable window of a live channel's rewind buffer (DVR)
+    window_handoff.py  What a window of its own is handed, by its stdin
+    window_notes.py    Where it got to, in a file of its own
     dvr_store.py       App-kept rewind buffer: rolling TS segment store
     dvr_ingest.py      Its one provider connection
     dvr_server.py      Its loopback server for mpv (token, live TS)
@@ -329,7 +333,7 @@ dopeiptv/
     log.py             Central logging (configure_logging, DOPEIPTV_LOG)
     platform_macos.py  macOS-specific helpers (OpenGL, libmpv, paths)
     platform_windows.py Windows helpers (libmpv discovery, wakelock, shortcut)
-    player_exec.py     Locate the external mpv / VLC binary on the host
+    player_exec.py     Locate the recorder's mpv on the host
     desktop_entry.py   The user's .desktop entry + icons (Wayland reads the
                        window icon from there, not from the app)
     xdg.py             Launch system programs from a frozen bundle without
@@ -385,7 +389,7 @@ dopeiptv/
     stream_info.py     The channel-change technical banner, read from mpv's
                        current tracks
     teletext_subs.py   Teletext and DVB subtitles in the player's subtitle menu
-    players.py         External player launch (mpv IPC / VLC), libmpv detect
+    players.py         A window of its own launched, libmpv detect
     subtitle_text.py   Stray right-to-left marks out of subtitle files
 
   services/            Window-agnostic application services
@@ -665,6 +669,10 @@ dopeiptv/
     mw_place_radio.py  The Radio place where the list was: Back, header, My
                        stations, the stations as rows or tiles, the countries
     radio_place.py     The Radio place itself, dressed as it paints
+    own_window.py      A window of its own: the other process, whole
+    window_takeover.py What the app plays going on in one, where it is
+    mw_own_window.py   What one is told, and where it got to kept here
+    mw_own_window_list.py The channels or episodes it steps through
     mw_podcasts.py     Podcasts, a list of the Radio place: search, subscribe,
                        episodes, played as music from where they got to
     mw_webstreams.py   Open address, YouTube/Twitch through yt-dlp, saved
@@ -725,7 +733,7 @@ visualiser), `media.sleep_timer` (the number typed), `media.origin_pill`, `media
 `media.now_playing` (the cover while only sound plays) - -> `ui.theme`
 for their colours, and `media.players`, `media.sleep_timer` and
 `media.teletext_subs` -> `ui.message_box` for what they tell or ask (an
-external player not found, the sleep timer's minutes, a teletext page),
+the sleep timer's minutes, a teletext page),
 and `media.tracks` -> `ui.file_pick` for a subtitle file picked, which is
 why `ui/__init__` exposes `MainWindow` lazily so touching `ui.theme`,
 `ui.message_box` or `ui.file_pick` never drags in the window.)
@@ -755,7 +763,10 @@ why `ui/__init__` exposes `MainWindow` lazily so touching `ui.theme`,
 4. **Playback** goes through either `EmbeddedPlayer` (libmpv OpenGL
    render API, drawn on a thread of its own into a native window - or,
    switched off or as a fallback, inside a QOpenGLWidget on the window's
-   thread) or an external player launched by `players.py`.
+   thread) - in the app, or in a window of its own: the same program in a
+   process of its own (`players.launch_window`, `ui/own_window.py`), which
+   takes over what the app plays (`ui/window_takeover.py`) and writes where
+   it got to in a note the app reads (`core/window_notes.py`).
 
 5. **Rewind / DVR**: by default mpv's own demuxer cache is the rewind
    buffer (in memory, or on disk with `local_buffer.py`).  With
@@ -800,13 +811,12 @@ why `ui/__init__` exposes `MainWindow` lazily so touching `ui.theme`,
 - requests (HTTP)
 - python-mpv + libmpv (the embedded player - required in practice; the
   packaged builds bundle libmpv)
-- pychromecast (Chromecast; bundled in every packaged build)
 - PyObjC's MediaPlayer wrapper on macOS and PyWinRT's Windows.Media packages
   on Windows (the system's media controls; installed and bundled only on
   their own system - the app runs without them); PyObjC's AVFoundation and
   AVKit on macOS for AirPlay, the same way
-- ffmpeg CLI (standalone recording, the cast and AirPlay bridges; bundled in
-  every packaged build)
+- ffmpeg CLI (standalone recording; bundled in every packaged build) - the cast and
+  AirPlay bridges convert with the app's own player
 
 Everything else (DLNA, Kodi and mDNS, MPRIS over D-Bus, Discord's IPC,
 OpenSubtitles, TMDB, Trakt, Simkl, the Stalker portal protocol, the boxes'

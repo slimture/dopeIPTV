@@ -2,8 +2,8 @@
 command-line program (``whisper-cli``) and its speech models. No Qt: the
 window (ui/mw_whisper.py) runs these on a worker of its own.
 
-**Nothing leaves the computer.** The sound is read by the app's own ffmpeg
-into a WAV file of this user's (16 kHz, mono, 16-bit - what whisper reads),
+**Nothing leaves the computer.** The sound is read by the app's own player
+(core/own_convert.py) into a WAV file of this user's (16 kHz, mono, 16-bit - what whisper reads),
 whisper-cli turns it into SRT, and both run here; the only request is the
 speech model's download, which the person asks for, from Hugging Face.
 
@@ -15,9 +15,7 @@ checkout, a distribution's package), else the absolute path
 ``DOPEIPTV_WHISPER`` names (``program``). Started with an argument list,
 never a shell; its paths are the values of their options (``--model``,
 ``--file``, ``--output-file``), all of them the app's own - the person's
-file never reaches its arguments, only ffmpeg's, as ``file:`` + its path
-(``extract_args``: ``-protocol_whitelist file``, so no name reads as an
-option or another protocol). Run at a low priority (nice 10, Windows'
+file never reaches them. Run at a low priority (nice 10, Windows'
 BELOW_NORMAL, no console window) on about half the cores (``threads_for``),
 in its own folder (ggml looks for its processor variants there and in the
 folder it starts in). Its output is read a line at a time, every line cut
@@ -70,6 +68,7 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from .. import VERSION
+from . import own_convert
 from .log import log
 
 #: The program's name, and the environment variable that may name one.
@@ -92,6 +91,7 @@ OUTPUT_MAX = 64 * 1024 * 1024
 SRT_MAX = 32 * 1024 * 1024
 #: How long the sound's extraction and a model's check may take at most.
 EXTRACT_TIMEOUT_S = 6 * 3600
+_TICK = 0.1
 #: The program's version asked, within this long.
 VERSION_TIMEOUT_S = 10
 #: Windows' BELOW_NORMAL_PRIORITY_CLASS; the nice value elsewhere.
@@ -489,16 +489,6 @@ def is_local_file(path: Any) -> bool:
         return False
 
 
-def extract_args(ffmpeg: str, video: str, wav: str) -> list[str]:
-    """ffmpeg's command reading *video*'s first sound into *wav* as whisper
-    reads it: 16 kHz, mono, 16-bit. The file alone read (``file:`` before
-    its path, no other protocol), nothing but that sound written."""
-    return [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
-            "-protocol_whitelist", "file", "-i", "file:" + video,
-            "-map", "0:a:0", "-vn", "-sn", "-dn",
-            "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav", "file:" + wav]
-
-
 def language_ok(language: Any) -> bool:
     """A language whisper is asked for: "auto", or a two- or three-letter
     code (whisper's own)."""
@@ -672,14 +662,14 @@ class Run:
     thread (the program running ends at once). *progress(stage, percent,
     seconds_left)*: percent and seconds None where they are not known."""
 
-    def __init__(self, *, video: str, program: str, ffmpeg: str, model: Model,
+    def __init__(self, *, video: str, program: str, model: Model,
                  language: str = "auto", translate: bool = False,
                  work_base: str, fallback: str | None,
                  models_base: str | Path | None = None,
                  progress: Callable[[str, int | None, float | None], None] | None = None,
                  threads: int | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
-        self.video, self.program, self.ffmpeg, self.model = video, program, ffmpeg, model
+        self.video, self.program, self.model = video, program, model
         self.language, self.translate = language, translate
         self.work_base, self.fallback, self.models_base = work_base, fallback, models_base
         self.progress = progress
@@ -728,8 +718,8 @@ class Run:
         work = tempfile.mkdtemp(prefix="run-", dir=str(base))
         try:
             wav = os.path.join(work, "sound.wav")
-            # Made this user's alone before ffmpeg writes into it (-y keeps
-            # its mode), in a folder no other account may enter.
+            # Made this user's alone before the player writes into it (its
+            # mode is kept), in a folder no other account may enter.
             os.close(os.open(wav, os.O_WRONLY | os.O_CREAT | os.O_EXCL
                              | getattr(os, "O_NOFOLLOW", 0), 0o600))
             self._say(SOUND)
@@ -784,16 +774,27 @@ class Run:
                 self._proc = None
 
     def _extract(self, wav: str) -> None:
-        said: list[str] = []
-        proc = self._spawn(extract_args(self.ffmpeg, self.video, wav), os.path.dirname(wav))
-        self._drain(proc, lambda line: said.append(line) if len(said) < 20 else None)
-        code = self._finish(proc, EXTRACT_TIMEOUT_S)
+        """The video's first sound read into *wav* by the app's player."""
+        found = own_convert.look(self.video)
         self._check()
-        if code != 0 or not os.path.isfile(wav) or os.path.getsize(wav) <= 44:
-            text = " ".join(s.strip() for s in said)[-300:]
-            if "matches no streams" in text or "does not contain any stream" in text:
-                raise WhisperError("no_sound")
-            raise WhisperError("extract", f"ffmpeg ended with {code}")
+        if found is not None and not any(t.kind == 1 for t in found[1]):
+            raise WhisperError("no_sound")
+        try:
+            job = own_convert.Conversion(self.video, wav, "wav")
+        except own_convert.Failed as e:
+            raise WhisperError("extract", str(e)) from e
+        until = self._clock() + EXTRACT_TIMEOUT_S
+        try:
+            while job.poll() is None:
+                if self._cancelled.wait(_TICK):
+                    break
+                if self._clock() >= until:
+                    raise WhisperError("timeout")
+        finally:
+            job.close()             # nothing writes into the folder that is to go
+        self._check()
+        if job.poll() != 0 or not os.path.isfile(wav) or os.path.getsize(wav) <= 44:
+            raise WhisperError("extract", job.error or "no sound came of it")
 
     def _words(self, wav: str, out_base: str, length: float) -> str | None:
         found: list[str] = []

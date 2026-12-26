@@ -1,11 +1,11 @@
 """Stats for nerds over the picture (I, or the options menu).
 
-What mpv says of the stream playing - its tracks, what decodes the picture
-now (core/player_info.decoder: the processor, the graphics card copying
-back or directly), Sharpen while it is not 0, A/V sync, dropped and
-mistimed frames, bitrate, cache and network speed, and the libmpv that
-plays it - read once a second while they show; with Nerd on also the
-picture's colour and scan, the sound's output, the source, its user agent
+What the player says of the stream playing - its tracks, what decodes the
+picture now (core/player_info.decoder: the processor, the graphics card
+copying back or directly), Sharpen while it is not 0, A/V sync, the
+pictures shown, dropped and damaged, its stops and new connections,
+bitrate, cache and network speed, and the player itself - read once a
+second while they show; with Nerd on also the picture's colour and scan, the sound's output, the source, its user agent
 and proxy (_nerd_stats);
 and the lines the window adds (a box's signal, ``stats_extra``).
 ``_StatsLabel`` draws them: names quiet, values in fixed-width digits, the
@@ -38,6 +38,12 @@ def aspect_name(value) -> str:
     return f"{a:.2f}:1"
 
 
+def _figures(core) -> dict | None:
+    """The app's own player's counts (dope_core), None for another."""
+    from ..core import player_info
+    return player_info.figures(core)
+
+
 def on_off(value) -> str:
     if isinstance(value, bool):
         return "on" if value else "off"
@@ -61,7 +67,7 @@ class _StatsLabel(QLabel):
 
     toggled = pyqtSignal()
     #: The lines of the compact view.
-    COMPACT = ("Video", "Audio", "HW dec", "Dropped", "Bitrate", "Cache", "Net")
+    COMPACT = ("Video", "Audio", "HW dec", "Dropped", "Frames", "Bitrate", "Cache", "Net")
     #: Lines in both views when there are any: a box's signal.
     ALWAYS = ("SNR",)
 
@@ -223,6 +229,7 @@ class StatsOverlayMixin:
         # (core/player_info, hwdec.in_use): nothing while no picture plays.
         from ..core import player_info
         hwdec = player_info.decoder_short(*player_info.decoder(m))
+        own = _figures(m)
         dropped = prop("frame-drop-count", lambda v: str(int(v)))
         vo_drops = prop("vo-drop-frame-count", lambda v: str(int(v)))
         if dropped != "—" and vo_drops != "—":
@@ -233,20 +240,23 @@ class StatsOverlayMixin:
         mistimed = prop("mistimed-frame-count", lambda v: str(int(v)))
         delayed = prop("vo-delayed-frame-count", lambda v: str(int(v)))
 
+        # The app's own player counts what it does itself.
+        counts = [("Dropped", dropped), ("Timing", f"{mistimed} mistimed / {delayed} delayed")] if own is None else [
+            ("Frames", f"{own['shown']} shown / {own['dropped']} dropped / {own['damaged']} damaged"),
+            ("Stops", f"{own['stalls']} / {own['reconnects']} reconnects")]
         stream = [
             ("Video", track_info('video')),
             ("Audio", track_info('audio')),
             ("HW dec", hwdec),
             ("A/V sync", prop('avsync', lambda v: f'{v:.3f} s')),
-            ("Dropped", dropped),
-            ("Timing", f"{mistimed} mistimed / {delayed} delayed"),
+            *counts,
             ("FPS", prop('estimated-vf-fps', lambda v: f'{v:.1f}')),
             ("Bitrate", prop('video-bitrate', lambda v: f'{v / 1000:.0f} kbps' if v else '—')),
             ("Cache", prop('demuxer-cache-duration', lambda v: f'{v:.1f} s')),
             ("Net", prop('cache-speed', lambda v: f'{v / 1024:.0f} KB/s' if v else '0 KB/s')),
             ("Format", prop('file-format')),
             ("Protocol", prop('stream-path', lambda v: v.split('://')[0] if '://' in str(v) else str(v))),
-            ("mpv", self._stats_version(m)),
+            ("Player", self._stats_version(m)),
         ]
         sharp = player_info.sharpen(m)
         if sharp is not None:
@@ -256,7 +266,7 @@ class StatsOverlayMixin:
         self._place_stats()
 
     def _stats_version(self, m) -> str:
-        """The libmpv that plays, read once per core (core/player_info)."""
+        """The player that plays, read once per core (core/player_info)."""
         kept = getattr(self, "_stats_ver", None)
         if kept is not None and kept[0] == id(m):
             return kept[1]
@@ -269,7 +279,7 @@ class StatsOverlayMixin:
         """More for a nerd, with Nerd on: the picture's colour and scan,
         what the audio goes out as, the source and what the network says
         it is."""
-        from ..core import nerd
+        from ..core import nerd, player_info
         n = nerd.current()
         if not (n.on and n.flag("nerd_overlay_more", True)):
             return []
@@ -280,14 +290,23 @@ class StatsOverlayMixin:
             except Exception:
                 return "—"
         src = nerd.source() or {}
+        own = _figures(self.video.mpv)
+        shape = f"{vp('w')}×{vp('h')} · {aspect_name(vp('aspect'))}"
         out = [
             ("Colour", f"{vp('colormatrix')} / {vp('primaries')} / {vp('gamma')}"),
-            ("Pixels", f"{vp('pixelformat')} · {vp('w')}×{vp('h')} · {aspect_name(vp('aspect'))}"),
+            ("Pixels", f"{vp('pixelformat')} · {shape}"),
+        ] if own is None else [
+            ("Colour", player_info.colour(own) if vp('w') != "—" else "—"),
+            ("Pixels", " · ".join(x for x in (player_info.pixels(own), shape, 'interlaced' if own['interlaced'] else 'progressive')
+                                  if x) if vp('w') != "—" else "—"),
+        ]
+        out += [
             ("Deinterlace", self.deint_words()),
-            ("Audio out", f"{prop('audio-codec-name')} · "
-                          f"{prop('audio-out-params', lambda v: (v or {}).get('format', '—'))}"),
-            ("Passthrough", n.get('nerd_spdif') or 'off'),
-            ("Container", f"{prop('file-format')} · demuxer {prop('current-demuxer')}"),
+            ("Audio out", prop('audio-codec-name') if own is not None else
+                f"{prop('audio-codec-name')} · {prop('audio-out-params', lambda v: (v or {}).get('format', '—'))}"),
+            ("Passthrough", " · ".join(x for x in (n.get('nerd_spdif'), prop('dope-untouched', lambda v: v or '')) if x and x != '—') or 'off'),
+            ("Container", prop('file-format') if own is not None else
+                f"{prop('file-format')} · demuxer {prop('current-demuxer')}"),
             ("Source", src.get('_kind') or '—'),
             ("User agent", n.user_agent(src)),
             ("Proxy", n.proxy(src) and 'on' or 'off'),

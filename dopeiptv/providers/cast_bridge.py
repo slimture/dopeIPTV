@@ -1,72 +1,76 @@
 """A local bridge that makes a stream castable when the receiver refuses it.
 
 Some channels are perfectly ordinary H.264 video with Dolby Digital Plus
-audio. mpv plays them without blinking; a Chromecast that is not an Ultra or
-a Google TV has no E-AC-3 decoder at all and answers IDLE/ERROR without ever
-saying why. No address, no MIME type and no retry can change that - the only
-way such a channel reaches the TV is to hand it something it can decode.
+audio. The player plays them without blinking; a Chromecast that is not an
+Ultra or a Google TV has no E-AC-3 decoder at all and answers IDLE/ERROR
+without ever saying why. No address, no MIME type and no retry can change
+that - the only way such a channel reaches the TV is to hand it something it
+can decode.
 
-So this runs ffmpeg here and serves the result on the LAN:
+So the app's own player converts it here (cast_player.py) and this serves
+the result on the LAN:
 
-    provider --> ffmpeg (audio to AAC, video copied) --> HTTP --> Chromecast
+    provider --> our player (audio to AAC, video copied) --> HTTP --> Chromecast
 
-Copying the video is the whole trick. Re-encoding 1080p live would cook the
-machine; copying it costs almost nothing, and it is only the audio that the
-receiver could not decode. Video is only ever re-encoded when it too is
-something the receiver cannot take (HEVC), and that case is expensive and
-says so in the log.
+Copying the video is the whole trick: it costs almost nothing, and it is
+only the audio that the receiver could not decode. A picture the receiver
+cannot take is made H.264 by the same player (cast_picture.py): one it has
+no decoder for, one larger or faster than it takes, half pictures for an
+older one, a subtitle that is a picture. What a stream holds is often not
+known before it is read; one that turns out so is begun again as H.264
+(``_anew``), and remembered (``_learnt``) for the next seek in it.
 
-The bridge is started only after a direct cast has already been refused, it
-serves exactly one stream at a time, and stopping the cast stops both the
-server and ffmpeg.
+The bridge is started only when a direct cast will not do, it serves exactly
+one stream at a time, and stopping the cast stops both the server and the
+converter.
 
-The archive and the rewind buffer come in pieces (providers/cast_feed.py):
-then ffmpeg reads them one after the other from its stdin and writes one
-growing HLS playlist - the receiver plays on from one piece into the next
-and can go back within what is written, and a pause still costs the
-provider nothing (the segments go on being written).
+One fragmented MP4 down one response is what most casts get. HLS is for what
+that cannot carry: a text subtitle (WebVTT beside the picture), another
+sound track than the first, and the archive and the rewind buffer, which
+come in pieces (cast_feed.py) - the receiver plays on from one piece into
+the next and can go back within what is written, and a pause still costs
+the provider nothing (the segments go on being written).
 """
 
 from __future__ import annotations
 
 import hmac
 import ipaddress
-import json
 import os
-import re
 import secrets
 import shutil
 import socket
-import subprocess
 import sys
 import tempfile
 import threading
 import time
 from collections.abc import Callable
-from pathlib import Path
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, BinaryIO
 
-from typing import Any
-from ..core import ffmpeg_eof, net_bridge
-from ..core.log import log
-from ..core.player_exec import NO_WINDOW, bundled_or_system, ffmpeg_protocols
+from ..core import net_bridge, own_convert
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
-from . import cast_feed
+from ..core.log import log
+from . import cast_feed, cast_picture, cast_player
+from .cast_picture import BITMAP_SUBS
 
-# What a Cast receiver decodes. Anything outside these has to be re-encoded;
-# anything inside is copied through untouched.
+# What a Cast receiver decodes. Anything outside these has to be made into
+# something else; anything inside is copied through untouched.
 SAFE_VIDEO = {"h264", "avc1", "vp8"}
 SAFE_AUDIO = {"aac", "aac-latm", "mp3", "vorbis", "opus"}
+#: Pictures the newer receivers decode (Ultra, Google TV) and the others not.
+NEWER_VIDEO = {"hevc", "h265", "vp9", "av1"}
+#: Pictures no receiver decodes.
+OLD_VIDEO = {"mpeg2", "mpeg2video", "mpeg1", "mpeg1video", "mpeg4", "vc1"}
 
 # A player User-Agent: panels routinely refuse anything that looks automated.
 _UA = "VLC/3.0.20 LibVLC/3.0.20"
 
 
 # What each generation of receiver can take, as (max lines, max frames a
-# second). Zero means no limit. Deinterlacing is not part of the choice: no
-# Chromecast deinterlaces at all, so it is applied whenever the video is
-# re-encoded anyway - with deint=1, which touches only frames actually
-# marked as interlaced.
+# second). Zero means no limit.
 #
 # Named after what the device IS, because nobody knows their receiver's
 # maximum profile level and everybody knows which one they bought:
@@ -101,93 +105,6 @@ def normalise_quality(value: str | None) -> str:
         return value
     return "oldest"
 
-# What ffmpeg says while it waits for the first keyframe of a broadcast that
-# was already running. None of it is a fault: a transport stream can be joined
-# at any byte, and everything before the next keyframe is genuinely
-# undecodable. It stops on its own within a second or two.
-_MID_STREAM_NOISE = (
-    "non-existing pps", "no frame!", "last message repeated",
-    "sps unavailable", "decode_slice_header error",
-    "error while decoding mb", "missing picture in access unit",
-    "co located pocs unavailable", "corrupt decoded frame",
-    "invalid nal unit size", "concealing",
-)
-
-
-def _mid_stream_noise(line: str) -> bool:
-    low = line.lower()
-    return any(bit in low for bit in _MID_STREAM_NOISE)
-
-
-# ffmpeg failures that will say exactly the same thing next time. The retry
-# is there for a provider still counting a connection we closed a moment ago,
-# which frees up within seconds - a filter this build does not have never
-# will, and trying twice more only spends twenty seconds proving it.
-_FATAL = ("no such filter", "unknown encoder", "unknown decoder",
-          "error opening output file", "option not found",
-          "invalid argument", "unrecognized option")
-
-
-def _fatal_error(line: str) -> bool:
-    low = line.lower()
-    return any(bit in low for bit in _FATAL)
-
-
-_hw_encoder: str | None = None
-_ffmpeg: str | None | bool = False       # False = not looked for yet
-
-
-def video_encoder() -> str:
-    """The h264 encoder to use - the hardware one where there is one.
-
-    Scaling a 1080i50 channel down in software is the kind of thing that
-    makes a laptop's fans audible; VideoToolbox does it on the media engine
-    for almost nothing. Asked once, since it cannot change while running.
-    """
-    global _hw_encoder
-    if _hw_encoder is None:
-        _hw_encoder = "libx264"
-        exe = ffmpeg_path()
-        if exe:
-            try:
-                out = subprocess.run([exe, "-hide_banner", "-encoders"],
-                                     capture_output=True, timeout=10,
-                                     creationflags=NO_WINDOW).stdout
-                if b"h264_videotoolbox" in out:
-                    _hw_encoder = "h264_videotoolbox"
-            except Exception:
-                pass
-        log.info("cast bridge: video encoder is %s", _hw_encoder)
-    return _hw_encoder
-
-
-#: A run's folder names the copy of the app it is: cast-<its pid>-...
-_OWNER = re.compile(r"cast-(\d+)-")
-
-
-def _alive(pid: int, run: Callable[..., Any] = subprocess.run) -> bool:
-    """Whether process *pid* - the copy of the app a run folder is from - still runs;
-    unknown counts as running: a live copy's cast is never ended."""
-    if pid == os.getpid():
-        return True
-    if sys.platform == "win32":
-        # os.kill(pid, 0) is no probe there: 0 is CTRL_C_EVENT.
-        try:
-            out = run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-                      capture_output=True, text=True, timeout=3,
-                      creationflags=NO_WINDOW).stdout
-        except (OSError, subprocess.SubprocessError):
-            return True
-        return str(pid) in (out or "")
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True             # there, another account's
-    return True
-
-
 def cast_cache_dir() -> str:
     """Where a cast's working files live, swept clean of older runs.
 
@@ -195,8 +112,8 @@ def cast_cache_dir() -> str:
     tmpfs, which is RAM, and a paused broadcast runs to gigabytes) and so a
     user clearing the cache picks it up. Anything left behind by a run that
     did not get to tidy up - a crash, a kill - goes on the way in, because
-    nobody wants to discover four gigabytes of a fortnight-old pause. Never a
-    running copy's, nor this one's own: a cast may be playing from it.
+    nobody wants to discover four gigabytes of a fortnight-old pause. Never
+    what another copy of the app is casting from now (core/run_folder.py).
     """
     try:
         from ..core.workers import default_image_cache_dir
@@ -204,10 +121,8 @@ def cast_cache_dir() -> str:
     except Exception:
         base = Path.home() / ".cache" / "dopeiptv" / "cast"
     base.mkdir(parents=True, exist_ok=True)
-    for stale in base.glob("cast-*"):
-        owner = _OWNER.match(stale.name)
-        if stale.is_dir() and not (owner and _alive(int(owner[1]))):
-            shutil.rmtree(stale, ignore_errors=True)
+    from ..core import run_folder
+    run_folder.sweep(str(base), "cast-")
     return str(base)
 
 
@@ -263,42 +178,6 @@ def folder_bytes(folder: str | None) -> int:
     return total
 
 
-def ffmpeg_path() -> str | None:
-    """Which ffmpeg to run, or None when there is none.
-
-    The recorder's (player_exec.bundled_or_system): the build's own, else
-    the system's, looked for only where nobody else could have put it. There used
-    to be a preference for a build with libass, because a text subtitle had
-    to be drawn into the picture and only libass could do it - that is gone.
-    A text subtitle now travels beside the picture as WebVTT, which any
-    ffmpeg can write, so no build is better than another for this.
-
-    Asked once: it cannot change while the app is running.
-    """
-    global _ffmpeg
-    if _ffmpeg is not False:
-        return _ffmpeg                   # type: ignore[return-value]
-    _ffmpeg = bundled_or_system("ffmpeg")
-    if _ffmpeg is None:
-        log.info("cast bridge: no ffmpeg found - streams the receiver "
-                 "refuses cannot be converted")
-    else:
-        log.info("cast bridge: using %s", _ffmpeg)
-    return _ffmpeg                       # type: ignore[return-value]
-
-
-def _ffprobe_path() -> str:
-    """The ffprobe belonging to the ffmpeg we settled on."""
-    ff = ffmpeg_path()
-    if ff:
-        cand = os.path.join(os.path.dirname(ff),
-                            "ffprobe.exe" if sys.platform == "win32"
-                            else "ffprobe")
-        if os.access(cand, os.X_OK):
-            return cand
-    return bundled_or_system("ffprobe") or ""
-
-
 def lan_address() -> str:
     """This machine's address on the LAN, as the Chromecast will see it.
 
@@ -317,27 +196,6 @@ def lan_address() -> str:
         s.close()
 
 
-# Subtitle codecs that are pictures rather than text. They are laid over the
-# video with the overlay filter; text ones go through the subtitles filter,
-# which has to re-read the source and therefore needs its path escaped.
-BITMAP_SUBS = {"dvb_subtitle", "dvd_subtitle", "hdmv_pgs_subtitle", "xsub"}
-
-
-def probe_args(exe: str, source: str, read: str = "") -> list[str]:
-    """ffprobe's command for *source*. The address is -i's value - a
-    playlist's line that starts with a dash is never an option of
-    ffprobe's - and what it leads to stays a stream's
-    (player_exec.ffmpeg_protocols). *read*: what ffprobe reads in its
-    place - the alias of an http(s) one (core/net_bridge.hand_over), so its
-    arguments name nothing of the address."""
-    read = read or source
-    return [exe, "-v", "error",
-            *(["-user_agent", _UA] if source.lower().startswith(("http://", "https://")) else []),
-            *ffmpeg_protocols(read, bridged=read != source),
-            "-print_format", "json", "-show_streams", "-show_format",
-            "-i", read]
-
-
 def _whose(url: str) -> dict | None:
     """The source a cast's stream at *url* is from, as the bridge judges
     where its connections may land: the cast's (core/nerd.cast_source) - or
@@ -349,10 +207,12 @@ def _whose(url: str) -> dict | None:
 
 
 def hand_over(url: str, headers: dict | None = None) -> "net_bridge.Handoff | None":
-    """What a converter (ffmpeg, ffprobe) reads a cast's stream at *url* by
-    (core/net_bridge.hand_over): an alias for an http(s) address, the
-    bridge in its environment alone; the address itself for a file. None
+    """How the player reads a cast's stream at *url* (core/net_bridge
+    .hand_over): an alias through the app's bridge for an http(s) address,
+    the address itself for anything else - it stays inside the app. None
     when an http(s) one cannot be handed over so - nothing is started."""
+    if not url.lower().startswith(("http://", "https://")):
+        return net_bridge.Handoff(url)
     way = net_bridge.hand_over(_whose(url), url, headers)
     if way is None:
         log.warning("cast bridge: the converter cannot be handed this stream privately - "
@@ -360,138 +220,17 @@ def hand_over(url: str, headers: dict | None = None) -> "net_bridge.Handoff | No
     return way
 
 
-def probe_tracks(source: str, exe: str | None = None) -> dict:
-    """List the audio and subtitle tracks in *source* with ffprobe.
-
-    Returns {"audio": [...], "subtitle": [...]}, each entry carrying the index
-    within its own kind (which is what -map 0:a:N counts), the codec, the
-    language and any title. Empty on any failure: not being able to list the
-    tracks is a reason to offer no choice, never a reason to block a cast.
-    """
-    # The ffprobe next to the ffmpeg we chose, so both come from the same
-    # build - a Homebrew ffmpeg with a system ffprobe would report on one
-    # thing and convert with another.
-    exe = exe or _ffprobe_path()
-    out: dict = {"audio": [], "subtitle": [], "duration": 0.0,
-                 "height": 0, "fps": 0.0}
-    if not exe:
-        return out
+def probe_tracks(source: str) -> dict:
+    """What *source* holds (cast_player.look), read as a cast reads it.
+    Empty on any failure: not being able to list the tracks is a reason to
+    offer no choice, never a reason to block a cast."""
     way = hand_over(source)
     if way is None:
-        return out
+        return cast_player.empty()
     try:
-        raw = subprocess.run(probe_args(exe, source, way.address),
-                             capture_output=True, timeout=25,
-                             stdin=subprocess.DEVNULL, env=way.env,
-                             creationflags=NO_WINDOW).stdout
-        probed = json.loads(raw or b"{}")
-        streams = probed.get("streams", [])
-        # The runtime comes along for the ride: a resume point is only worth
-        # storing against a known length, and the receiver cannot report one
-        # for a converted stream - it arrives down a pipe with no end in it.
-        try:
-            out["duration"] = float((probed.get("format") or {})
-                                    .get("duration") or 0.0)
-        except (TypeError, ValueError):
-            out["duration"] = 0.0
-    except Exception as e:
-        log.info("cast bridge: could not list the tracks (%s)", e)
-        return out
+        return cast_player.look(source, way, _UA)
     finally:
         way.close()
-    for s in streams:
-        kind = s.get("codec_type")
-        if kind == "video" and not out["height"]:
-            # What the picture actually is, so an adaptation meant for a
-            # 1080-line channel is not applied to the HD version of the same
-            # channel, which the receiver plays perfectly well.
-            out["height"] = int(s.get("height") or 0)
-            try:
-                num, _, den = (s.get("avg_frame_rate") or "0/1").partition("/")
-                out["fps"] = round(float(num) / float(den or 1), 3)
-            except (TypeError, ValueError, ZeroDivisionError):
-                out["fps"] = 0.0
-        if kind not in out or not isinstance(out.get(kind), list):
-            continue
-        tags = s.get("tags") or {}
-        out[kind].append({
-            "index": len(out[kind]),          # what -map 0:a:N / 0:s:N counts
-            "codec": s.get("codec_name") or "?",
-            "lang": (tags.get("language") or "").strip(),
-            "title": (tags.get("title") or "").strip(),
-            "default": bool((s.get("disposition") or {}).get("default")),
-        })
-    log.info("cast bridge: %d audio track(s), %d subtitle track(s)",
-             len(out["audio"]), len(out["subtitle"]))
-    return out
-
-
-def _input_options(source: str) -> list[str]:
-    """Input options for *source* - only the ones its protocol accepts.
-
-    A player User-Agent and the reconnect flags belong to ffmpeg's HTTP
-    reader. Passing them for a local file is not merely useless: ffmpeg exits
-    with "Option user_agent not found" before it opens anything, which is
-    every recording on disk failing to cast.
-
-    The reconnects matter for the streams that do use them: an IPTV panel
-    drops HTTP connections between segments as a matter of course, and left
-    alone ffmpeg eventually gives up on one and the cast dies mid-programme.
-
-    Reconnecting at EOF is deliberately NOT among them. These panels cut an
-    archive stream short - announcing ten megabytes and delivering one - and
-    a reconnect on a stream nobody can seek starts it again from the
-    beginning rather than continuing. The picture went back to where it had
-    started, over and over, which is worse than stopping: at least stopping
-    says something is wrong.
-    """
-    if not source.lower().startswith(("http://", "https://")):
-        # ffmpeg's HTTP reader's alone: an rtsp, rtmp or udp stream (read
-        # from a private list or as it is) takes none, or ffmpeg refuses it
-        # before it opens anything ("Option reconnect not found").
-        return []
-    if _timeshift(source):
-        # No reconnects for an archive window. The panel closes the stream
-        # at its write head - that is the END of the stretch, and the app
-        # asks for the next one from that exact moment. A reconnect instead
-        # re-requests the same window, which on a panel that ignores Range
-        # starts it over from the beginning: television replayed at random,
-        # mid-programme, which is what "it keeps restarting" was.
-        return ["-user_agent", _UA]
-    if not ffmpeg_eof.program_reconnects(source, ffmpeg_path()):
-        # This ffmpeg asks for a finished HLS list for ever (ffmpeg_eof).
-        return ["-user_agent", _UA]
-    return ["-user_agent", _UA,
-            "-reconnect", "1", "-reconnect_streamed", "1",
-            "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5"]
-
-
-def _probe_limits(source: str) -> list[str]:
-    """How much ffmpeg may read before it decides what the stream contains.
-
-    A megabyte for a live channel: the default is five megabytes or five
-    seconds, whichever comes first, and over a provider link that is most
-    of the wait before a picture appears. A transport stream announces
-    itself in its first PMT, so a megabyte is plenty for one that is
-    already running.
-
-    An archive stretch is a different matter. It is joined at whatever byte
-    the panel starts sending, which is the middle of a GOP - there is no
-    SPS until the next keyframe, and at 720p50 that can be past a
-    megabyte. ffmpeg then never learns the picture size, and the mp4 muxer
-    refuses to write a header without it:
-
-        [mp4 @ ...] dimensions not set
-        Could not write header (incorrect codec parameters ?): Invalid
-        argument
-        Nothing was written into output file
-
-    - and "invalid argument" counts as fatal, so it did not even try
-    again. Which is exactly what winding a timeshift channel back did.
-    """
-    if _timeshift(source):
-        return ["-analyzeduration", "8000000", "-probesize", "8000000"]
-    return ["-analyzeduration", "1000000", "-probesize", "1000000"]
 
 
 def _endless(source: str) -> bool:
@@ -512,204 +251,41 @@ def _timeshift(source: str) -> bool:
     return "/timeshift/" in path or "timeshift.php" in path
 
 
-def ffmpeg_args(exe: str, source: str, copy_video: bool,
-                audio: int = 0, subs: int | None = None,
-                sub_codec: str = "", start: float = 0.0,
-                quality: str = "original", read: str = "") -> list[str]:
-    """The command line, kept separate so it can be read and tested.
-    *read*: what ffmpeg reads in *source*'s place (its alias, hand_over) -
-    the options are still chosen by *source* (live or archive, a file).
-
-    Fragmented MP4 down a single HTTP response: the receiver is a Chrome
-    engine and plays it as it arrives, and unlike HLS there are no segment
-    files to write, name, serve and clean up.
-
-    A picture-based subtitle, when one is chosen, is drawn into the frames
-    with overlay, which means re-encoding the video - so that happens only
-    when one is actually chosen. A text subtitle goes to the receiver as a
-    WebVTT rendition beside the picture instead (see hls_args).
-    """
-    height, fps = QUALITY.get(quality, (0, 0))
-    if height or fps:
-        copy_video = False                    # nothing to adapt in a copy
-    chain: list[str] = []
-    burn: list[str] = []
-    if subs is not None:
-        copy_video = False                    # a picture that changes must be
-        if sub_codec in BITMAP_SUBS:          # re-encoded, whatever it held
-            burn = ["-filter_complex",
-                    f"[0:v:0][0:s:{subs}]overlay[v]", "-map", "[v]"]
-        else:
-            # A text subtitle never reaches this branch any more: it goes to
-            # the receiver as a WebVTT rendition alongside the picture (see
-            # hls_args), which is how everything that streams does it. The
-            # subtitles filter built the WHOLE track before drawing a line -
-            # measured, it read 100% of the file before the first frame - so
-            # burning one in from a provider link meant fetching the film
-            # first. Only a picture-based subtitle is drawn here now.
-            burn = ["-map", "0:v:0"]
-    else:
-        burn = ["-map", "0:v:0"]
-    if not copy_video:
-        # Only frames flagged interlaced are touched, so this is free on
-        # progressive video and the difference between a combed, stuttering
-        # picture and a clean one on everything a TV channel actually sends.
-        chain.insert(0, "yadif=deint=1")
-    if height:
-        chain.append(f"scale=-2:{height}")
-    if chain and "-filter_complex" not in burn:
-        burn = ["-vf", ",".join(chain)] + burn
-    return [
-        exe, "-hide_banner", "-loglevel", "error",
-        # How much of the stream ffmpeg reads before it will emit anything.
-        # Left alone it takes up to five megabytes or five seconds of it,
-        # whichever comes first - which over a provider link is most of the
-        # wait before a picture appears, and it was measured at thirteen
-        # seconds for one and a half megabytes. A transport stream announces
-        # what it carries in its first PMT, so a megabyte is plenty.
-        *_probe_limits(source),
-        *_input_options(source),
-        # What the address leads to stays a stream's (a redirect, a
-        # playlist's segments): never this computer's own files.
-        *ffmpeg_protocols(read or source, bridged=bool(read) and read != source),
-        # Seeking before -i is the cheap kind: ffmpeg jumps in the container
-        # instead of decoding its way there, which is what makes resuming an
-        # hour into a film instant rather than a minute of waiting.
-        *(["-ss", f"{start:.3f}"] if start > 0 else []),
-        "-fflags", "+genpts", "-i", read or source,
-        *burn, "-map", f"0:a:{audio}",
-        *(["-r", str(fps)] if fps else []),
-        "-c:v", "copy" if copy_video else video_encoder(),
-        *([] if copy_video else
-          (["-b:v", "4M"] if video_encoder() != "libx264" else
-           ["-preset", "veryfast", "-crf", "23",
-            "-maxrate", "6M", "-bufsize", "12M"])),
-        "-c:a", "aac", "-ac", "2", "-b:a", "192k",
-        "-f", "mp4",
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-        "pipe:1",
-    ]
-
-
 HLS_SEGMENT = 4          # seconds per segment
+HLS_WINDOW = 6           # segments a broadcast keeps listed
+#: How many streams' pictures are remembered as ones to make over.
+LEARNT_MAX = 50
 
 
-def hls_args(exe: str, source: str, copy_video: bool, folder: str,
-             audio: int = 0, subs: int | None = None, start: float = 0.0,
-             quality: str = "original", live: bool = False,
-             read: str = "") -> list[str]:
-    """The command for a cast that carries a text subtitle (*read* as
-    ffmpeg_args's).
-
-    Not burned into the picture: handed over beside it, as a WebVTT
-    rendition in an HLS playlist, which is how everything that streams does
-    subtitles and what the receiver renders natively.
-
-    The reason is measured. ffmpeg's subtitles filter builds the WHOLE
-    subtitle track before it draws a single line - on a counting server its
-    two opens of the source had read 100% of the file when the first frame
-    came out, while the picture's own read had managed 55%. Burning a
-    subtitle into a film coming down a provider link therefore meant
-    fetching the entire film first, and the television sat black through it.
-
-    As a plain stream copy there is nothing to preload: the same measurement
-    against a source fed at a thirtieth of real speed had the first WebVTT
-    segment written after 0.1 seconds and 3% of the file. It also costs the
-    account exactly one connection, because nothing opens the source twice.
-
-    The picture is copied through where the receiver can take it, exactly as
-    it is for a cast without subtitles - a subtitle is no longer a reason to
-    re-encode anything.
-    """
+def picture_for(codecs: list[str], quality: str, subs: dict | None, newer: bool) -> cast_picture.Picture | None:
+    """What the picture has to be made into before the receiver takes
+    it, or None: it is copied. Unknown codecs are assumed fine - being wrong
+    means the same refusal we already had. *newer*: the receiver decodes
+    HEVC and the like."""
     height, fps = QUALITY.get(quality, (0, 0))
-    if height or fps:
-        copy_video = False
-    chain: list[str] = []
-    if not copy_video:
-        chain.append("yadif=deint=1")
-    if height:
-        chain.append(f"scale=-2:{height}")
-    return [
-        exe, "-hide_banner", "-loglevel", "error",
-        *_probe_limits(source),
-        *_input_options(source),
-        *ffmpeg_protocols(read or source, bridged=bool(read) and read != source),
-        *(["-ss", f"{start:.3f}"] if start > 0 else []),
-        "-fflags", "+genpts", "-i", read or source,
-        "-map", "0:v:0", "-map", f"0:a:{audio}", "-map", f"0:s:{subs}",
-        *(["-vf", ",".join(chain)] if chain else []),
-        *(["-r", str(fps)] if fps else []),
-        "-c:v", "copy" if copy_video else video_encoder(),
-        *([] if copy_video else
-          (["-b:v", "4M"] if video_encoder() != "libx264" else
-           ["-preset", "veryfast", "-crf", "23",
-            "-maxrate", "6M", "-bufsize", "12M"])),
-        "-c:a", "aac", "-ac", "2", "-b:a", "192k",
-        # WebVTT is the one subtitle format a Cast receiver renders.
-        "-c:s", "webvtt",
-        "-f", "hls",
-        "-hls_time", str(HLS_SEGMENT),
-        # A broadcast keeps a rolling window; a film keeps everything, which
-        # is what lets the television's own remote scrub it - and what makes
-        # a pause cost nothing, because the segments go on being written
-        # while the receiver sits still.
-        # independent_segments was tried here and taken out again. It made
-        # no difference to the wait before the sound, and everything got
-        # slower and stalled more with it in - which may or may not have
-        # been its doing, and that is exactly the reason not to keep an
-        # unproven flag in the one path that works.
-        *(["-hls_list_size", "6", "-hls_flags", "delete_segments+temp_file"]
-          if live else
-          ["-hls_list_size", "0", "-hls_playlist_type", "event",
-           "-hls_flags", "temp_file"]),
-        # temp_file above matters more than it looks: without it a playlist
-        # is served half-written to a receiver that asked at the wrong
-        # moment, and the cast dies on a parse error nobody can see.
-        "-hls_segment_filename", os.path.join(folder, "v%d.ts"),
-        "-master_pl_name", "master.m3u8",
-        "-var_stream_map", "v:0,a:0,s:0,sgroup:subs",
-        os.path.join(folder, "stream_%v.m3u8"),
-    ]
+    burn = None
+    if subs is not None and str(subs.get("codec") or "").lower() in BITMAP_SUBS:
+        burn = int(subs.get("index") or 0)
+    bad = next((c for c in codecs if c in OLD_VIDEO or c in NEWER_VIDEO and not newer), "")
+    if not (height or fps or bad or burn is not None):
+        return None
+    return cast_picture.Picture(bad, height, fps, burn)
 
 
-def feed_args(exe: str, copy_video: bool, folder: str, audio: int = 0,
-              quality: str = "original") -> list[str]:
-    """The command for a broadcast in pieces (cast_feed.Feed on stdin):
-    one HLS playlist that keeps every segment (EVENT), so the receiver
-    plays from one piece into the next and can go back within it. *audio*
-    is chosen by the feed's readers (Feed.attach), which pass on that
-    track alone - here it is always the first."""
-    height, fps = QUALITY.get(quality, (0, 0))
-    if height or fps:
-        copy_video = False
-    chain: list[str] = []
-    if not copy_video:
-        chain.append("yadif=deint=1")
-    if height:
-        chain.append(f"scale=-2:{height}")
-    return [
-        exe, "-hide_banner", "-loglevel", "error",
-        *cast_feed.INPUT_OPTIONS, "-fflags", "+genpts", "-i", cast_feed.INPUT,
-        # The feed carries only the chosen track (cast_feed.reader_args).
-        "-map", "0:v:0", "-map", "0:a:0",
-        *(["-vf", ",".join(chain)] if chain else []),
-        *(["-r", str(fps)] if fps else []),
-        "-c:v", "copy" if copy_video else video_encoder(),
-        *([] if copy_video else
-          (["-b:v", "4M"] if video_encoder() != "libx264" else
-           ["-preset", "veryfast", "-crf", "23",
-            "-maxrate", "6M", "-bufsize", "12M"])),
-        "-c:a", "aac", "-ac", "2", "-b:a", "192k",
-        "-max_muxing_queue_size", "1024",
-        "-f", "hls", "-hls_time", str(HLS_SEGMENT),
-        "-hls_list_size", "0", "-hls_playlist_type", "event",
-        "-hls_flags", "temp_file",
-        "-hls_segment_filename", os.path.join(folder, "v%05d.ts"),
-        os.path.join(folder, FEED_PLAYLIST),
-    ]
+#: The sample entries of an MP4's picture, as the codecs they are.
+_ENTRIES = {b"hvc1": "hevc", b"hev1": "hevc", b"vp09": "vp9", b"av01": "av1", b"mp4v": "mpeg2video", b"vc-1": "vc1"}
 
 
-FEED_PLAYLIST = "index.m3u8"
+def picture_in(init: bytes) -> str:
+    """The codec of the picture an MP4's opening announces, "" for H.264 or
+    none: what a stream nobody had looked into turned out to be."""
+    at = init.find(b"stsd")
+    while at >= 0:
+        name = _ENTRIES.get(init[at + 16:at + 20])
+        if name:
+            return name
+        at = init.find(b"stsd", at + 4)
+    return ""
 
 
 class _Spool:
@@ -737,8 +313,8 @@ class _Spool:
         # piece it was in has usually been thrown away.
         self.init = b""
         self._sniff: bytes | None = b""
-        self.full = False       # the cap was reached; nothing more is kept
-        self._w: Any = None
+        self.full = False       # at the cap: waiting for the television
+        self._w: BinaryIO | None = None
         self._wrote = 0
         self._at: dict[int, int] = {}       # reader id -> piece it is on
         self.oldest = 0                     # the first piece still on disk
@@ -748,11 +324,17 @@ class _Spool:
     def _path(self, i: int) -> str:
         return os.path.join(self.folder, f"piece{i:05d}")
 
-    def write(self, data: bytes) -> bool:
-        """Take *data*; False when the cap says to stop recording."""
-        with self._lock:
-            if self.full:
+    def write(self, data: bytes, stopping: threading.Event) -> bool:
+        """Take *data* - waiting while the cap's worth lies ahead of the
+        television; False when the run is to end."""
+        while not self._room():
+            if not self.full:
+                log.info("cast bridge: %d MB ahead of the television - waiting for it", self.cap // 10**6)
+                self.full = True
+            if stopping.wait(0.25):
                 return False
+        self.full = False
+        with self._lock:
             if self._sniff is not None:
                 self._sniff += data
                 cut = self._sniff.find(b"moof")
@@ -764,21 +346,21 @@ class _Spool:
                 if self._w is None or self._wrote >= self.PIECE:
                     self._roll()
                 room = self.PIECE - self._wrote
+                assert self._w is not None
                 self._w.write(data[:room])
                 self._w.flush()
                 self._wrote += len(data[:room])
                 self.total += len(data[:room])
                 data = data[room:]
             self._prune()
-            # How far ahead of the slowest reader we have got. That, and not
-            # the length of the sending, is what a pause actually costs.
+        return not stopping.is_set()
+
+    def _room(self) -> bool:
+        # How far ahead of the slowest reader we have got. That, and not
+        # the length of the sending, is what a pause actually costs.
+        with self._lock:
             behind = self.index - (min(self._at.values()) if self._at else 0)
-            if behind * self.PIECE >= self.cap:
-                log.info("cast bridge: the pause has reached %d GB of "
-                         "recording - stopping there", self.cap // 10**9)
-                self.full = True
-                return False
-        return True
+            return behind * self.PIECE < self.cap
 
     def _roll(self) -> None:
         if self._w is not None:
@@ -828,14 +410,14 @@ class _SpoolReader:
     def __init__(self, spool: _Spool) -> None:
         self.spool = spool
         self.i = spool.first_kept()
-        self._f: Any = None
+        self._f: BinaryIO | None = None
         # Coming in part way through means coming in without the opening the
         # decoder needs, and in the middle of a fragment. Hand over the
         # opening, then skip to where the next fragment starts.
         self._head = spool.init if self.i else b""
         self._align = self.i > 0
-        # Under the spool's lock: write() takes min() over these on ffmpeg's
-        # pump thread, and a dict that grows during that iteration raises -
+        # Under the spool's lock: write() takes min() over these on the
+        # converter's thread, and a dict that grows during that iteration raises -
         # which ended the cast whenever the receiver reconnected.
         with spool._lock:
             spool._at[id(self)] = self.i
@@ -877,75 +459,6 @@ class _SpoolReader:
             self._f = None
         with self.spool._lock:
             self.spool._at.pop(id(self), None)
-
-
-# Where ffmpeg's transport-stream clock starts, in 90 kHz ticks. Measured
-# with ffprobe on the first segment: 1.421333 s.
-MPEGTS_START = 127920
-
-
-def _timestamp_map(body: bytes) -> bytes:
-    """Tie the subtitle's clock to the picture's, in the words HLS wants.
-
-    A WebVTT segment carried in an HLS stream has to say how its own
-    timeline relates to the transport stream's, and it says it with
-    X-TIMESTAMP-MAP. ffmpeg writes none - its segments begin with a bare
-    WEBVTT line - and a receiver handed cues it cannot place against the
-    picture does not guess: it shows nothing at all, while reporting the
-    track as present and switched on. Which is exactly what it did.
-
-    MPEGTS_START is where the transport stream's clock actually begins.
-    ffmpeg preloads it, measured at 1.421333 s - which is 90000 ticks a
-    second, so 127920 - and the cues are written from zero. Saying so is
-    what lines them up.
-
-    Zeroing the mux preload instead was the other way to line them up, and
-    it lined them up on nothing: the subtitles had been rendering, an
-    offset ahead of the picture, and stopped rendering altogether. So the
-    stream keeps the clock it had and this says where that clock starts,
-    which is the mechanism HLS provides for exactly this.
-    """
-    head = body[:64].lstrip()
-    if not head.startswith(b"WEBVTT") or b"X-TIMESTAMP-MAP" in body[:512]:
-        return body                     # not ours to touch, or already said
-    cut = body.index(b"WEBVTT") + len(b"WEBVTT")
-    # Whatever line ending this segment uses, keep using it.
-    eol = b"\r\n" if body[cut:cut + 2] == b"\r\n" else b"\n"
-    return (body[:cut] + eol
-            + b"X-TIMESTAMP-MAP=MPEGTS:" + str(MPEGTS_START).encode()
-            + b",LOCAL:00:00:00.000"
-            + body[cut:])
-
-
-def _autoselect_subtitles(body: bytes, lang: str = "") -> bytes:
-    """Ask the receiver to show the subtitle, not merely to have it.
-
-    ffmpeg writes the rendition as DEFAULT=YES and stops there. A receiver
-    reads DEFAULT as "use this one IF subtitles are on at all", and its own
-    answer to whether they are on is usually no - so a subtitle chosen in
-    the dialog arrived listed and switched off. AUTOSELECT is the word for
-    "turn it on to match", and FORCED=NO says it is an ordinary subtitle
-    rather than one for foreign dialogue only.
-
-    Done on the way out rather than by arguing with ffmpeg's muxer, which
-    has no option for either.
-    """
-    out = []
-    for line in body.split(b"\n"):
-        if line.startswith(b"#EXT-X-MEDIA:") and b"TYPE=SUBTITLES" in line:
-            if b"AUTOSELECT=" not in line:
-                line += b",AUTOSELECT=YES"
-            if b"FORCED=" not in line:
-                line += b",FORCED=NO"
-            # And which language it is. ffmpeg names the rendition
-            # "subtitle_0" and says nothing else about it; a Cast receiver
-            # will list a text track with no LANGUAGE and then decline to
-            # draw it, which is the state this arrived in - fetched,
-            # switched on, and invisible.
-            if b"LANGUAGE=" not in line and lang:
-                line += b',LANGUAGE="' + lang.encode() + b'"'
-        out.append(line)
-    return b"\n".join(out)
 
 
 def _same(given: str, own: str | None) -> bool:
@@ -992,7 +505,7 @@ class _Server(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
 # a backtracking risk).
 _HLS_FIRST = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
 _HLS_CHARS = _HLS_FIRST | frozenset("._-")
-# Longer than any name ffmpeg gives a playlist or a segment, by a wide margin.
+# Longer than any name the player gives a playlist or a segment, by a wide margin.
 _HLS_NAME_MAX = 128
 
 
@@ -1085,8 +598,8 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             return
         self._headers()
 
-    _TYPES = {".m3u8": "application/vnd.apple.mpegurl", ".ts": "video/mp2t",
-              ".vtt": "text/vtt"}
+    _TYPES = {".m3u8": "application/vnd.apple.mpegurl", ".m4s": "video/iso.segment",
+              ".mp4": "video/mp4", ".vtt": "text/vtt"}
 
     def _serve_hls(self) -> None:
         """Hand over one file of the HLS set.
@@ -1132,12 +645,8 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         except OSError:
             self.send_error(404)
             return
-        if name == "master.m3u8":
-            body = _autoselect_subtitles(body, bridge.sub_lang)
-        elif bridge.feed is not None and name == FEED_PLAYLIST:
-            body = cast_feed.start_at_beginning(body)
-        elif name.endswith(".vtt"):
-            body = _timestamp_map(body)
+        if bridge.folder is not None:
+            bridge.folder.asked(name)
         # Once, and then quiet. Whether the receiver fetches the subtitles
         # at all is the one thing the sender cannot otherwise know - a
         # track can be present, switched on, and never read - so it is
@@ -1178,29 +687,28 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         self._headers()
         began, sent = time.monotonic(), 0
         try:
-            # Read from the spool, never from ffmpeg. A television takes its
-            # stream at the speed it plays it, and reading ffmpeg directly
-            # passed that speed all the way back up the chain: ffmpeg blocked
-            # writing, stopped reading the panel, and the panel - which has
-            # no patience for a connection nobody is reading - closed it.
-            #   Stream ends prematurely at 29960221, should be 69423104
-            # That was the whole failure. The spool absorbs the panel's burst
+            # Read from the spool, never from the converter. A television
+            # takes its stream at the speed it plays it, and that speed went
+            # all the way back up the chain: the converter stopped reading
+            # the panel, and the panel - which has no patience for a
+            # connection nobody is reading - closed it. The spool absorbs the panel's burst
             # at full speed so the connection is always being drained, and
             # the receiver is served from disk at whatever pace suits it.
             reader = spool.reader()
             try:
                 while True:
+                    more = bridge.filling(proc)     # before the read: its last bytes count
                     chunk = reader.read(65536)
                     if chunk:
                         self.wfile.write(chunk)
                         sent += len(chunk)
                         continue
-                    if not bridge.filling(proc):
+                    if not more:
                         break
-                    time.sleep(0.2)     # caught up with ffmpeg; wait for more
+                    time.sleep(0.2)     # caught up with the converter
             finally:
                 reader.close()
-            log.info("cast bridge: ffmpeg stopped after %d s and %.1f MB "
+            log.info("cast bridge: the stream ended after %d s and %.1f MB "
                      "(exit %s) - the receiver has nothing more to play",
                      time.monotonic() - began, sent / 1e6,
                      proc.poll())
@@ -1218,12 +726,13 @@ class CastBridge:
         self.path: str | None = None
         self.prefix: str | None = None
         self.source: str | None = None
-        # Delivered as HLS instead of one long fragmented MP4. Only for a
-        # text subtitle, which travels beside the picture as a WebVTT
-        # rendition rather than being drawn into it.
+        # Delivered as HLS instead of one long fragmented MP4: for a text
+        # subtitle, which travels beside the picture as a WebVTT rendition,
+        # another sound track than the first, and pieces.
         self.hls = False
         self.hls_dir: str | None = None
-        #: The pieces ffmpeg reads (the archive, the rewind buffer), if any.
+        self.folder: cast_player.Folder | None = None
+        #: The pieces the converter reads (the archive, the rewind buffer), if any.
         self.feed: cast_feed.Feed | None = None
         self.said_subs = False
         #: What the receiver is doing, in its own words ("PAUSED/None"); ""
@@ -1234,20 +743,35 @@ class CastBridge:
         # Whether the receiver has been handed the opening playlist yet.
         # Only that first one waits for a head start.
         self.hls_started = False
+        self._tried = False
         # When the last run was torn down. A panel goes on counting a
         # session for a moment after the socket closes, and this account
-        # allows one - so a new ffmpeg started too soon is a second
+        # allows one - so a new converter started too soon is a second
         # connection as far as the provider is concerned, and it cuts one
         # of them.
         self.stopped_at = 0.0
-        self.copy_video = True
-        self.audio = 0
-        self.subs: int | None = None
-        self.sub_codec = ""
-        self.sub_lang = ""
+        #: The tracks chosen (cast_player.look's), None for the first sound
+        #: and no subtitle.
+        self.audio: dict | None = None
+        self.subs: dict | None = None
+        self.newer = False
+        self.picture: cast_picture.Picture | None = None
+        #: The picture's codec when the stream turned out to hold one the
+        #: receiver has no decoder for and nothing here could make over.
+        self.unfit = ""
+        #: How the sound goes (cast_player.sound_for).
+        self.sound = "aac"
+        #: Why the last run ended before its time (a DOPE_REASON), 0 for none.
+        self.reason = 0
+        #: The run that ended is to be begun again at once, another way: its
+        #: picture made over, or without the track that was not there.
+        self._anew = False
+        self._track_gone = False
+        #: Streams whose picture turned out to need making over: its codec.
+        self._learnt: dict[str, str] = {}
         self.start_at = 0.0
         self.quality = "original"
-        # Set to ffmpeg's own words when it fails in a way that will fail the
+        # Set to why it failed, when it did in a way that will fail the
         # same way every time. Read by spawn(), so a run that cannot work is
         # not attempted twice more while the TV waits.
         self.fatal: str = ""
@@ -1257,20 +781,18 @@ class CastBridge:
         # Which run of the bridge this is. A request that is still retrying
         # belongs to the run it began in - see first_frames().
         self.generation = 0
-        self.exe: str | None = None          # overridable, for tests
         #: The receiver's addresses, the only ones served (empty: any).
         self.peers: frozenset[str] = frozenset()
         self._refused_told = False
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
-        self._procs: list[subprocess.Popen] = []
-        # The thread draining each ffmpeg into its spool file.
-        self._spools: dict[subprocess.Popen, threading.Thread] = {}
+        self._procs: list[cast_player.Conversion] = []
         # The stream now being served, and how many are reading it.
-        self._current: tuple[subprocess.Popen, "_Spool", int] | None = None
-        self._readers: dict[subprocess.Popen, int] = {}
+        self._current: tuple[cast_player.Conversion, _Spool, int] | None = None
+        self._spools: dict[cast_player.Conversion, _Spool] = {}
+        self._readers: dict[cast_player.Conversion, int] = {}
         self._tmp: str | None = None
-        #: How ffmpeg reads an http(s) source: its alias through the app's
+        #: How the player reads the source: an http(s) one's alias through the app's
         #: bridge (hand_over), for the run.
         self._way: net_bridge.Handoff | None = None
         #: What it converts is private (core/privacy): its work only in
@@ -1284,58 +806,36 @@ class CastBridge:
         self._lock = threading.Lock()
         # One run at a time between start() and the watch that may end it.
         self._run_lock = threading.RLock()
+        self._spawning = threading.Lock()
 
     @staticmethod
     def available() -> bool:
-        return ffmpeg_path() is not None
-
-    def _safe_source(self, source: str) -> str:
-        """A name for *source* that a filtergraph cannot misread.
-
-        Escaping gets a colon through, but an apostrophe cannot be escaped
-        reliably in every ffmpeg version - and "Ocean's Eleven 2026-07-28.ts"
-        is an ordinary recording. A local file is therefore linked under a
-        plain name in a temporary directory and ffmpeg is pointed at that,
-        which sidesteps the whole quoting question. A URL is left alone: they
-        are percent-encoded, so the only troublesome character they can carry
-        is the colon in the port, which escaping handles.
-
-        Windows lets only an administrator (or Developer Mode) make a
-        symbolic link; a hard link needs no right, only the same drive. Where
-        neither can be made the file is used under its own name - it goes to
-        ffmpeg as an argument of its own, never inside a filtergraph now.
-        """
-        if "://" in source:
-            return source
-        try:
-            link = os.path.join(
-                self._tmpdir(), "source" + os.path.splitext(source)[1])
-        except Exception as e:
-            log.info("cast bridge: could not link the file (%s)", e)
-            return source
-        target = os.path.abspath(source)
-        try:
-            os.symlink(target, link)
-            return link
-        except Exception as e:
-            why = e
-        try:
-            os.link(target, link)
-            return link
-        except Exception as e:
-            log.info("cast bridge: could not link the file (%s; %s)", why, e)
-            return source
+        return cast_player.available()
 
     def start(self, source: str, codecs: list[str] | None = None,
-              audio: int = 0, subs: int | None = None,
-              sub_codec: str = "", start_at: float = 0.0,
-              quality: str = "original", sub_lang: str = "",
-              feed: cast_feed.Feed | None = None, receiver: str = "") -> str:
+              audio: dict | None = None, subs: dict | None = None,
+              start_at: float = 0.0, quality: str = "original",
+              feed: cast_feed.Feed | None = None, receiver: str = "",
+              newer: bool = False, surround: bool = False) -> str:
         """Begin serving *source* re-muxed for the receiver; returns the URL
-        (_start) - and watch the run while it lasts (_watch)."""
+        (_start) - and watch the run while it lasts (_watch). *audio*,
+        *subs*: the tracks chosen, as cast_player.look lists them. *newer*:
+        the receiver decodes HEVC and the like; *surround*: AC-3 and E-AC-3."""
+        codecs = [c.lower() for c in (codecs or [])]
         with self._run_lock:
-            url = self._start(source, codecs, audio, subs, sub_codec, start_at,
-                              quality, sub_lang, feed, receiver)
+            picture = picture_for(codecs, quality, subs if feed is None else None, newer)
+            known = self._learnt.get(source, "")
+            if known and not (newer and known in NEWER_VIDEO | SAFE_VIDEO) and cast_picture.ready():
+                picture = replace(picture or cast_picture.Picture(), codec=known)
+            try:
+                cast_picture.check(picture)     # before the running one is stopped
+            except Exception:
+                if feed is not None:
+                    feed.close()
+                raise
+            self.picture, self.newer = picture, newer
+            self.sound = cast_player.sound_for(surround, audio, codecs)
+            url = self._start(source, audio, subs, start_at, quality, feed, receiver)
             gen = self.generation
         threading.Thread(target=self._watch, args=(gen,), name="cast-watch",
                          daemon=True).start()
@@ -1418,15 +918,14 @@ class CastBridge:
         log.warning("cast bridge: %d MB free on the disk - the converter stopped", free >> 20)
         return True
 
-    def _start(self, source: str, codecs: list[str] | None,
-               audio: int, subs: int | None, sub_codec: str, start_at: float,
-               quality: str, sub_lang: str,
+    def _start(self, source: str, audio: dict | None, subs: dict | None,
+               start_at: float, quality: str,
                feed: cast_feed.Feed | None, receiver: str) -> str:
         """Begin serving *source* re-muxed for the receiver; returns the URL.
 
-        ffmpeg is not started here - it starts when the Chromecast actually
-        asks for the stream, so a receiver that never connects costs nothing.
-        With *feed*, ffmpeg reads the broadcast's pieces from it instead of
+        The converter is not started here - it starts when the Chromecast
+        actually asks for the stream, so a receiver that never connects costs
+        nothing. With *feed*, it reads the broadcast's pieces from it instead of
         *source* (which is then only what the logs name), and the receiver
         gets one HLS playlist. No subtitle rides along a feed. The bridge
         owns *feed* from now: it is closed when another stream replaces it
@@ -1455,56 +954,35 @@ class CastBridge:
             log.info("cast bridge: a private cast's work in memory (%d MB)", room >> 20)
         self.peers = receiver_addresses(receiver)
         self._refused_told = False
-        self.fatal = ""          # a new run gets to fail on its own terms
+        self.fatal = self.unfit = ""    # a new run gets to fail on its own terms
+        self.reason, self._anew, self._track_gone = 0, False, False
         self.generation += 1
         self.asked_at = time.monotonic()
-        source = self._safe_source(source)
-        if feed is None and "://" in source:
-            # Its address never in ffmpeg's arguments - an alias through the
-            # app's bridge, which also keeps what a playlist names off this
-            # computer and the home network (core/net_bridge.py).
+        if feed is None:
+            # Through the app's bridge, which keeps what a playlist names
+            # off this computer and the home network (core/net_bridge.py).
             way = hand_over(source)
             if way is None:
                 from ..i18n import LocalizedError
                 raise LocalizedError("cast_err_no_bridge")
             self._way = way
-        codecs = [c.lower() for c in (codecs or [])]
-        # Copy the video unless it is something the receiver cannot decode.
-        # Unknown codecs are assumed fine: re-encoding 1080p live on a laptop
-        # is the expensive mistake, and being wrong the other way just means
-        # the same refusal we already had.
-        self.copy_video = not any(
-            c not in SAFE_VIDEO and c not in SAFE_AUDIO and c in
-            ("hevc", "h265", "vp9", "av1", "mpeg2", "mpeg2video")
-            for c in codecs)
         self.source = source
-        self.audio, self.subs, self.sub_codec = audio, subs, sub_codec
-        # Three letters, the way a playlist wants them: "swe", not "Swedish".
-        self.sub_lang = (sub_lang or "").strip()[:8]
+        self.audio, self.subs = audio, subs
         self.start_at = start_at
         self.quality = quality
-        if QUALITY.get(quality, (0, 0)) != (0, 0):
-            self.copy_video = False
-        # A subtitle is no longer drawn into the picture - it travels beside
-        # it as WebVTT - so choosing one is not a reason to re-encode a
-        # single frame. This line was left over from when it was, and it
-        # made every subtitled cast re-encode the whole film: hot, slow, and
-        # slow enough that the provider hung up on a connection nobody was
-        # draining fast enough.
-        if subs is not None and sub_codec in BITMAP_SUBS:
-            self.copy_video = False   # drawn in with overlay, so redrawn
-        # A text subtitle goes beside the picture as a WebVTT rendition,
-        # which means HLS: a set of files rather than one long response.
-        self.hls = subs is not None and sub_codec not in BITMAP_SUBS
         self.feed = feed
         if feed is not None:
-            self.subs, self.hls, self.start_at = None, True, 0.0
+            self.subs, self.start_at = None, 0.0
+        # A text subtitle goes beside the picture as a WebVTT rendition,
+        # which means HLS: a set of files rather than one long response. So
+        # does a sound track that is not the first, the only one a receiver
+        # plays of an MP4 - a playlist can hold the chosen one alone.
+        beside = self.subs is not None and (self.picture is None or self.picture.burn is None)
+        self.hls = feed is not None or beside or bool((audio or {}).get("index"))
         self.prefix = f"/{secrets.token_urlsafe(18)}/"
         if self.hls:
             self.hls_dir = os.path.join(self._tmpdir(), "hls")
-            os.makedirs(self.hls_dir, exist_ok=True)
-            self.path = self.prefix + (FEED_PLAYLIST if feed is not None
-                                       else "master.m3u8")
+            self.path = self.prefix + cast_player.MASTER
         else:
             self.path = self.prefix + "stream.mp4"
         self._server = _Server(("0.0.0.0", 0), _Handler)
@@ -1516,11 +994,7 @@ class CastBridge:
         self._thread.start()
         port = self._server.server_address[1]
         # Anything still running belongs to the run just torn down. A
-        # receiver request can land between stop() and here, and it starts
-        # ffmpeg against a directory that has just been deleted:
-        #   Could not write header (incorrect codec parameters ?): No such
-        #   file or directory
-        # - and worse, its entry then counts as "this run already has a
+        # receiver request can land between stop() and here, and its entry then counts as "this run already has a
         # converter", so the real one never starts and the cast dies with
         # no playlist at all. Kill the straggler and forget it; it is also
         # holding a provider connection this account cannot spare.
@@ -1531,18 +1005,15 @@ class CastBridge:
                      "starting - stopping it")
             self.kill(old)
         url = f"http://{lan_address()}:{port}{self.path}"
-        log.info("cast bridge: serving %s (video %s, audio track %d -> aac%s)",
-                 url, "copied" if self.copy_video else "re-encoded",
-                 self.audio,
-                 (f", the {feed.kind} in pieces as one playlist"
-                  if feed is not None else
-                  f", subtitle track {subs} as webvtt beside it" if self.hls
-                  else f", subtitle track {subs} drawn in"
-                  if subs is not None else "")
-                 + ("" if quality == "original" else f", {quality}"))
+        log.info("cast bridge: serving %s (video %s, %s as aac%s)", self.path.rsplit("/", 1)[-1],
+                 "copied" if self.picture is None else "made anew",
+                 f"sound track {audio.get('index')}" if audio is not None else "the sound",
+                 f", the {feed.kind} in pieces as one playlist" if feed is not None
+                 else "" if self.subs is None
+                 else ", the subtitle as webvtt beside it" if beside else ", the subtitle drawn in")
         return url
 
-    # How much has to come out of ffmpeg before a byte of it is handed to
+    # How much has to come out of the converter before a byte of it is handed to
     # the receiver. A run that dies before this never happened as far as the
     # TV is concerned, and can simply be tried again; one that dies after it
     # cannot, because a fragmented MP4 has no way to start over mid-response.
@@ -1576,8 +1047,8 @@ class CastBridge:
                 self._tmp = tempfile.mkdtemp(prefix=f"{os.getpid()}-cast-",
                                              dir=self._private_dir)
             else:
-                self._tmp = tempfile.mkdtemp(prefix=f"cast-{os.getpid()}-",
-                                             dir=cast_cache_dir())
+                from ..core import run_folder
+                self._tmp = run_folder.make(cast_cache_dir(), "cast-")
         return self._tmp
 
     def on_disk(self) -> bool:
@@ -1586,7 +1057,7 @@ class CastBridge:
         return self._server is not None and not self.private
 
     # How long the receiver may be kept waiting for the first playlist.
-    # ffmpeg has to open the provider, find the streams and write a segment
+    # The converter has to open the provider, find the streams and write a segment
     # before there is anything to hand over, and over a slow link that is
     # seconds rather than milliseconds.
     HLS_WAIT = 25.0
@@ -1621,7 +1092,8 @@ class CastBridge:
             log.warning("cast bridge: a request from another address than the receiver was refused")
 
     def hls_ready(self, name: str) -> bool:
-        """Whether *name* can be served, starting ffmpeg if it has not been.
+        """Whether *name* can be served, 
+        starting the converter if it has not been.
 
         Nothing runs until the receiver actually asks, exactly as for a
         single-response cast: a television that never connects costs the
@@ -1629,48 +1101,83 @@ class CastBridge:
 
         Only the first playlist is waited for. Everything after it is named
         in a playlist we wrote, so by the time it is asked for it exists -
-        and waiting on a segment that ffmpeg has not reached yet would hold
+        and waiting on a segment that the converter has not reached yet would hold
         a connection open for the whole of a live stream.
         """
         folder = self.hls_dir
         if not folder:
             return False
-        if not self._procs and not self.fatal and self.spawn() is None:
-            return False
+        with self._spawning:                # a receiver may ask twice at once
+            if not self._procs and not self.fatal and self.spawn() is None:
+                return False
         # A segment, or a playlist that is not the first one asked for:
         # everything after the opening is named in a playlist we wrote, so
         # by the time it is requested it exists.
         if not name.endswith(".m3u8") or self.hls_started:
             return os.path.exists(os.path.join(folder, name))
         deadline = time.monotonic() + self.HLS_WAIT
-        while time.monotonic() < deadline:
-            if os.path.exists(os.path.join(folder, name)) and \
-                    self._segments_written() >= self.HLS_LEAD:
+        made, late = self.folder, False
+        while time.monotonic() < deadline and made is not None and made is self.folder:
+            if made.ready(self.HLS_LEAD):
                 self.hls_started = True
                 log.info("cast bridge: the playlist is ready, %d segments "
-                         "ahead of the television", self._segments_written())
+                         "ahead of the television", made.count)
                 return True
             if self.fatal or not any(p.poll() is None for p in self._procs):
-                break               # ffmpeg gave up; nothing is coming
-            time.sleep(0.2)
+                if made.ready(1):
+                    break
+                # It ended with nothing: a panel still counting the
+                # connection just dropped. Asked again as an MP4 cast is.
+                again = self._anew and not late
+                if not self._again():
+                    break
+                if again:                   # it has its whole time to start, once
+                    late, deadline = True, time.monotonic() + self.HLS_WAIT
+                made = self.folder
+            time.sleep(0.05)
         # Out of time. Hand over whatever exists rather than nothing: a
         # short lead is a stutter, and no playlist at all is a dead cast.
-        if os.path.exists(os.path.join(folder, name)):
+        if made is not None and made.ready(1):
             self.hls_started = True
             log.info("cast bridge: handing the playlist over with only %d "
-                     "segments - the converter is slower than the film",
-                     self._segments_written())
+                     "segments - the converter is slower than the film", made.count)
             return True
-        log.info("cast bridge: no playlist after %.0f s - nothing to hand "
-                 "the receiver", self.HLS_WAIT)
+        log.info("cast bridge: no playlist - nothing to hand the receiver")
         return False
 
-    def _segments_written(self) -> int:
-        try:
-            return sum(1 for f in os.listdir(self.hls_dir or "")
-                       if f.endswith(".ts"))
-        except OSError:
-            return 0
+    def _again(self) -> bool:
+        """Another try at an HLS run that gave nothing: at once when it is
+        to be made another way (``_anew``), else once, after a moment."""
+        if self._other_way():
+            return self.spawn() is not None
+        with self._lock:
+            if self._tried or self.fatal or self._server is None:
+                return False
+            self._tried = True
+            old, self._procs = list(self._procs), []
+        for p in old:
+            self.kill(p)
+        mine = self.generation
+        log.info("cast bridge: the stream stopped short - trying again in 6 s")
+        time.sleep(6)
+        return self.generation == mine and self.spawn() is not None
+
+    def _other_way(self) -> bool:
+        """The run that ended is to be made another way (``_anew``): it is
+        gone, and the provider given the moment it needs to see so (spawn)."""
+        if not self._anew:
+            return False
+        self._anew = False
+        with self._lock:
+            old = list(self._procs)
+        for p in old:
+            self.kill(p)
+        self.stopped_at = time.monotonic()
+        return True
+
+    def why(self) -> str:
+        """The app's words' key for why the last run did not work, or ""."""
+        return own_convert.why_key(self.reason)
 
     def lead(self) -> str:
         """How far ahead of the television the converter is, in words.
@@ -1678,23 +1185,19 @@ class CastBridge:
         The one number that separates the two reasons a receiver
         rebuffers, and it has never been in the log:
 
-          a small or shrinking lead - ffmpeg cannot keep up, and the TV is
-          catching it. The cure is upstream (the provider, the encoder).
-          a lead at the cap - the spool is full, so ffmpeg is BLOCKED
-          writing, so it stops reading the provider, so the panel hangs up
-          and the reconnect stalls the picture. The cure is the cap.
+          a small or shrinking lead - the converter cannot keep up, and the
+          TV is catching it. The cure is upstream (the provider).
+          a lead at the cap - the converter waits for the TV and does not
+          read the provider, so the panel hangs up and the reconnect may
+          stall the picture. The cure is the cap.
 
         Both look identical on screen: BUFFERING, PLAYING, BUFFERING.
         """
         if self.hls:
-            folder = self.hls_dir or ""
-            try:
-                segs = [f for f in os.listdir(folder) if f.endswith(".ts")]
-                mb = sum(os.path.getsize(os.path.join(folder, f))
-                         for f in segs) / 1e6
-            except OSError:
+            made = self.folder
+            if made is None or not made.count:
                 return "writing a playlist"
-            return f"{len(segs)} segments written, {mb:.0f} MB"
+            return f"{made.count} segments written, {made.ahead() / 1e6:.0f} MB ahead"
         cur = self._current
         if not cur:
             return "nothing running"
@@ -1704,49 +1207,23 @@ class CastBridge:
                                     if spool._at else spool.index)
         ahead = behind * spool.PIECE
         return (f"{ahead / 1e6:.0f} MB ahead"
-                + (" - SPOOL FULL, ffmpeg is blocked" if spool.full else ""))
+                + (" - SPOOL FULL, the converter waits" if spool.full else ""))
 
     def written(self) -> float:
         """Seconds a feed's playlist holds - how far the receiver can
         move in it; 0 for anything else."""
-        if self.feed is None or not self.hls_dir:
-            return 0.0
-        try:
-            with open(os.path.join(self.hls_dir, FEED_PLAYLIST), "rb") as f:
-                return cast_feed.written(f.read())
-        except OSError:
-            return 0.0
+        made = self.folder
+        return made.seconds if self.feed is not None and made is not None else 0.0
 
-    def filling(self, proc: subprocess.Popen) -> bool:
+    def filling(self, proc: cast_player.Conversion) -> bool:
         """Whether more is still on its way into the spool."""
-        th = self._spools.get(proc)
-        return bool(th and th.is_alive())
+        return proc.poll() is None
 
-    def _spool_out(self, proc: subprocess.Popen, spool: "_Spool") -> None:
-        """Drain ffmpeg into *path* as fast as it will come.
-
-        This is the whole point of the spool: ffmpeg must never wait for the
-        television. A panel closes an archive connection that nobody is
-        reading, and reading ffmpeg at the receiver's pace made exactly that
-        happen, a few seconds into every stretch.
-        """
-        try:
-            while True:
-                chunk = proc.stdout.read(65536)  # type: ignore[union-attr]
-                if not chunk:
-                    break
-                if not spool.write(chunk):
-                    break               # the pause has gone on long enough
-        except Exception as e:
-            log.info("cast bridge: the spool stopped (%s)", e)
-        finally:
-            spool.close()
-
-    def reader_gone(self, proc: subprocess.Popen) -> None:
-        """A reader finished. Keep ffmpeg for whoever else is still reading.
+    def reader_gone(self, proc: cast_player.Conversion) -> None:
+        """A reader finished. Keep the converter for whoever else is still reading.
 
         Killing it on the first disconnect is what turned a Chromecast's
-        ordinary reconnect into a fresh ffmpeg, a fresh request to the panel
+        ordinary reconnect into a fresh converter, a fresh request to the panel
         and a stretch played from its beginning again - on an account with
         one connection, the previous one still counted, so the new one was
         cut short as well.
@@ -1758,19 +1235,15 @@ class CastBridge:
             self._readers.pop(proc, None)
         self.kill(proc)
 
-    def first_frames(self) -> tuple[subprocess.Popen | None, "_Spool | None"]:
-        """Start ffmpeg and hold the opening back until it is plainly going.
+    def first_frames(self) -> tuple[cast_player.Conversion | None, "_Spool | None"]:
+        """Start the converter and hold the opening back until it is plainly going.
 
         These panels refuse a stream while they are still counting a
         connection that has just been dropped - and on the pause-and-resume
         path one is always dropped a moment earlier, because the receiver
-        only lets go of the live stream when the archive replaces it. ffmpeg
-        then reads a fraction of a second and stops:
-
-            Error during demuxing: Input/output error
-            ffmpeg stopped after 0 s and 0.9 MB (exit 0)
-
-        Those nine hundred kilobytes used to go straight to the TV, which
+        only lets go of the live stream when the archive replaces it. The
+        converter then reads a fraction of a second and stops, and those few
+        hundred kilobytes used to go straight to the TV, which
         played them and reported IDLE/FINISHED - a black screen, from a cast
         that had simply been asked a few seconds too early. The count frees
         up within seconds, so hold the opening back until there is enough of
@@ -1779,24 +1252,26 @@ class CastBridge:
         mine = self.generation
         # Already running for this stretch? Then this is the same stream
         # asked for twice - a receiver reconnecting, or checking - and it
-        # reads the spool that is already filling. Starting a second ffmpeg
+        # reads the spool that is already filling. Starting a second converter
         # for it is what "it keeps restarting" was made of.
         with self._lock:
             live = self._current
-            if (live and live[2] == mine and live[0].poll() is None):
+            if (live and live[2] == mine and live[0].poll() in (None, 0)):
                 self._readers[live[0]] = self._readers.get(live[0], 0) + 1
                 log.info("cast bridge: another reader joined the stream "
                          "already running")
                 return live[0], live[1]
-        for wait in (0, 6, 10):
-            if wait:
+        waits = [0, 6, 10]
+        while waits:
+            wait = waits.pop(0)
+            if wait and not self.fatal:
                 log.info("cast bridge: the stream stopped short - trying "
                          "again in %d s", wait)
                 time.sleep(wait)
             # The bridge may have been started again while this request was
             # waiting - a track changed, a film moved to another point. That
             # is a different stream with a different receiver behind it, and
-            # spawning into it put TWO ffmpeg on the same account: they took
+            # spawning into it put TWO converters on the same account: they took
             # a connection each, cut each other off, and neither arrived.
             if self.generation != mine:
                 log.info("cast bridge: this request belongs to a stream that "
@@ -1806,15 +1281,10 @@ class CastBridge:
             if proc is None:
                 return None, None
             began = time.monotonic()
-            spool = _Spool(os.path.join(self._tmpdir(),
-                                        f"spool{self.generation}"),
-                           min(self.cap, self._private_cap) if self.private else self.cap)
-            th = threading.Thread(target=self._spool_out, args=(proc, spool),
-                                  daemon=True)
-            with self._lock:
-                self._spools[proc] = th
-            th.start()
-            while th.is_alive() and spool.total < self.OPENING:
+            spool = self._spools.get(proc)
+            if spool is None:
+                return None, None           # stopped meanwhile
+            while proc.poll() is None and spool.total < self.OPENING:
                 time.sleep(0.05)
             size = spool.total
             # Not how much came out, but whether the run is sound. One the
@@ -1833,150 +1303,164 @@ class CastBridge:
                         self._readers[proc] = 1
                     return proc, spool
             self.kill(proc)
+            if self._other_way():
+                waits.insert(0, 0)
         log.info("cast bridge: the stream would not start")
         return None, None
 
-    def spawn(self) -> subprocess.Popen | None:
-        exe = self.exe or ffmpeg_path()
+    def spawn(self) -> cast_player.Conversion | None:
         # A stopped bridge has no source, and a retry that ignored that
-        # resurrected ffmpeg after the cast had already moved on - two of them
-        # then read the same channel and fought over the one connection.
-        if not exe or not self.source or self._server is None:
+        # resurrected the converter after the cast had already moved on - two
+        # of them then read the same channel and fought over the one connection.
+        source, way, feed, gen = self.source, self._way, self.feed, self.generation
+        if not source or self._server is None or (way is None and feed is None):
             return None
         if self.fatal:
             log.info("cast bridge: not trying again - %s", self.fatal)
             return None
-        way = self._way
-        if "://" in self.source and self.feed is None and way is None:
-            return None                 # never the address itself
-        read = way.address if way is not None else ""
-        if self.feed is not None:
-            args = feed_args(exe, self.copy_video, self.hls_dir or "",
-                             self.audio, self.quality)
-        elif self.hls:
-            args = hls_args(exe, self.source, self.copy_video,
-                            self.hls_dir or "", self.audio, self.subs,
-                            self.start_at, self.quality,
-                            live=_endless(self.source), read=read)
-        else:
-            args = ffmpeg_args(exe, self.source, self.copy_video,
-                               self.audio, self.subs, self.sub_codec,
-                               self.start_at, self.quality, read=read)
         # Let the provider notice the last one has gone. Changing subtitle
         # three times in a row does three of these in a few seconds, and
-        # the third found the panel still counting the second:
-        #   Stream ends prematurely at 1500194040, should be 4785883508
-        # - after which there is nothing to make segments from and the
-        # picture freezes between BUFFERING and PLAYING for ever.
+        # the third found the panel still counting the second.
         wait = self.SETTLE_AFTER_STOP - (time.monotonic() - self.stopped_at)
         if 0 < wait <= self.SETTLE_AFTER_STOP:
             log.info("cast bridge: letting the provider release the last "
                      "connection (%.1f s)", wait)
             time.sleep(wait)
-        log.info("cast bridge: starting ffmpeg")
-        feed = self.feed
-        try:
-            proc = subprocess.Popen(
-                args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                stdin=subprocess.PIPE if feed is not None else None,
-                env=way.env if way is not None else None,
-                creationflags=NO_WINDOW)
-        except Exception as e:
-            log.info("cast bridge: could not start ffmpeg (%s)", e)
+        if self.generation != gen or self._server is None:
             return None
-        if feed is not None and proc.stdin is not None:
-            feed.attach(proc.stdin, exe, _input_options, audio=self.audio)
-        # ffmpeg says why it failed on stderr and nowhere else. Throwing that
-        # away would leave exactly the kind of silent failure this whole
-        # feature exists to end, so it goes into the log (loglevel is 'error',
-        # so a working stream says nothing at all).
-        threading.Thread(target=self._drain_errors, args=(proc, self),
-                         daemon=True).start()
-        with self._lock:
-            self._procs.append(proc)
-        return proc
+        cap = min(self.cap, self._private_cap) if self.private else self.cap
+        endless = feed is None and _endless(source)
+        made = spool = None
+        body: cast_feed.Body | None = None
+        # The chosen sound alone is taken, by its number in the stream: then
+        # there is no other for the TV to pick. One that is not there after
+        # all (an archive of another day) leaves the cast its own first sound.
+        track = None if self.audio is None or self._track_gone else int(self.audio.get("index") or 0)
+        if self.hls:
+            made = cast_player.Folder(self.hls_dir or "", None, self.subs, from_start=not endless, cap=cap)
+            put: Callable[..., bool] = made.put
+        else:
+            spool = _Spool(tempfile.mkdtemp(prefix="spool", dir=self._tmpdir()), cap)
 
-    @staticmethod
-    def _drain_errors(proc: subprocess.Popen, bridge: "CastBridge | None" = None
-                      ) -> None:
-        """ffmpeg's own words, with the repetition taken out.
+            def spooled(_name: str | None, data: bytes | None, stopping: threading.Event, spool=spool) -> bool:
+                return data is None or spool.write(data, stopping)
+            put = spooled
 
-        Picking a live transport stream up mid-broadcast means decoding
-        before the first keyframe, and ffmpeg complains about every frame
-        until one arrives. It does not complain in one voice: "non-existing
-        PPS 0 referenced", "no frame!" and its own "Last message repeated"
-        take turns, so no two consecutive lines are equal and counting equal
-        ones catches none of it - hundreds of lines bury everything else.
+        def take(name: str | None, data: bytes | None, stopping: threading.Event) -> bool:
+            if data is not None and (name is None or name.endswith("-init.mp4")) and not self._fits(data):
+                return False
+            if data is not None and track is not None and name == cast_player.MASTER \
+                    and not any(s.encode() in data for s in cast_player.SOUNDS):
+                log.info("cast bridge: the chosen sound is not in the stream - its first one instead")
+                self._track_gone = self._anew = True
+                return False
+            if self.picture is not None and data is not None and cast_player.lost_picture(name, data):
+                # Sound alone would play without a word of why.
+                self.fatal = "the picture could not be made into H.264"
+                self.unfit = self.picture.codec
+                return False
+            return put(name, data, stopping)
 
-        They are all the same event, and it is an expected one, so treat them
-        as such: say it once, in ffmpeg's own words so the words are still
-        searchable, then count the rest and report the total when the stream
-        finally gets going.
-        """
-        last, repeats = "", 0
-        noisy = 0
-
-        def flush():
-            if repeats:
-                log.info("cast bridge: ffmpeg: (last line ×%d)", repeats + 1)
-
-        def flush_noise():
-            nonlocal noisy
-            if noisy > 1:
-                log.info("cast bridge: ffmpeg: (%d more while waiting for "
-                         "the first keyframe)", noisy - 1)
-            noisy = 0
-
+        log.info("cast bridge: starting the converter")
         try:
-            for raw in iter(proc.stderr.readline, b""):  # type: ignore[union-attr]
-                line = raw.decode("utf-8", "replace").strip()
-                if not line:
-                    continue
-                if _mid_stream_noise(line):
-                    flush()
-                    last, repeats = "", 0
-                    noisy += 1
-                    if noisy == 1:
-                        log.info("cast bridge: ffmpeg: %s (joined mid-stream "
-                                 "- more of these until the first keyframe)",
-                                 line)
-                    continue
-                flush_noise()
-                # The FIRST one: "No such filter: 'subtitles'" is the reason,
-                # and "Error opening output file" is only its consequence.
-                if bridge is not None and not bridge.fatal \
-                        and _fatal_error(line):
-                    bridge.fatal = line
-                if line == last:
-                    repeats += 1
-                    continue
-                flush()
-                last, repeats = line, 0
-                log.info("cast bridge: ffmpeg: %s", line)
-            flush()
-            flush_noise()
-        except Exception:
-            pass
+            origin: Any = way.address if way is not None and way.bridge is None else source
+            let_go = None
+            if feed is not None:
+                pipe = feed.attach(_UA)
+                origin, let_go = pipe.read, pipe.let_go
+            elif way is not None and way.bridge is not None and _timeshift(source):
+                # The panel closes an archive window at its write head: that
+                # is the END of the stretch, never a connection to make anew.
+                body = cast_feed.Body(way, _UA, self.start_at)
+                origin, let_go = body.read, body.let_go
+            proc = cast_player.Conversion(
+                origin, take, "hls" if self.hls else "mp4", sound=self.sound, segment=HLS_SEGMENT,
+                window=HLS_WINDOW if endless else 0,
+                start=self.start_at if feed is None and body is None else 0.0,
+                agent=_UA, way=way, picture=self.picture, track=track, let_go=let_go,
+                at_end=lambda code, error, reason: self._ended(code, error, reason, gen))
+        except Exception as e:      # noqa: BLE001 - said; the receiver gets nothing
+            log.info("cast bridge: could not start the converter (%s)", e)
+            if feed is not None:
+                feed.detach()
+            if body is not None:
+                body.close()
+            return None
+        with self._lock:
+            if self.generation == gen and self._server is not None:
+                self.folder = made
+                self._procs.append(proc)
+                if spool is not None:
+                    self._spools[proc] = spool
+                return proc
+        proc.terminate()                    # the cast moved on meanwhile
+        return None
 
-    def kill(self, proc: subprocess.Popen) -> None:
+    def _fits(self, head: bytes) -> bool:
+        """Whether the receiver takes the picture an MP4's opening
+        announces: one it has no decoder for, or half pictures for an older
+        one, is made over (``_refuse``)."""
+        if self.picture is not None and self.picture.always or b"moov" not in head[:4096]:
+            return True
+        codec = picture_in(head)
+        if codec in NEWER_VIDEO and self.newer:
+            return True
+        if not codec:
+            from ..core import h264_head
+            made = None if self.newer or not cast_picture.ready() else h264_head.of_mp4(head)
+            if made is None or not made.interlaced:
+                return True
+            codec = "h264"
+        self._refuse(codec)
+        return False
+
+    def _refuse(self, codec: str) -> None:
+        """The stream's picture is *codec*, which the receiver does not take:
+        begun again as H.264 - or, where the player cannot, said in
+        ``unfit`` and ``fatal``."""
+        if cast_picture.ready() and (self.picture is None or not self.picture.always):
+            log.info("cast bridge: the picture is %s, which this receiver does not play - making it H.264",
+                     "sent in half pictures" if codec == "h264" else codec)
+            self.picture = replace(self.picture or cast_picture.Picture(), codec=codec)
+            if self.source:
+                self._learnt.pop(self.source, None)
+                self._learnt[self.source] = codec
+                while len(self._learnt) > LEARNT_MAX:
+                    self._learnt.pop(next(iter(self._learnt)))
+            self._anew = True
+            return
+        self.unfit = codec
+        self.fatal = f"the picture is {codec}, which this receiver does not decode"
+
+    def _ended(self, code: int, error: str, reason: int, gen: int) -> None:
+        """Why a run ended by itself, before its time: in the player's words,
+        which name no address. Thrown away, it would leave exactly the kind
+        of silent failure this whole feature exists to end."""
+        if not code or not error or self.fatal or self._anew or self.generation != gen:
+            return
+        self.reason = reason
+        log.info("cast bridge: the player: %s", error)
+        codec = cast_player.unfit_picture(error)
+        if codec:
+            self._refuse(codec)
+
+    def kill(self, proc: cast_player.Conversion) -> None:
         with self._lock:
             if proc in self._procs:
                 self._procs.remove(proc)
-            self._spools.pop(proc, None)
+            spool = self._spools.pop(proc, None)
             self._readers.pop(proc, None)
             if self._current and self._current[0] is proc:
                 self._current = None
-        # Short waits on purpose: this runs on the way out of the app, where
-        # every second spent here is a second the whole shutdown does not
-        # have. ffmpeg has nothing to flush - it writes to a pipe nobody is
-        # reading any more.
-        for step, grace in ((proc.terminate, 1.0), (proc.kill, 0.5)):
-            try:
-                step()
-                proc.wait(timeout=grace)
-                return
-            except Exception:
-                continue
+        # A short wait on purpose: this runs on the way out of the app, where
+        # every second spent here is a second the whole shutdown does not have.
+        proc.terminate()
+        try:
+            proc.wait(timeout=1.5)
+        except Exception:
+            log.info("cast bridge: the converter is slow to stop - not waiting for it")
+        if spool is not None:
+            spool.close()
 
     def stop(self) -> None:
         self._stop()
@@ -2010,8 +1494,9 @@ class CastBridge:
         if procs or ran:
             self.stopped_at = time.monotonic()
         self.path = self.source = self.prefix = None
-        self.hls, self.hls_dir = False, None
-        self.said_subs = self.hls_started = False
+        self.hls, self.hls_dir, self.folder = False, None, None
+        self.said_subs = self.hls_started = self._tried = False
         if self._tmp:
-            shutil.rmtree(self._tmp, ignore_errors=True)
+            from ..core import run_folder
+            run_folder.remove(self._tmp)
             self._tmp = None

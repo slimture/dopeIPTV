@@ -1,4 +1,4 @@
-"""What plays and how (core/player_info.py): the libmpv the player runs,
+"""What plays and how (core/player_info.py): the player that runs,
 what decodes the picture now and Sharpen while it is on - in Stats for
 nerds, Nerd > Diagnostics and the error report. Display only: nothing is
 ever set on the core."""
@@ -9,6 +9,8 @@ import gc
 import pytest
 
 from dopeiptv.core import hwdec, player_info
+from dopeiptv.media.players import throwaway_mpv
+from tests.own_player import needs_player
 
 
 class Core:
@@ -40,7 +42,23 @@ class Core:
 PICTURE = {"w": 1920, "h": 1080}
 
 
-def test_the_libmpv_as_a_report_says_it():
+def test_the_apps_own_player_as_a_report_says_it():
+    """dopeplayer, and no FFmpeg: the version it names is only for the
+    stream keys (media/dope_core.py)."""
+    core = Core(mpv_version="dopeplayer", ffmpeg_version="8.1")
+    assert player_info.version(core, (2, 5)) == player_info.version(core) == "dopeplayer"
+
+
+@needs_player
+def test_a_real_core_says_what_it_is():
+    core = throwaway_mpv()
+    try:
+        assert player_info.lines(core)[0].startswith("Player: dopeplayer (library API ")
+    finally:
+        core.terminate()
+
+
+def test_a_version_is_kept_printable_and_short():
     core = Core(mpv_version="mpv 0.37.0", ffmpeg_version="6.1.1-3ubuntu5")
     assert player_info.version(core, (2, 2)) == "mpv 0.37.0, FFmpeg 6.1.1-3ubuntu5 (client API 2.2)"
     assert player_info.version(core) == "mpv 0.37.0, FFmpeg 6.1.1-3ubuntu5"
@@ -86,7 +104,7 @@ def test_sharpen_only_while_it_is_on():
 
 
 def test_the_lines_read_the_watched_players_core_and_set_nothing():
-    core = Core(mpv_version="mpv 0.38.0", ffmpeg_version="n7.1", video_params=PICTURE,
+    core = Core(mpv_version="dopeplayer", ffmpeg_version="8.1", video_params=PICTURE,
                 hwdec_current="vaapi", sharpen=0.0)
 
     class Video:
@@ -96,8 +114,8 @@ def test_the_lines_read_the_watched_players_core_and_set_nothing():
         video = Video()
     p = Player()
     player_info.watch(p)
-    assert player_info.lines(api=(2, 3)) == [
-        "mpv: mpv 0.38.0, FFmpeg n7.1 (client API 2.3)",
+    assert player_info.lines() == [
+        "Player: dopeplayer",
         "Decoding now: the graphics card, directly (vaapi)"]
     core._props["sharpen"] = 0.7
     assert player_info.lines()[-1] == "Sharpen: 0.7 (adds grain on compressed TV)"
@@ -106,7 +124,7 @@ def test_the_lines_read_the_watched_players_core_and_set_nothing():
     del p
     gc.collect()
     assert player_info.watched_core() is None
-    assert player_info.lines() == ["mpv: not started yet",
+    assert player_info.lines() == ["Player: not started yet",
                                    "Decoding now: nothing (no picture playing)"]
     player_info.watch(5)                                          # nothing to hold weakly: kept as was
     assert player_info.watched_core() is None
@@ -127,7 +145,7 @@ def test_stats_for_nerds_say_it(monkeypatch):
         def isActive(self):
             return True
 
-    core = Core(mpv_version="mpv 0.37.0", ffmpeg_version="6.1.1", video_params=PICTURE,
+    core = Core(mpv_version="dopeplayer", ffmpeg_version="8.1", video_params=PICTURE,
                 hwdec_current="vaapi-copy", sharpen=0.0, track_list=[])
 
     class Player(StatsOverlayMixin):
@@ -145,7 +163,7 @@ def test_stats_for_nerds_say_it(monkeypatch):
     p._update_stats_text()
     rows = dict(p._stats_groups[0])
     assert rows["HW dec"] == "vaapi-copy (GPU, copy-back)"
-    assert rows["mpv"] == "mpv 0.37.0, FFmpeg 6.1.1"
+    assert rows["Player"] == "dopeplayer"
     assert "Sharpen" not in rows                                   # 0: not said
     core._props["sharpen"] = 1.2
     core._props["video_params"] = None                             # sound alone now
@@ -158,24 +176,20 @@ def test_stats_for_nerds_say_it(monkeypatch):
 
 
 def test_diagnostics_and_the_report_carry_the_lines(monkeypatch):
-    import sys
     from types import SimpleNamespace
 
     from dopeiptv.core import report
     pytest.importorskip("PyQt6.QtWidgets")
-    # Imported before mpv is stood in for: the player's own import of it
-    # stays the real one.
     from dopeiptv.ui import nerd_settings
-    core = Core(mpv_version="mpv 0.37.0", ffmpeg_version="6.1.1", video_params=PICTURE,
+    core = Core(mpv_version="dopeplayer", ffmpeg_version="8.1", video_params=PICTURE,
                 hwdec_current="no", sharpen=0.4)
     p = SimpleNamespace(video=SimpleNamespace(mpv=core))
     monkeypatch.setattr(player_info, "_watched", [lambda: p])
-    monkeypatch.setitem(sys.modules, "mpv", SimpleNamespace(__version__="1.0.7", MPV_VERSION=(2, 2)))
     text = "\n".join(report.system_lines())
-    assert "mpv: mpv 0.37.0, FFmpeg 6.1.1 (client API 2.2)" in text
+    assert "Player: dopeplayer" in text and "mpv" not in text
     assert "Decoding now: the processor (software)" in text
     assert "Sharpen: 0.4 (adds grain on compressed TV)" in text
     diag = nerd_settings.diagnostics(None)
-    assert "mpv: mpv 0.37.0, FFmpeg 6.1.1 (client API 2.2)" in diag
-    assert "Decoding now: the processor (software)" in diag and "python-mpv: 1.0.7" in diag
+    assert "Player: dopeplayer" in diag
+    assert "Decoding now: the processor (software)" in diag
     assert core.sets == []

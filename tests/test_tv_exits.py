@@ -168,7 +168,7 @@ from dopeiptv.i18n import tr
 from dopeiptv.providers.client import DemoClient
 import dopeiptv.ui.main_window as mw
 
-mw.launch_player = lambda *a, **k: None
+mw.launch_window = lambda *a, **k: None
 
 
 class Client(DemoClient):
@@ -456,7 +456,7 @@ os._exit(0)
 
 
 def test_every_way_out_restores_the_window_and_tv_mode_stays_off():
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     out = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
                          capture_output=True, text=True, timeout=420)
     text = out.stdout + out.stderr

@@ -124,25 +124,22 @@ def test_removed_root_link_in_progress_and_replacement_are_rejected(channel, tmp
 
 
 def test_probe_only_files_inside_a_current_root(channel, tmp_path, monkeypatch):
-    from dopeiptv.core.recording import RecordingManager
+    from dopeiptv.core import own_convert
     from dopeiptv.services import server_transcode as probe
+    from tests.own_player import found, track
     calls = []
     v = channel.videos[0]
     roots = [str(tmp_path)]
-    monkeypatch.setattr(RecordingManager, "ffmpeg", lambda: "ffmpeg")
-    info = ("Input #0, mov,mp4, from 'file:x':\n"
-            "  Duration: 00:30:00.00, start: 0.00\n"
-            "  Stream #0:0: Video: h264, yuv420p, 720x480\n")
-    monkeypatch.setattr(probe, "_probe_run", lambda _, path: calls.append(path) or info)
+    whole = found("MP4", 1800.0, track("video", "H264", width=720, height=480), track("audio", "AAC"))
+    monkeypatch.setattr(own_convert, "look", lambda path: calls.append(path) or whole)
     for path in ("http://example.org/watch.mp4", v.path + ".m3u8", "/dev/null", os.devnull):
         assert not vc.inspect(path, "A", False, roots, set(), probe.local_video_duration)
     assert not vc.inspect(v.path, "A", False, roots, {v.path}, probe.local_video_duration)
     assert not calls
     assert vc.inspect(v.path, "A", False, roots, set(), probe.local_video_duration) == v
     assert calls == [v.path]
-    for bad in (info.replace("Video:", "Audio:"), info.replace("mov,mp4", "hls"),
-                info.replace("00:30:00.00", "N/A"), ""):
-        monkeypatch.setattr(probe, "_probe_run", lambda *_, bad=bad: bad)
+    for bad in (found("MP4", 1800.0, track("audio", "AAC")), found("MP4", 0.0, track("video", "H264")), None):
+        monkeypatch.setattr(own_convert, "look", lambda _path, bad=bad: bad)
         assert not vc.inspect(v.path, "A", False, roots, set(), probe.local_video_duration)
 
 
@@ -408,6 +405,7 @@ def test_tv_shelf_ok_guide_and_hiding_recheck_the_profile(window, channel, monke
 
 
 def test_disguised_playlist_never_reaches_probe_or_player(tmp_path, monkeypatch):
+    from dopeiptv.core import own_convert
     from dopeiptv.services import server_transcode as probe
     path = tmp_path / "playlist.mp4"
     roots = [str(tmp_path)]
@@ -415,7 +413,7 @@ def test_disguised_playlist_never_reaches_probe_or_player(tmp_path, monkeypatch)
     stamp = vc.fingerprint(str(path), roots, set())
     assert stamp
     video = vc.Video(str(path), "Not a video", 40, *stamp)
-    monkeypatch.setattr(probe, "_probe_run", lambda *_: pytest.fail("untrusted playlist"))
+    monkeypatch.setattr(own_convert, "look", lambda *_: pytest.fail("untrusted playlist"))
     assert not vc.inspect(video.path, video.title, False, roots, set(), probe.local_video_duration)
     assert not vc.available(video, roots, set())
 

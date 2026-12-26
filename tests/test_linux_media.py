@@ -10,12 +10,13 @@ import os
 import re
 import subprocess
 
+from tests import workflows
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, "packaging", "linux-media", "build.sh")
 DEPS = os.path.join(ROOT, "packaging", "linux-media", "deps.txt")
 REQS = os.path.join(ROOT, "packaging", "requirements-media.txt")
 PINS = os.path.join(ROOT, "packaging", "build-inputs.json")
-RELEASE = os.path.join(ROOT, ".github", "workflows", "release.yml")
 
 
 def _read(path: str) -> str:
@@ -24,7 +25,7 @@ def _read(path: str) -> str:
 
 
 def _linux_job() -> str:
-    wf = _read(RELEASE)
+    wf = workflows.read("release.yml")
     return wf[wf.index("\n  linux-bundle:\n"):wf.index("\n  macos-dmg:\n")]
 
 
@@ -109,7 +110,8 @@ def test_the_release_bundles_the_built_ones_never_the_hosts():
 
 def test_the_spec_takes_that_libmpv_and_ffmpeg_alone(tmp_path, monkeypatch):
     spec = _read(os.path.join(ROOT, "dopeiptv.spec"))
-    head = spec[:spec.index("binaries = _find_libmpv() + _find_ffmpeg()")]
+    head = spec[:spec.index("sys.path.insert(0, os.path.join(SPECPATH")]
+    assert "binaries += _find_libmpv() + _find_ffmpeg()" in spec
     lib = tmp_path / "lib"
     lib.mkdir()
     (lib / "libmpv.so.2").write_bytes(b"\x7fELF")
@@ -118,7 +120,7 @@ def test_the_spec_takes_that_libmpv_and_ffmpeg_alone(tmp_path, monkeypatch):
     monkeypatch.setenv("DOPEIPTV_LIBMPV_DIR", str(lib))
     monkeypatch.setenv("DOPEIPTV_FFMPEG", str(ff))
     ns: dict = {"__name__": "spec"}
-    exec(compile(head.replace("from PyInstaller.utils.hooks import collect_all, collect_data_files", ""),
+    exec(compile(head.replace("from PyInstaller.utils.hooks import collect_data_files", ""),
                  "dopeiptv.spec", "exec"), ns)
     if not __import__("sys").platform.startswith("linux"):
         return
@@ -144,6 +146,11 @@ def test_swedish_text_fix_is_built_into_both_linux_players():
     assert os.path.isfile(os.path.join(ROOT, "packaging", "linux-media", name))
 
 
+def test_the_release_job_installs_no_libdisplay_info_either():
+    step = _linux_job().split("- name: System deps (", 1)[1].split("- name: ", 1)[0]
+    assert "libdisplay-info-dev" not in step
+
+
 def test_zero_copy_is_built_in_and_takes_no_libdrm_of_its_own():
     """VA-API's zero-copy (DMA-BUF interop) and VA-API on the GPU's render
     node: libdrm's headers alone, the library deleted, mpv's one-line patch
@@ -159,9 +166,6 @@ def test_zero_copy_is_built_in_and_takes_no_libdrm_of_its_own():
     # DRM output and links libdrm (the aarch64 build, on 24.04, did once).
     deps = _read(DEPS)
     assert "libdisplay-info" not in deps
-    job = _linux_job()
-    step = job.split("- name: System deps (", 1)[1].split("- name: ", 1)[0]
-    assert "libdisplay-info-dev" not in step
     # The headers are built after FFmpeg and libplacebo, which link this
     # system's libdrm as before.
     assert src.index('say "libdrm') > src.index('say "libplacebo"') > src.index('say "FFmpeg"')

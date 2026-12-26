@@ -99,6 +99,15 @@ def chosen(url: Any) -> bool:
         return _get(server) == CHOSEN
 
 
+def choose(url: Any) -> None:
+    """VLC's for *url*'s server from now on, as the app that opened this
+    window found out (core/window_handoff.py)."""
+    server = server_of(url)
+    if server is not None:
+        with _LOCK:
+            _put(server, CHOSEN)
+
+
 def refused(url: Any, sent: Any) -> bool:
     """*url* answered 403 to a request that said *sent*. True when its server
     is put on trial now - the caller asks again, and ``agent`` gives VLC's.

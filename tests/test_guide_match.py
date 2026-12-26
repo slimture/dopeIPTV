@@ -268,7 +268,7 @@ def test_the_window_shows_and_keeps_what_is_ticked():
     import subprocess
     import sys
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=root)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=root + os.pathsep + os.environ.get("PYTHONPATH", ""))
     r = subprocess.run([sys.executable, "-c", _CHILD], cwd=root, env=env,
                        capture_output=True, text=True, timeout=180)
     assert "MATCH_OK" in r.stdout, r.stdout[-3000:] + r.stderr[-6000:]

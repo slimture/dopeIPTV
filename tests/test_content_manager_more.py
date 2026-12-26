@@ -235,7 +235,7 @@ print("OK")
                     reason="window tests disabled")
 def test_main_window_manager_hides_and_keeps_one(tmp_path):
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen",
-               PYTHONPATH=_REPO_ROOT,
+               PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""),
                XDG_CONFIG_HOME=str(tmp_path / "cfg"),
                XDG_DATA_HOME=str(tmp_path / "data"),
                XDG_CACHE_HOME=str(tmp_path / "cache"))

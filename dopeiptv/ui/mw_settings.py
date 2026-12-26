@@ -944,6 +944,9 @@ class _SettingsMixin:
         the language switches live. The settings dialog and context menus
         are rebuilt each time they open, so they pick up the language on
         their own and don't need touching here."""
+        if hasattr(self, "_simulate_menu"):
+            from .mw_simulate import add_menu
+            add_menu(self)
         for action, getter in getattr(self, "_i18n_actions", {}).items():
             action.setText(getter())
         getattr(self, "_offline_retranslate", lambda: None)()   # Work offline, its strip
@@ -985,7 +988,7 @@ class _SettingsMixin:
         self._sort_label.setText(tr("label_sort"))
         # Icon only: the 30 px poster overlay has no room for a label, and
         # stamping one on here left clipped text after a language switch.
-        self.play_mpv.setToolTip(tr("tooltip_play_in_mpv"))
+        self.play_mpv.setToolTip(tr("btn_play"))
         self._rename_chrome()
         self.cat_solo_btn.setToolTip(tr("tooltip_solo_category"))
         self._sidebar_logo.setToolTip(tr("tooltip_jump_playing"))
@@ -1017,7 +1020,7 @@ class _SettingsMixin:
         icon or a glyph (ui/a11y.py), again in the language now in use - the
         names given as they were built (mw_build, mw_build_detail)."""
         for widget, words in (
-                (self.play_mpv, tr("tooltip_play_in_mpv")),
+                (self.play_mpv, tr("btn_play")),
                 (self._reopen_btn, tr("tooltip_show_list")),
                 (self.cat_solo_btn, tr("tooltip_solo_category")),
                 (self.cat_list, tr("tv_categories")),
@@ -1348,6 +1351,9 @@ class _SettingsMixin:
         # changed, final), run by the window's commit below. A page never
         # built has none, and stores nothing.
         page_commits: dict = {}
+        # The person's own player settings and scripts: under Nerd, built apart.
+        from . import own_pages         # brings Nerd's pages: not for the start
+        own_shown = own_pages.add(self, page, nerd_tint, page_commits)
         # What one page's code changes on another, while that one is built.
         shared: dict = {}
         def restyle_dialog() -> None:
@@ -1384,7 +1390,7 @@ class _SettingsMixin:
         # them needed fills them all. Status, with the switch, is always
         # there; the rest while it is on - shown or left out from the start,
         # as stored, without building them.
-        shell.set_gated("nerd", [p.key for p in nerd_pages.values()])
+        shell.set_gated("nerd", [p.key for p in (*nerd_pages.values(), *own_shown)])
         shell.set_group_enabled("nerd", is_on("nerd_enabled", "false"))
         build_nerd = self._settings_nerd(ctx, nerd_page, nerd_pages, sources)
         for pg in (nerd_page, *nerd_pages.values()):
@@ -1408,7 +1414,7 @@ class _SettingsMixin:
         # Grouped by what a person is doing (GROUPS) - and Nerd, in its own
         # colour.
         shell.arrange([(tr(group), list(keys)) for group, keys in GROUPS]
-                      + [(tr("nerd_page"), ["nerd", *(p.key for p in nerd_pages.values())],
+                      + [(tr("nerd_page"), ["nerd", *(p.key for p in (*nerd_pages.values(), *own_shown))],
                           nerd_tint)])
         # Whatever changed during this visit, for what only runs on close.
         visit: set[str] = set()

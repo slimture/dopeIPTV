@@ -348,9 +348,10 @@ def test_another_source_meanwhile_keeps_nothing(qapp, window, monkeypatch):
 
 
 def test_the_tick_hands_back_what_malloc_held(monkeypatch):
+    from dopeiptv.core import mem_report
     from dopeiptv.ui import mw_detail
     trims: list[int] = []
-    monkeypatch.setattr(mw_detail.mem_report, "trim", lambda: trims.append(1) or True)
+    monkeypatch.setattr(mem_report, "trim", lambda: trims.append(1) or True)
     monkeypatch.setattr(client_mod, "let_go_lists", lambda: 10)
     assert mw_detail._let_go_work() == 10 and trims == []
     monkeypatch.setattr(client_mod, "let_go_lists", lambda: mw_detail.TRIM_ROWS)

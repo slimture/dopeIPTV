@@ -46,7 +46,7 @@ from .popout_mirror import PopoutMirrorMixin
 from .rewind_bar import RewindBarMixin, live_button
 from .seek_slider import VolumeSlider, _SeekSlider, _format_time
 from .origin_pill import OriginPillMixin
-from .players import begin_load
+from .players import begin_load, lacks
 from .skip_intro import SkipIntroMixin
 from .sleep_timer import SleepTimerMixin
 from .snapshot import SnapshotMixin
@@ -508,6 +508,13 @@ def without_reconnect(m) -> str:
                     if not str(k).startswith("reconnect")) if isinstance(now, dict) else ""
 
 
+def no_reconnect(m) -> dict[str, str]:
+    """The file options that keep *m* from connecting again by itself."""
+    if getattr(type(m), "own_reconnect", False):
+        return {"reconnect": "no"}
+    return {"demuxer-lavf-o": without_reconnect(m)}
+
+
 def buffer_options(url: str) -> dict[str, str]:
     """Keep the player's own keyed loopback reads off FFmpeg's environment
     proxy. Never change the proxy of the upstream or a web playlist."""
@@ -857,7 +864,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.video = make_video_surface(self, settings)
         # This player switches adaptive streams to the variant Nerd's cap
         # allows (_watch_variants): its core may open them on the smallest.
-        self.video.variant_picker = True
+        # The app's own player lists none: it chooses by bitrate alone.
+        from .players import _libmpv
+        self.video.variant_picker = getattr(getattr(_libmpv, "MPV", None), "lists_variants", True)
         # Hardware-decode preference from Settings, staged on the widget before
         # its lazy GL init builds the mpv core (env DOPEIPTV_HWDEC still wins).
         if settings is not None:
@@ -2153,8 +2162,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     def ytdl_next(self) -> None:
         """Arm the next play() as the person's own address (an address
         opened by hand): should that stream not load, it is tried once more
-        as a web page through mpv's ytdl hook (ytdl://<address>) - never a
-        source's. One-shot, consumed by play()."""
+        as a web page through yt-dlp - mpv's ytdl hook (ytdl://<address>),
+        or where the player has none the window's own way (``ytdl_ask``,
+        mw_webstreams._web_try_address) - never a source's. One-shot,
+        consumed by play()."""
         self._ytdl_armed = True
 
     def _ytdl_fallback(self) -> bool:
@@ -2166,8 +2177,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             return False
         try:
             from ..core import offline, ytdlp
-            if offline.refusal(url) or not self.has_ytdl_hook():
+            if offline.refusal(url):
                 return False
+            if not self.has_ytdl_hook():
+                # No hook in this player: the window asks yt-dlp itself.
+                ask = getattr(self, "ytdl_ask", None)
+                return bool(callable(ask) and ask(url))
             page = ytdlp.mpv_address(url)
             _expect(m, page, True, True)
             try:
@@ -2292,6 +2307,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         try:
             self._play_fresh(title)
             m = self._play_core()
+            if source and self._dvr is not None:
+                self._dvr_named(self._dvr, source)      # to a core made just now too
             self._play_base_options(m, title, local_buffer)
             # Normal speed again - but for the same title opened again (a
             # reconnect, a programme's archive sought): media/speed.py.
@@ -2580,8 +2597,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # Nerd: adaptive streams up to a picture size - the variant
             # is chosen once mpv has opened the stream (core/hls_cap.py).
             self._hls_cap = nerd.current().hls_cap()
-            if self._hls_cap.picks:
+            if self._hls_cap.picks and getattr(self.video, "variant_picker", True):
                 self._watch_variants(m)
+            elif self._hls_cap.picks:
+                log.info("nerd: this player takes no picture size as a cap, only a bitrate")
             # Nerd: each channel's own audio delay (lip sync), as set
             # for it last - in its settings, or for anything that is no
             # channel under a key of its own; untouched while Nerd is
@@ -2666,6 +2685,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             m["volume"] = float(self.vol.value() if level is None
                                 else level)
             m["mute"] = self._muted
+            self._apply_boost()
         except Exception:
             pass
         self._sync_device(m)
@@ -2756,7 +2776,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
               and self._settings is not None
               and self._settings.value("auto_reconnect_live", "true") != "true"):
             # Override the core's HTTP reconnect flags for this file only.
-            options = {"demuxer-lavf-o": without_reconnect(m)}
+            options = no_reconnect(m)
             if self._dvr_hls_hint:
                 options["demuxer-lavf-format"] = "hls"
             self._own_file_options = load_with_options(m, opened, options)
@@ -2807,9 +2827,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         m = getattr(self.video, "mpv", None)
         if m is None:
             return None
-        done = nerd.reapply_core(m, picker=True)
+        picker = getattr(self.video, "variant_picker", True)
+        done = nerd.reapply_core(m, picker=picker)
         self._hls_cap = nerd.current().hls_cap()
-        if self._hls_cap.picks:
+        if self._hls_cap.picks and picker:
             self._watch_variants(m)
         return done
 
@@ -3187,14 +3208,25 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         key = self.night_key() if callable(self.night_key) else ""
         night = menu.addAction(tr("night_mode") + (f"\t{key}" if key else ""))
         night.setCheckable(True)
-        night.setChecked(self._night_on)
+        night.setChecked(self._night_on and not lacks("af"))
+        night.setEnabled(not lacks("af"))
         night.setToolTip(tr("night_mode_hint"))
         night.triggered.connect(self._night_from_menu)
         # The equaliser, and (for music, where the video pane is otherwise
         # a black rectangle) which visualiser to draw.
         eq_act = menu.addAction(tr("eq_title"))
+        eq_act.setEnabled(not lacks("af"))
         eq_act.triggered.connect(
             lambda: self.open_equaliser and self.open_equaliser())
+        if m is not None and night_mode.shapes_sound(m):
+            boost = menu.addMenu(tr("opt_boost"))
+            for times in self.BOOSTS:
+                a = boost.addAction(tr("option_off") if times == 1 else f"{times * 100:.0f} %")
+                a.setCheckable(True)
+                a.setChecked(self.boost() == times)
+                a.triggered.connect(lambda _c=False, t=times: self.set_boost(t))
+        if self.sound_untouched():
+            menu.addAction(tr("sound_untouched_now")).setEnabled(False)
         vis = menu.addMenu(tr("vis_title"))
         cur_style = self._vis_style_get()
         # Now playing - the cover, the song and its words - in the picture's
@@ -3215,7 +3247,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             off.setChecked(not cover_on and not self._vis_on_get())
             off.triggered.connect(lambda: self._vis_pick(None))
         vis.addSeparator()
-        for style in self.VIS_STYLES:
+        for style in () if lacks("lavfi-complex") else self.VIS_STYLES:
             a = vis.addAction(tr(f"vis_style_{style}"))
             a.setCheckable(True)
             a.setChecked(not cover_on and self._vis_on_get() and cur_style == style)
@@ -3299,6 +3331,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 a.setChecked(val == cur)
                 a.triggered.connect(
                     lambda _c, k=key, v=val: self._set_video_opt(k, v))
+            return sm
 
         # Deinterlacing: Automatic, Always, Off - the mode in force checked.
         deint = video.addMenu(tr("setting_deinterlace"))
@@ -3313,11 +3346,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                                 self._set_video_opt(deinterlace.KEY, v))
         _sub(video, tr("setting_sharpen"), "video_sharpen", "0.0",
              ((tr("option_off"), "0.0"), (tr("option_low"), "0.5"),
-              (tr("option_medium"), "1.0"), (tr("option_high"), "2.0")))
+              (tr("option_medium"), "1.0"), (tr("option_high"), "2.0"))).setEnabled(not lacks("sharpen"))
         _sub(video, tr("setting_tonemapping"), "video_tonemapping", "auto",
              ((tr("option_tonemap_auto"), "auto"), ("Hable", "hable"),
               ("Mobius", "mobius"), ("Reinhard", "reinhard"),
-              ("BT.2390", "bt.2390"), (tr("option_tonemap_clip"), "clip")))
+              ("BT.2390", "bt.2390"), (tr("option_tonemap_clip"), "clip"))).setEnabled(not lacks("tone-mapping"))
         # A picture of what plays, saved (never for sound alone), and the
         # last 30 seconds of a live channel from its rewind buffer.
         self._picture_entry(menu)

@@ -681,7 +681,7 @@ from tests.test_welcome_paths import Served, xtream_panel
 
 SCENARIO = sys.argv[1]
 i18n.set_language("en")
-mw.launch_player = lambda *a, **k: None
+mw.launch_window = lambda *a, **k: None
 path = os.path.join(tempfile.mkdtemp(), "s.ini")
 s = _prof.ProfileSettings(path, QSettings.Format.IniFormat)
 _prof.start(s, [], "Me")

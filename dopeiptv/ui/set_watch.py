@@ -31,7 +31,7 @@ from ..i18n import tr
 from ..media.audio_effects import AudioEffectsMixin
 from ..media.dvr_player import DVR_SPACE_GB, dvr_base
 from ..media.embedded import SUB_COLORS, SUB_SCALES
-from ..media.players import embedded_playback_reason
+from ..media.players import embedded_playback_reason, lacks
 from . import file_pick
 from . import mw_now_playing as np_keys
 from ..core import beside
@@ -175,7 +175,7 @@ def build_playback(ctx: SettingsContext) -> None:
     after_shown(d, count_dvr)
     if not win.player:
         c = play.card(section=1)
-        c.note(tr("set_embedded_unavailable",
+        c.note(tr("set_no_picture",
                   reason=embedded_playback_reason(localized=True)
                   or tr("set_reason_unknown")))
 
@@ -243,7 +243,8 @@ def build_audio(ctx: SettingsContext) -> None:
     sub_box = win._combo(
         [("off", tr("option_sub_off")), ("auto", tr("option_sub_auto")),
          ("lang", tr("option_sub_lang")),
-         ("forced", tr("option_sub_forced"))],
+         *([] if lacks("sub-forced-only") and win.settings.value("sub_mode", "auto") != "forced"
+           else [("forced", tr("option_sub_forced"))])],
         win.settings.value("sub_mode", "auto"))
     slang_box = win._combo(LANGS, win.settings.value("sub_lang", ""))
     slang2_box = win._combo(LANGS, win.settings.value("sub_lang2", ""))
@@ -298,8 +299,13 @@ def build_audio(ctx: SettingsContext) -> None:
           badge=own())
     # Night mode for the sound, beside its language (it was on Playback):
     # the player's menu and its key turn it on too, live.
-    night_box = c.toggle(tr("night_mode"), night_mode.enabled(win.settings),
-                         tr("night_mode_hint"))
+    # What the player cannot do stands there off and locked, and what was
+    # chosen is kept for the day it can (media/players.lacks).
+    from ..core import nerd
+    past = " " + tr("sound_untouched_note") if nerd.sends_untouched(win.settings) and not lacks("audio-spdif") else ""
+    night_box = c.toggle(tr("night_mode"), night_mode.enabled(win.settings) and not lacks("af"),
+                         tr("player_lacks") if lacks("af") else tr("night_mode_hint") + past)
+    night_box.setEnabled(not lacks("af"))
     # Each channel's own volume, learnt by itself (core/channel_volume.py).
     chvol_box = c.toggle(tr("setting_channel_volume"), channel_volume.enabled(win.settings),
                          tr("setting_channel_volume_hint"))
@@ -319,15 +325,17 @@ def build_audio(ctx: SettingsContext) -> None:
     # A slider, not four presets: with settings applied as they
     # change, the picture sharpens under it while it is dragged.
     sharpen_box = ValueSlider(
-        0.0, 3.0, stored_sharpen(), scale=10,
+        0.0, 3.0, 0.0 if lacks("sharpen") else stored_sharpen(), scale=10,
         text=lambda v: tr("option_off") if v == 0
         else QLocale().toString(v, "f", 1))
     sharpen_box.setAccessibleName(tr("setting_sharpen"))
+    sharpen_box.setEnabled(not lacks("sharpen"))
     tonemap_box = win._combo(
         [("auto", tr("option_tonemap_auto")), ("hable", "Hable"),
          ("mobius", "Mobius"), ("reinhard", "Reinhard"),
          ("bt.2390", "BT.2390"), ("clip", tr("option_tonemap_clip"))],
-        win.settings.value("video_tonemapping", "auto"))
+        "auto" if lacks("tone-mapping") else win.settings.value("video_tonemapping", "auto"))
+    tonemap_box.setEnabled(not lacks("tone-mapping"))
     hwdec_box = win._combo(
         [("no", tr("option_hwdec_off")),
          ("auto-copy-safe", tr("option_hwdec_safe")),
@@ -336,8 +344,9 @@ def build_audio(ctx: SettingsContext) -> None:
     # One's own music and the radio (ui/mw_now_playing.py): an even loudness
     # from the songs' own tags, and the cover and words where the picture is.
     c = audio.card(tr("nav_music"), section=2)
-    level_box = c.toggle(tr("set_music_level"), is_on(np_keys.LEVEL_KEY, "true"),
-                         tr("set_music_level_hint"))
+    level_box = c.toggle(tr("set_music_level"), is_on(np_keys.LEVEL_KEY, "true") and not lacks("replaygain"),
+                         tr("player_lacks") if lacks("replaygain") else tr("set_music_level_hint") + past)
+    level_box.setEnabled(not lacks("replaygain"))
     # A song and a video at once: the song beside the video, the video
     # muted until its sound is turned on (ui/mw_side_music.py).
     beside_box = win._combo([(beside.ASK, tr("beside_opt_ask")), (beside.BOTH, tr("beside_both")),
@@ -345,12 +354,13 @@ def build_audio(ctx: SettingsContext) -> None:
     c.row(tr("setting_beside"), beside_box, tr("setting_beside_hint"))
 
     def music_style():
-        if is_on(np_keys.COVER_KEY, "true") or not is_on("vis_on", "true"):
+        if is_on(np_keys.COVER_KEY, "true") or not is_on("vis_on", "true") or lacks("lavfi-complex"):
             return "cover"
         return win.settings.value("vis_style", "bars")
 
     style_box = win._combo([("cover", tr("np_cover_words")),
-                            *((s, tr(f"vis_style_{s}")) for s in AudioEffectsMixin.VIS_STYLES)],
+                            *((s, tr(f"vis_style_{s}")) for s in AudioEffectsMixin.VIS_STYLES
+                              if not lacks("lavfi-complex"))],
                            music_style())
     c.row(tr("vis_title"), style_box)
     # Decoding before Video: what decides whether 4K plays smoothly at all
@@ -399,7 +409,7 @@ def build_audio(ctx: SettingsContext) -> None:
     # page's foot with the player's other knobs.
     nerd_link(c, "set_link_picture",
               [tr("nerd_spdif"), tr("nerd_sync"), tr("nerd_interpolation"),
-               tr("nerd_adelay"), tr("setting_video_thread"), tr("nerd_card_mpv")], "player")
+               tr("nerd_adelay"), tr("setting_video_thread")], "player")
 
     for box, key, default in (
             (alang_box, "audio_lang", ""), (sub_box, "sub_mode", "auto"), (slang_box, "sub_lang", ""),
@@ -426,14 +436,14 @@ def build_audio(ctx: SettingsContext) -> None:
     def commit_audio(put, changed: set, final: bool) -> None:
         put("audio_lang", alang_box.currentData())
         # Only when switched: off and never set is no setting.
-        if night_box.isChecked() != night_mode.enabled(win.settings):
+        if night_box.isEnabled() and night_box.isChecked() != night_mode.enabled(win.settings):
             put(night_mode.KEY, flag(night_box))
         if night_mode.KEY in changed and win.player:
             win.player.set_night_mode(night_box.isChecked())
         if chvol_box.isChecked() != channel_volume.enabled(win.settings):
             put(channel_volume.SWITCH, flag(chvol_box))     # on and never set: no setting
         # On and never set: no setting, as the switches above.
-        if level_box.isChecked() != is_on(np_keys.LEVEL_KEY, "true"):
+        if level_box.isEnabled() and level_box.isChecked() != is_on(np_keys.LEVEL_KEY, "true"):
             put(np_keys.LEVEL_KEY, flag(level_box))
         if beside_box.currentData() != beside.choice(win.settings):
             put(beside.KEY, beside_box.currentData())
@@ -476,8 +486,10 @@ def build_audio(ctx: SettingsContext) -> None:
         # Written only once changed: never written reads as the default, Off.
         if deint_box.currentData() != deinterlace.mode(win.settings.value(deinterlace.KEY)):
             put(deinterlace.KEY, deinterlace.stored(deint_box.currentData()))
-        put("video_sharpen", f"{sharpen_box.value():.1f}")
-        put("video_tonemapping", tonemap_box.currentData())
+        if sharpen_box.isEnabled():
+            put("video_sharpen", f"{sharpen_box.value():.1f}")
+        if tonemap_box.isEnabled():
+            put("video_tonemapping", tonemap_box.currentData())
     ctx.page_commits["audio"] = commit_audio
 
 
@@ -818,7 +830,7 @@ def build_recording(ctx: SettingsContext) -> None:
     c.row(tr("rec_total_label"), rec_total_box)
     rk, rexe = win.rec.recorder()
     c = rec.card(section=1)
-    c.note(tr("rec_recorder_found", kind=rk, path=rexe) if rexe
+    c.note(tr("rec_recorder_found", kind=rk, path="dopeIPTV" if rk == "dopeplayer" else rexe) if rexe
            else tr("rec_recorder_missing"))
     c.note(tr("rec_howto_hint"))
 

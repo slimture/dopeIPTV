@@ -132,6 +132,9 @@ def test_the_app_s_own_ffmpeg_first_then_the_path_then_homebrew_s(tmp_path, monk
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(player_exec, "MAC_FOLDERS", (str(tmp_path / "brew"),))
     monkeypatch.setenv("PATH", str(tmp_path / "path"))
+    monkeypatch.delenv("DOPE_WITHOUT_MPV", raising=False)
+    assert RecordingManager.ffmpeg() is None, "nothing looks for it unless asked to"
+    monkeypatch.setenv("DOPE_WITHOUT_MPV", "0")
     # The Mac app: PyInstaller's sys._MEIPASS is Contents/Frameworks.
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(app / "Frameworks"), raising=False)
@@ -151,27 +154,27 @@ def test_the_app_s_own_ffmpeg_first_then_the_path_then_homebrew_s(tmp_path, monk
 
 def test_the_demo_s_first_lines_say_what_a_mac_asks_and_what_is_missing():
     mac = headless.demo_notes(["--server", "--demo"], platform="darwin",
-                              ffmpeg=lambda: None, has_module=lambda _n: False)
+                              player=lambda: False, has_module=lambda _n: False)
     assert [level for level, _ in mac] == [logging.INFO, logging.WARNING, logging.WARNING]
-    asks, no_ffmpeg, no_crypto = (line for _, line in mac)
+    asks, no_player, no_crypto = (line for _, line in mac)
     for words in ("Local Network", "Privacy & Security", "firewall", "same Wi-Fi"):
         assert words in asks, words
-    assert "HLS channels will not play" in no_ffmpeg and "brew install ffmpeg" in no_ffmpeg
+    assert "HLS channels will not play" in no_player and "ffmpeg" not in no_player
     assert "API for paired devices is off" in no_crypto and "Intel Mac" in no_crypto
     linux = headless.demo_notes(["--server", "--demo"], platform="linux",
-                                ffmpeg=lambda: None, has_module=lambda _n: False)
+                                player=lambda: False, has_module=lambda _n: False)
     assert [line for _, line in linux] == [
-        no_ffmpeg.replace(" (install it with: brew install ffmpeg)", ""),
+        no_player,
         no_crypto.replace(" (an Intel Mac has no wheel of it)", "")]
     assert headless.demo_notes(["--server", "--demo"], platform="linux",
-                               ffmpeg=lambda: "/usr/bin/ffmpeg",
+                               player=lambda: True,
                                has_module=lambda _n: True) == []
     assert headless.demo_notes(["--server", "--demo", "--no-api"], platform="linux",
-                               ffmpeg=lambda: "/usr/bin/ffmpeg",
+                               player=lambda: True,
                                has_module=lambda _n: False) == [], \
         "no API asked for: the package is not missed"
     only_mac = headless.demo_notes(["--server", "--demo"], platform="darwin",
-                                   ffmpeg=lambda: "/opt/homebrew/bin/ffmpeg",
+                                   player=lambda: True,
                                    has_module=lambda _n: True)
     assert len(only_mac) == 1 and only_mac[0][0] == logging.INFO
 

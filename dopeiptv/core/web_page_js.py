@@ -212,8 +212,9 @@ function why(e) {
   if (e && e.status === 0) return W.webp_offline;
   if (code === "host_playing") return W.hs_join_only;
   if (code === "connection_limit" || code === "too_many_sessions") return W.hsw_full_status;
-  if (e && (e.status === 503 || e.status === 429 || code === "busy")) return W.webp_busy;
-  if (e && e.status === 415) return W.webp_cant_play;
+  if (code === "busy" && e.data.error.limit) return W.webp_full;
+  if (e && (e.status === 503 || e.status === 429)) return W.webp_busy;
+  if (e && (e.status === 415 || e.status === 501)) return W.webp_cant_play;
   return W.webp_failed;
 }
 
@@ -656,6 +657,14 @@ function choose(res, go) {
 // then cannot.
 let CUR = null, hls = null, keeper = 0, seekTo = 0, native = null;
 const video = $("video");
+// What this browser plays besides H.264 and AAC, in the server's words:
+// that much of a stream is copied to it, not made over.
+function playsBesides() {
+  const ask = {hevc: ['video/mp4; codecs="hvc1.1.6.L120.90"', 'video/mp4; codecs="hvc1.2.4.L153.B0"'],
+    ac3: ['audio/mp4; codecs="ac-3"'], eac3: ['audio/mp4; codecs="ec-3"']};
+  const yes = (t) => (!MSE || MSE.isTypeSupported(t)) && !!video.canPlayType(t);
+  return Object.keys(ask).filter((k) => ask[k].every(yes));
+}
 // A live channel the browser asked for itself ends following the server;
 // one the server's window changed to (*body.follow*) keeps it.
 async function play(body, title, sub, from) {
@@ -665,7 +674,7 @@ async function play(body, title, sub, from) {
   $("pTitle").textContent = title || ""; $("pSub").textContent = sub || "";
   say("pSay", W.webp_starting);
   followSync();
-  const sent = Object.assign({}, body);
+  const sent = Object.assign({can: playsBesides()}, QUALITY[store.get("web.quality")] || {}, body);
   if (from && (body.what === "file" || body.what === "rec")) sent.start = Math.floor(from);
   const mine = ++ask;
   let p;
@@ -680,12 +689,13 @@ async function play(body, title, sub, from) {
   if (mine !== ask) { stopOne(p.play); return; }
   if (body.follow) followTries.clear();
   CUR = {play: p.play, live: !!p.live, base: p.how === "file" ? 0 : Number(p.start) || 0, duration: Number(p.duration) || 0,
-    key: body.what === "live" ? liveKey(body.source, body.stream) : ""};
+    key: body.what === "live" ? liveKey(body.source, body.stream) : "", again: {body, title, sub}, far: sent.start !== undefined || body.what === "file" || body.what === "rec"};
+  $("qBtn").hidden = !!p.fixed;
   followSync();
-  subsOffer(p.subtitles);
+  subsOffer(p.subtitles, p.drawable, p.burn);
   seekTo = from && sent.start === undefined ? from : 0;
   if (p.how === "file") video.src = p.url;
-  else if (nativeHls(video)) { native = MSE ? p : null; video.src = p.url; }
+  else if (nativeHls(video)) { native = MSE ? p : null; video.src = p.master || p.url; }
   else if (MSE) hls = viaMse(p);
   else { say("pSay", W.webp_cant_play, true); return; }
   video.play().catch(() => { /* the controls are there to start it */ });
@@ -694,7 +704,39 @@ async function play(body, title, sub, from) {
 }
 function viaMse(p) {
   return new HlsPlay(video, p.url, {live: CUR.live, duration: CUR.duration - CUR.base, master: p.master || "",
-    onFail: (kind) => { hls = null; say("pSay", kind === "cant" ? W.webp_cant_play : W.webp_failed, true); }});
+    onFar: (t) => { if (!CUR || !CUR.far) return false; replay({}, CUR.base + t); return true; },
+    onFail: (kind) => { hls = null; if (kind === "cant") say("pSay", W.webp_cant_play, true); else sayFailed(); }});
+}
+// Why it stopped, when the server knows.
+async function sayFailed() {
+  const mine = CUR;
+  say("pSay", W.webp_failed, true);
+  if (!mine) return;
+  try { const r = await call("keep", kept()); if (CUR === mine && r && r.why && W[r.why]) say("pSay", W[r.why], true); } catch (e) { /* said already */ }
+}
+// What plays begun again where it is, asked for another way.
+function replay(change, from) {
+  if (!CUR) return;
+  const g = CUR.again, at = CUR.live ? 0 : from === undefined ? CUR.base + (video.currentTime || 0) : from;
+  play(Object.assign({}, g.body, change), g.title, g.sub, at);
+}
+// The picture's quality: as it is, or at most so many lines and bits - kept
+// for all this browser plays.
+const QUALITY = {"1080": {max_height: 1080, max_bitrate: 8000000}, "720": {max_height: 720, max_bitrate: 3500000},
+  "480": {max_height: 480, max_bitrate: 1200000}};
+function qualityName(k) { return QUALITY[k] ? k + "p" : W.webp_quality_own; }
+function qualityShown() {
+  const b = $("qBtn"), name = qualityName(store.get("web.quality"));
+  b.textContent = name; b.setAttribute("aria-label", W.webp_quality + ": " + name);
+}
+function qualityMenu() {
+  const now = store.get("web.quality") || "";
+  menu(["", "1080", "720", "480"].map((k) => [qualityName(k), () => {
+    if (k === now) return;
+    store.set("web.quality", k); qualityShown(); replay({});
+  }, k === now]), W.webp_quality);
+  $("menuBtn").setAttribute("aria-expanded", "false");
+  $("qBtn").setAttribute("aria-expanded", "true");
 }
 function seekWhenReady() {
   if (!seekTo) return;
@@ -715,7 +757,7 @@ video.addEventListener("error", () => {
     video.play().catch(() => { /* the controls are there to start it */ });
     return;
   }
-  if (CUR && !hls) say("pSay", W.webp_failed, true);
+  if (CUR && !hls) sayFailed();
 });
 // What "keep" says: the play, and for a title where it is.
 function kept() {
@@ -729,7 +771,7 @@ function kept() {
 }
 async function keep() {
   if (!CUR) return;
-  try { await call("keep", kept()); } catch (e) { if (e.status === 404 && CUR) say("pSay", W.webp_failed, true); }
+  try { const r = await call("keep", kept()); if (CUR && r && r.failed && (video.readyState < 3 || video.ended)) say("pSay", W[r.why] || W.webp_failed, true); } catch (e) { if (e.status === 404 && CUR) say("pSay", W.webp_failed, true); }
 }
 function stopOne(id) {
   if (!KEY || !id) return;
@@ -868,17 +910,27 @@ function subsEmpty() {
   while (subTrack.cues && subTrack.cues.length) subTrack.removeCue(subTrack.cues[0]);
   subTrack.mode = "disabled";
 }
-function subsClear() { subAsk++; SUBS = []; subOn = ""; subsEmpty(); $("ccBtn").hidden = true; }
-function subsOffer(list) {
+function subsClear() { subAsk++; SUBS = []; subOn = ""; subsEmpty(); $("ccBtn").hidden = true; $("qBtn").hidden = true; }
+// *drawn*: those that are pictures, shown only drawn into the video - the
+// play is begun again with one (*burn* the one in it now).
+function subsOffer(list, drawn, burn) {
   SUBS = (Array.isArray(list) ? list : []).filter((t) => t && /^s\d{1,2}$/.test(t.id) && typeof t.url === "string"
     && t.url.startsWith("/web/media/"));
+  for (const t of Array.isArray(drawn) ? drawn : []) if (Number.isInteger(t.burn)) SUBS.push(Object.assign({id: "b" + t.burn}, t));
   $("ccBtn").hidden = !SUBS.length;
+  if (Number.isInteger(burn)) { subOn = "b" + burn; return; }
   const want = store.get("web.subs") || "";
   if (!want || want === "off") return;
-  const t = SUBS.find((x) => (x.lang || x.name) === want && !x.forced) || SUBS.find((x) => (x.lang || x.name) === want);
+  const t = SUBS.find((x) => x.url && (x.lang || x.name) === want && !x.forced) || SUBS.find((x) => x.url && (x.lang || x.name) === want);
   if (t) subsPick(t, false);
 }
 function subsPick(t, kept) {
+  const burnt = subOn[0] === "b";
+  if (burnt || (t && t.burn !== undefined)) {
+    if (kept && !(t && t.burn !== undefined)) store.set("web.subs", t ? t.lang || t.name : "off");
+    if (!t || t.id !== subOn) replay({burn: t && t.burn !== undefined ? t.burn : undefined});
+    return;
+  }
   subAsk++;
   subsEmpty();
   subOn = t ? t.id : "";
@@ -934,7 +986,7 @@ function subsMenu() {
 }
 
 // -- the menu: who is watching, forget this browser ---------------------------------------------
-function closeMenu() { $("menu").hidden = true; $("menuBtn").setAttribute("aria-expanded", "false"); $("ccBtn").setAttribute("aria-expanded", "false"); }
+function closeMenu() { $("menu").hidden = true; $("menuBtn").setAttribute("aria-expanded", "false"); $("ccBtn").setAttribute("aria-expanded", "false"); $("qBtn").setAttribute("aria-expanded", "false"); }
 function menu(entries, heading) {
   const m = $("menu");
   if (m.hidden) opener = document.activeElement;
@@ -1014,6 +1066,8 @@ $("back").addEventListener("click", back);
 $("osJoin").addEventListener("click", joinServer);
 $("followBtn").addEventListener("click", () => { if (following) { following = false; followSync(); } else joinServer(); });
 $("ccBtn").addEventListener("click", () => { if ($("menu").hidden) subsMenu(); else closeMenu(); });
+$("qBtn").addEventListener("click", () => { if ($("menu").hidden) qualityMenu(); else closeMenu(); });
+qualityShown();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) liveLook(); });
 $("up").addEventListener("click", () => { up(); toRow(); });
 $("source").addEventListener("change", () => { source = $("source").value; store.set("web.source", source); load(); });
@@ -1026,7 +1080,7 @@ $("filter").addEventListener("input", () => {
 });
 document.addEventListener("click", (ev) => {
   if ($("menu").hidden || $("menu").contains(ev.target)) return;
-  for (const b of [$("menuBtn"), $("ccBtn")]) if (ev.target === b || b.contains(ev.target)) return;
+  for (const b of [$("menuBtn"), $("ccBtn"), $("qBtn")]) if (ev.target === b || b.contains(ev.target)) return;
   closeMenu();
 });
 document.addEventListener("keydown", (ev) => {

@@ -94,9 +94,9 @@ EXPECTED = {
                 + opened() + END),
     # Not opened on purpose (a certificate it cannot check): said on the video.
     "refused": GATE + GUARDS + START + LEAVE + note() + tell() + hand_over() + ["_hsw_core_failed", "_show_stream_error"] + END,
-    # Not opened at all: an external mpv, the docked player hidden.
-    "external": (GATE + GUARDS + START + LEAVE + note(leaving_live=True) + tell() + hand_over()
-                 + ["_hsw_core_failed", "_hsw_external", "player.hide", "launch_player"] + END),
+    # Not opened at all: said on the video, no other player instead.
+    "not_opened": (GATE + GUARDS + START + LEAVE + note(leaving_live=True) + tell() + hand_over()
+                 + ["_hsw_core_failed", "_show_stream_error"] + END),
     # The resume question cancelled: nothing left, nothing started.
     "resume_cancel": GATE + GUARDS + START + RESUME,
     # A kids profile's lists do not show it: nothing at all.
@@ -118,7 +118,7 @@ PLAYS = {
     "catchup": (30.0, False, "live:1", False, True, False),
     "by_hand": (0.0, True, "live:http://192.0.2.5/x.ts", False, False, True),
     "refused": (0.0, True, "live:1", False, True, False),
-    "external": (0.0, True, "live:2", False, True, False),
+    "not_opened": (0.0, True, "live:2", False, True, False),
 }
 
 #: What the window keeps of it: the key, its group, the archive or not.
@@ -127,7 +127,7 @@ STATE = {
     "movie": ("9001", "vod", False), "episode": ("501", "episode", False),
     "radio": ("st-1", "radio", False), "web": ("https://www.youtube.com/watch?v=x", "web", False),
     "catchup": ("1", "live", True), "by_hand": ("http://192.0.2.5/x.ts", "live", False),
-    "refused": ("1", "live", False), "external": ("2", "live", False),
+    "refused": ("1", "live", False), "not_opened": ("2", "live", False),
     # Refused before anything: what played before is still what is kept.
     "kids_no": ("2", "live", False), "cast_zap": ("2", "live", False),
     "resume_cancel": ("2", "live", False),
@@ -212,7 +212,7 @@ w.history.add = wrap("history.add", w.history.add)
 w.rec.finish_all_inplayer = wrap("rec.finish_all_inplayer", w.rec.finish_all_inplayer)
 w.wake.acquire = lambda *a, **k: events.append("wake.acquire")
 w.wake.release = lambda *a, **k: None
-mw.launch_player = lambda *a, **k: events.append("launch_player")
+mw.launch_window = lambda *a, **k: events.append("launch_window")
 w.stream_error.hide = wrap("stream_error.hide", w.stream_error.hide)
 real_start = w._start_playback
 
@@ -262,7 +262,7 @@ run("by_hand", "http://192.0.2.5/x.ts", "x", None, "http://192.0.2.5/x.ts", "liv
 result.update(open=False, refusal="unchecked certificate")
 run("refused", "http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live", item=one)
 result.update(open=False, refusal="")
-run("external", "http://192.0.2.1/live/u/p/2.ts", "Two", None, 2, "live", item=two)
+run("not_opened", "http://192.0.2.1/live/u/p/2.ts", "Two", None, 2, "live", item=two)
 result.update(open=True, refusal="")
 real_resume = w._resume_offset
 w._resume_offset = wrap("_resume_offset", lambda *a, **k: None)

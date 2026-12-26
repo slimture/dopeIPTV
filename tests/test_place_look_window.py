@@ -44,7 +44,7 @@ s.setValue("autoplay_preview", "false")
 profiles.start(s, [], "Me")
 theme.apply_theme(s)
 app.setStyleSheet(theme.build_style())
-mw_mod.launch_player = lambda *a, **k: None                   # never a real mpv
+mw_mod.launch_window = lambda *a, **k: None                   # never a real mpv
 w = MainWindow(DemoClient(), s)
 w.cover.resolver = None
 w._choice_dialog = lambda *a, **k: 0

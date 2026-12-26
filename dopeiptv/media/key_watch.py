@@ -82,6 +82,8 @@ class KeyWatchMixin:
                     return
                 data = event.data
                 said = watch.feed(str(data.level), str(data.prefix), now)
+                if key_check.said_outright(str(data.prefix), str(data.text)):
+                    said, watch.said = not watch.said, True
             except Exception:
                 return
             if said:

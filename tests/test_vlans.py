@@ -305,26 +305,12 @@ class _FakeCc:
         pass
 
 
-def _fake_pc(found=()):
-    made = []
-
-    def get_chromecast_from_host(host, tries=None, retry_wait=None, timeout=None):
-        made.append(host)
-        return _FakeCc(host[4], host[0])
-
-    class Browser:
-        def stop_discovery(self):
-            pass
-    pc = types.SimpleNamespace(get_chromecasts=lambda timeout=6: (list(found), Browser()),
-                               get_chromecast_from_host=get_chromecast_from_host)
-    return pc, made
-
-
 def _hub(monkeypatch, settings, found=()):
     from dopeiptv.providers import chromecast
-    pc, made = _fake_pc(found)
-    monkeypatch.setattr(chromecast, "_pychromecast", pc)
-    monkeypatch.setattr(chromecast, "_pc_checked", True)
+    made: list = []
+    monkeypatch.setattr(chromecast, "_discover", lambda: list(found))
+    monkeypatch.setattr(chromecast, "_device_at",
+                        lambda h, name: made.append(h) or _FakeCc(name, h["host"]))
     monkeypatch.setattr(dlna, "ssdp_search", lambda timeout=3.0: [])
     monkeypatch.setattr(kodi.mdns, "browse", lambda *a, **k: [])
     hub = casting.CastHub(chromecast.ChromecastManager(), dlna.DlnaManager(),
@@ -453,7 +439,6 @@ def test_the_windows_show_it(monkeypatch):
 
         def knows(self, name):
             return False
-    monkeypatch.setattr(casting.ChromecastManager, "available", staticmethod(lambda: True))
     hub = casting.CastHub(Empty(), Empty(), Empty())
     win = QWidget()
     win.settings = FakeSettings()
@@ -497,7 +482,6 @@ def test_the_cast_window_adds_and_forgets_by_address(monkeypatch):
 
         def knows(self, name):
             return False
-    monkeypatch.setattr(casting.ChromecastManager, "available", staticmethod(lambda: True))
     hub = casting.CastHub(Mgr(["Kitchen"]), Mgr([]), Mgr([]))
     added = {"Attic"}
     monkeypatch.setattr(hub, "is_added", lambda name: name in added)

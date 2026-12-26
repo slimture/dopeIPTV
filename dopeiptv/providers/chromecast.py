@@ -1,4 +1,5 @@
-"""Chromecast discovery and casting (optional, via pychromecast)."""
+"""Chromecast discovery and casting. The protocol is the app's own
+(castv2.py), and so is the search (mdns.py): nothing to install."""
 
 from __future__ import annotations
 
@@ -8,47 +9,29 @@ import time
 from ..core.log import log
 from ..core.privacy import url_for_log
 from ..i18n import LocalizedError
+from . import cast_picture, cast_player
 from .cast_bridge import (
-    QUALITY, SAFE_AUDIO, SAFE_VIDEO, CastBridge,
+    NEWER_VIDEO, QUALITY, SAFE_AUDIO, SAFE_VIDEO, CastBridge,
     normalise_quality,
 )
 from .cast_feed import is_loopback as _is_loopback
 from .cast_turn import CastStopped, CastTurn
 
-# pychromecast drags in zeroconf + ifaddr (~130 ms of the app's startup),
-# and this module sits on the main window's import chain - so the import is
-# deferred until casting is actually used (the Cast menu action).
-_pychromecast = None
-_pc_checked = False
-_pc_error = ""
+# castv2 brings ssl and mdns, and this module sits on the main window's import
+# chain - so it is imported when casting is actually used.
 
 
-def _pc():
-    """Import pychromecast on first use; None when it isn't usable."""
-    global _pychromecast, _pc_checked, _pc_error
-    if not _pc_checked:
-        _pc_checked = True
-        try:
-            import pychromecast
-            _pychromecast = pychromecast
-        except ModuleNotFoundError as e:
-            _pc_error = ""              # simply not installed
-            log.info("cast: pychromecast is not installed (%s)", e)
-        except Exception as e:
-            # Installed, but something underneath it is not: a zeroconf that
-            # does not match, a system library missing. Telling someone to
-            # install a package they already have sends them on the wrong
-            # errand entirely, so say what actually happened.
-            _pc_error = f"{type(e).__name__}: {e}"
-            log.warning("cast: pychromecast is installed but would not "
-                        "import - %s", _pc_error)
-    return _pychromecast
+def _discover() -> list:
+    """The devices that answer on the home network now."""
+    from . import castv2
+    return list(castv2.discover())
 
 
-def cast_import_error() -> str:
-    """Why casting is unavailable, when the reason is not "not installed"."""
-    _pc()
-    return _pc_error
+def _device_at(h: dict, name: str):
+    """The device at an address that is known, under *name*."""
+    from . import castv2
+    return castv2.Device(name, str(h["host"]), int(h.get("port") or castv2.PORT), _uuid_of(h),
+                         str(h.get("model") or ""), tries=2)
 
 
 def cast_content_type(url: str | None) -> str:
@@ -366,12 +349,9 @@ class _CastWatch:
             log.info("cast %s: the subtitle is already on (%s)",
                      self.name, sorted(active & set(ids)))
             return
-        # Off this thread. This runs on pychromecast's own receive thread,
-        # and enable_subtitle sends a message and then waits for the answer
-        # - which can only arrive on the thread it is blocking. It locked
-        # itself out and gave up ten seconds later, every time:
-        #   could not turn the subtitle on (Execution of enable subtitle
-        #   timed out after 10.0 s.)
+        # Off this thread. This runs on the device's own thread, and
+        # enable_subtitle sends a message and then waits for the answer -
+        # which can only arrive on the thread it would be blocking.
         mc, name, track = self.mc, self.name, ids[0]
 
         def ask():
@@ -403,9 +383,31 @@ def _host_of(cc) -> str:
     return str(host or "")
 
 
+#: Receivers known to have no HEVC decoder, by the model they say they are:
+#: the three Chromecasts before the Ultra and the ones with a small screen.
+_NO_NEWER = {"chromecast", "chromecast audio", "google home hub", "google nest hub", "google nest hub max"}
+
+
+def _decodes_newer(cc) -> bool:
+    """Whether *cc* may decode HEVC and the like. One not known not to is
+    given the picture as it is: it says itself when it cannot."""
+    info = getattr(cc, "cast_info", None)
+    model = getattr(info, "model_name", None) or getattr(cc, "model_name", None)
+    return str(model or "").strip().lower() not in _NO_NEWER
+
+
+def _takes_surround(cc) -> bool:
+    """Whether *cc* may be handed AC-3 and E-AC-3 (Google's own newer ones,
+    which pass them on to the TV or decode them) - what a conversion then
+    keeps all channels in. Any other gets AAC, which every one plays."""
+    info = getattr(cc, "cast_info", None)
+    model = str(getattr(info, "model_name", None) or getattr(cc, "model_name", None) or "").lower()
+    return "ultra" in model or "google tv" in model
+
+
 def _uuid_of(h: dict):
     """The device's own id when its eureka_info gave one, else one made
-    from its address (pychromecast needs an id to tell devices apart)."""
+    from its address (what tells devices apart, CastHub.ident)."""
     import uuid
     try:
         return uuid.UUID(str(h.get("uuid") or "").replace("-", ""))
@@ -450,6 +452,13 @@ class ChromecastManager:
         # remembered per channel, never per device, so a device that plays
         # most channels natively goes on doing exactly that.
         self._needs_bridge: set[tuple[str, str]] = set()
+        #: Devices that refused an HEVC picture (or the like) handed to them
+        #: in a form they take.
+        self._no_newer: set[str] = set()
+        #: Devices that refused AC-3 or E-AC-3: AAC from then on.
+        self._no_surround: set[str] = set()
+        #: The app's words' key for why the last conversion did not work.
+        self._why = ""
         # Where the current cast has got to, and how long the title is. The
         # receiver reports its own position from zero, so a cast that started
         # part way in has that offset added back before anything is stored.
@@ -472,34 +481,15 @@ class ChromecastManager:
         # One cast at a time, the newest wins, a Stop ends the one under way
         # (CastHub gives its managers one between them).
         self.turn = CastTurn()
-        # Each search's browser with the devices it found: a device in use
-        # keeps the browser it came from (_drop_devices).
-        self._rounds: list[tuple] = []
-
-    @staticmethod
-    def available() -> bool:
-        return _pc() is not None
 
     def _tear_down(self) -> None:
         self._drop_devices()
         self.active = None
 
     def _drop_devices(self, keep=None) -> None:
-        """Drop the previous round of devices, then the browser behind them -
-        all but *keep*, the one a cast runs on, and its browser.
-
-        The order is the whole point. Every Chromecast object keeps the
-        browser's zeroconf instance and its socket thread reaches for it
-        whenever it reconnects - and stop_discovery() CLOSES that instance,
-        even one it did not create. Stopping the browser while the devices
-        were still alive therefore blew up inside pychromecast's own thread:
-
-            AssertionError: Zeroconf instance loop must be running,
-                            was it already stopped?
-
-        Devices first, browser second, and nothing is left holding a closed
-        zeroconf.
-        """
+        """Let go of the previous round of devices - all but *keep*, the one
+        a cast runs on. What plays on one of them goes on: the receiver
+        fetches the stream by itself."""
         for cc in self.devices:
             if cc is keep:
                 continue
@@ -508,15 +498,6 @@ class ChromecastManager:
             except Exception:
                 pass
         self.devices = [keep] if keep is not None else []
-        rounds, self._rounds = self._rounds, []
-        for browser, found in rounds:
-            if any(c is keep for c in found):
-                self._rounds.append((browser, [keep]))
-                continue
-            try:
-                browser.stop_discovery()
-            except Exception:
-                pass
 
     def labels(self) -> dict:
         """Each device under the name the list shows it by: its own - or,
@@ -563,9 +544,7 @@ class ChromecastManager:
             # plays on by itself either way.)
             keep = self.active
             self._drop_devices(keep)
-            devices, browser = _pc().get_chromecasts(timeout=6)
-            devices = list(devices)
-            self._rounds.append((browser, devices))
+            devices = list(_discover())
             self.devices += [c for c in devices if not _same_device(c, keep)]
             self._hosted = [c for c in self._hosted if c is keep]
             self._add_hosts()
@@ -592,9 +571,6 @@ class ChromecastManager:
     def _add_hosts(self) -> list[str]:
         """A device object for each one known by its address that mDNS did
         not find (same address): made without connecting - cast() does that."""
-        pc = _pc()
-        if pc is None or not self.by_host:
-            return []
         names: list = []
         for h in self.by_host:
             host = str(h["host"])
@@ -604,9 +580,7 @@ class ChromecastManager:
                 if any(c.name == name for c in self.devices):
                     name = f"{name} ({host})"
                 try:
-                    cc = pc.get_chromecast_from_host(
-                        (host, int(h.get("port") or 8009), _uuid_of(h),
-                         h.get("model") or None, name), tries=2, timeout=8)
+                    cc = _device_at(h, name)
                 except Exception as e:
                     log.info("cast: no Chromecast object for %s (%s)", host, e)
                     continue
@@ -730,7 +704,12 @@ class ChromecastManager:
             # empty string just produces a mystified receiver.
             raise LocalizedError("cast_err_no_address")
         quality = self._needed_quality(quality, height, fps)
-        cc.wait(timeout=10)
+        self._why = ""
+        try:
+            cc.wait(timeout=10)
+        except Exception as e:
+            log.info("cast: %s is not there to be talked to (%s)", device_name, e)
+            raise LocalizedError("cast_err_dlna_no_answer", name=device_name) from e
         self.turn.check()
         mc = cc.media_controller
         # Attach the watcher BEFORE handing anything over, so the receiver's
@@ -763,9 +742,9 @@ class ChromecastManager:
             if self._bridge_cast(mc, device_name, source or url, codecs,
                                  title, audio, None, 0.0, quality, feed=feed):
                 return device_name
-            raise LocalizedError("cast_err_need_ffmpeg_any"
+            raise LocalizedError("cast_err_no_player"
                                  if not CastBridge.available()
-                                 else "cast_err_refused")
+                                 else self._why or "cast_err_refused")
         # This computer's own address (the rewind buffer's server, a local
         # proxy): no receiver reaches it - only the converter here can.
         local = _is_loopback(source or url) or _is_loopback(url)
@@ -781,11 +760,11 @@ class ChromecastManager:
                                  title, audio, subs, start, quality):
                 return device_name
             if local:
-                raise LocalizedError("cast_err_need_ffmpeg_any"
+                raise LocalizedError("cast_err_no_player"
                                      if not CastBridge.available()
-                                     else "cast_err_refused")
+                                     else self._why or "cast_err_refused")
             if audio is not None or subs is not None or quality != "original":
-                raise LocalizedError("cast_err_track")
+                raise LocalizedError(self._why or "cast_err_track")
             # Only the pause was riding on the converter. Casting the channel
             # matters more than being able to hold it, so carry on the
             # ordinary way rather than fail outright.
@@ -818,7 +797,7 @@ class ChromecastManager:
             # Matroska and raw MPEG-TS are not on the Cast platform's list at
             # all, so there is nothing to attempt natively - the receiver would
             # sit at IDLE/ERROR and never say why. But the container is a
-            # separate question from the codecs inside it: ffmpeg repackages
+            # separate question from the codecs inside it: the player repackages
             # both into fragmented MP4 without touching a frame of video, and
             # then it plays. Straight to the converter.
             log.info("cast: %s is %s, which no Chromecast plays - "
@@ -826,6 +805,8 @@ class ChromecastManager:
             if self._bridge_cast(mc, device_name, source or url, codecs,
                                  title, start=start):
                 return device_name
+            if self._why:
+                raise LocalizedError(self._why)
             raise LocalizedError("cast_err_container", type=ctype)
         log.info("cast -> %s: %s (%s)", device_name, url_for_log(resolved),
                  ctype if served else f"{ctype}, guessed")
@@ -869,6 +850,8 @@ class ChromecastManager:
         # decides whether the video can be copied through; not knowing them is
         # no reason to stop, because by here the device has refused the stream
         # twice and converting is the only thing left to try.
+        if cast_player.SURROUND.intersection(codecs):
+            self._no_surround.add(device_name)      # that may well be why
         if self._bridge_cast(mc, device_name, source or url, codecs, title,
                              start=start):
             return device_name
@@ -939,8 +922,9 @@ class ChromecastManager:
         out_fps = min(fps, limit_fps) if limit_fps and fps else fps
         return f"{out_h}p{out_fps:g}" if out_fps else f"{out_h}p"
 
-    @staticmethod
-    def _no_decoder(codecs: list[str]) -> LocalizedError:
+    def _no_decoder(self, codecs: list[str]) -> LocalizedError:
+        if self._why:
+            return LocalizedError(self._why)
         bad = " + ".join(c for c in codecs if c not in _CAST_CODECS)
         if not bad:
             return LocalizedError("cast_err_refused")
@@ -953,11 +937,14 @@ class ChromecastManager:
                      feed=None) -> bool:
         """Convert the stream here and cast that instead.
 
-        ffmpeg copies the video through untouched and re-encodes only what the
-        receiver could not take - almost always just the audio - and the
-        result is served on the LAN. The panel address is the source, not the
-        resolved one: it is the address that plays reliably in every other
-        player, ffmpeg included.
+        The app's own player copies the video through untouched and makes the
+        sound into AAC - or leaves AC-3 and E-AC-3 to a receiver that takes
+        them -, and the result is served on the LAN. The panel address
+        is the source, not the resolved one: it is the address that plays
+        reliably in every other player. A picture this receiver has no decoder
+        for is made H.264; where the player cannot, that raises, in words that
+        say so (cast_picture). What the receiver refuses of a picture or a
+        sound only the newer ones take is made over and sent once more.
 
         Only ever reached after the device itself has refused the stream, so a
         receiver that decodes E-AC-3 keeps getting it straight from the
@@ -966,30 +953,26 @@ class ChromecastManager:
         bad = [c for c in codecs if c not in _CAST_CODECS]
         # Only a refusal teaches the memory. Converting because a track was
         # chosen says nothing about what the device can decode, and recording
-        # it would send every later cast of this channel through ffmpeg for no
+        # it would send every later cast of this channel through here for no
         # reason at all.
         if audio is None and subs is None and quality == "original":
             self._refused.setdefault(device_name, set()).update(bad)
             self._needs_bridge.add((device_name, url))
         if not CastBridge.available():
-            if bad:
-                raise LocalizedError("cast_err_need_ffmpeg",
-                                     codecs=" + ".join(bad))
-            raise LocalizedError("cast_err_need_ffmpeg_any")
+            raise LocalizedError("cast_err_no_player")
         if audio is None and subs is None and quality == "original":
             log.info("cast: %s cannot decode %s - converting it here",
                      device_name, " + ".join(bad) or "this stream")
         self.turn.check()
+        newer = _decodes_newer(self.active) and device_name not in self._no_newer
+        surround = newer and _takes_surround(self.active) and device_name not in self._no_surround
         self.preparing = True
         try:
             bridged = self.bridge.start(
                 url, codecs, receiver=_host_of(self.active) if self.active is not None else "",
-                audio=(audio or {}).get("index", 0),
-                subs=None if subs is None else subs.get("index"),
-                sub_codec=(subs or {}).get("codec", ""), start_at=start,
-                quality=quality, sub_lang=(subs or {}).get("lang", ""),
-                feed=feed)
-            # ffmpeg does the seeking, so the converted stream starts at zero
+                audio=audio, subs=subs, start_at=start, quality=quality, feed=feed,
+                newer=newer, surround=surround)
+            # The player does the seeking, so the converted stream starts at zero
             # and the offset is added back when the position is read.
             self.position_offset = start
             self.turn.check()
@@ -1004,7 +987,26 @@ class ChromecastManager:
         if played is not False:
             log.info("cast: %s is playing the converted stream", device_name)
             return True
+        unfit, self._why = self.bridge.unfit, self.bridge.why()
+        kept = self.bridge.sound != "aac"
+        if not unfit and not self._why:
+            # Refused with a sound or a picture only the newer ones decode,
+            # left as it was: made over, once each, and known from then on.
+            if kept:
+                log.info("cast: %s refused the stream with its Dolby sound - AAC from now on", device_name)
+                self._no_surround.add(device_name)
+                return self._bridge_cast(mc, device_name, url, codecs, title, audio, subs, start, quality,
+                                         feed=feed)
+            if newer:
+                unfit = next((c for c in codecs if c in NEWER_VIDEO), "")
+                if unfit:
+                    self._no_newer.add(device_name)
+                    if cast_picture.ready():
+                        return self._bridge_cast(mc, device_name, url, codecs, title, audio, subs, start,
+                                                 quality, feed=feed)
         self.bridge.stop()
+        if unfit:
+            raise cast_picture.refusal(cast_picture.Picture(unfit))
         return False
 
     # How long to wait for the receiver's verdict before letting the cast be.
@@ -1054,20 +1056,31 @@ class ChromecastManager:
         log.info("cast: handing over as %s",
                  f"BUFFERED ({self.duration:.0f} s), from {start:.0f} s"
                  if seekable else "LIVE, with nothing to draw")
-        with self.turn.handing_over():
-            if seekable:
-                mc.play_media(url, ctype, title=title or "dopeIPTV",
-                              current_time=float(start),
-                              stream_type="BUFFERED",
-                              media_info={"duration": float(self.duration)})
-            else:
-                # Told where to start when there is a playlist: LIVE with no
-                # currentTime means the live edge, and for a growing playlist
-                # that is the converter's write head, which it starves at.
-                hls = converted and getattr(self.bridge, "hls", False)
-                mc.play_media(url, ctype,
-                              current_time=start or (0.0 if hls else None),
-                              stream_type="LIVE")
+        try:
+            with self.turn.handing_over():
+                if seekable:
+                    mc.play_media(url, ctype, title=title or "dopeIPTV",
+                                  current_time=float(start),
+                                  stream_type="BUFFERED",
+                                  media_info={"duration": float(self.duration)})
+                else:
+                    # Told where to start when there is a playlist: LIVE with no
+                    # currentTime means the live edge, and for a growing playlist
+                    # that is the converter's write head, which it starves at.
+                    hls = converted and getattr(self.bridge, "hls", False)
+                    mc.play_media(url, ctype,
+                                  current_time=start or (0.0 if hls else None),
+                                  stream_type="LIVE",
+                                  # The receiver takes HLS pieces for MPEG-TS unless told.
+                                  **({"media_info": {"hlsSegmentFormat": "fmp4",
+                                                     "hlsVideoSegmentFormat": "fmp4"}} if hls else {}))
+        except Exception as e:
+            # It was never handed over - its player would not start, or the
+            # connection went: nothing reads a converter made for it.
+            log.info("cast: the stream could not be handed over (%s)", e)
+            if converted:
+                self.bridge.stop()
+            raise LocalizedError("cast_err_dlna_refused", msg=str(e)) from e
         mc.block_until_active(timeout=10)
         self._report_receiver_ui(mc)
         self._ask_for_the_subtitle(mc)
@@ -1140,8 +1153,8 @@ class ChromecastManager:
 
         Waiting was not enough. A receiver reports when something happens
         to it, and the report that carries the track list is one particular
-        one - pychromecast keeps the previous list when a status arrives
-        without media in it, so a cast that started without subtitles left
+        one - a status that has nothing new to say of the media leaves its
+        tracks out - so a cast that started without subtitles left
         an empty list standing and the listener never saw a text track at
         all. Nothing was switched on and nothing said why.
 
@@ -1201,7 +1214,7 @@ class ChromecastManager:
         watch = _CastWatch(device_name, manager, mc)
         try:
             mc.register_status_listener(watch)
-            cc.socket_client.register_connection_listener(watch)
+            cc.register_connection_listener(watch)
             cc._dope_watch = watch
         except Exception as e:
             log.debug("cast: could not attach the watcher (%s)", e)
@@ -1292,7 +1305,7 @@ class ChromecastManager:
         #
         # On app close this runs in a daemon thread racing os._exit, with
         # about a second and a half before the process is gone. Stopping the
-        # bridge first spent that budget waiting on ffmpeg and on the HTTP
+        # bridge first spent that budget waiting on the converter and on the HTTP
         # server - so the STOP never reached the receiver and the cast simply
         # carried on after the app had quit.
         #
@@ -1309,7 +1322,7 @@ class ChromecastManager:
                 cc.media_controller.stop()
             except Exception:
                 pass
-        # The bridge goes down with the cast either way - otherwise ffmpeg
+        # The bridge goes down with the cast either way - otherwise the converter
         # keeps reading the channel and holds a provider connection for a
         # stream nobody is watching.
         self.bridge.stop()
@@ -1324,4 +1337,4 @@ class ChromecastManager:
                      getattr(self.active, "name", "?"))
         self.stop()
         with self._lock:
-            self._tear_down()  # devices before browser - see _tear_down
+            self._tear_down()

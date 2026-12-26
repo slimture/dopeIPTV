@@ -8,6 +8,8 @@ import json
 import os
 import re
 
+from tests import workflows
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -67,8 +69,7 @@ def test_no_answer_is_asked_again_then_fails_the_run():
 
 
 def test_the_release_is_signed_only_once_the_audit_passed():
-    with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as fh:
-        wf = fh.read()
+    wf = workflows.read("release.yml")
     audit = wf[wf.index("\n  audit:\n"):]
     audit = audit[:audit.index("\n  checksums:\n")]
     assert "run: python tools/audit_deps.py" in audit
@@ -77,6 +78,9 @@ def test_the_release_is_signed_only_once_the_audit_passed():
     needs = re.search(r"needs: \[([^\]]+)\]", head).group(1)
     assert "audit" in [n.strip() for n in needs.split(",")]
     assert "needs.audit.result == 'success'" in head, "!cancelled() alone would sign after a failed audit"
+
+
+def test_an_audit_that_got_no_answer_is_never_called_a_pass():
     with open(os.path.join(ROOT, "tools", "audit_deps.py"), encoding="utf-8") as fh:
         src = fh.read()
     assert "nothing is known, nothing failed" not in src
@@ -87,8 +91,8 @@ def test_what_builds_a_release_installs_nothing_unpinned():
     release - takes its packages by hash or as the release pins them; the
     python-dist job's smoke test took pip and the wheel's dependencies from
     PyPI as they came (an outside review of 1.7.1)."""
-    with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as fh:
-        lines = [ln.strip() for ln in fh if "pip install" in ln and not ln.lstrip().startswith("#")]
+    lines = [ln.strip() for ln in workflows.read("release.yml").splitlines()
+             if "pip install" in ln and not ln.lstrip().startswith("#")]
     assert lines
     loose = [ln for ln in lines
              if "--require-hashes" not in ln and "-c packaging/requirements-release.txt" not in ln]

@@ -13,7 +13,6 @@ from ..core import source_load
 from ..core.every_source import CATEGORY as XS_CATEGORY
 from ..core.stores import FAV_DEFAULT_GROUP
 from ..i18n import tr
-from .tmdb_match import TmdbMatchDialog
 from . import message_box
 from .message_box import confirm
 from PyQt6 import sip
@@ -95,7 +94,7 @@ class _ContextMenuMixin:
         series_list = self.mode == "series" and not self.series_ctx
 
         # -- Play, and the row off the list it is in
-        m.addAction(tr("btn_play"), lambda: self.play_item(orig, "mpv"))
+        m.addAction(tr("btn_play"), lambda: self.play_item(orig))
         if live and not orig.get("_xs"):
             self._hs_host_action(m, it)
             if row >= 0 and self.mode == "live":
@@ -153,11 +152,8 @@ class _ContextMenuMixin:
         if not series_list:
             m.addAction(tr("ctx_cast_to_chromecast"),
                         lambda: self._open_cast_dialog(orig))
-        ext = m.addMenu(tr("ctx_open_externally"))
-        ext.addAction("mpv",
-                      lambda: self.play_item(orig, "mpv", external=True))
-        ext.addAction("VLC",
-                      lambda: self.play_item(orig, "vlc", external=True))
+        m.addAction(tr("own_window_open"),
+                    lambda: self.play_item(orig, external=True))
 
         # -- the rest: Edit ▸, the box ▸, Nerd ▸, the address
         m.addSeparator()
@@ -556,6 +552,7 @@ class _ContextMenuMixin:
             if current and current is it:
                 self._show_detail(it)
 
+        from .tmdb_match import TmdbMatchDialog
         TmdbMatchDialog(self, title, kind, on_pick).exec()
 
     def _restore_default_channels(self, mode: str) -> None:

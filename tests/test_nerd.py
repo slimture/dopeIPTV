@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 from dopeiptv.core import nerd
-from dopeiptv.core.nerd import Nerd, parse_headers, parse_mpv_options
+from dopeiptv.core.nerd import Nerd, parse_headers
+from tests.own_player import playing_core
 
 TS = (Path(__file__).parent / "data" / "tiny.ts").read_bytes()
 
@@ -35,27 +36,6 @@ def on(**kw) -> Nerd:
 
 # -- parsing ---------------------------------------------------------------------
 
-def test_mpv_options_as_mpv_conf_writes_them():
-    text = """
-# a comment
---volume-max=150
-hwdec = auto-safe   # trailing comment
-deband
-sub-font="DejaVu Sans"
-vo=gpu
-wid=123
-config-dir=/tmp/x
-bad key=1
-[hq]
-scale=ewa_lanczossharp
-[default]
-cache=yes
-"""
-    assert parse_mpv_options(text) == [
-        ("volume-max", "150"), ("hwdec", "auto-safe"), ("deband", "yes"),
-        ("sub-font", "DejaVu Sans"), ("cache", "yes")]
-
-
 def test_headers_typed_one_a_line():
     assert parse_headers("Referer: http://a/\n# no\nX-Forwarded-For=1.2.3.4\nbroken\nEmpty:\n") == {
         "Referer": "http://a/", "X-Forwarded-For": "1.2.3.4"}
@@ -65,8 +45,8 @@ def test_headers_typed_one_a_line():
 
 def test_nothing_happens_while_nerd_is_off():
     n = Nerd(S(nerd_enabled="false", nerd_user_agent="vlc", nerd_proxy="http://p:3128",
-               nerd_mpv_options="volume-max=150", nerd_vpn_guard="true"))
-    assert n.core_options() == [] and n.scripts() == []
+               nerd_net_timeout="12", nerd_vpn_guard="true"))
+    assert n.core_options() == []
     assert n.stream_options() == {"user-agent": "dopeIPTV/1.0", "http-header-fields": [],
                                   "referrer": "", "http-proxy": ""}
     assert n.vpn_blocks() is False
@@ -127,24 +107,17 @@ def test_ip_family_for_the_apps_own_connections():
 
 # -- the player's options ----------------------------------------------------------
 
-def test_core_options_from_every_part(tmp_path):
-    (tmp_path / "mpv.conf").write_text("deband=yes\nvo=gpu\n[x]\nscale=y\n", encoding="utf-8")
-    (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "a.lua").write_text("--", encoding="utf-8")
-    (tmp_path / "scripts" / "notes.txt").write_text("", encoding="utf-8")
-    n = on(nerd_mpv_config_dir=str(tmp_path), nerd_mpv_options="volume-max=130",
+def test_core_options_from_every_part():
+    n = on(nerd_mpv_options="volume-max=130",           # kept to be translated, never followed
            nerd_net_timeout="12", nerd_reconnect_max="9", nerd_spdif="ac3,dts,bogus",
-           nerd_shaders="~/s/FSRCNNX.glsl\n/x/y.glsl", nerd_video_sync="display-resample",
-           nerd_interpolation="true", nerd_demux_max_mb="300", nerd_probe="thorough")
+           nerd_video_sync="display-resample", nerd_interpolation="true", nerd_demux_max_mb="300",
+           nerd_probe="thorough")
     opts = dict(n.core_options())
-    assert opts["deband"] == "yes" and "vo" not in opts and "scale" not in opts
-    assert opts["volume-max"] == "130" and opts["network-timeout"] == "12"
+    assert "volume-max" not in opts and opts["network-timeout"] == "12"
     assert "reconnect_delay_max=9" in opts["demuxer-lavf-o"]
     assert opts["audio-spdif"] == "ac3,dts"
-    assert opts["glsl-shaders"].endswith("/x/y.glsl") and "~" not in opts["glsl-shaders"]
     assert opts["video-sync"] == "display-resample" and opts["interpolation"] == "yes"
     assert opts["demuxer-max-bytes"] == "300MiB" and opts["demuxer-lavf-analyzeduration"] == "5"
-    assert n.scripts() == [str(tmp_path / "scripts" / "a.lua")]
 
 
 # -- the VPN guard -----------------------------------------------------------------
@@ -246,26 +219,21 @@ def test_vpn_seen_on_windows_by_adapter_and_ipv4():
 # -- a real mpv against fake servers -------------------------------------------------
 
 def _libmpv():
+    """A core of the app's own player, with what it says kept for a
+    failure's message (_why). keep_open as the app has it: a clip played to
+    its end stays loaded, so a check on a busy machine cannot miss it."""
     said: list[str] = []
-    try:
-        import mpv
-        # keep_open as the app has it: a clip played to its end stays
-        # loaded, so a check on a busy machine cannot miss it. What mpv
-        # warns of is kept for a failure's message (_why).
-        m = mpv.MPV(vo="null", ao="null", terminal=False, keep_open="yes", loglevel="warn",
-                    log_handler=lambda level, prefix, text: said.append(f"{level} {prefix}: {text.strip()}"))
-    except Exception as e:     # no libmpv here: CI installs it, a dev box may not
-        pytest.skip(f"libmpv not available: {e}")
-    from dopeiptv.media.players import without_curl
-    without_curl(m)     # as every core of the app's
+    m = playing_core(keep_open="yes")
+    m.event_callback("log-message")(lambda e: said.append(f"{e.data.level} {e.data.prefix}: {e.data.text.strip()}"))
+    m.set_loglevel("warn")
     m._said = said
     return m
 
 
 def _why(m, *servers) -> str:
-    """What mpv said and what each fake server was asked: a failure's message."""
+    """What the player said and what each fake server was asked: a failure's message."""
     asked = [getattr(s, "requests", None) or getattr(s, "paths", None) for s in servers]
-    return f"mpv {getattr(m, 'mpv_version', '?')}: {getattr(m, '_said', [])[-12:]}; asked: {asked}"
+    return f"{getattr(m, 'mpv_version', '?')}: {getattr(m, '_said', [])[-12:]}; asked: {asked}"
 
 
 class Recorder:
@@ -369,7 +337,7 @@ def server():
         r.close()
 
 
-def test_real_mpv_sends_the_nerd_agent_headers_and_referer(player, server):
+def test_the_player_sends_the_nerd_agent_headers_and_referer(player, server):
     srv = server()
     nerd.install(S(nerd_enabled="true", nerd_user_agent="vlc", nerd_headers="X-Token: s3cret",
                    nerd_referer="http://portal.example/"))
@@ -380,7 +348,7 @@ def test_real_mpv_sends_the_nerd_agent_headers_and_referer(player, server):
     assert h["referer"] == "http://portal.example/"
 
 
-def test_real_mpv_goes_back_to_defaults_when_nerd_is_turned_off(player, server):
+def test_the_player_goes_back_to_defaults_when_nerd_is_turned_off(player, server):
     srv = server()
     nerd.install(S(nerd_enabled="true", nerd_user_agent="kodi", nerd_headers="X-Token: 1"))
     nerd.apply_stream(player, None, False)
@@ -391,7 +359,7 @@ def test_real_mpv_goes_back_to_defaults_when_nerd_is_turned_off(player, server):
     assert h["user-agent"] == "dopeIPTV/1.0" and "x-token" not in h
 
 
-def test_real_mpv_through_the_http_proxy(player, server):
+def test_the_player_through_the_http_proxy(player, server):
     proxy = server()
     nerd.install(S(nerd_enabled="true", nerd_proxy=f"http://127.0.0.1:{proxy.port}"))
     nerd.apply_stream(player, None, False)
@@ -400,17 +368,18 @@ def test_real_mpv_through_the_http_proxy(player, server):
     assert proxy.requests[0]["path"] == "http://provider.invalid:8080/live/1.ts"
 
 
-def test_real_mpv_core_options_take_and_refused_ones_do_not(player):
-    nerd.install(S(nerd_enabled="true", nerd_mpv_options="volume-max=150\nvo=gpu\nno-such-option=1",
-                   nerd_demux_max_mb="64", nerd_spdif="ac3,eac3", nerd_net_timeout="11"))
+def test_the_player_core_options_take_and_refused_ones_do_not(player):
+    nerd.install(S(nerd_enabled="true", nerd_demux_max_mb="64", nerd_spdif="ac3,eac3", nerd_net_timeout="11"))
     took = nerd.apply_core(player)
-    assert "volume-max" in took and "no-such-option" not in took and "vo" not in took
-    assert player["volume-max"] == 150 and player["network-timeout"] == 11
+    assert "network-timeout" in took and player["network-timeout"] == "11"
     assert player["audio-spdif"] in ("ac3,eac3", ["ac3", "eac3"])
-    assert player["demuxer-max-bytes"] == 64 * 1024 * 1024
+    assert player["demuxer-max-bytes"] == "64MiB"
+    # One the player has no such thing for is left out, the rest still set.
+    nerd.install(S(nerd_enabled="true", nerd_interpolation="true", nerd_demux_max_mb="32"))
+    assert nerd.apply_core(player) == ["demuxer-max-bytes"] and player["demuxer-max-bytes"] == "32MiB"
 
 
-def test_real_mpv_plays_an_enigma2_address_with_basic_login(player, server):
+def test_the_player_plays_an_enigma2_address_with_basic_login(player, server):
     """What Enigma2Client hands the player: the service reference as the
     path, colons and all, with the box's login in the address."""
     from dopeiptv.providers.boxes import with_login
@@ -420,58 +389,51 @@ def test_real_mpv_plays_an_enigma2_address_with_basic_login(player, server):
     assert box.requests[-1]["path"] == "/1:0:19:283D:3FB:1:C00000:0:0:0:"
 
 
-def test_real_mpv_answers_tvheadends_digest_login_from_the_address(player, server):
+def test_the_player_answers_tvheadends_digest_login_from_the_address(player, server):
     from dopeiptv.providers.boxes import with_login
     tvh = server(auth=("digest", "kodi", "s3cret"))
     url = with_login(f"http://127.0.0.1:{tvh.port}/stream/channel/c1?profile=pass", "kodi", "s3cret")
     assert _plays(player, url), _why(player, tvh)
-    assert tvh.requests[0]["headers"].get("authorization") is None, _why(player, tvh)   # challenged first
-    assert tvh.requests[-1]["headers"]["authorization"].lower().startswith("digest "), _why(player, tvh)
+    # The first try says it as Basic (the player's own choice: a question
+    # less for most servers); once challenged, only ever as a digest.
+    said = [r["headers"]["authorization"].split()[0].lower() for r in tvh.requests]
+    assert said[0] == "basic" and len(said) > 1 and set(said[1:]) == {"digest"}, _why(player, tvh)
 
 
 def test_settings_changed_while_playing_reach_the_player_and_go_back(tmp_path):
     """The Nerd page's player options apply to the core that is playing,
     not only to the next one made; one taken away goes back to exactly what
-    the core had before Nerd - checked on a real libmpv."""
+    the core had before Nerd - checked on the player."""
     m = _libmpv()
     try:
-        before = {k: m[k] for k in ("video-sync", "interpolation", "demuxer-max-bytes",
-                                     "demuxer-lavf-probesize", "deband", "network-timeout")}
+        keys = ("video-sync", "audio-spdif", "hls-bitrate")
+        before = {k: m[k] for k in keys}
         s = S()
         s.setValue("nerd_enabled", "true")
         nerd.install(s)
         nerd.apply_core(m)                                # made with Nerd on, nothing set
         s.setValue("nerd_video_sync", "display-resample")
-        s.setValue("nerd_interpolation", "true")
-        s.setValue("nerd_demux_max_mb", "256")
-        s.setValue("nerd_probe", "thorough")
-        s.setValue("nerd_mpv_options", "deband=yes")
-        s.setValue("nerd_net_timeout", "45")
+        s.setValue("nerd_spdif", "ac3")
+        s.setValue("nerd_hls_quality", "lowest")
         nerd.install(s)
         done = nerd.reapply_core(m)
-        assert m["video-sync"] == "display-resample" and m["interpolation"] is True
-        assert m["demuxer-max-bytes"] == 256 * 1024 * 1024 and m["deband"] is True
-        assert m["network-timeout"] == 45 and "deband" in done["set"]
-        for key in ("nerd_video_sync", "nerd_interpolation", "nerd_demux_max_mb", "nerd_probe",
-                    "nerd_mpv_options", "nerd_net_timeout"):
+        assert {k: m[k] for k in keys} == {"video-sync": "display-resample", "audio-spdif": "ac3",
+                                           "hls-bitrate": "min"}
+        assert set(done["set"]) >= set(keys)
+        for key in ("nerd_video_sync", "nerd_spdif", "nerd_hls_quality"):
             s.setValue(key, "")
         nerd.install(s)
         done = nerd.reapply_core(m)
-        after = {k: m[k] for k in before}
-        # probesize's "not set" (0) cannot be set back; FFmpeg's own default
-        # is what it meant.
-        assert after.pop("demuxer-lavf-probesize") in (before.pop("demuxer-lavf-probesize"), 5000000)
-        assert after == before
-        assert set(done["restored"]) >= {"video-sync", "interpolation", "deband", "network-timeout"}
+        assert {k: m[k] for k in keys} == before and set(done["restored"]) >= set(keys)
         # Nerd turned off altogether: the same.
-        s.setValue("nerd_interpolation", "true")
+        s.setValue("nerd_video_sync", "display-resample")
         nerd.install(s)
         nerd.reapply_core(m)
-        assert m["interpolation"] is True
+        assert m["video-sync"] == "display-resample"
         s.setValue("nerd_enabled", "false")
         nerd.install(s)
         nerd.reapply_core(m)
-        assert m["interpolation"] is False
+        assert m["video-sync"] == before["video-sync"]
     finally:
         nerd.install(None)
         m.terminate()
@@ -488,13 +450,6 @@ def test_strict_tls_is_off_unless_switched_on_and_nerd_on():
     assert opts["tls-verify"] == "yes"
     ca = nerd.ca_file()
     assert ca == "" or opts["tls-ca-file"] == ca
-
-
-def test_strict_tls_leaves_the_persons_own_tls_verify():
-    n = on(nerd_tls_strict="true", nerd_mpv_options="tls-verify=no")
-    assert [v for k, v in n.core_options() if k == "tls-verify"] == ["no"]
-    assert n.typed_tls()
-    assert not on(nerd_tls_strict="true").typed_tls()
 
 
 def test_strict_tls_for_the_recorder(monkeypatch):
@@ -544,7 +499,3 @@ def test_every_internet_streams_certificate_is_checked_nerd_or_not(monkeypatch):
     assert nerd.checks_certificate({}, "https://p.example/1.ts")
     assert not nerd.checks_certificate({}, "http://p.example/1.ts")
     assert not nerd.checks_certificate({}, "https://nas.local/1.ts")
-    monkeypatch.setattr(nerd, "current", lambda: on(nerd_mpv_options="tls-verify=no"))
-    typed = Core({"tls-verify": False, "tls-ca-file": ""})
-    nerd.apply_stream(typed, {}, False, url="https://p.example/1.ts")
-    assert typed["tls-verify"] is False                                    # the person's own

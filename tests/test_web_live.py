@@ -127,7 +127,7 @@ def test_following_joins_the_window_s_read_and_never_opens_a_connection(web, mon
     class Stop(Exception):
         pass
 
-    def begin_live(_h, _api, _dev, _who, ask):
+    def begin_live(_h, _api, _dev, _who, ask, _can, _wish):
         asked.append(ask)
         raise Stop
     monkeypatch.setattr(web_play, "_begin_live", begin_live)

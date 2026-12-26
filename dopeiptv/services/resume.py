@@ -48,6 +48,14 @@ _CTX_FIELDS = ("series_id", "name", "title", "cover", "stream_icon",
                "category_id", "_tmdb_id")
 
 
+def kept_of(item: Any, ctx: Any) -> dict[str, dict]:
+    """What a resume point keeps of a title and its series - for one kept
+    later than it plays (ui/mw_own_window.py): {"item": ..., "ctx": ...}."""
+    return {name: {k: got[k] for k in fields if got.get(k) is not None}
+            for name, got, fields in (("item", item, _SNAP_FIELDS), ("ctx", ctx, _CTX_FIELDS))
+            if isinstance(got, dict)}
+
+
 class ResumeStore:
     """Persisted resume points backing 'Continue watching' (JSON on disk)."""
     # Playback kinds whose position is worth remembering, mapped to the

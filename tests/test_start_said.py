@@ -15,6 +15,7 @@ import pytest
 from dopeiptv.core import player_said as ps
 from dopeiptv.core import privacy
 from tests import fuzz_util as fz
+from tests.own_player import CLIP, playing_core
 
 XTREAM = "http://box.example:8080/live/someuser/s3cretpw/44458381.ts"
 
@@ -265,7 +266,7 @@ def test_a_start_that_fails_says_what_mpv_said(player, qapp, caplog):
         core.send(ss.END_FILE, reason=ss.END_ERROR)
         qapp.processEvents()
         said = _said(caplog)
-        assert said == ["player: the stream did not start - mpv said:",
+        assert said == ["player: the stream did not start - it said:",
                         "player:   ffmpeg/demuxer (error): hls: URL http://box.example:8080/….ts "
                         "is not in allowed_segment_extensions"]
         assert "s3cretpw" not in caplog.text and "someuser" not in caplog.text
@@ -304,7 +305,7 @@ def test_a_start_that_plays_or_is_left_quickly_says_nothing(player, qapp, caplog
         core.send(ss.LOG_MESSAGE, "error", "stream", "Failed to open http://h/y.ts")
         player._said_end(gen)
         assert player._said is None
-    assert _said(caplog) == ["player: the stream did not start - mpv said:",
+    assert _said(caplog) == ["player: the stream did not start - it said:",
                              "player:   stream (error): Failed to open http://h/….ts"]
 
 
@@ -319,7 +320,7 @@ def test_a_private_start_says_only_how_much(player, qapp, caplog, monkeypatch):
         player.clock[0] += 30
         player._said_stop()
     said = _said(caplog)
-    assert said == ["player: the stream did not start - 1 messages from mpv, not kept: "
+    assert said == ["player: the stream did not start - 1 messages from it, not kept: "
                     "it played privately"]
     assert "Secret" not in caplog.text
 
@@ -347,15 +348,8 @@ def test_one_level_for_every_ear_of_the_core(player):
     assert core.levels[-1] == "warn"
 
 
-def test_a_real_core_says_why_a_start_failed_and_nothing_for_one_that_plays(qapp, caplog):
-    try:
-        import locale
-
-        import mpv
-        locale.setlocale(locale.LC_NUMERIC, "C")
-        core = mpv.MPV(vo="null", ao="null", terminal=False, ytdl=False)
-    except Exception as e:                       # no libmpv on this machine
-        pytest.skip(f"libmpv not here: {e}")
+def test_a_real_core_says_why_a_start_failed_and_nothing_for_one_that_plays(qapp, caplog, tmp_path):
+    core = playing_core()
     from PyQt6.QtCore import QObject, pyqtSignal
 
     from dopeiptv.media import start_said
@@ -377,16 +371,15 @@ def test_a_real_core_says_why_a_start_failed_and_nothing_for_one_that_plays(qapp
     try:
         with caplog.at_level(logging.INFO, logger="dopeiptv"):
             p._said_arm(core)
-            core.play("av://lavfi:testsrc=duration=3:size=160x120:rate=25")
+            core.play(CLIP)
             wait(lambda: p._said is None)
-            if p._said is not None:
-                pytest.skip("this libmpv cannot open lavfi's test picture")
+            assert p._said is None
             assert _said(caplog) == []
             p._said_arm(core)
-            core.play("av://lavfi:nosuchfilter=1")
+            core.play(str(tmp_path / "missing.ts"))
             wait(lambda: _said(caplog))
         said = _said(caplog)
-        assert said and said[0] == "player: the stream did not start - mpv said:"
+        assert said and said[0] == "player: the stream did not start - it said:"
         assert any("(error)" in s for s in said[1:])
     finally:
         p._said_stop()

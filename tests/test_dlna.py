@@ -382,8 +382,6 @@ class _FakeMgr:
 def test_the_hub_sends_each_device_to_its_own_kind(monkeypatch):
     pytest.importorskip("PyQt6")
     from dopeiptv.providers import casting
-    monkeypatch.setattr(casting.ChromecastManager, "available",
-                        staticmethod(lambda: True))
     cc = _FakeMgr(["Kitchen"])
     tvs = _FakeMgr(["Living Room TV (DLNA)"], dlna_kind=True)
     hub = casting.CastHub(cc, tvs)
@@ -406,9 +404,10 @@ def test_the_hub_sends_each_device_to_its_own_kind(monkeypatch):
     tvs.active = "Living Room TV (DLNA)"
     hub.shutdown()
     assert order == ["tv", "chromecast"]
-    # Without pychromecast, the TVs are still found.
-    monkeypatch.setattr(casting.ChromecastManager, "available",
-                        staticmethod(lambda: False))
+    # A Chromecast search that fails: the TVs are still found.
+    def broken():
+        raise OSError("no network")
+    cc.scan = broken
     assert hub.scan() == ["Living Room TV (DLNA)"]
 
 
@@ -425,8 +424,6 @@ def test_the_cast_panel_hides_what_a_tv_cannot_do(monkeypatch):
 
     hub = casting.CastHub(_FakeMgr(["Kitchen"]),
                           _FakeMgr(["Living Room TV (DLNA)"], True))
-    monkeypatch.setattr(casting.ChromecastManager, "available",
-                        staticmethod(lambda: True))
     win = QWidget()                     # QDialog needs a real parent
     win.settings = QSettings("dopeiptv-test", "cast-dlna")
     win.settings.clear()

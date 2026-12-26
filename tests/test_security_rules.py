@@ -147,6 +147,10 @@ UNCHECKED_TLS = {
     # handshake and before a byte is sent, is the trust (core/server_link._tls;
     # docs/design/server-api.md 7.2).
     ("core/server_link.py", "_context"),
+    # A Chromecast: its certificate is made by itself, renewed by itself and
+    # names nobody, so there is nothing to check it by. What a name stands
+    # for is its id and its address (providers/casting.py's ident).
+    ("providers/castv2.py", "_context"),
 }
 
 
@@ -442,7 +446,7 @@ def test_labels_with_outside_words_are_plain_text():
 
 #: Where ffmpeg is handed "-headers": only the headers that open nothing
 #: (core/net_bridge.split_headers) - the rest the bridge adds.
-HEADER_ARGUMENTS = {"providers/airplay_bridge.py", "core/restream.py"}
+HEADER_ARGUMENTS = {"core/restream.py"}
 
 
 def test_no_program_is_handed_a_proxy_or_a_secret_header_in_its_arguments():
@@ -502,7 +506,11 @@ OWN_WAYS_OUT = {
                                   "network, answers taken from home addresses alone"),
     "core/tv_input.py": (None, "lircd's socket on this computer"),
     "providers/cast_bridge.py": (None, "this computer's address on the home network"),
+    "providers/cast_feed.py": (None, "the app's bridge on this computer, which asks offline "
+                                     "mode of every connection"),
     "providers/cast_devices.py": (None, "a device at home added by its address"),
+    "providers/castv2.py": (None, "a Chromecast at home, where the search found it or the "
+                                  "person said it is"),
     "providers/dlna.py": (None, "SSDP and a TV on the home network"),
     "providers/hdhomerun.py": (None, "the tuners' broadcast on the home network"),
     "providers/jellyfin.py": (None, "UDP 7359 discovery on the home network"),
@@ -591,8 +599,9 @@ def test_the_guard_stands_where_every_request_and_stream_passes():
     # handed it, or an external player started; yt-dlp itself asks again.
     assert asks("ui/mw_webstreams.py", "_play_web", "offline.refusal")
     assert asks("core/ytdlp.py", "resolve", "offline.refusal")
-    # An external mpv or VLC, whichever way it is started.
-    assert asks("media/players.py", "launch_player", "offline.stream_refusal")
+    # A window of its own, whichever way it is opened.
+    assert asks("media/players.py", "_window_refused", "offline.stream_refusal")
+    assert asks("media/players.py", "launch_window", "_window_refused")
 
 
 #: What starts a program (or opens a link in one).
@@ -609,20 +618,20 @@ OWN_PROGRAMS = {
     "core/dvb_tuner.py": (None, "dvbv5-scan and dvbv5-zap on this computer's own DVB tuner - "
                                 "no address, nothing on the network"),
     "core/ffmpeg_eof.py": (None, "ffmpeg asked its version - no address"),
-    "core/host_libs.py": (None, "ldconfig and ldd on this computer's own libmpv"),
     "core/macupdate.py": (None, "hdiutil and codesign on the update already downloaded"),
     "core/nerd.py": (None, "the system's own network tools, read for the VPN guard"),
     "core/platform_macos.py": (None, "caffeinate"),
     "core/platform_windows.py": (None, "PowerShell for the Start menu's shortcut"),
+    "core/slow_computer.py": (None, "this file again, only counting, to make the computer "
+                                    "slow in a test - no address"),
     "core/power_off.py": (None, "the system's own command that powers the computer off"),
     "core/comskip.py": (None, "comskip on a recording's own file - no address"),
     "core/wake_timer.py": (None, "the system's own tools that set a wake time - no address"),
     "core/media_check.py": (None, "ffmpeg asked which formats it reads - no address"),
     "core/rec_extras.py": (None, "the command the person wrote, run after a recording"),
     "core/rec_mp4.py": (None, "ffmpeg on a recording's file"),
-    "core/decrypt_here.py": ("stream_refusal", "ffmpeg on an encrypted channel the app decrypts "
+    "core/decrypt_here.py": ("stream_refusal", "ffmpeg recording an encrypted channel the app decrypts "
                                                "- an alias through the bridge besides"),
-    "core/rec_view.py": (None, "ffmpeg and ffprobe on a recording's file"),
     "core/refresh_rate.py": (None, "xrandr on this computer's own display - no address"),
     "core/recording.py": ("stream_refusal", "the recorder on a stream"),
     "core/restream.py": ("stream_refusal", "ffmpeg on a channel server mode restreams"),
@@ -638,21 +647,13 @@ OWN_PROGRAMS = {
     "core/xdg.py": (None, "a link the person clicked, in their own browser or file manager"),
     "core/ytdlp.py": ("refusal", "yt-dlp on a web page; its version and the hasher ask "
                                  "nothing of the network"),
-    "media/players.py": ("stream_refusal", "an external mpv or VLC"),
-    "providers/airplay_bridge.py": (None, "ffmpeg reads an alias through the bridge, which "
-                                          "asks offline mode of every connection"),
-    "providers/cast_bridge.py": (None, "ffmpeg reads an alias through the bridge, which asks "
-                                       "offline mode of every connection"),
-    "providers/cast_feed.py": (None, "its reader reads an alias through the bridge, which "
-                                     "asks offline mode of every connection"),
+    "media/players.py": ("stream_refusal", "the app itself again, a window for one stream"),
+    "providers/airplay_bridge.py": (None, "macOS' own firewall tool and process list, asked at "
+                                          "home - no address"),
     "providers/epg.py": (None, "the guide's parser on the file already downloaded"),
     "providers/port_map.py": (None, "the system's own route command, read for the gateway at "
                                     "home - no address"),
-    "services/server_transcode.py": (None, "ffmpeg on a shared folder's own file, kept to the "
-                                           "file protocol - no address"),
-    "ui/mw_local_library.py": (None, "ffmpeg on a local file for its frame"),
-    "core/whisper.py": (None, "ffmpeg kept to the file protocol and whisper-cli, built without "
-                              "network code, on the person's own file - no address"),
+    "core/whisper.py": (None, "whisper-cli, built without network code, on the person's own file - no address"),
 }
 
 

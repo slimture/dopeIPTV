@@ -37,11 +37,12 @@ from __future__ import annotations
 import socket
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from . import agent_fallback
+from . import agent_fallback, simulate, stream_trouble
 from .dvr_store import SegmentStore
 from .connections import StreamReader
 from .log import log
@@ -264,6 +265,50 @@ class Rejoin:
         return True
 
 
+PTS_WRAP = 1 << 33
+
+
+def pts_of(buf: bytes | bytearray) -> dict[int, tuple[int, int]]:
+    """The first and the latest time stamp (90 kHz) of each stream in *buf*."""
+    out: dict[int, tuple[int, int]] = {}
+    at = ts_offset(buf[:20 * TS_PACKET])
+    for i in range(at if at is not None else len(buf), len(buf) - TS_PACKET + 1, TS_PACKET):
+        if buf[i] != 0x47 or not buf[i + 1] & 0x40 or not buf[i + 3] & 0x10:
+            continue
+        p = i + 4 + (1 + buf[i + 4] if buf[i + 3] & 0x20 else 0)
+        if p + 14 > i + TS_PACKET or buf[p:p + 3] != b"\0\0\1" or not buf[p + 7] & 0x80:
+            continue
+        b = buf[p + 9:p + 14]
+        t = (b[0] >> 1 & 7) << 30 | b[1] << 22 | b[2] >> 1 << 15 | b[3] << 7 | b[4] >> 1
+        pid = _pid(buf, i)
+        first, last = out.get(pid, (t, t))
+        out[pid] = first, t if (t - last) % PTS_WRAP < PTS_WRAP // 2 else last
+    return out
+
+
+def begins_after(head: bytes | bytearray, ended: dict[int, tuple[int, int]]) -> bool:
+    """Whether every stream in *head* begins later than it *ended* (``pts_of``)
+    before the drop: nothing is sent again, so nothing is worth looking for."""
+    begins = [(first - ended[pid][1]) % PTS_WRAP for pid, (first, _) in pts_of(head).items() if pid in ended]
+    return bool(begins) and all(0 < d < 3600 * 90000 for d in begins)
+
+
+def _set_silence(resp: Any, seconds: float) -> None:
+    """How long a read of *resp* may wait for a byte, from now on."""
+    if hasattr(type(resp), "set_silence"):
+        resp.set_silence(seconds)
+        resp = resp.inner
+    try:
+        sock = getattr(getattr(resp.raw, "_connection", None), "sock", None)
+        if sock is None:
+            fp = getattr(getattr(resp.raw, "_fp", None), "fp", None)
+            sock = getattr(getattr(fp, "raw", None), "_sock", None)
+        if sock is not None:
+            sock.settimeout(seconds)
+    except Exception as e:      # an opener of another kind: as it was
+        log.debug("DVR ingest: the silence allowed not changed: %s", e)
+
+
 def _texty(head: bytes) -> bool:
     """Printable text all through, as a page or a message is - never a
     picture or sound, whose bytes are mostly not."""
@@ -335,6 +380,17 @@ class Ingest:
     CHUNK = 64 * 1024
     MAX_FAILURES = 5            # in a row, without a run that streamed between
     TIMEOUT = (10.0, 20.0)      # connect, and silence while reading
+    # A connection that has streamed evenly for STEADY seconds and falls
+    # silent is dead (a phone network that changed mast, a train in a
+    # tunnel) and says nothing about it: opened anew after three times the
+    # longest silence it has had and SILENCE more, never later than TIMEOUT.
+    STEADY = 10.0
+    SILENCE = 3.0
+    # While the way out is gone - no name, no route, no answer to a connect -
+    # nothing reaches the provider, so tries are no bother to it: every
+    # second for this long after a stream, before they count as failures.
+    NO_NETWORK = 90.0
+    RECONNECT = 5.0             # the connect limit after a stream
     BACKOFF = 0.5               # doubled per failure, at most 8 s
     # A connection shorter than this that ended is retried after BACKOFF,
     # not at once, so a provider that hangs up straight away is not hammered.
@@ -391,6 +447,8 @@ class Ingest:
         # The last thing that ended a connection (a recording falls back on
         # it: core/recording.Feed).
         self.last_error: BaseException | None = None
+        self._trouble = 0           # why nothing comes (stream_trouble), 0 once it does
+        self._heard = time.monotonic()
         self._stop = threading.Event()
         self._resp: Any = None
         self._opening = Opening()
@@ -417,6 +475,8 @@ class Ingest:
         self._rejoin: Rejoin | None = None
         self._joined_by = ""
         self._drops: list[float] = []
+        self._taken: list[float] = []       # ... of them closed by the provider
+        self._recent: deque[bytes] = deque(maxlen=12)   # the run's last blocks
         self._thread = StreamReader(target=self._run, name="dvr-ingest", daemon=True)
 
     @staticmethod
@@ -424,7 +484,7 @@ class Ingest:
         from . import decrypt_here, nerd
         src = nerd.source()
         if decrypt_here.ready(url):
-            # An encrypted channel: the app's own ffmpeg decrypts it.
+            # An encrypted channel: the app's own player decrypts it.
             return decrypt_here.open_stream(src, url)
         return open_for(src, url, **kw)
 
@@ -485,6 +545,15 @@ class Ingest:
         except (OSError, ValueError) as e:
             raise _WriteFailed from e
         self._tail = (self._tail + data)[-self.NEEDLE:]
+        self._recent.append(data[-self.BLOCK:])
+        self._trouble, self._heard = 0, time.monotonic()
+
+    @property
+    def trouble(self) -> int:
+        """What is wrong with the provider just now (core/stream_trouble.py), 0 while it streams."""
+        if self._trouble or self.state not in ("streaming", "connecting"):
+            return self._trouble
+        return stream_trouble.SILENT if time.monotonic() - self._heard > stream_trouble.QUIET else 0
 
     def _overlap_end(self, head: bytearray, start: int) -> int | None:
         """Where the dropped connection's bytes end in *head* (searched from
@@ -507,6 +576,7 @@ class Ingest:
     def _end_run(self) -> None:
         self.store.new_run()
         self._tail = b""
+        self._recent.clear()
 
     @staticmethod
     def _content_type(resp: Any) -> str:
@@ -588,6 +658,7 @@ class Ingest:
     def _read(self) -> None:
         failures = 0
         resume = False      # the run before ended; this one may carry it on
+        lost = 0.0          # when the last stream ended
         while not self._stop.is_set():
             got = 0
             interrupted = False
@@ -599,7 +670,10 @@ class Ingest:
             head: bytearray | None = None
             held_since = began
             block = bytearray()
+            ended: dict[int, tuple[int, int]] = {}
+            steady, longest, allowed = 0.0, 0.0, self.TIMEOUT[1]
             again = False       # a 403 to the app's user agent: asked as VLC at once
+            heard = began
             self._after_leaving()
             if self._stop.is_set():
                 break
@@ -608,10 +682,11 @@ class Ingest:
                 self.connections += 1
                 self._own_extras()
                 with self._opening:
-                    resp = self._open(url=self.url, stream=True,
-                                      timeout=self.TIMEOUT,
-                                      headers={"User-Agent": agent_fallback.agent(self.url,
-                                                                                  USER_AGENT)})
+                    resp = simulate.through(self._open, self._stop, url=self.url, stream=True,
+                                            timeout=(min(self.TIMEOUT[0], self.RECONNECT), self.TIMEOUT[1])
+                                            if resume else self.TIMEOUT,
+                                            headers={"User-Agent": agent_fallback.agent(self.url,
+                                                                                        USER_AGENT)})
                 with self._lock:
                     if self._stop.is_set():
                         resp.close()
@@ -624,6 +699,7 @@ class Ingest:
                 if resume:
                     head = bytearray()
                     self._rejoin = Rejoin(self._tail)
+                    ended = pts_of(b"".join(self._recent))
                 block = bytearray()
                 flushed = time.monotonic()
                 for chunk in self._checked(resp):
@@ -632,9 +708,17 @@ class Ingest:
                     if not chunk:
                         continue
                     got += len(chunk)
+                    now = time.monotonic()
+                    if steady:
+                        longest = max(longest, now - heard)
+                    steady, heard = steady or now, now
+                    if now - steady >= self.STEADY and got >= self.GOOD_BYTES:
+                        want = min(self.TIMEOUT[1], self.SILENCE + 3 * longest)
+                        if abs(want - allowed) > 0.5:
+                            _set_silence(resp, want)
+                            allowed = want
                     if head is None:
                         block += chunk
-                        now = time.monotonic()
                         if (len(block) >= self.BLOCK
                                 or now - flushed >= self.BLOCK_SECONDS):
                             self._append(bytes(block))
@@ -656,7 +740,7 @@ class Ingest:
                         self._rejoin = None
                         resume = False
                         self._append(rest)
-                    elif (len(head) >= self.MERGE_BYTES
+                    elif (len(head) >= self.MERGE_BYTES or begins_after(head[:self.BLOCK * 2], ended)
                           or time.monotonic() - held_since >= self.MERGE_SECONDS):
                         log.info("DVR ingest: reconnected in %.1f s - not "
                                  "where it left off, a new run",
@@ -670,12 +754,14 @@ class Ingest:
                     self._append(bytes(block))
                     block.clear()
                 if not self._stop.is_set():
+                    self._trouble = stream_trouble.DOWN
                     log.info("DVR ingest: the provider ended the stream "
                              "after %.0f s and %.1f MB",
                              time.monotonic() - began, got / 1e6)
             except _WriteFailed:
                 raise
             except NotAStream as e:
+                self._trouble = stream_trouble.FORMAT
                 if self._stop.is_set():
                     pass
                 elif self._drops:
@@ -695,6 +781,7 @@ class Ingest:
             except Exception as e:
                 interrupted = True
                 self.last_error = e
+                self._trouble = stream_trouble.of(e)
                 if not self._stop.is_set():
                     detail = "" if self.private else str(e).strip().replace("\n", " ")[:160]
                     log.info("DVR ingest: %s after %.0f s and %.1f MB%s",
@@ -741,15 +828,25 @@ class Ingest:
                 # next connection may carry this run on.
                 failures = 0
                 resume = True
-                self._drops = [*self._drops[-9:], time.monotonic()]
+                lost = time.monotonic()
+                self._drops = [*self._drops[-9:], lost]
+                if self._trouble not in (stream_trouble.SILENT, stream_trouble.UNREACHABLE):
+                    self._taken = [*self._taken[-9:], lost]
                 self.cuts += 1
+            elif (interrupted and not got and answered is None and lost
+                    and time.monotonic() - lost < self.NO_NETWORK
+                    and self._trouble in (stream_trouble.SILENT, stream_trouble.UNREACHABLE)):
+                # No way out just now: the run stays open for what follows.
+                self.state = "reconnecting"
+                self._stop.wait(2 * self.BACKOFF)
+                continue
             else:
                 failures += 1
                 self.failed_tries += 1
                 if got:
                     log.info("DVR ingest: %.0f KB and over - no stream, try "
                              "%d of %d", got / 1024, failures, self.MAX_FAILURES)
-                if resume or got:
+                if got:
                     # The run is over for whoever reads it; what little
                     # came is one of its own, carried on by nothing.
                     self._end_run()
@@ -800,7 +897,7 @@ class Ingest:
     def contested(self) -> bool:
         """The connection keeps being taken away (see CONTEST_DROPS)."""
         now = time.monotonic()
-        return sum(1 for t in self._drops
+        return sum(1 for t in self._taken
                    if now - t <= self.CONTEST_WINDOW) >= self.CONTEST_DROPS
 
 
@@ -817,7 +914,7 @@ def open_for(src: dict | None, url: str, **kw: Any) -> Any:
 def opener_for(src: dict | None) -> Callable[..., Any]:
     """An Ingest opener for source *src* - a channel of a source that is
     not the one on screen (server mode) keeps its own options; an encrypted
-    one the app decrypts read by its own ffmpeg (core/decrypt_here.py)."""
+    one the app decrypts read by its own player (core/decrypt_here.py)."""
     from . import decrypt_here
 
     def opener(url: str, **kw: Any) -> Any:

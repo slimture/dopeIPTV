@@ -19,6 +19,7 @@ import pytest
 
 from dopeiptv.core import shortcut_keys
 from dopeiptv.core import snapshot as sn
+from tests.own_player import CLIP, playing_core, plays
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -314,17 +315,10 @@ def test_nothing_for_sound_alone_and_a_failure_is_said_and_cleaned_up(tmp_path, 
 
 
 def test_a_real_core_writes_the_frame_as_a_png(tmp_path):
+    m = playing_core()
     try:
-        import locale
-
-        import mpv
-        locale.setlocale(locale.LC_NUMERIC, "C")
-        m = mpv.MPV(vo="null", ao="null", terminal=False, idle=True)
-    except Exception as e:            # no libmpv on this machine
-        pytest.skip(f"libmpv not here: {e}")
-    try:
-        m.play("av://lavfi:testsrc=size=160x120:rate=25")
-        m.wait_until_playing(timeout=20)
+        m.play(CLIP)
+        assert plays(m)
         p, taken = _player(m)
         assert p.picture_offered()
         path = sn.reserve(str(tmp_path), "frame.png")

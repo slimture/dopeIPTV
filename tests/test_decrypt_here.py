@@ -1,28 +1,25 @@
-"""An encrypted (ClearKey) channel decrypted by the app's own ffmpeg into the
-rewind buffer (core/decrypt_here.py): when it is, what ffmpeg is handed -
-nothing of the address or the keys in its arguments -, one picture quality
-fetched, the buffer's opener, the player's and server mode's ways in, and
-an HLS stream's keys for its segments (core/stream_extras.lavf_keys).
+"""An encrypted (ClearKey) channel decrypted by the app's own player into the
+rewind buffer (core/decrypt_here.py): when it is, one picture quality
+fetched, no program started and nothing of the address or the keys said, the
+buffer's opener, the player's and server mode's ways in, and an HLS stream's
+keys for its segments (core/stream_extras.lavf_keys).
 
 The end-to-end test makes a DASH channel with two picture qualities with
-the real ffmpeg, encrypts it as CENC (tests/cenc_util.py: FFmpeg 6.1's own
-encrypting writer makes what no FFmpeg reads back), serves it as a real
-server does - a Range answered with a part -, and has the app decrypt it
-through its bridge."""
+the real ffmpeg, encrypts it as CENC (tests/cenc_util.py), serves it as a
+real server does - a Range answered with a part -, and has the app decrypt
+it through its bridge."""
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import threading
-import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from dopeiptv.core import dest_guard, decrypt_here, stream_extras
+from dopeiptv.core import decrypt_here, dest_guard, own_convert, stream_extras
 from dopeiptv.core.playlist_extras import Extras
-from tests import proc_util
+from tests.own_player import needs_player, no_program
 
 KID = "0123456789abcdef0123456789abcdef"
 KEY = "00112233445566778899aabbccddeeff"
@@ -42,20 +39,8 @@ def _clean(monkeypatch):
 
 # -- when ---------------------------------------------------------------------------
 
-def test_ffmpeg_5_or_a_git_build_reads_keys_from_a_list():
-    assert decrypt_here.can_read("6.1.1-3ubuntu5") and decrypt_here.can_read("n8.1.4")
-    assert decrypt_here.can_read("N-118000-gabcdef") and decrypt_here.can_read("git-2025-01-01")
-    assert not decrypt_here.can_read("4.4.2") and not decrypt_here.can_read("")
-    assert not decrypt_here.can_read("version")
-    assert decrypt_here.can_read("2025-01-02-git-d3aa99a4f4-full_build-www.gyan.dev")
-    assert not decrypt_here.can_read("2021-06-01-git-abc")
-
-
-def test_ready_only_for_clearkey_with_its_keys_and_an_ffmpeg_that_can(monkeypatch):
-    from dopeiptv.core import media_check
-    monkeypatch.setattr(decrypt_here, "ffmpeg", lambda: "/usr/bin/ffmpeg")
-    monkeypatch.setattr(decrypt_here, "version_of", lambda _e: "7.1")
-    monkeypatch.setattr(media_check, "ffmpeg_reads", lambda _e, _k: True)
+def test_ready_only_for_clearkey_with_its_keys_and_a_player_that_can(monkeypatch):
+    monkeypatch.setattr(own_convert, "available", lambda: True)
     url = "http://p.example/live/chan.mpd"
     assert not decrypt_here.ready(url)                              # nothing known of it
     stream_extras.note(url, Extras(clearkey=True))
@@ -65,57 +50,11 @@ def test_ready_only_for_clearkey_with_its_keys_and_an_ffmpeg_that_can(monkeypatc
     stream_extras.note(url, Extras(keys=((KID, KEY),), protected="Widevine"))
     assert not decrypt_here.ready(url) and stream_extras.skips_buffer(url)   # a DRM: never
     stream_extras.note(url, Extras(clearkey=True, keys=((KID, KEY),)))
-    monkeypatch.setattr(decrypt_here, "version_of", lambda _e: "4.4")
-    assert not decrypt_here.ready(url) and stream_extras.skips_buffer(url)   # too old
-    monkeypatch.setattr(decrypt_here, "ffmpeg", lambda: None)
-    assert not decrypt_here.ready(url)
+    monkeypatch.setattr(own_convert, "available", lambda: False)
+    assert not decrypt_here.ready(url) and stream_extras.skips_buffer(url)   # no player to do it
     # Not encrypted: a DASH stream still plays without the buffer, as before.
     assert stream_extras.skips_buffer("http://p.example/other.mpd")
     assert not stream_extras.skips_buffer("http://p.example/live/1.ts")
-
-
-def test_an_ffmpeg_without_the_streams_reader_is_not_tried(monkeypatch):
-    """Homebrew's FFmpeg has no DASH reader (no libxml2): an Apple Silicon
-    Mac tried it, it said "invalid data", and the buffer gave the channel
-    up for ten minutes. Now it is not tried: the channel plays straight from
-    its server, and the log says why."""
-    from dopeiptv.core import media_check
-    monkeypatch.setattr(decrypt_here, "ffmpeg", lambda: "/opt/ffmpeg")
-    monkeypatch.setattr(decrypt_here, "version_of", lambda _e: "9.1")
-    asked = []
-    monkeypatch.setattr(media_check, "ffmpeg_reads",
-                        lambda exe, kind: asked.append((exe, kind)) or kind != "dash")
-    dash, hls = "http://p.example/live/chan.mpd", "http://p.example/live/chan.m3u8"
-    for url in (dash, hls):
-        stream_extras.note(url, Extras(clearkey=True, keys=((KID, KEY),)))
-    assert not decrypt_here.ready(dash) and stream_extras.skips_buffer(dash)
-    assert decrypt_here.ready(hls)
-    assert set(asked) == {("/opt/ffmpeg", "dash"), ("/opt/ffmpeg", "hls")}
-    assert decrypt_here.reader_kind("https://h/a/b.mpd?x=1") == "dash"
-    assert decrypt_here.reader_kind("https://h/live/1.m3u8") == "hls"
-    assert decrypt_here.reader_kind("https://h/live/1.ts") == ""
-
-
-def test_what_ffmpeg_says_is_kept_without_the_bridges_alias():
-    import io
-
-    class Pipe:
-        def __init__(self, data: bytes) -> None:
-            self.b = io.BytesIO(data)
-
-        def read(self, n: int) -> bytes:
-            return self.b.read(n)
-
-    said = decrypt_here.Said(Pipe(
-        b"[in#0] Impossible to open 'http://0123abcdef.stream.invalid/~/~/~.mpd'\n"
-        b"[in#0] Error opening input: Invalid data found when processing input\n"
-        + b"x" * (decrypt_here.SAID_MAX * 3)))
-    words = said.words()
-    assert ".stream.invalid" not in words and len(words) <= decrypt_here.SAID_MAX
-    short = decrypt_here.Said(Pipe(b"[in#0] Impossible to open 'http://abc.stream.invalid/~.mpd'\n"
-                                   b"Error opening input: Invalid data\n")).words()
-    assert short == "[in#0] Impossible to open 'http://<the stream> | Error opening input: Invalid data"
-    assert decrypt_here.Said(None).words() == ""
 
 
 def test_an_hls_streams_keys_go_to_its_segments_reader_too():
@@ -152,22 +91,22 @@ def test_the_player_hands_an_hls_streams_keys_to_its_segments():
 def test_the_buffers_opener_decrypts_only_what_is_ready(monkeypatch):
     from dopeiptv.core import dvr_ingest
     calls = []
-    monkeypatch.setattr(decrypt_here, "open_stream", lambda src, url, exe=None: calls.append(url) or "ffmpeg")
+    monkeypatch.setattr(decrypt_here, "open_stream", lambda src, url: calls.append(url) or "decrypted")
     monkeypatch.setattr(dvr_ingest, "open_for", lambda src, url, **kw: "provider")
     monkeypatch.setattr(decrypt_here, "ready", lambda url: url.endswith(".mpd"))
     opener = dvr_ingest.opener_for({"_kind": "m3u"})
-    assert opener("http://p.example/a.mpd") == "ffmpeg"
+    assert opener("http://p.example/a.mpd") == "decrypted"
     assert opener("http://p.example/b.ts") == "provider"
-    assert dvr_ingest.Ingest._default_open("http://p.example/c.mpd") == "ffmpeg"
+    assert dvr_ingest.Ingest._default_open("http://p.example/c.mpd") == "decrypted"
     assert calls == ["http://p.example/a.mpd", "http://p.example/c.mpd"]
 
 
 def test_server_mode_restreams_an_encrypted_channel_only_decrypted(monkeypatch):
     from dopeiptv.core import restream
     monkeypatch.setattr(decrypt_here, "ready", lambda url: True)
-    monkeypatch.setattr(decrypt_here, "open_stream", lambda src, url, exe=None: ("decrypted", exe))
-    assert restream.ffmpeg_opener("/x/ffmpeg", None)("http://p.example/a.m3u8") == ("decrypted",
-                                                                                    "/x/ffmpeg")
+    monkeypatch.setattr(decrypt_here, "open_stream", lambda src, url: ("decrypted", src))
+    src = {"_kind": "m3u"}
+    assert restream.own_opener(src)("http://p.example/a.m3u8") == ("decrypted", src)
 
 
 def test_the_player_takes_an_encrypted_hls_channel_into_the_buffer(monkeypatch):
@@ -243,10 +182,9 @@ def _make_hls(folder) -> None:
     cenc_util.protect(str(folder), KID, KEY)
 
 
-def _decrypted_from(tmp_path, monkeypatch, name: str) -> tuple[bytes, list[str], bytes, int]:
-    """The app's ffmpeg's MPEG-TS of the encrypted channel *name* served
-    from *tmp_path* (decrypt_here.open_stream), the paths it asked for, its
-    command line and the server's port."""
+def _decrypted_from(tmp_path, monkeypatch, name: str) -> tuple[bytes, list[str]]:
+    """The app's own MPEG-TS of the encrypted channel *name* served
+    from *tmp_path* (decrypt_here.open_stream) and the paths it asked for."""
     asked: list[str] = []
 
     class H(SimpleHTTPRequestHandler):
@@ -278,20 +216,7 @@ def _decrypted_from(tmp_path, monkeypatch, name: str) -> tuple[bytes, list[str],
     port = httpd.server_address[1]
     url = f"http://127.0.0.1:{port}/{name}?token=s3cret"
     stream_extras.note(url, Extras(clearkey=True, keys=((KID, KEY),)))
-    seen_cmd: list[bytes] = []
-    real_popen = subprocess.Popen
-
-    def watch(cmd, *a, **kw):
-        proc = real_popen(cmd, *a, **kw)
-        words = [str(w) for w in cmd] if isinstance(cmd, (list, tuple)) else [str(cmd)]
-        # The ffmpeg that decrypts alone - not its version asked first, nor
-        # what a thread an earlier test left behind starts meanwhile: its
-        # arguments as handed over and as every account reads them.
-        if "concat" in words and any(decrypt_here.LIST_PREFIX in w for w in words):
-            read = proc_util.started(proc)[0].replace(b"\0", b" ")
-            seen_cmd.append(" ".join(words).encode() + b" " + read)
-        return proc
-    monkeypatch.setattr(subprocess, "Popen", watch)
+    started = no_program(monkeypatch)
     try:
         assert decrypt_here.ready(url)
         resp = decrypt_here.open_stream(None, url)
@@ -300,17 +225,13 @@ def _decrypted_from(tmp_path, monkeypatch, name: str) -> tuple[bytes, list[str],
     finally:
         httpd.shutdown()
         httpd.server_close()
-    assert len(seen_cmd) == 1, seen_cmd
-    return data, asked, seen_cmd[0], port
+    assert started == []                    # no program, so no arguments to read a key in
+    return data, asked
 
 
-def _plays_as_made(tmp_path, data: bytes, cmd: bytes, port: int, name: str) -> None:
-    """MPEG-TS that decodes as the 640x360 H.264 and AAC it was made of;
-    nothing of the address or the key in ffmpeg's command line; its private
-    list gone once it is done."""
+def _plays_as_made(tmp_path, data: bytes) -> None:
+    """MPEG-TS that decodes as the 640x360 H.264 and AAC it was made of."""
     assert len(data) > 50_000 and data[0] == 0x47 and data[188] == 0x47
-    for secret in (KEY.encode(), str(port).encode(), b"s3cret", name.encode(), b"127.0.0.1"):
-        assert secret not in cmd, secret
     out = tmp_path / "out.ts"
     out.write_bytes(data)
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width",
@@ -320,11 +241,6 @@ def _plays_as_made(tmp_path, data: bytes, cmd: bytes, port: int, name: str) -> N
     frames = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-f", "null", "-"],
                             capture_output=True, text=True, timeout=60)
     assert frames.returncode == 0 and "error while decoding" not in frames.stderr.lower()
-    listed = next(w for w in cmd.decode().split() if decrypt_here.LIST_PREFIX in w)
-    deadline = time.monotonic() + 2
-    while os.path.exists(listed) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not os.path.exists(listed)
 
 
 _REAL = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")
@@ -333,13 +249,14 @@ _REAL = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe
 
 
 @_REAL
+@needs_player
 def test_a_clearkey_dash_channel_decrypted_for_real(tmp_path, monkeypatch):
     try:
         _make_dash(tmp_path)
     except (subprocess.CalledProcessError, OSError) as e:
         pytest.skip(f"this ffmpeg cannot make a DASH stream ({e})")
-    data, asked, cmd, port = _decrypted_from(tmp_path, monkeypatch, "chan.mpd")
-    _plays_as_made(tmp_path, data, cmd, port, "chan.mpd")
+    data, asked = _decrypted_from(tmp_path, monkeypatch, "chan.mpd")
+    _plays_as_made(tmp_path, data)
     # One picture quality fetched: the better one, its segments alone.
     assert any("chunk-stream1-" in p for p in asked)
     assert not any("stream0" in p for p in asked), asked
@@ -347,6 +264,7 @@ def test_a_clearkey_dash_channel_decrypted_for_real(tmp_path, monkeypatch):
 
 
 @_REAL
+@needs_player
 def test_a_clearkey_hls_channel_with_its_keys_apart_decrypted_for_real(tmp_path, monkeypatch):
     # fMP4 segments encrypted as CENC, the keys given beside the playlist
     # (no EXT-X-KEY): each segment's reader takes them (seg_format_options).
@@ -354,18 +272,16 @@ def test_a_clearkey_hls_channel_with_its_keys_apart_decrypted_for_real(tmp_path,
         _make_hls(tmp_path)
     except (subprocess.CalledProcessError, OSError) as e:
         pytest.skip(f"this ffmpeg cannot make an HLS stream ({e})")
-    data, asked, cmd, port = _decrypted_from(tmp_path, monkeypatch, "chan.m3u8")
-    _plays_as_made(tmp_path, data, cmd, port, "chan.m3u8")
+    data, asked = _decrypted_from(tmp_path, monkeypatch, "chan.m3u8")
+    _plays_as_made(tmp_path, data)
     assert any(p.startswith("/v1/seg") for p in asked)
     assert not any(p.startswith("/v0/") for p in asked), asked
 
 
-@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
-def test_what_ffmpeg_cannot_read_is_given_up_and_played_as_before(tmp_path, caplog):
+@needs_player
+def test_what_cannot_be_read_is_given_up_and_played_as_before(tmp_path, caplog):
     import logging
     from dopeiptv.core.dvr_ingest import NotAStream
-    if not shutil.which("ffmpeg"):
-        pytest.skip("no ffmpeg here")
 
     class H(SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
@@ -389,7 +305,7 @@ def test_what_ffmpeg_cannot_read_is_given_up_and_played_as_before(tmp_path, capl
         httpd.shutdown()
         httpd.server_close()
     assert str(e.value) == decrypt_here.NOT_DECRYPTED
-    # Why, in ffmpeg's own words - never the bridge's alias for the stream.
-    said = [r.getMessage() for r in caplog.records if "ffmpeg ended" in r.getMessage()]
-    assert said and "it said nothing" not in said[0], said
-    assert ".stream.invalid" not in said[0]
+    # Said in the log - never the bridge's alias for the stream, its key or name.
+    said = [r.getMessage() for r in caplog.records]
+    assert any("nothing came of it" in s for s in said), said
+    assert not any(w in s for s in said for w in (".stream.invalid", KEY, "gone.mpd")), said

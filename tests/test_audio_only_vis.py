@@ -31,6 +31,21 @@ def test_audio_only_reads_the_track_list(tracks, expected):
     assert stream_info.audio_only(tracks) is expected
 
 
+@pytest.fixture(autouse=True)
+def _a_player_that_draws_sound(monkeypatch):
+    """The visualiser's own rules, whichever player is in (ours draws none yet)."""
+    from dopeiptv.media import players
+    monkeypatch.setattr(players, "lacks", lambda option: False)
+
+
+def test_a_player_without_a_visualiser_is_never_asked_for_one(monkeypatch):
+    from dopeiptv.media import players
+    monkeypatch.setattr(players, "lacks", lambda option: option == "lavfi-complex")
+    w = _window()
+    _play(w, "http://h/radio", audio_only=True)
+    assert not [c for c in w.player.calls if c[0] == "vis" and c[1]]
+
+
 class _Settings:
     def __init__(self, **values):
         self.values = {"vis_on": "true", "vis_style": "bars", **values}
@@ -67,6 +82,7 @@ def _window(**settings):
         _apply_audio_visuals = MainWindow._apply_audio_visuals
         _eq_settings = MainWindow._eq_settings
         _vis_choose = MainWindow._vis_choose
+        _vis_wanted = MainWindow._vis_wanted
         _on_audio_only = MainWindow._on_audio_only
         _playing_audio_only = MainWindow._playing_audio_only
 

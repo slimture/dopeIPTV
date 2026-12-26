@@ -1,0 +1,1867 @@
+//! Håller ihop läsare, avkodare och ljud. En tråd läser, en avkodar bild
+//! och en avkodar och spelar ljud. Den som äger fönstret frågar `poll`
+//! vad som ska visas.
+mod behind;
+mod captions;
+mod hurry;
+mod clock;
+mod control;
+mod distance;
+mod ease;
+mod effects;
+pub mod fault;
+mod feed;
+pub(crate) mod fields;
+mod gapless;
+pub(crate) mod join;
+mod leap;
+mod locked;
+pub mod memory;
+mod measure;
+mod pace;
+pub mod pulse;
+mod record;
+mod refused;
+mod songs;
+mod sound;
+mod subtitles;
+mod tape;
+mod tidy;
+pub mod tracks;
+mod trim;
+pub mod unplayable;
+
+use crate::audio::{Sink, decoder, effects::Wanted, scope::Scope};
+use crate::demux::{chapters::{self, Chapter}, keys::Keys, Codec, ColourInfo, Demuxer, Lock, Packet, PageKind, TextPage, Track, auto::Auto};
+use crate::net::patience::{Supply, WORTH};
+use crate::net::{Cause, Chunk, Feed, Listed, cancel::Cancel, http::{Note, Notes, Trouble}, shift::Tail};
+use crate::record::{Recording, Tap};
+use crate::text::{self, Cue, Look};
+use crate::video::card::{self, Route};
+use crate::video::{Decoder, Picture, Pixels, budget};
+use behind::Behind;
+use captions::Captions;
+use hurry::Hurry;
+use distance::Distance;
+pub use effects::{Even, MOST_BAND, MOST_VOLUME};
+pub use distance::MOST as MOST_BEHIND;
+use clock::{Clock, Factor, SECOND, ticks};
+pub use control::{MOST_DELAY, MOST_SOUND_DELAY};
+pub use fields::Deinterlace;
+use fields::{Fields, Shot};
+use gapless::Item;
+pub use gapless::Opener;
+use join::{Join, Which};
+use memory::Memory;
+pub use measure::Info;
+pub use pace::{FASTEST as FASTEST_DISPLAY, SLOWEST as SLOWEST_DISPLAY};
+pub use subtitles::TextFrom;
+use pulse::{Event, Journal, Pulse};
+use unplayable::Unplayable;
+use tracks::{Choice, Id, Pick, Texts, Wishes};
+use std::collections::VecDeque;
+use std::io::{Read, Seek, SeekFrom};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// Så mycket läses alltid i förväg. I 4K är det mindre än en sekund, så från
+/// nätet gäller också sekunderna nedan: en film väntar på oss, en sändning inte.
+const AHEAD: usize = 8 << 20;
+const AHEAD_FILM: f64 = 10.0;
+/// Mer än vi någonsin lägger oss efter, annars slutar vi läsa från servern.
+const AHEAD_LIVE: f64 = 40.0;
+/// Aldrig mer än så, inte heller när ljud saknas medan bilden hopar sig.
+const MOST: usize = 64 << 20;
+/// Så många färdiga bilder finns alltid i förväg, och högst så många.
+const PICTURES: usize = 4;
+const MOST_PICTURES: usize = 12;
+/// Så mycket minne får de färdiga bilderna ta när de är fler än PICTURES. En
+/// bild i 4K med tio bitar är 25 MB. Telefoner och tv-boxar har mindre att ta av.
+const PICTURE_MEMORY: usize = if cfg!(any(target_os = "android", target_os = "ios", target_os = "tvos")) { 64 << 20 } else { 256 << 20 };
+/// En bild visas så här lite för tidigt hellre än en bild för sent.
+const EARLY: f64 = 0.004 * SECOND as f64;
+/// Längre bort än så är tiden en annan: strömmen har hoppat.
+const FOREIGN: f64 = 10.0 * SECOND as f64;
+/// Så länge väntar bilden på att ljudet också ska hoppa.
+const JUMP_PATIENCE: Duration = Duration::from_millis(500);
+
+/// Så länge kan det saknas bilder i en ström utan ljud innan klockan stannar.
+const HUNGRY: Duration = Duration::from_millis(200);
+
+/// Så mycket ska finnas innan ljudet börjar: utan det blir det stopp direkt i
+/// en kanal som sänds i precis verklig tid. Första bilden visas ändå genast.
+const FIRST_LEAST: f64 = 0.25;
+const FIRST_MOST: f64 = 1.0;
+/// Så ofta ses farten över.
+const TEND: Duration = Duration::from_millis(100);
+
+/// Så länge väntar den första bilden på ljudet.
+const SOUND_PATIENCE: Duration = Duration::from_millis(1500);
+
+/// Så mycket läses som mest för att få veta om det går att börja någon annanstans.
+const MOST_HELD: usize = 8 << 20;
+
+/// I stället för en tid: bilden ska bara avkodas, för att andra bygger på den.
+const HIDDEN: u64 = u64::MAX;
+
+/// Ett spårs format och beskrivning, och vad filen säger om färgerna.
+type Format = (Codec, Arc<[u8]>, Option<ColourInfo>);
+
+/// Ljudet skapas i sin egen tråd.
+pub type OpenSink = Box<dyn FnOnce() -> Box<dyn Sink> + Send>;
+
+pub trait ReadSeek: Read + Seek + Send {}
+impl<T: Read + Seek + Send> ReadSeek for T {}
+
+pub enum Source {
+    /// Kommer i sin egen takt, som en sändning. En läsning som har fastnat
+    /// går inte att avbryta, så använd `pipe` när det går.
+    Stream(Box<dyn Read + Send>),
+    Pipe(Box<dyn Read + Send>, Cancel),
+    File(Box<dyn ReadSeek>),
+    Net(Box<Feed>),
+}
+
+/// Varför det inte gick att läsa.
+pub(crate) enum Broken {
+    Net(crate::net::Error),
+    Disk(std::io::Error),
+}
+
+impl Broken {
+    /// För den som sparar: utan adress.
+    pub fn fail(&self) -> crate::record::Fail {
+        match self {
+            Self::Net(error) => error.into(),
+            Self::Disk(error) => crate::record::explain(error).into(),
+        }
+    }
+}
+
+impl std::fmt::Display for Broken {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::Net(error) => error.fmt(f),
+            Self::Disk(error) => error.fmt(f),
+        }
+    }
+}
+
+impl Source {
+    /// Ett rör, till exempel från ett annat program.
+    #[cfg(unix)]
+    pub fn pipe(input: impl Read + std::os::fd::AsFd + Send + 'static) -> std::io::Result<Self> {
+        let pipe = crate::net::cancel::Pipe::new(input)?;
+        let cancel = pipe.cancel();
+        Ok(Self::Pipe(Box::new(pipe), cancel))
+    }
+
+    pub(crate) fn next(&mut self, out: &mut [u8]) -> Result<Chunk, Broken> {
+        loop {
+            let result = match self {
+                Self::Stream(input) | Self::Pipe(input, _) => input.read(out),
+                Self::File(input) => input.read(out),
+                Self::Net(feed) => return feed.read(out).map_err(Broken::Net),
+            };
+            match result {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Ok(0) => return Ok(Chunk::End),
+                Ok(count) => return Ok(Chunk::Data(count)),
+                Err(error) => return Err(Broken::Disk(error)),
+            }
+        }
+    }
+
+    pub(crate) fn go(&mut self, (lane, offset): (usize, u64)) -> Result<(), String> {
+        match self {
+            Self::Stream(_) | Self::Pipe(..) => Err("det går inte att spola här".into()),
+            Self::File(input) => input.seek(SeekFrom::Start(offset)).map(|_| ()).map_err(|e| e.to_string()),
+            Self::Net(feed) => feed.seek_in(lane, offset).map_err(|e| e.to_string()),
+        }
+    }
+
+    pub(crate) fn length(&mut self) -> Option<u64> {
+        let Self::File(input) = self else { return None };
+        let length = input.seek(SeekFrom::End(0)).ok();
+        input.rewind().ok()?;
+        length
+    }
+
+    pub(crate) fn cancel(&self) -> Option<Cancel> {
+        match self {
+            Self::Net(feed) => Some(feed.cancel()),
+            Self::Pipe(_, cancel) => Some(cancel.clone()),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Stats {
+    pub shown: u64,
+    /// Bilder som kom för sent för att visas.
+    pub dropped: u64,
+    pub damaged: u64,
+    /// Gånger data tog slut och spelaren fick vänta.
+    pub stalls: u64,
+    /// Från start eller kanalbyte till första bilden.
+    pub first_picture: Option<Duration>,
+    /// Gånger förbindelsen bröts och en ny öppnades.
+    pub reconnects: u64,
+    /// Paket som kom en gång till efter det, och kastades.
+    pub repeated: u64,
+}
+
+pub enum Poll {
+    /// Visa den här nu.
+    Show(Arc<Picture>),
+    /// Fråga igen om senast så här länge.
+    Wait(Duration),
+    Ended,
+}
+
+struct Timed<T> {
+    time: Option<i64>,
+    item: T,
+    /// Avkodaren ska börja om här.
+    fresh: bool,
+    /// Det första i nästa låt.
+    begins: bool,
+    /// Vad paketet är: det kan bytas mitt i en sändning.
+    format: Option<Format>,
+}
+
+#[derive(Default)]
+struct State {
+    video: VecDeque<Timed<Packet>>,
+    audio: VecDeque<Timed<Packet>>,
+    video_bytes: usize,
+    audio_bytes: usize,
+    has_video: bool,
+    has_audio: bool,
+    /// Bildens format och beskrivning, delad mellan alla dess paket.
+    picture: Option<Format>,
+    /// Allt som finns i strömmen, även det som inte spelas.
+    tracks: Vec<Track>,
+    audio_track: Option<u32>,
+    /// Ljudet som ska ta över när det är hämtat. Till dess hörs det förra.
+    coming: Option<u32>,
+    /// Så långt fanns det redan, när det hämtas på nytt.
+    have: Option<i64>,
+    audio_pick: Pick,
+    text_pick: Pick,
+    /// Den andra undertexten, som visas samtidigt upptill.
+    second_pick: Option<Id>,
+    /// Hur varje ljudspår ska avkodas.
+    sounds: Vec<(u32, Format)>,
+    /// Ljudspåren som inte spelas, från nu och framåt, för ett snabbt byte.
+    spare: VecDeque<(u32, Timed<Packet>)>,
+    /// Nästa ljudpaket är från ett annat spår än det förra.
+    audio_begins: bool,
+    texts: Texts,
+    /// Dold textning i bilden.
+    captions: Captions,
+    /// Ljudet kommer för sig, och bilden är på väg.
+    awaits_picture: bool,
+    sound_begun: bool,
+    /// Allt är läst.
+    read: bool,
+    video_done: bool,
+    audio_done: bool,
+    pictures: VecDeque<(i64, Arc<Picture>)>,
+    /// Bilder per sekund som avkodaren säger, som bråk.
+    said_rate: Option<(u32, u32)>,
+    /// Tiden för den första hela bilden efter det senaste brottet.
+    begins: Option<i64>,
+    /// Paket som avkodaren har hoppat över sedan den senaste bilden visades.
+    skipped: u32,
+    /// Tiden för den första bilden, där ljudet ska börja.
+    origin: Option<i64>,
+    clock: Clock,
+    paused: bool,
+    /// Bilden är från en annan tid än klockan, sedan när.
+    foreign: Option<Instant>,
+    /// När första bilden visades, tills ljudet har börjat.
+    silent_since: Option<Instant>,
+    /// Ljudet har nyss hoppat framåt.
+    leap: Option<leap::Leap>,
+    quit: bool,
+    /// Ökar vid varje hopp. Det som är på väg från före hoppet kastas.
+    epoch: u64,
+    /// Som `epoch`, men för ljudet. Det hoppar även när någon har stegat.
+    sound_epoch: u64,
+    set: control::Settings,
+    repeat: Option<control::Repeat>,
+    /// Så många bilder framåt ska visas trots pausen.
+    steps: u32,
+    stepped: bool,
+    /// Tiden för bilden som syns.
+    shown: Option<i64>,
+    /// Så långt efter den förra.
+    apart: i64,
+    /// Nästa bild är tagen från den här tiden, före den vi spolade till.
+    earlier: Option<i64>,
+    /// Hit ska läsaren hoppa.
+    seek: Option<i64>,
+    /// Här ska det börja, så fort det går att veta om det går att hoppa dit.
+    start: Option<i64>,
+    /// Bilder före den här tiden avkodas men visas inte.
+    from: Option<i64>,
+    can_seek: bool,
+    duration: Option<i64>,
+    chapters: Vec<Chapter>,
+    songs: songs::Songs,
+    queue: gapless::Queue,
+    /// Från och till vilken tid en sändning går att spola.
+    window: Option<(i64, i64)>,
+    /// Och vad som är sparat.
+    range: Option<(i64, i64)>,
+    error: Option<String>,
+    /// Läsningen gick inte att slutföra.
+    gave_up: bool,
+    /// Varför, om det var nätet eller innehållet.
+    cause: Option<Cause>,
+    /// Så mycket finns kvar, för den som väntar på nätet.
+    supply: Option<Supply>,
+    /// Så länge har servern varit tyst utan att det var något fel.
+    quiet: f64,
+    /// Ska det som kommer sparas i minnet? Då går det att spela in därifrån.
+    kept: bool,
+    tail: Option<Tail>,
+    /// Det nätet klarar, i bitar per sekund.
+    bandwidth: Option<u64>,
+    stats: Stats,
+    /// Vilken källa i ordningen. En läsare som hör till en gammal slutar.
+    input: u64,
+    started: Option<Instant>,
+    trouble: Option<Trouble>,
+    notes: Option<Notes>,
+    /// Det har saknats bilder att visa sedan dess.
+    hungry: Option<Instant>,
+    /// Så långt har avkodaren tagit bilder ur kön.
+    taken: Option<i64>,
+    /// Så många bytes har kommit sedan data tog slut, och bitar per sekund före det.
+    received: u64,
+    rate_before: Option<f64>,
+    /// Så många bytes har kommit i allt, och var strömmen började.
+    total: u64,
+    first: Option<i64>,
+    /// Vad som är fel med tjänsten bakom en server i appen, när appen vet det.
+    behind_it: Option<Cause>,
+    /// Bilden respektive ljudet är krypterat i filen, och öppnas med en nyckel.
+    locks: (Option<[u8; 16]>, Option<[u8; 16]>),
+    /// Bilden respektive ljudet kommer aldrig, trots att det finns.
+    blind: bool,
+    deaf: bool,
+    /// Läsarens senaste fel.
+    unread: Option<String>,
+    /// Nyckeln passar inte, och inget mer ska läsas.
+    locked_out: bool,
+    /// Från den här bilden går formatet att visa igen, och det här felet är borta.
+    mended: Option<(i64, String)>,
+    /// Det mesta av bilden är trasigt, fast den rör sig.
+    useless: bool,
+    /// Ljudet går orört till en förstärkare, så farten går inte att ändra.
+    untouched: bool,
+    /// Data tog slut då, och inget har spelats sedan dess.
+    stalled: Option<Instant>,
+    pulse: Pulse,
+    distance: Distance,
+    measured: measure::Measured,
+    journal: Journal,
+    unplayable: Unplayable,
+    /// Farten som är vald. Gäller tills någon ändrar den, också efter kanalbyte.
+    speed: Factor,
+    /// Den lilla ändringen som vårdar reserven, och när den sågs över.
+    ease: Factor,
+    tended: Option<Instant>,
+    /// Kommer det från nätet, och är det en sändning?
+    net: bool,
+    live: bool,
+    /// Så långt har bild och ljud kommit.
+    fronts: [Option<i64>; 2],
+    /// Sedan när bilden väntar på att en ström utan ljud ska få sin reserv.
+    filling: Option<Instant>,
+    behind: Behind,
+    /// När skärmen byter bild, och vilket byte varje bild ska synas vid.
+    pace: pace::Pace,
+    /// Bilder på så många rader är för tunga. Läsaren säger det till nätet.
+    heavy: Option<usize>,
+    /// Hit går också allt som läses, medan någon spelar in.
+    tap: Option<Tap>,
+    /// Inspelningen går vidare fast spelaren är mätt. Det som kommer nu spelas inte.
+    passing: bool,
+}
+
+/// Allt som är läst och avkodat men inte spelat. Det kan vara hundratals megabyte,
+/// och att lämna tillbaka så mycket minne tar tiotals millisekunder.
+#[derive(Default)]
+struct Heavy {
+    _packets: [VecDeque<Timed<Packet>>; 2],
+    _spare: VecDeque<(u32, Timed<Packet>)>,
+    pictures: VecDeque<(i64, Arc<Picture>)>,
+    bytes: usize,
+}
+
+impl Heavy {
+    /// Så lite går att släppa på en gång.
+    const LITTLE: usize = 1 << 20;
+
+    /// Släpper minnet i en egen tråd, så att den som ritar och svarar inte väntar.
+    fn discard(self) {
+        if self.bytes > Self::LITTLE || !self.pictures.is_empty() {
+            // Går det inte att starta en tråd släpps det här.
+            let _ = std::thread::Builder::new().spawn(move || drop(self));
+        }
+    }
+}
+
+impl State {
+    /// Tömmer köerna. Det som låg i dem ska släppas när låset är det.
+    #[must_use]
+    fn empty(&mut self) -> Heavy {
+        Heavy {
+            bytes: std::mem::take(&mut self.video_bytes) + std::mem::take(&mut self.audio_bytes),
+            _packets: [std::mem::take(&mut self.video), std::mem::take(&mut self.audio)],
+            _spare: std::mem::take(&mut self.spare), pictures: std::mem::take(&mut self.pictures),
+        }
+    }
+
+    /// Så fort ska det gå, allt inräknat.
+    fn rate(&self) -> f64 {
+        self.speed.0 * self.ease.0 * self.pace.fit()
+    }
+
+    /// Så långt finns både bild och ljud, och hur många av dem som räknas.
+    fn front(&self) -> (Option<i64>, usize) {
+        match self.fronts {
+            // Kommer det ena för sig, eller aldrig, säger det inget om nätet.
+            // Är ljudet förskjutet behövs bilden före eller efter det.
+            [Some(a), Some(b)] if (a - b).abs() < 5 * SECOND => (Some((a - self.apart_by()).min(b)), 2),
+            [a, b] => (a.max(b), 1),
+        }
+    }
+
+    /// Så många sekunder finns att spela.
+    fn here(&self, now: Instant) -> Option<f64> {
+        let (clock, front) = self.clock.now(now).zip(self.front().0)?;
+        Some(((front as f64 - clock) / SECOND as f64).max(0.0))
+    }
+
+    /// Så mycket minne tar köerna. Själva paketen räknas med: annars tar en ström av
+    /// tomma aldrig slut.
+    fn queued(&self) -> usize {
+        self.video_bytes + self.audio_bytes + (self.video.len() + self.audio.len()) * size_of::<Timed<Packet>>()
+    }
+
+    /// Är det nog läst för nu?
+    fn full(&self) -> bool {
+        let bytes = self.queued();
+        let starving = self.coming.is_some() || self.has_audio && self.audio.is_empty() || self.has_video && self.video.is_empty();
+        if bytes <= AHEAD || starving || !self.net {
+            return bytes > MOST || bytes > AHEAD && !starving;
+        }
+        let enough = if self.live { AHEAD_LIVE } else { AHEAD_FILM };
+        bytes > MOST || self.here(Instant::now()).is_none_or(|here| here >= enough)
+    }
+
+    /// Så många sekunder ska finnas innan det börjar röra sig.
+    fn first_reserve(&self) -> f64 {
+        if self.net && !self.read { self.pulse.reserve().clamp(FIRST_LEAST, FIRST_MOST) } else { 0.0 }
+    }
+
+    /// Ser över farten: är reserven lagom?
+    fn tend(&mut self, now: Instant) {
+        if !self.net || self.tended.is_some_and(|t| now.saturating_duration_since(t) < TEND) {
+            return;
+        }
+        self.tended = Some(now);
+        self.learn(now);
+        if let Some(supply) = &self.supply {
+            supply.set(self.here(now).map(|here| here / self.rate()), !self.clock.is_stopped(), now);
+        }
+        let (clock, front) = (self.clock.now(now), self.front().0);
+        self.ease = Factor(match clock.zip(front) {
+            _ if self.read || self.paused || self.untouched => 1.0,
+            _ if self.clock.is_stopped() => self.ease.0,
+            Some((clock, front)) if (front as f64 - clock).abs() < 60.0 * SECOND as f64 => {
+                let at = clock / SECOND as f64;
+                let most = self.set.most_behind.unwrap_or(MOST_BEHIND);
+                // Är minnet nästan fullt får vi inte lägga oss längre efter.
+                let here = front as f64 / SECOND as f64 - at;
+                let room = if self.video_bytes + self.audio_bytes > MOST / 4 * 3 { here } else { MOST_BEHIND };
+                let wanted = self.pulse.reserve().max(self.distance.value().min(room)).min(most);
+                match self.pulse.lead(at, now) {
+                    Some(lead) => {
+                        let given = self.pulse.given().min(most);
+                        ease::speed(self.ease.0, ease::Reserve { lead, here, wanted, given, losing: self.pulse.losing(), live: self.live })
+                    }
+                    None => 1.0,
+                }
+            }
+            _ => 1.0,
+        });
+        if self.ease.0 < 1.0 {
+            self.pulse.broken();
+        }
+    }
+
+    /// Ser hur nära ett stopp kanalen är, och hur långt efter den behöver ligga.
+    fn learn(&mut self, now: Instant) {
+        if !self.live || self.read || self.paused {
+            return self.distance.rest();
+        }
+        if let Some(value) = self.here(now).and_then(|here| self.distance.stock(here, now)) {
+            self.journal.add(Event::Distance(value), now);
+        }
+    }
+
+    /// Finns det nog för en bild vid `time` och framåt, i en ström utan ljud?
+    fn filled(&mut self, time: i64, now: Instant) -> bool {
+        let reserve = if self.stalled.is_some() { self.pulse.refill(now) } else { self.first_reserve() };
+        let since = *self.filling.get_or_insert(now);
+        let enough = !self.net || self.read || self.fronts[0].is_none_or(|front| (front - time) as f64 >= ticks(reserve));
+        if enough || (now - since).as_secs_f64() > reserve + 0.5 {
+            self.filling = None;
+            return true;
+        }
+        false
+    }
+
+    /// Skriver in det som nätet har gjort i loggen, med tiden det hände.
+    fn note(&mut self) {
+        let Some(notes) = &self.notes else { return };
+        for (at, note) in notes.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+            let event = match note {
+                Note::Station(name) => {
+                    self.songs.station(name);
+                    continue;
+                }
+                Note::Again(error) => Event::Again(format!("{error} ({})", error.cause())),
+                Note::Missing(error) => Event::Missing(error.to_string()),
+                Note::Quiet { silent, left } => Event::Quiet { silent, left },
+                Note::Quality { rate, height, better } => Event::Quality { rate, height, better },
+                Note::Apart(error) => Event::Apart(format!("{error} ({})", error.cause())),
+                Note::Disk(why) => Event::Disk(why),
+            };
+            self.journal.add(event, at);
+        }
+    }
+
+    /// Tar till sig spåren och taggarna som läsaren har, om de är nya.
+    fn meet(&mut self, shared: &Shared, demuxer: &Auto, time: Option<i64>) {
+        self.songs.read(demuxer.tags(), time);
+        if self.tracks != demuxer.tracks() {
+            self.tracks = demuxer.tracks().to_vec();
+            self.tapped(|tap| tap.tracks(demuxer.tracks()));
+            self.describe();
+            self.unplayable.changed();
+            let picture = choose_track(&self.tracks, can_show).map_or(&[][..], |t| &t.pages);
+            self.captions.describe(picture);
+            self.reselect(shared);
+        }
+    }
+
+    fn reselect(&mut self, shared: &Shared) {
+        let wishes = shared.wishes.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        self.select(&wishes);
+    }
+
+    /// Textningen ur bilden, och om den var ny.
+    fn captioned(&mut self, shared: &Shared, (packets, new): (Vec<(i64, Packet)>, bool)) {
+        for (time, packet) in packets {
+            self.texts.push(tracks::CAPTIONS, time, packet);
+        }
+        // Först här, så att en som väljs också får det den just har sagt.
+        if new {
+            self.reselect(shared);
+        }
+    }
+
+    /// Finns det mer ljud att spela, eller på väg?
+    fn more_sound(&self) -> bool {
+        !self.read || !self.audio.is_empty()
+    }
+
+    fn stall(&mut self, now: Instant) {
+        self.clock.stop(now);
+        self.stats.stalls += 1;
+        let played = self.first.zip(self.front().0).map(|(a, b)| (b - a) as f64 / SECOND as f64);
+        (self.received, self.rate_before) = (0, played.filter(|p| *p > 1.0).map(|p| self.total as f64 / p));
+        self.stalled = Some(now);
+        self.pulse.stalled(now);
+        self.distance.stalled(now);
+        self.journal.add(Event::Stalled, now);
+    }
+
+    /// Det går vidare med så många sekunder i reserv.
+    fn resume(&mut self, reserve: f64, now: Instant) {
+        if let Some(since) = self.stalled.take() {
+            self.journal.add(Event::Resumed { after: now - since, reserve }, now);
+        }
+    }
+
+    /// Kastar ljud som bilden redan har gått förbi, utom det sista som avkodaren
+    /// behöver för att komma i gång.
+    fn drop_heard(&mut self, now: Instant) {
+        let Some(from) = self.clock.now(now).map(|t| t as i64 - SECOND / 10) else { return };
+        while self.audio.front().is_some_and(|p| p.time.is_none_or(|t| t < from)) {
+            self.audio_bytes -= self.audio.pop_front().map_or(0, |p| p.item.data.len());
+        }
+    }
+
+    /// Bilden hopar sig, så det är ljudet som saknas och inte nätet.
+    fn sound_missing(&self) -> bool {
+        let time = |packet: Option<&Timed<Packet>>| packet.and_then(|p| p.time);
+        let span = time(self.video.back()).zip(time(self.video.front())).map_or(0, |(b, a)| b - a);
+        // Ska ljudet vara före bilden måste mer bild än så ligga och vänta.
+        let early = -self.apart_by().min(0);
+        span >= SECOND + early || self.video_bytes >= if early > 0 { MOST / 2 } else { AHEAD }
+    }
+}
+
+struct Shared {
+    state: Mutex<State>,
+    changed: Condvar,
+    /// Det lyssnaren har valt för ljudet. Gäller även efter kanalbyte.
+    effects: Mutex<Wanted>,
+    scope: Scope,
+    wishes: Mutex<Wishes>,
+    keys: Mutex<Keys>,
+    /// Vad nästa kanal lärde oss förra gången.
+    memory: Mutex<Option<Memory>>,
+    /// Var nästa källa ska börja, i sekunder.
+    start: Mutex<Option<f64>>,
+    /// Ska bilden med? Annars hämtas och avkodas bara ljudet.
+    video: AtomicBool,
+    /// Görs sammanflätade bilder till hela?
+    deinterlace: AtomicU8,
+    /// Ska grafikkortet avkoda?
+    card: Mutex<card::Choice>,
+    /// Så många byte får avkodaren ta till bilder i datorns minne.
+    memory_limit: AtomicUsize,
+    /// Det som hörs, för den som ritar musiken.
+    tape: Mutex<tape::Tape>,
+}
+
+impl Shared {
+    fn tape(&self) -> MutexGuard<'_, tape::Tape> {
+        self.tape.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn wait<'a>(&self, state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
+        self.changed.wait(state).unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn wait_for<'a>(&self, state: MutexGuard<'a, State>, time: Duration) -> MutexGuard<'a, State> {
+        self.changed.wait_timeout(state, time).unwrap_or_else(|e| e.into_inner()).0
+    }
+}
+
+/// Tråden som läser, och det som avbryter den.
+struct Reader(JoinHandle<()>, Option<Cancel>);
+
+impl Reader {
+    fn stop(self) {
+        if let Some(cancel) = self.1 {
+            cancel.cancel();
+            let _ = self.0.join();
+        }
+    }
+}
+
+pub struct Player {
+    shared: Arc<Shared>,
+    reader: Mutex<Option<Reader>>,
+    recording: Mutex<Option<Recording>>,
+    /// Undertexter som hämtas eller har hämtats.
+    fetches: Mutex<Vec<Reader>>,
+}
+
+impl Player {
+    pub fn open(input: Source, sink: OpenSink) -> Self {
+        let player = Self::new(sink);
+        player.change(input);
+        player
+    }
+
+    /// Utan något att spela än, så att allt kan ställas in före `change`.
+    pub fn new(sink: OpenSink) -> Self {
+        let shared = Arc::new(Shared { state: Mutex::default(), changed: Condvar::new(), effects: Mutex::default(), scope: Scope::default(), wishes: Mutex::default(), keys: Mutex::default(), memory: Mutex::default(), start: Mutex::default(), video: AtomicBool::new(true), deinterlace: AtomicU8::new(Deinterlace::default() as u8), card: Mutex::default(), memory_limit: AtomicUsize::new(budget::USUAL), tape: Mutex::default() });
+        tidy::begin();
+        let s = shared.clone();
+        std::thread::spawn(move || decode_pictures(&s));
+        let s = shared.clone();
+        std::thread::spawn(move || sound::play(&s, sink));
+        Self { shared, reader: Mutex::default(), recording: Mutex::default(), fetches: Mutex::default() }
+    }
+
+    /// Nycklarna till krypterade filmer och kanaler. Gäller från nästa `change`.
+    pub fn set_keys(&self, keys: Keys) {
+        *self.shared.keys.lock().unwrap_or_else(|e| e.into_inner()) = keys;
+    }
+
+    /// Det `memory` sade förra gången om kanalen i nästa `change`. Falskt om
+    /// texten inte går att förstå.
+    pub fn recall(&self, text: &str) -> bool {
+        let memory = text.parse::<Memory>().ok();
+        *self.shared.memory.lock().unwrap_or_else(|e| e.into_inner()) = memory;
+        memory.is_some() || text.is_empty()
+    }
+
+    /// Nästa `change` börjar här, i sekunder, i stället för från början. Den första
+    /// bilden är den som syns då. Gäller en gång, och inte när det inte går att spola.
+    pub fn start_at(&self, seconds: Option<f64>) {
+        *self.shared.start.lock().unwrap_or_else(|e| e.into_inner()) = seconds.filter(|s| s.is_finite() && *s > 0.0);
+    }
+
+    /// Längre efter sändningen än så många sekunder lägger vi oss inte, hur ryckig
+    /// kanalen än är. Hur långt det blir sköter sig självt, för varje kanal.
+    pub fn stay_within(&self, seconds: Option<f64>) {
+        self.shared.lock().set.most_behind = seconds;
+    }
+
+    /// Det kanalen har lärt oss hittills, att spara till nästa gång. Inget
+    /// förrän den har visat något, och inget för filer.
+    pub fn memory(&self) -> Option<String> {
+        let s = self.shared.lock();
+        let known = s.net && (s.stats.shown > 0 || s.sound_begun);
+        known.then(|| Memory {
+            reserve: s.pulse.reserve(),
+            speed: s.bandwidth,
+            quiet: if s.quiet >= WORTH { s.quiet } else { 0.0 },
+            behind: s.distance.value(),
+            calm: s.distance.calm(),
+        }.to_string())
+    }
+
+    /// Varför det står still eller har gett upp, när det går att säga.
+    pub fn cause(&self) -> Option<Cause> {
+        let s = self.shared.lock();
+        let trouble = || s.trouble.as_ref()?.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|e| e.cause());
+        s.cause.or(s.behind_it).or_else(trouble)
+    }
+
+    /// Det som spelas kommer från en server i appen, och det här är fel med
+    /// tjänsten bakom den. Glöms vid nästa `change`.
+    pub fn blame(&self, cause: Option<Cause>) {
+        self.shared.lock().behind_it = cause;
+    }
+
+    /// Byter till något annat att spela. Den gamla förbindelsen är stängd
+    /// innan den nya öppnas, och bilden som visas får stå kvar så länge.
+    pub fn change(&self, mut input: Source) {
+        let memory = self.shared.memory.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let start = self.shared.start.lock().unwrap_or_else(|e| e.into_inner()).take().map(|s| ticks(s).round() as i64);
+        let mut reader = self.reader.lock().unwrap_or_else(|e| e.into_inner());
+        let old = reader.take();
+        if let Some(cancel) = old.as_ref().and_then(|o| o.1.as_ref()) {
+            cancel.cancel();
+        }
+        let fetches = self.stop_fetching();
+        let mut state = self.shared.lock();
+        let (epoch, number) = (state.epoch + 1, state.input + 1);
+        let (sound_epoch, set) = (state.sound_epoch + 1, state.set);
+        let (trouble, notes) = if let Source::Net(feed) = &input { (Some(feed.trouble()), Some(feed.notes())) } else { (None, None) };
+        state.note();
+        let mut journal = std::mem::take(&mut state.journal);
+        journal.open(Instant::now());
+        let net = matches!(input, Source::Net(_));
+        let look = state.texts.look();
+        state.queue.cancel();
+        let (supply, kept) = if let Source::Net(feed) = &input { (Some(feed.supply()), feed.is_kept()) } else { (None, false) };
+        let mut old_state = std::mem::take(&mut *state);
+        let heavy = old_state.empty();
+        *state = State { start, net, supply, kept, epoch, sound_epoch, set, input: number, started: Some(Instant::now()), trouble, notes, journal, speed: old_state.speed, pace: old_state.pace.carried(), ..State::default() };
+        state.texts.set_look(look);
+        if let (Some(memory), Source::Net(feed)) = (memory, &mut input) {
+            let now = Instant::now();
+            feed.expect(memory.speed);
+            feed.expect_quiet(memory.quiet);
+            state.pulse.remember(memory.reserve, now);
+            state.distance.remember(memory.behind, memory.calm);
+            state.bandwidth = memory.speed;
+            state.journal.add(Event::Recalled(memory), now);
+        }
+        drop(state);
+        self.shared.changed.notify_all();
+        drop(old_state);
+        heavy.discard();
+        let cancel = input.cancel();
+        let shared = self.shared.clone();
+        let thread = std::thread::spawn(move || {
+            // Den som inte går att avbryta får släppa när den kan.
+            old.into_iter().chain(fetches).for_each(Reader::stop);
+            read(&shared, input, number);
+        });
+        *reader = Some(Reader(thread, cancel));
+    }
+
+    /// Varför det står still, medan vi försöker få i gång strömmen igen.
+    pub fn trouble(&self) -> Option<String> {
+        let state = self.shared.lock();
+        if let Some(cause) = state.behind_it {
+            return Some(cause.to_string());
+        }
+        let trouble = state.trouble.clone()?;
+        drop(state);
+        trouble.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(ToString::to_string)
+    }
+
+    /// Nästa händelse efter nummer `after`: dess nummer, tid efter
+    /// öppningen och vad som hände. Texten innehåller aldrig adressen.
+    pub fn event(&self, after: u64) -> Option<(u64, Duration, Event)> {
+        let mut state = self.shared.lock();
+        state.note();
+        state.journal.next(after).cloned()
+    }
+
+    pub fn stats(&self) -> Stats {
+        self.shared.lock().stats
+    }
+
+    pub fn error(&self) -> Option<String> {
+        self.shared.lock().error.clone()
+    }
+
+    /// Blir det inget mer? Det som redan är läst spelas klart först. Fel på
+    /// ljudkortet räknas inte, för då går bilden vidare utan ljud.
+    pub fn has_failed(&self) -> bool {
+        let s = self.shared.lock();
+        s.gave_up && (!s.has_video && !s.has_audio || s.video_done && s.audio_done)
+    }
+
+    /// Falskt ger bara ljudet: bilden avkodas inte, och hämtas inte när den ligger för
+    /// sig. Gäller från nästa `change` och nästa låt i kön.
+    pub fn show_video(&self, wanted: bool) {
+        self.shared.video.store(wanted, Ordering::Relaxed);
+    }
+
+    /// Gäller från nästa bild som avkodas, och efter kanalbyte.
+    pub fn deinterlace(&self, wanted: Deinterlace) {
+        self.shared.deinterlace.store(wanted as u8, Ordering::Relaxed);
+    }
+
+    /// Så många byte får bilderna i avkodaren ta. Ryms de inte sägs det som ett fel, och
+    /// ljudet går vidare. Gäller från nästa kanal, och inte grafikkortets eget minne.
+    pub fn limit_memory(&self, most: Option<usize>) {
+        self.shared.memory_limit.store(most.unwrap_or(budget::USUAL), Ordering::Relaxed);
+    }
+
+    /// Ska grafikkortet avkoda? Gäller från nästa kanal.
+    pub fn use_card(&self, choice: card::Choice) {
+        *self.shared.card.lock().unwrap_or_else(|e| e.into_inner()) = choice;
+    }
+
+    pub fn tracks(&self) -> Vec<Track> {
+        self.shared.lock().tracks.clone()
+    }
+
+    /// Står det still för att data saknas? Inte när någon har pausat.
+    pub fn is_waiting(&self) -> bool {
+        let s = self.shared.lock();
+        let ended = s.read && s.video_done && s.audio_done;
+        !s.paused && !ended && (s.clock.is_stopped() || s.clock.now(Instant::now()).is_none())
+    }
+
+    /// Hur många sekunder som är lästa men inte spelade.
+    pub fn buffered(&self) -> f64 {
+        let s = self.shared.lock();
+        let last = |queue: &VecDeque<Timed<Packet>>| queue.iter().rev().find_map(|p| p.time);
+        let end = match (last(&s.video), last(&s.audio)) {
+            (Some(a), Some(b)) => Some((a - s.apart_by()).min(b)),
+            (a, b) => a.or(b),
+        };
+        end.zip(s.clock.now(Instant::now())).map_or(0.0, |(end, now)| (end as f64 - now).max(0.0) / SECOND as f64)
+    }
+
+    /// Ljud och undertexter som går att välja.
+    pub fn choices(&self) -> Vec<Choice> {
+        self.shared.lock().choices()
+    }
+
+    /// Språken som väljs när inget annat är sagt. Gäller även nästa kanal.
+    pub fn wish(&self, wishes: Wishes) {
+        let mut state = self.shared.lock();
+        state.select(&wishes);
+        *self.shared.wishes.lock().unwrap_or_else(|e| e.into_inner()) = wishes;
+        drop(state);
+        self.shared.changed.notify_all();
+    }
+
+    /// Byter ljud där vi är. Falskt om det inte finns.
+    pub fn choose_audio(&self, id: Option<Id>) -> bool {
+        self.choose(tracks::Kind::Audio, id.map_or(Pick::Auto, Pick::This))
+    }
+
+    pub fn choose_text(&self, pick: Pick) -> bool {
+        self.choose(tracks::Kind::Text, pick)
+    }
+
+    fn choose(&self, kind: tracks::Kind, pick: Pick) -> bool {
+        let mut state = self.shared.lock();
+        if let Pick::This(id) = pick && !state.choices().iter().any(|c| c.kind == kind && c.id == id) {
+            return false;
+        }
+        match kind {
+            tracks::Kind::Audio => state.audio_pick = pick,
+            tracks::Kind::Text => state.text_pick = pick,
+        }
+        let wishes = self.shared.wishes.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        state.select(&wishes);
+        drop(state);
+        self.shared.changed.notify_all();
+        true
+    }
+
+    /// Undertexterna som syns nu. Samma `Arc` så länge inget ändras.
+    pub fn text(&self) -> Option<Arc<Vec<Cue>>> {
+        let mut state = self.shared.lock();
+        let time = state.time(Instant::now())? as i64 - state.set.text_delay;
+        state.texts.visible(time)
+    }
+
+    /// Kapitlen i filmen, i ordning. Namnen kan komma lite efter tiderna.
+    pub fn chapters(&self) -> Vec<Chapter> {
+        let s = self.shared.lock();
+        let (chapters, duration) = (s.heard_chapters().to_vec(), s.heard_duration());
+        drop(s);
+        chapters::complete(chapters, duration.map(|d| d as u64))
+    }
+
+    /// Så många kvarts varv medurs som filen säger att bilden ska vridas.
+    pub fn turn(&self) -> u8 {
+        let s = self.shared.lock();
+        choose_track(&s.tracks, can_show).map_or(0, |t| t.turn)
+    }
+
+    pub fn can_seek(&self) -> bool {
+        self.shared.lock().heard_can_seek()
+    }
+
+    /// Från och till vilken tid en sändning går att spola, i sekunder.
+    pub fn window(&self) -> Option<(f64, f64)> {
+        self.shared.lock().window.map(|(from, to)| (from as f64 / SECOND as f64, to as f64 / SECOND as f64))
+    }
+
+    /// Från och till vilken tid något redan är hämtat, så att det går att spela utan nätet.
+    /// Sparas sändningen är det allt som är sparat, annars det spelaren har i förväg.
+    pub fn range(&self) -> Option<(f64, f64)> {
+        let ahead = self.buffered();
+        let state = self.shared.lock();
+        let now = state.time(Instant::now())? / SECOND as f64;
+        let kept = state.range.map(|(from, to)| (from as f64 / SECOND as f64, to as f64 / SECOND as f64));
+        Some(kept.map_or((now, now + ahead), |(from, to)| (from.min(now), to.max(now + ahead))))
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.shared.lock().paused
+    }
+
+    pub fn pause(&self, paused: bool) {
+        let mut state = self.shared.lock();
+        if state.paused == paused {
+            return;
+        }
+        state.paused = paused;
+        state.measured.silence();
+        if paused {
+            state.clock.stop(Instant::now());
+        } else {
+            state.go_on(Instant::now());
+        }
+        drop(state);
+        self.shared.changed.notify_all();
+    }
+
+    /// Var i filen vi är, i sekunder.
+    pub fn position(&self) -> Option<f64> {
+        let state = self.shared.lock();
+        state.time(Instant::now()).map(|t| (t - state.local() as f64) / SECOND as f64)
+    }
+
+    pub fn duration(&self) -> Option<f64> {
+        self.shared.lock().heard_duration().map(|d| d as f64 / SECOND as f64)
+    }
+
+    pub fn poll(&self, now: Instant) -> Poll {
+        let mut state = self.shared.lock();
+        let s = &mut *state;
+        // Bilden vid B hör inte till varvet, så det prövas först.
+        let mut again = s.again(now, false);
+        let mut result = if again { Poll::Wait(Duration::ZERO) } else { choose(s, now) };
+        if matches!(result, Poll::Ended) && s.again(now, true) {
+            (again, result) = (true, Poll::Wait(Duration::ZERO));
+        }
+        if let Poll::Show(picture) = &result {
+            s.compare(now);
+            s.stats.shown += 1;
+            s.stats.damaged += u64::from(picture.damaged);
+            if let (None, Some(started)) = (s.stats.first_picture, s.started) {
+                s.stats.first_picture = Some(now - started);
+                s.journal.add(Event::FirstPicture(now - started), now);
+            }
+        }
+        s.cross(now);
+        if matches!(result, Poll::Ended) && s.is_joining() {
+            result = Poll::Wait(gapless::NAP); // Nästa är på väg.
+        }
+        let over = matches!(result, Poll::Ended) && s.has_next();
+        drop(state);
+        if over && let Some(next) = self.go_on() {
+            return next;
+        }
+        if again || matches!(result, Poll::Show(_)) {
+            self.shared.changed.notify_all();
+        }
+        result
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.stop_recording();
+        let mut state = self.shared.lock();
+        state.quit = true;
+        state.queue.cancel();
+        let heavy = state.empty();
+        drop(state);
+        self.shared.changed.notify_all();
+        heavy.discard();
+        // När vi är klara här är förbindelsen stängd.
+        if let Some(reader) = self.reader.get_mut().unwrap_or_else(|e| e.into_inner()).take() {
+            reader.stop();
+        }
+        self.stop_fetching().into_iter().for_each(Reader::stop);
+        tidy::end(&self.shared);
+    }
+}
+
+fn choose(s: &mut State, now: Instant) -> Poll {
+    const IDLE: Duration = Duration::from_millis(10);
+    s.tend(now);
+    let rate = s.rate();
+    if !s.has_audio || s.audio_done {
+        s.clock.set_rate(rate, now); // Annars gör ljudet det, när det hörs.
+    }
+    let Some(&(time, _)) = s.pictures.front() else {
+        let ended = s.read && s.video_done && s.audio_done;
+        // Utan ljud är det bilden som märker att data tog slut.
+        let hungry = now - *s.hungry.get_or_insert(now) > HUNGRY && s.video.is_empty();
+        if hungry && s.origin.is_some() && !s.has_audio && !s.read && !s.paused && !s.clock.is_stopped() {
+            s.stall(now);
+        }
+        return if ended { Poll::Ended } else { Poll::Wait(IDLE) };
+    };
+    s.hungry = None;
+    if s.origin.is_some() && !s.has_audio && !s.paused && s.clock.is_stopped() {
+        if !s.filled(time, now) {
+            return Poll::Wait(IDLE);
+        }
+        let reserve = s.fronts[0].map_or(0, |front| front - time).max(0) as f64 / SECOND as f64;
+        // Klockan hann gå lite innan den stannade.
+        if s.time(now).is_some_and(|clock| clock > time as f64) {
+            s.set_time(time, now);
+        }
+        s.clock.go(now);
+        s.resume(reserve, now);
+    }
+    // Första bilden visas genast, även innan ljudet har kommit i gång.
+    if s.origin.is_none() {
+        s.origin = Some(time - s.apart_by()); // Där ljudet ska börja.
+        // Ljudet kan ha hunnit starta klockan redan.
+        if s.clock.is_stopped() || s.clock.now(now).is_none() {
+            s.set_time(time, now);
+            if s.has_audio || s.paused {
+                s.clock.stop(now); // Ljudet startar den.
+                s.silent_since = Some(now);
+            } else if s.net {
+                s.clock.stop(now); // Går när reserven finns.
+            } else {
+                s.clock.go(now);
+            }
+        }
+        return s.show_next();
+    }
+    if s.paused {
+        return s.step(now).unwrap_or(Poll::Wait(IDLE));
+    }
+    // Ljudet som utlovades kom aldrig.
+    if s.silent_since.is_some_and(|since| s.audio_done || now - since > SOUND_PATIENCE) {
+        s.silent_since = None;
+        s.clock.go(now);
+    }
+    let Some(clock) = s.time(now) else { return Poll::Wait(IDLE) };
+    let ahead = time as f64 - clock;
+    if ahead.abs() > if s.set.moved { 3.0 * FOREIGN } else { FOREIGN } {
+        let since = *s.foreign.get_or_insert(now);
+        if s.has_audio && !s.audio_done && now - since < JUMP_PATIENCE {
+            return Poll::Wait(IDLE);
+        }
+        s.set_time(time, now);
+        s.foreign = None;
+        return s.show_next();
+    }
+    s.foreign = None;
+    let paced = s.paced(now);
+    if let Some(wait) = paced.filter(|wait| !wait.is_zero()) {
+        return Poll::Wait(wait.min(IDLE));
+    }
+    if paced.is_none() && ahead > EARLY {
+        let wait = Duration::from_secs_f64((ahead - EARLY) / SECOND as f64 / s.clock.rate());
+        return Poll::Wait(wait.min(IDLE));
+    }
+    if s.awaits_leap(now) {
+        return Poll::Wait(IDLE);
+    }
+    // Är kön full är det den som visar som är sen.
+    let starved = s.speed.0 <= 1.0 && s.pictures.front().is_some_and(|p| s.pictures.len() < reserve(&p.1));
+    let mut late = 0;
+    // Är nästa också redan dags hinner den här inte synas.
+    while s.pictures.get(1).is_some_and(|next| {
+        let ahead = next.0 as f64 - clock;
+        ahead <= 0.0 && ahead > -FOREIGN
+    }) {
+        s.pictures.pop_front();
+        late += 1;
+    }
+    let skipped = std::mem::take(&mut s.skipped);
+    s.stats.dropped += late + u64::from(skipped);
+    // Bara den som ska visas nu är klar, och avkodaren har mer att göra.
+    let waiting = s.pictures.len() == 1 && !s.video.is_empty() && s.speed.0 <= 1.0;
+    if let Some(height) = s.pictures.front().map(|p| p.1.format.height)
+        && (s.behind.shown(-ahead, waiting, height, now) | s.behind.counted(skipped + if starved { late as u32 } else { 0 }, height, now))
+    {
+        s.heavy = Some(height);
+    }
+    s.show_next()
+}
+
+/// Går bilden att avkoda?
+pub fn can_show(codec: Codec) -> bool {
+    Decoder::can_play(codec)
+}
+
+/// Det spår som filen föreslår, bland dem vi kan spela.
+fn choose_track(tracks: &[Track], can: impl Fn(Codec) -> bool) -> Option<&Track> {
+    let mut playable = tracks.iter().filter(|t| can(t.codec));
+    let first = playable.clone().next()?;
+    Some(playable.find(|t| t.default).unwrap_or(first))
+}
+
+/// Ett ljud eller en undertext som ligger för sig.
+pub(crate) fn listed(l: Listed) -> (usize, Track) {
+    let page = TextPage { language: l.info.language.clone(), hearing_impaired: true, kind: PageKind::Dvb { composition: 0, ancillary: 0 } };
+    let track = Track {
+        language: l.info.language,
+        name: Some(l.info.name).filter(|n| !n.is_empty()),
+        default: l.info.default,
+        forced: l.info.forced,
+        described: l.info.described,
+        pages: if l.info.text && l.info.hearing_impaired { vec![page] } else { Vec::new() },
+        ..Track::new(0, l.codec)
+    };
+    (l.lane, track)
+}
+
+/// Läser tills spelaren stängs eller byter källa från `number`.
+fn read(shared: &Shared, input: Source, number: u64) {
+    let mut item = Item::new(shared, input);
+    // Den förra låten, som hörs medan nästa läses. Någon kan spola i den.
+    let mut old: Option<Item> = None;
+    let mut chunk = vec![0; 64 * 1024];
+    let mut held = 0;
+    loop {
+        let mut state = shared.lock();
+        if std::mem::take(&mut state.queue.undo) && let Some(old) = old.take() {
+            item = old;
+        }
+        if !item.entering && state.queue.leaving.is_none() {
+            old = None;
+        }
+        while item.end && state.seek.is_none() && state.apart() == item.asked && !state.quit && state.input == number && !state.queue.undo {
+            // Allt är läst, men någon kan spola, eller så kommer det en låt till.
+            if let Some(open) = state.due(item.ends()) {
+                drop(state);
+                let next = open();
+                state = shared.lock();
+                if state.quit || state.input != number || state.seek.is_some() || state.due(item.ends()).is_none_or(|now| !Arc::ptr_eq(&now, &open)) {
+                    continue;
+                }
+                if let Ok(input) = next {
+                    state.joins(input.cancel());
+                    old = Some(std::mem::replace(&mut item, Item::new(shared, input)));
+                    item.entering = true;
+                } else {
+                    state.waits(); // Felet sägs när det är dess tur.
+                }
+            } else if state.has_next() {
+                state = shared.wait_for(state, gapless::NAP);
+            } else {
+                state = shared.wait(state);
+            }
+        }
+        if state.quit || state.input != number {
+            return;
+        }
+        if state.locked_out {
+            let error = state.error.clone().unwrap_or_default();
+            return state.untap(Some(crate::record::Fail::new(Cause::Key, error)));
+        }
+        if state.queue.undo {
+            continue;
+        }
+        let epoch = state.epoch;
+        // Bilden har hopat sig, så då hämtas bara ljudet.
+        let packed = state.video_bytes + state.video.len() * size_of::<Timed<Packet>>() > MOST;
+        let wanted = state.seek.take();
+        if let Some(height) = state.heavy.take() && let Source::Net(feed) = &mut item.input {
+            feed.lighten(height);
+        }
+        if wanted.is_some() {
+            item.seam = Default::default(); // Tiderna i kön är låtens egna igen.
+        }
+        let apart = if item.entering { item.asked } else { state.apart() };
+        let Item { input, length, demuxer, waiting, latest, join, asked, keys, end, .. } = &mut item;
+        if apart != *asked && let Source::Net(feed) = input {
+            let now = state.clock.now(Instant::now()).map(|t| t as i64);
+            if apart.0 != asked.0 {
+                // Det vi redan har av det nya ljudet behövs inte igen.
+                state.have = state.audio.iter().rev().filter(|_| state.coming.is_none()).find_map(|p| p.time);
+                feed.choose(false, apart.0, state.have.or(now));
+            }
+            if apart.1 != asked.1 {
+                feed.choose(true, apart.1, now);
+            }
+            (*asked, state.read) = (apart, false);
+        }
+        drop(state);
+        if wanted.is_some() && matches!(&*input, Source::Net(feed) if feed.can_seek_time()) {
+            demuxer.get_or_insert_with(|| Auto::new(None, keys.clone())); // Listan räcker för att hoppa.
+        }
+        if let (Some(time), Some(demuxer)) = (wanted, &mut *demuxer) {
+            join.restart();
+            shared.lock().tapped(Tap::new_part);
+            waiting.clear();
+            *latest = None;
+            match &mut *input {
+                Source::Net(feed) if feed.can_seek_time() => {
+                    feed.seek_time(time);
+                    demuxer.restart();
+                    while demuxer.next_packet().is_some() {}
+                    if let Some((raw, time)) = feed.landing() {
+                        join.place(raw, time);
+                    }
+                }
+                _ => demuxer.seek(time as u64, *length),
+            }
+        }
+
+        let mut plain = None;
+        let mut read = |demuxer: &mut Option<Auto>| -> Result<Chunk, String> {
+            while let Some(jump) = demuxer.as_mut().and_then(Auto::next_jump) {
+                input.go(jump)?;
+            }
+            if let (Source::Net(feed), Some(demuxer)) = (&mut *input, &*demuxer) {
+                feed.turn(demuxer.turn(), packed);
+            }
+            let kind = input.next(&mut chunk).map_err(|broken| {
+                plain = Some(broken.fail());
+                broken.to_string()
+            })?;
+            if let Chunk::Data(size) = kind {
+                let length = if let Source::Net(feed) = &*input { feed.length() } else { *length };
+                let demuxer = demuxer.get_or_insert_with(|| Auto::new(length, keys.clone()));
+                if let Source::Net(feed) = &*input {
+                    demuxer.sized(feed.length_here());
+                }
+                demuxer.push(&chunk[..size]);
+                return Ok(kind);
+            }
+            if let Chunk::At(time) = kind {
+                join.at(time);
+            }
+            if let Chunk::Lane(_) | Chunk::Shift(_) | Chunk::Key(_) = kind {
+                demuxer.get_or_insert_with(|| Auto::new(None, keys.clone()));
+            }
+            let Some(demuxer) = demuxer else { return Ok(kind) };
+            match kind {
+                Chunk::Lost => {
+                    demuxer.discontinuity();
+                    join.lost();
+                }
+                Chunk::Skipped => {
+                    demuxer.discontinuity();
+                    join.hole();
+                }
+                Chunk::Segment => demuxer.boundary(),
+                Chunk::New => demuxer.finish(),
+                Chunk::Done => demuxer.finish_lane(),
+                Chunk::End => {
+                    demuxer.finish();
+                    // Slutet kan vara ett svar på vägen till rätt plats.
+                    if let Some(jump) = demuxer.next_jump() {
+                        input.go(jump)?;
+                        return Ok(Chunk::Data(0));
+                    }
+                }
+                Chunk::Lane(lane) => demuxer.lane(lane),
+                Chunk::Shift(by) => demuxer.shift(by),
+                Chunk::Key(secret) => demuxer.unlock(secret),
+                Chunk::Data(_) | Chunk::At(_) | Chunk::Title(_) | Chunk::Nothing => {}
+            }
+            Ok(kind)
+        };
+        let result = read(demuxer);
+        *end = matches!(result, Ok(Chunk::End) | Err(_));
+
+        let mut state = shared.lock();
+        if state.epoch != epoch || state.queue.undo {
+            continue; // Någon spolade eller bytte medan vi läste.
+        }
+        if item.entering {
+            let Some(fits) = item.fits() else { continue };
+            let from = if fits { state.enter(&item.input, old.as_ref().and_then(Item::ends)) } else { None };
+            let Some(from) = from else {
+                state.waits();
+                if let Some(old) = old.take() {
+                    item = old;
+                }
+                continue;
+            };
+            item.enter(from);
+        }
+        let end = item.end;
+        let Item { input, length, demuxer, waiting, latest, counted, join, video, told, seam, only_sound, .. } = &mut item;
+        if let Source::Net(feed) = &*input {
+            *length = feed.length();
+            state.duration = feed.duration();
+            state.can_seek = feed.can_seek_time();
+            (state.window, state.range) = (feed.window(), feed.range());
+            state.quiet = feed.quiet();
+            state.live = feed.is_live() && !feed.is_behind();
+            join.smooth = feed.is_live() && !feed.is_list();
+            if state.tail.is_none() {
+                state.tail = feed.tail();
+            }
+            state.bandwidth = feed.speed().or(state.bandwidth);
+            if let Ok(Chunk::Data(size)) = result {
+                state.measured.received(size, Instant::now());
+                state.received += size as u64;
+                state.total += size as u64;
+            }
+            if let Some(demuxer) = demuxer.as_mut().filter(|_| !*told) {
+                let (inside, apart): (Vec<_>, Vec<_>) = feed.listed().into_iter().partition(|l| l.caption.is_some());
+                if state.captions.list(&inside) {
+                    state.reselect(shared);
+                }
+                demuxer.list(apart.into_iter().map(listed).collect());
+                *told = true;
+            }
+        }
+        state.note();
+        if let Ok(Chunk::Title(size)) = result {
+            state.songs.title(&String::from_utf8_lossy(&chunk[..size]), *latest);
+        }
+        let before = state.here(Instant::now());
+        match result {
+            Ok(Chunk::Lost) => state.tapped(Tap::lost),
+            Ok(Chunk::Skipped) => state.tapped(Tap::hole),
+            _ => {}
+        }
+        if result == Ok(Chunk::Lost) {
+            state.pulse.broken();
+            state.stats.reconnects += 1;
+            state.pulse.restart();
+            state.journal.add(Event::Reconnected, Instant::now());
+        }
+        if state.start.is_some() {
+            // Allt som är läst väntar i läsaren tills det är klart var det ska börja.
+            let known = demuxer.as_ref().is_some_and(|d| !d.tracks().is_empty() && !d.awaits_picture());
+            let whole = known && length.is_some() && demuxer.as_ref().is_some_and(|d| d.can_seek());
+            state.can_seek |= whole;
+            held += if let Ok(Chunk::Data(size)) = result { size } else { 0 };
+            if state.can_seek && !state.live {
+                if let Some(demuxer) = &*demuxer {
+                    state.duration = state.duration.or(demuxer.duration().map(|d| d as i64));
+                }
+                if let Some(start) = state.start.take() && state.jump(start) {
+                    continue;
+                }
+            }
+            let broken = demuxer.as_ref().is_some_and(|d| d.error().is_some());
+            if end || broken || state.live || known && length.is_none() || held > MOST_HELD {
+                state.start = None;
+            } else {
+                continue;
+            }
+        }
+        if let Err(error) = &result {
+            state.error = Some(error.clone());
+            state.cause = if let Source::Net(feed) = &*input { feed.cause() } else { None };
+            state.gave_up = true;
+            let why = state.cause.map_or(error.clone(), |cause| format!("{error} ({cause})"));
+            state.journal.add(Event::Failed(why), Instant::now());
+        }
+        if let Some(demuxer) = &mut *demuxer {
+            if let Some(track) = choose_track(demuxer.tracks(), can_show).filter(|_| !*only_sound) {
+                *video = Some(track.id);
+                if state.picture.as_ref().is_none_or(|p| (p.0, &p.1[..], p.2) != (track.codec, &track.private[..], track.colour)) {
+                    state.picture = Some((track.codec, track.private.as_slice().into(), track.colour));
+                }
+            }
+            state.meet(shared, demuxer, *latest);
+            state.has_video |= video.is_some();
+            state.awaits_picture = demuxer.awaits_picture() && !*only_sound;
+            // I HLS vet listan bättre än bitarna.
+            let listed = matches!(&*input, Source::Net(feed) if feed.can_seek_time());
+            state.duration = demuxer.duration().map(|d| d as i64).filter(|_| !listed).or(state.duration);
+            state.header(demuxer.error());
+            if let Some(error) = demuxer.error() {
+                state.error = Some(error.into());
+                state.cause = state.cause.or(demuxer.lacks_key().then_some(Cause::Key));
+            }
+            state.locks = (demuxer.key(true), demuxer.key(false));
+            let list = if let Source::Net(feed) = &*input { feed.list() } else { None };
+            state.measured.container = list.or(demuxer.container());
+            if state.chapters != demuxer.chapters() {
+                state.chapters = demuxer.chapters().to_vec();
+            }
+            state.can_seek |= length.is_some() && demuxer.can_seek();
+            while let Some(packet) = demuxer.next_packet() {
+                // I webbradio kan nästa låt ha sin egen beskrivning.
+                state.meet(shared, demuxer, *latest);
+                let shut = packet.lock == Lock::Shut;
+                state.tapped(|tap| {
+                    if !tap.is_placed() && let Some(time) = packet.pts.and_then(|pts| join.follow(pts)) {
+                        tap.landed(Some(time));
+                    }
+                    shut || tap.packet(packet.clone())
+                });
+                if state.passes_by() {
+                    join.hole();
+                    continue;
+                }
+                let which = match Some(packet.track) {
+                    track if track == *video => Which::Video,
+                    track if track == state.audio_track => Which::Audio,
+                    _ => {
+                        let track = state.tracks.iter().find(|t| t.id == packet.track);
+                        if track.is_some_and(|t| text::can_decode(t.codec) || decoder::can_play(t.codec)) && waiting.len() < 1000 {
+                            waiting.push_back(packet);
+                        }
+                        continue;
+                    }
+                };
+                let raw = packet.pts;
+                let Some(joined) = join.take(which, packet) else { continue };
+                let (time, fresh, packet) = (joined.time, joined.fresh, joined.packet);
+                let size = packet.data.len();
+                if let (Source::Net(feed), Some(raw), Some(time)) = (&mut *input, raw, time)
+                    && (which == Which::Video || !state.has_video)
+                {
+                    feed.placed(raw & 0x1_ffff_ffff, time);
+                }
+                let time = seam.place(time);
+                *latest = time.or(*latest);
+                let front = &mut state.fronts[which as usize];
+                // Bakåt är bara bildernas ordning, om det inte är långt.
+                *front = time.filter(|t| front.is_none_or(|f| *t > f || f - *t > SECOND)).or(*front);
+                if which == Which::Video {
+                    state.video_bytes += size;
+                    if let Some(time) = *latest {
+                        state.measured.video(time, size);
+                    }
+                    let hidden = (packet.trim_start.max(packet.trim_end) as f64 * 0.000_09 + 1.0) as u64;
+                    let hidden = hidden > 1 && packet.duration.is_some_and(|d| hidden >= d);
+                    let shown = time;
+                    let time = if hidden { Some(HIDDEN as i64) } else { time };
+                    let format = state.picture.clone();
+                    if let Some(format) = format.as_ref() {
+                        let found = state.captions.push(format, &packet, shown, fresh);
+                        state.captioned(shared, found);
+                    }
+                    if fresh {
+                        state.begins = None;
+                    }
+                    state.video.push_back(Timed { time, fresh, begins: false, item: packet, format });
+                } else {
+                    state.sound_begun = true;
+                    if let Some(base) = seam.known() {
+                        state.based(base);
+                    }
+                    seam.sound(time, &packet);
+                    let track = packet.track;
+                    state.push_audio(track, time, fresh, packet);
+                }
+            }
+            while let Some(packet) = waiting.pop_front() {
+                let time = match packet.pts {
+                    Some(pts) => {
+                        let time = if packet.placed { Some(pts as i64) } else { join.follow(pts) }.map(|t| t + seam.base);
+                        if time.is_none() {
+                            waiting.push_front(packet);
+                            break;
+                        }
+                        time
+                    }
+                    None => *latest, // Text-tv sänds ibland utan tid.
+                };
+                let Some(time) = time else { continue };
+                let track = packet.track;
+                if state.sounds.iter().any(|s| s.0 == track) {
+                    state.push_audio(track, Some(time), false, packet);
+                } else {
+                    state.texts.push(track, time, packet);
+                }
+            }
+            if end {
+                let last = state.captions.finish();
+                state.captioned(shared, last);
+                state.texts.finish();
+            }
+            state.trim_spare();
+            let (front, count) = state.front();
+            if count != *counted {
+                *counted = count; // Ljudet ligger ofta efter bilden, så det är en annan mätare.
+                state.pulse.restart();
+            }
+            state.first = state.first.or(front);
+            if let Some(time) = front {
+                let now = Instant::now();
+                let mut events = vec![state.pulse.arrived(time as f64 / SECOND as f64, before, now)];
+                // Det som kommer i bitar går alltid upp och ned.
+                let whole = state.live && matches!(&*input, Source::Net(feed) if !feed.is_list());
+                if let Some(here) = state.here(now).filter(|_| !state.clock.is_stopped()) {
+                    if whole {
+                        events.extend([before.and_then(|b| state.pulse.stock(b, now)), state.pulse.stock(here, now)]);
+                    }
+                    events.push(state.pulse.too_slow(here, now));
+                }
+                state.pulse.came(now);
+                events.into_iter().flatten().for_each(|event| state.journal.add(event, now));
+            }
+            state.stats.repeated = join.repeated;
+            if result == Ok(Chunk::New) {
+                state.tapped(Tap::new_part);
+                demuxer.restart();
+                join.new_part();
+            }
+        }
+        if let Some(demuxer) = &*demuxer {
+            let State { unplayable, journal, .. } = &mut *state;
+            let picture = unplayable.tell(demuxer.tracks(), end || demuxer.error().is_some(), journal, Instant::now());
+            // Går inget alls att spela sägs det för sig nedan.
+            if let Some(format) = picture.filter(|_| state.has_audio && !*only_sound && state.error.is_none()) {
+                state.error = Some(format!("bilden går inte att visa: {format} stöds inte"));
+                state.cause = Some(Cause::Format);
+            }
+        }
+        // Inget här går att spela, och det blir inte bättre av att läsa vidare.
+        let hopeless = !state.has_video && !state.has_audio && demuxer.as_ref().is_some_and(|d| d.error().is_some());
+        if end || hopeless {
+            if !state.has_video && !state.has_audio && state.error.is_none() {
+                let tracks: Vec<Codec> = demuxer.iter().flat_map(|d| d.tracks()).map(|t| t.codec).collect();
+                let error = format!("Inget att spela. Spår: {tracks:?}");
+                state.journal.add(Event::Failed(error.clone()), Instant::now());
+                state.error = Some(error);
+                state.cause = Some(Cause::Format);
+                state.gave_up = true;
+            }
+            if hopeless {
+                let locked = demuxer.as_ref().is_some_and(|d| d.lacks_key());
+                (state.gave_up, state.cause) = (true, Some(if locked { Cause::Key } else { Cause::Format }));
+            }
+            state.read = true;
+        }
+        if end || hopeless {
+            // Den som byter kanal har inte gjort fel.
+            let cut_off = input.cancel().is_some_and(|c| c.is_cancelled());
+            let error = result.err().filter(|_| !cut_off).or(state.error.clone().filter(|_| hopeless));
+            state.untap(error.map(|e| plain.unwrap_or(e.into())));
+        }
+        shared.changed.notify_all();
+        if hopeless {
+            return;
+        }
+        while !end && !state.quit && state.epoch == epoch && state.full() && !state.must_record() {
+            state.pulse.restart(); // Nu är det vi som bromsar.
+            state = shared.wait_for(state, Duration::from_millis(500));
+            if let Source::Net(feed) = &*input {
+                (state.window, state.range) = (feed.window(), feed.range()); // Sändningen går vidare medan vi väntar.
+                state.can_seek |= state.window.is_some();
+            }
+        }
+    }
+}
+
+/// Vad avkodaren ska göra härnäst.
+enum Job {
+    Packet(Timed<Packet>),
+    /// Ett paket som ingen nyckel finns till.
+    Shut,
+    /// Bilder har blivit färdiga sedan sist.
+    Collect,
+    /// Lämna ut allt, för nästa paket börjar något nytt eller är något annat.
+    Flush,
+    /// Allt är läst.
+    Finish,
+    /// Någon spolade: börja om.
+    Restart(u64),
+    Quit,
+}
+
+/// Var vi är efter en spolning.
+#[derive(Default)]
+struct Arrival {
+    /// Den sista bilden före platsen. Den syns ännu där om nästa dröjer.
+    before: Option<Shot>,
+    arrived: bool,
+}
+
+impl Arrival {
+    /// Allt är läst utan att vi kom fram: då syns den sista bilden.
+    fn finish(&mut self, state: &mut State) {
+        if let Some((from, shot)) = state.from.zip(self.before.take()).filter(|_| !self.arrived) {
+            state.earlier = Some(shot.time);
+            state.pictures.push_back((from, shot.picture));
+            self.arrived = true;
+        }
+    }
+}
+
+/// Så många färdiga bilder av den här sorten väntar i förväg. En tung scen eller en
+/// annars upptagen processor märks först när de är slut. Grafikkortets egna bilder
+/// ligger i ett förråd som avkodaren också behöver, så där säger det hur många.
+fn reserve(picture: &Picture) -> usize {
+    if let Pixels::Card { owner, .. } = &picture.pixels {
+        return owner.spare().clamp(PICTURES, MOST_PICTURES);
+    }
+    let format = &picture.format;
+    let bytes: usize = (0..3).map(|n| { let (w, h) = format.plane(n); w * h * if format.bits(n) > 8 { 2 } else { 1 } }).sum();
+    (PICTURE_MEMORY / bytes.max(1)).clamp(PICTURES, MOST_PICTURES)
+}
+
+/// Ställer bilderna i kö. Falskt när de inte längre är önskade.
+fn show(shared: &Shared, epoch: u64, arrival: &mut Arrival, shots: &mut Vec<Shot>) -> bool {
+    // Två av varje när en sammanflätad bild har blivit två.
+    let most = shots.first().map_or(PICTURES, |s| reserve(&s.picture)) * shots.len().max(1);
+    for shot in shots.drain(..) {
+        let mut state = shared.lock();
+        while state.pictures.len() >= most && !state.quit && state.epoch == epoch {
+            state = shared.wait(state);
+        }
+        if state.quit || state.epoch != epoch {
+            return false;
+        }
+        if let Some(from) = state.from.filter(|_| !arrival.arrived) {
+            if shot.time + shot.length <= from {
+                arrival.before = Some(shot);
+                continue;
+            }
+            if shot.time > from {
+                arrival.finish(&mut state);
+            }
+        }
+        arrival.arrived = true;
+        if state.leaps_over(shot.time + shot.length, Instant::now()) {
+            continue;
+        }
+        state.said_rate = Some(shot.picture.format.rate);
+        state.pictures.push_back((shot.time, shot.picture));
+        drop(state);
+        shared.changed.notify_all();
+    }
+    true
+}
+
+/// Skriver i loggen vem som avkodar.
+fn report(shared: &Shared, epoch: u64, routes: impl IntoIterator<Item = Route>) {
+    for route in routes {
+        let mut state = shared.lock();
+        if state.epoch == epoch {
+            state.journal.add(Event::Decoder(route), Instant::now());
+        }
+    }
+}
+
+fn decode_pictures(shared: &Arc<Shared>) {
+    // Avkodaren görs för det format som paketet har.
+    let mut decoder: Option<Decoder> = None;
+    let mut playing: Option<Format> = None;
+    let mut next_time: Option<i64> = None;
+    let mut useless = false;
+    let (mut fields, mut shots, mut arrival) = (Fields::default(), Vec::new(), Arrival::default());
+    let mut epoch = 0;
+    let (mut finished, mut broken) = (false, false);
+    let mut hurry = Hurry::default();
+    let (mut before, mut refused, mut input) = (locked::Before::default(), refused::Refused::default(), 0);
+    loop {
+        let job = {
+            let mut state = shared.lock();
+            loop {
+                if state.quit {
+                    break Job::Quit;
+                }
+                if state.epoch != epoch {
+                    break Job::Restart(state.epoch);
+                }
+                if decoder.as_ref().is_some_and(Decoder::ready) {
+                    break Job::Collect;
+                }
+                let changed = |p: &Timed<Packet>| decoder.is_some() && (p.format != playing || p.item.lock == Lock::Shut);
+                if state.video.front_mut().is_some_and(|p| std::mem::take(&mut p.fresh) || changed(p)) {
+                    break Job::Flush;
+                }
+                if let Some(packet) = state.video.pop_front() {
+                    state.video_bytes -= packet.item.data.len();
+                    state.taken = packet.time.filter(|t| *t != HIDDEN as i64).max(state.taken);
+                    if packet.item.lock == Lock::Shut {
+                        break Job::Shut;
+                    }
+                    if let Some(format) = playing.as_ref().filter(|_| arrival.arrived)
+                        && hurry.skips(&packet.item.data, format, &mut state, Instant::now())
+                    {
+                        continue;
+                    }
+                    break Job::Packet(packet);
+                }
+                if state.read && !finished {
+                    break Job::Finish;
+                }
+                state = shared.wait(state);
+            }
+        };
+        shared.changed.notify_all();
+        let flush = matches!(job, Job::Flush);
+        let mut sure = false;
+        match job {
+            Job::Quit => return,
+            Job::Flush => {
+                if let Some(decoder) = &mut decoder {
+                    decoder.finish();
+                }
+            }
+            Job::Restart(new) => {
+                decoder = None;
+                (fields, shots, arrival) = Default::default();
+                hurry = Hurry::default();
+                (next_time, epoch, finished) = (None, new, false);
+                let now = shared.lock().input;
+                let same = std::mem::replace(&mut input, now) == now;
+                before.restart(same);
+                refused.restart(same);
+                continue;
+            }
+            Job::Collect => {}
+            Job::Shut => {
+                before.shut(shared, epoch);
+                continue;
+            }
+            Job::Packet(mut packet) => {
+                if decoder.is_none() {
+                    playing = packet.format.take();
+                    playing.iter().for_each(|format| refused.begins(format));
+                    decoder = playing.as_ref().and_then(|(codec, private, _)| Decoder::new(*codec, private));
+                    if let Some(decoder) = &mut decoder {
+                        let choice = shared.card.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        decoder.set_memory(shared.memory_limit.load(Ordering::Relaxed));
+                        report(shared, epoch, decoder.use_card(&choice));
+                        decoder.describe(playing.as_ref().and_then(|p| p.2));
+                        // Väcker den här tråden när en bild blir färdig i en
+                        // annan. Låset gör att väckningen inte går förlorad.
+                        let waiting = shared.clone();
+                        decoder.set_waker(Arc::new(move || {
+                            drop(waiting.lock());
+                            waiting.changed.notify_all();
+                        }));
+                    }
+                }
+                // Avkodaren får tiden utan varv, som bilden sedan bär.
+                packet.item.pts = packet.time.map(|t| t as u64);
+                sure = before.takes(&packet, playing.as_ref().map(|p| p.0));
+                sure |= playing.as_ref().is_some_and(|format| refused.takes(&packet.item, format));
+                if let Some(decoder) = &mut decoder {
+                    decoder.push(&packet.item);
+                }
+            }
+            Job::Finish => {
+                if let Some(decoder) = &mut decoder {
+                    decoder.finish();
+                }
+                finished = true;
+            }
+        }
+        // När allt är inmatat väntar vi in de bilder som är på gång.
+        while let Some(picture) = decoder.as_mut().and_then(|d| d.next_picture(finished || flush || sure)) {
+            let (count, per) = picture.format.rate;
+            let halves = if picture.repeat_first && !picture.format.progressive { 3 } else { 2 };
+            let length = SECOND * i64::from(per) * halves / (2 * i64::from(count));
+            if picture.pts == Some(HIDDEN) {
+                continue;
+            }
+            let Some(time) = picture.pts.map(|t| t as i64).or(next_time) else { continue };
+            next_time = Some(time + length);
+            {
+                let mut state = shared.lock();
+                refused.picture(time, &mut state);
+                if !before.picture(time, &picture, playing.as_ref().map(|p| p.0), &mut state) {
+                    continue;
+                }
+            }
+            if !flush && std::mem::take(&mut broken) {
+                shared.lock().begins = Some(time);
+            }
+            hurry.done({
+                let state = shared.lock();
+                let runs = !state.clock.is_stopped() && !state.paused && arrival.arrived;
+                state.time(Instant::now()).filter(|_| runs && state.leaping(Instant::now()).is_none()).map(|clock| time as f64 - clock).filter(|ahead| ahead.abs() < FOREIGN)
+            });
+            let wanted = match shared.deinterlace.load(Ordering::Relaxed) {
+                _ if hurry.on() => Deinterlace::No,
+                0 => Deinterlace::No,
+                1 => Deinterlace::Auto,
+                _ => Deinterlace::Always,
+            };
+            fields.push(Shot { time, length, picture }, wanted, &mut shots);
+            if !show(shared, epoch, &mut arrival, &mut shots) {
+                break;
+            }
+        }
+        refused.starved(decoder.as_mut().map_or(0, |d| d.refused()));
+        if before.judge(shared, epoch, playing.as_ref().map(|p| p.0)) | refused.judge(shared, epoch, finished) {
+            decoder = None;
+        }
+        let now = decoder.as_ref().is_some_and(|d| d.useless());
+        if now != useless {
+            useless = now;
+            shared.lock().useless = now;
+        }
+        report(shared, epoch, decoder.iter_mut().flat_map(|d| std::iter::from_fn(|| d.news())));
+        if finished || flush {
+            fields.finish(&mut shots);
+            show(shared, epoch, &mut arrival, &mut shots);
+        }
+        if flush {
+            // Bilder som bygger på det som saknas visas aldrig.
+            decoder = None;
+            next_time = None;
+            broken = true;
+        }
+        if finished {
+            let mut state = shared.lock();
+            if state.epoch == epoch {
+                arrival.finish(&mut state);
+                state.video_done = true;
+            }
+            drop(state);
+            shared.changed.notify_all();
+        }
+    }
+}

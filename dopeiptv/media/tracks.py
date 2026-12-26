@@ -194,9 +194,9 @@ class TracksMixin:
             # language every way a stream tags it ("swe", "sv"). "On (the
             # player's default)" takes the languages chosen too, as mpv's
             # own default does: a language picked under it was ignored, and
-            # easy to miss that it was.
-            set_opt("slang", ",".join(channel_prefs.all_spellings(langs))
-                    if mode in ("lang", "auto") else "")
+            # easy to miss that it was. "Only forced" too: the signs of an
+            # English film in the language chosen, not in the film's own.
+            set_opt("slang", ",".join(channel_prefs.all_spellings(langs)))
             _set_forced_only(m, mode == "forced")
             if mode in ("lang", "auto") and langs:
                 # A track tagged by its name alone ("swe" as its title, no
@@ -404,9 +404,9 @@ class TracksMixin:
         from ..ui import file_pick
         path = file_pick.open_file(
             self.window(), tr("subs_pick_title"), "",
-            tr("opt_subtitles") + " (*.srt *.ass *.ssa *.vtt *.sub)")
-        if path:
-            self.add_subtitle(path)
+            tr("opt_subtitles") + " (*.srt *.ass *.ssa *.vtt)")
+        if path and not self.add_subtitle(path):
+            self.set_overlay_info(tr("subs_file_failed"))
 
     def _remember_delay(self, value: float) -> None:
         """Nerd: the audio delay chosen, kept for the channel playing - not

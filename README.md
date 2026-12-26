@@ -262,17 +262,10 @@ Compose and updates: [docs/DOCKER.md](docs/DOCKER.md).
 
 > Linux is the primary target; macOS and Windows are a bonus.
 
-> **Note — "Open externally" needs a system player.** The built-in embedded
-> player is fully self-contained. But the right-click **Open externally**
-> option (and the separate-window mpv mode) launches a *standalone* `mpv` or
-> `vlc` from your system, so those features only work if you have `mpv`
-> and/or `vlc` installed via your distro:
->
-> ```bash
-> sudo apt install mpv vlc      # Debian/Ubuntu
-> sudo dnf install mpv vlc      # Fedora
-> sudo pacman -S mpv vlc        # Arch
-> ```
+> **Note — "Open in its own window"** (right-click) needs nothing installed:
+> it is dopeIPTV's own player in a window and a process of its own, and it
+> plays on when the app is closed. What you are watching goes on there from
+> the same place, with everything you can rewind to.
 
 ### Install from source with pipx
 
@@ -299,7 +292,7 @@ pipx ensurepath
 pipx install .
 ```
 
-`pipx install .` also installs PyQt6, requests, python-mpv, pychromecast
+`pipx install .` also installs PyQt6, requests, python-mpv
 and cryptography (for the home server's API).
 
 ### Updating
@@ -389,7 +382,7 @@ hand costs nothing either.
 | Pop the player out to its own window | The **⧉** button in the player bar (keep it on a second screen while you browse — click it again, or close the window, to dock it back). It's a clean title-bar-less video window by default — drag the video to move it. Right-click for **Always on top**, **Show title bar** or **Auto-hide controls**; double-click for fullscreen, `Esc` to leave it. |
 | Zap to next/previous channel | Ctrl+Right / Ctrl+Left |
 | Rename / hide a channel | Right-click it |
-| Open in an external player (mpv/VLC) | Right-click → Open externally |
+| Open in its own window | Right-click → Open in its own window |
 | Record a channel | Right-click → Record (or the ● REC button in the player) |
 | Stop a recording | Click the red ● REC indicator under the list |
 | Change theme / accent color | Settings → Appearance → Colors and text |
@@ -489,7 +482,6 @@ keys stay the app's).
 
 - **Hardware decoding (Linux)** — it is off by default: **Settings → Picture & sound → Hardware decoding**, where **On - safe** takes VA-API (Intel, AMD), NVDEC or VDPAU and falls back to the CPU by itself, and **On - direct** (zero-copy: the GPU's frame drawn where it is, never copied - the least power) falls back to **On - safe** where it cannot start; on Linux it takes full effect once the app starts again. Under the choice the app says what decodes the picture now, and where the processor cannot keep up with a video it suggests hardware decoding once. The AppImage and .deb use your system's VA-API (`libva`) and its GPU driver, with mpv and FFmpeg of their own built for it (current releases that still run on Ubuntu 22.04 and Debian 12 - the ARM64 builds on Ubuntu 24.04 and Debian 13). To play with your system's own libmpv instead of the bundled one, start with `DOPEIPTV_LIBMPV=system` (or the path to a `libmpv.so.2`); if it will not load, the bundled one plays and the log says why. Nerd → Diagnostics says which are in use.
 - **Embedded playback disabled** — install `mpv`/`libmpv` and `python-mpv` (see Dependencies). Not needed for the packaged AppImage/.deb/Flatpak, which bundle the embedded player.
-- **"Open externally" does nothing** — the external-player options launch a standalone `mpv` or `vlc` from your system; install one (`sudo apt install mpv vlc`). The embedded player does not need them.
 - **Recording does nothing** — install `ffmpeg`; it is the recording backend.
 - **Live stream won't start** — try switching **Live stream format** to `m3u8` under **Settings → Playback**.
 - **No categories** — check the server URL (include the port, e.g. `:8080`).
@@ -503,9 +495,8 @@ keys stay the app's).
 <details>
 <summary><b>Running from source: what it needs</b></summary>
 
-dopeIPTV's embedded player is built around **libmpv** and its Record/Cast
-features around **ffmpeg** and **pychromecast**, so these are required, not
-optional:
+dopeIPTV's embedded player is built around **libmpv** and recording
+around **ffmpeg**, so these are required, not optional:
 
 | Component | Provides | Required |
 |---|---|---|
@@ -513,12 +504,11 @@ optional:
 | `mpv` / `libmpv` | embedded video playback | ✅ |
 | `python-mpv` | Python binding to libmpv | ✅ (pip) |
 | `ffmpeg` | recording backend | ✅ |
-| `pychromecast` | Chromecast casting | ✅ (pip) |
 | `vlc` | optional *external* player only | ⬜ |
 | `yt-dlp` | YouTube, Twitch and similar sites (the app can download the official build into your data folder) | ⬜ |
 | `pysdl2` | game controllers in TV mode (on Linux, pads are also read without it) | ⬜ |
 
-The Python packages (`PyQt6`, `requests`, `python-mpv`, `pychromecast` and,
+The Python packages (`PyQt6`, `requests`, `python-mpv` and,
 for the home server's API, `cryptography`) are installed automatically by pip/pipx from `requirements.txt` — on macOS and
 Windows with the bridges to the system's media controls (and AirPlay on
 macOS). The system packages (`mpv`, `ffmpeg`, and optionally `vlc`) come
@@ -566,8 +556,8 @@ as much.
 dopeIPTV is free software, released under the **GNU General Public License
 v3 or later (GPL-3.0-or-later)** — see [`LICENSE`](LICENSE).
 
-It builds on GPL/LGPL components including **mpv/libmpv**, **FFmpeg**,
-**PyQt6** and optionally **VLC**. GPLv3 is the licence that is compatible
+It builds on GPL/LGPL components including **mpv/libmpv**, **FFmpeg**
+and **PyQt6**. GPLv3 is the licence that is compatible
 with all of them; see [`THIRD-PARTY-LICENSES.md`](docs/THIRD-PARTY-LICENSES.md)
 for the full rationale and the licence of every dependency.
 

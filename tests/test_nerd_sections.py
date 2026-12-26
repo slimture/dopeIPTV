@@ -58,7 +58,7 @@ def window(app, tmp_path):
 def test_all_nerd_cards_have_a_tab_and_changing_tabs_stores_nothing(window):
     _shell, status, pages, _home, commit = window
     assert status.tabs is None and pages["diag"].tabs is None
-    for part, count in (("net", 3), ("boxes", 3), ("player", 3), ("serve", 4)):
+    for part, count in (("net", 3), ("boxes", 3), ("player", 2), ("serve", 4)):
         page = pages[part]
         assert page.tabs.count() == count
         assert {c.section for c in page.cards} == set(range(1, count + 1))

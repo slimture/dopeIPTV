@@ -544,6 +544,12 @@ def _args(argv: list[str], name: str) -> list[str]:
     return [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == name]
 
 
+def _own_core() -> Any:
+    """The app's own player, loaded the first time something is recorded with it."""
+    from .media.dope_core import MPV
+    return MPV
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     # importlib whole on this thread before any other starts: a first import
@@ -555,6 +561,8 @@ def main(argv: list[str] | None = None) -> int:
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w")
     configure_logging()
+    from .core import player_exec
+    player_exec.own_core = _own_core
     keep_running()
     terminal = any(a in TERMINAL for a in argv)
     # A throwaway demo server: everything in a folder of its own, said in
@@ -594,10 +602,11 @@ def main(argv: list[str] | None = None) -> int:
     from .core import home_net
     home_net.network_module(load=True)
     from .core import settings_files
+    from .core import app_folders
+    app_folders.point_home()
     settings_files.protect()            # the logins and tokens: this user's alone
     from .core.source_files import private_cache
     private_cache()                     # the providers' lists in the cache too
-    from .core import app_folders
     settings = app_folders.main_settings()      # a demo's in its own folder
     if settings_files.not_private() and "--settings-not-private" in argv:
         value = settings.value(settings_files.ACCEPTED_KEY, "")
@@ -863,11 +872,11 @@ def demo_start(argv: list[str]) -> Any:
 
 
 def demo_notes(argv: list[str], platform: str | None = None,
-               ffmpeg: Any = None, has_module: Any = None) -> list[tuple[int, str]]:
+               player: Any = None, has_module: Any = None) -> list[tuple[int, str]]:
     """What the demo's first lines say after the one naming its folder, in
     plain words: on macOS what the Mac may ask of the person, and on every
-    system what is missing - ffmpeg (the demo's HLS channels do not play
-    without it) or the cryptography package (the API for paired devices is
+    system what is missing - the app's player (the demo's HLS channels do not
+    play without it) or the cryptography package (the API for paired devices is
     off without it: an Intel Mac has no wheel of it). (log level, line)."""
     import importlib.util
     import logging
@@ -880,14 +889,12 @@ def demo_notes(argv: list[str], platform: str | None = None,
                     "& Security > Local Network), and allow Python (or dopeIPTV) to accept "
                     "incoming network connections when the firewall asks. The iPhone or Apple "
                     "TV must be on the same Wi-Fi as this Mac"))
-    if ffmpeg is None:
-        from .core.recording import RecordingManager
-        ffmpeg = RecordingManager.ffmpeg
-    if not ffmpeg():
+    if player is None:
+        from .core.own_convert import available as player
+    if not player():
         out.append((logging.WARNING,
-                    "demo: no ffmpeg found - the demo's HLS channels will not play; the API, "
-                    "pairing, the channel list and the guide still work"
-                    + (" (install it with: brew install ffmpeg)" if mac else "")))
+                    "demo: the app's player was not found - the demo's HLS channels will not "
+                    "play; the API, pairing, the channel list and the guide still work"))
     if "--no-api" not in argv:
         def found(name: str) -> bool:
             try:

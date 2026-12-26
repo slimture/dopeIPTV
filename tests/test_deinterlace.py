@@ -1,9 +1,8 @@
-"""Deinterlacing: Off by default, Automatic (mpv's "auto": only frames
-flagged interlaced) or Always. A key never written reads as Off - nothing
-changes for anyone who does not choose it -, the old switch's "true" as
-Always and "false" as Off; a libmpv that refuses "auto" gets "no" in its
-place unless Always was chosen - found out once per core, said in the log
-once, never a play that fails for it; a channel's own Nerd setting keeps
+"""Deinterlacing: Automatic by default (the app's own player touches only
+pictures really sent as two fields), Always or Off. A key never written
+reads as Automatic, the old switch's "true" as Always and "false" as Off; a
+core that refuses "auto" gets "no" in its place unless Always was chosen -
+found out once per core, said in the log once, never a play that fails for it; a channel's own Nerd setting keeps
 winning, with the same three choices; the filter's trouble said in the log,
 the picture playing on; multiview's cells never deinterlaced by it.
 """
@@ -13,23 +12,26 @@ import logging
 import os
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
 
 from dopeiptv.core import channel_prefs
 from dopeiptv.core import deinterlace as di
+from dopeiptv.media.players import throwaway_mpv
+from tests.own_player import CLIP, needs_player
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def test_what_a_stored_value_means():
-    assert di.DEFAULT == di.OFF
-    assert di.mode(None) == di.OFF                   # never written: Off, as before
+    assert di.DEFAULT == di.AUTO
+    assert di.mode(None) == di.AUTO                  # never written: Automatic
     assert di.mode("true") == di.ALWAYS and di.mode(True) == di.ALWAYS   # the old switch on
     assert di.mode("false") == di.OFF and di.mode(False) == di.OFF       # the old switch off
     assert di.mode("auto") == di.AUTO
-    assert di.mode("x") == di.OFF and di.mode("") == di.OFF
+    assert di.mode("x") == di.AUTO and di.mode("") == di.AUTO
     assert [di.stored(m) for m in di.MODES] == ["auto", "true", "false"]
     assert [di.mode(di.stored(m)) for m in di.MODES] == list(di.MODES)
     assert [di.mpv_value(m) for m in di.MODES] == ["auto", "yes", "no"]
@@ -59,17 +61,6 @@ def test_the_channels_dialog_offers_them(app):
     assert d.choice() == {"deint": "auto"}
 
 
-def _libmpv():
-    try:
-        import locale
-
-        import mpv
-        locale.setlocale(locale.LC_NUMERIC, "C")
-        return mpv.MPV(vo="null", ao="null", terminal=False)
-    except Exception as e:            # no libmpv on this machine
-        pytest.skip(f"libmpv not here: {e}")
-
-
 class _Player:
     """The player's deinterlacing alone, on a real core."""
     DEINT_SAID_MAX = 5
@@ -85,28 +76,30 @@ def _bound(p, name):
     return getattr(EmbeddedPlayer, name).__get__(p)
 
 
-def test_a_real_core_that_refuses_auto_gets_no_found_once(caplog):
-    m = _libmpv()
+@needs_player
+def test_the_apps_own_player_takes_all_three(caplog):
+    m = throwaway_mpv()
     try:
         p = _Player()
         for name in ("_deint_ear", "_deint_takes", "_deint_hears"):
             setattr(p, name, _bound(p, name))
         apply = _bound(p, "_apply_deinterlace")
         with caplog.at_level(logging.INFO, logger="dopeiptv"):
-            apply(m, di.AUTO)
-            apply(m, di.AUTO)
-        said = [r for r in caplog.records if "automatic deinterlacing" in r.getMessage()]
-        if p._deint_takes(m) is True:
-            # A libmpv that has it (the bundles' 0.42, Windows' builds).
-            assert m["deinterlace"] == "auto" and not said
-        else:
-            # This machine's 0.37: refused, "no" in its place, said once.
-            assert p._deint_takes(m) is False and m["deinterlace"] in (False, "no")
-            assert len(said) == 1
+            for choice, told in ((di.AUTO, "auto"), (di.ALWAYS, "yes"), (di.OFF, "no"), (di.AUTO, "auto")):
+                apply(m, choice)
+                assert m["deinterlace"] == told
+        assert p._deint_takes(m) is True
+        assert not [r for r in caplog.records if "automatic deinterlacing" in r.getMessage()]
+        # And it plays with it: a picture not sent as fields is left as it is.
+        m["keep-open"] = "yes"
+        m.play(CLIP)
+        end = time.monotonic() + 10
+        while m.width is None or m.time_pos is None:
+            assert time.monotonic() < end, "no picture"
+            time.sleep(0.02)
+        assert not m.deinterlace_active
         apply(m, di.ALWAYS)
-        assert m["deinterlace"] in (True, "yes")
-        apply(m, di.OFF)
-        assert m["deinterlace"] in (False, "no")
+        assert m.deinterlace_active
     finally:
         m.terminate()
 
@@ -139,7 +132,10 @@ p = EmbeddedPlayer(settings=s)
 core = Core()
 p.video.mpv = core
 p.apply_default_options()
-assert core["deinterlace"] == "no", core.get("deinterlace")        # never written: Off
+assert core["deinterlace"] == "auto", core.get("deinterlace")      # never written: Automatic
+s.setValue("video_deinterlace", "false")
+p.apply_default_options()
+assert core["deinterlace"] == "no"                                 # Off chosen
 s.setValue("video_deinterlace", "auto")
 p.apply_default_options()
 assert core["deinterlace"] == "auto"                               # Automatic chosen
@@ -176,9 +172,10 @@ s.setValue("video_deinterlace", "auto")
 p.apply_default_options()
 assert old["deinterlace"] == "no"
 assert "no auto" in p.deint_words()
-s.remove("video_deinterlace")
+s.setValue("video_deinterlace", "false")
 p.apply_default_options()
 assert old["deinterlace"] == "no" and p.deint_words() == "off"
+s.remove("video_deinterlace")
 # The options menu's Video > Deinterlace: the three, the mode chosen checked.
 from PyQt6.QtWidgets import QMenu
 from dopeiptv.i18n import tr
@@ -201,9 +198,12 @@ def deint_menu():
 got = deint_menu()
 assert [a.text() for a in got] == [tr("option_deint_auto"), tr("option_deint_always"),
                                    tr("option_off")], [a.text() for a in got]
-assert [a.isChecked() for a in got] == [False, False, True]        # never written: Off
+assert [a.isChecked() for a in got] == [True, False, False]        # never written: Automatic
 s.setValue("video_deinterlace", "true")
 assert [a.isChecked() for a in deint_menu()] == [False, True, False]
+deint_menu()[2].trigger()                                          # Off picked
+assert s.value("video_deinterlace") == "false"
+assert [a.isChecked() for a in deint_menu()] == [False, False, True]
 deint_menu()[0].trigger()                                          # Automatic picked
 assert s.value("video_deinterlace") == "auto"
 assert [a.isChecked() for a in deint_menu()] == [True, False, False]
@@ -295,35 +295,6 @@ def test_the_filters_trouble_is_said_and_the_picture_plays_on(caplog):
     # A core that takes no ear, or fails as it is told: nothing raised.
     apply(SimpleNamespace(), di.AUTO)
     apply(None, di.ALWAYS)
-
-
-def test_a_real_core_hears_the_filters_wrapper(caplog):
-    # libmpv's own words for a deinterlacer it could not make reach the log;
-    # and with the filter in, the picture plays.
-    m = _libmpv()
-    try:
-        p = _Player()
-        for name in ("_deint_ear", "_deint_takes", "_deint_hears"):
-            setattr(p, name, _bound(p, name))
-        with caplog.at_level(logging.WARNING, logger="dopeiptv"):
-            _bound(p, "_apply_deinterlace")(m, di.ALWAYS)
-            m["vf"] = "vavpp"               # VA-API's deinterlacer with no VA-API here
-            m.play("av://lavfi:testsrc=duration=2:size=320x240:rate=25")
-            for _ in range(80):
-                if any("vavpp" in r.getMessage() for r in caplog.records):
-                    break
-                import time
-                time.sleep(0.05)
-        said = [r.getMessage() for r in caplog.records if "deinterlace: mpv" in r.getMessage()]
-        if not said:
-            pytest.skip("this libmpv cannot open lavfi's test picture")
-        assert "vavpp" in said[0]
-        m["vf"] = ""
-        m.play("av://lavfi:testsrc=duration=2:size=320x240:rate=25")
-        m.wait_for_playback(timeout=10)       # deinterlaced, it plays
-        assert m["deinterlace"] in (True, "yes")
-    finally:
-        m.terminate()
 
 
 def test_multiview_cells_are_never_deinterlaced_by_it():

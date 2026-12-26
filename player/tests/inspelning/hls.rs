@@ -1,0 +1,239 @@
+//! Det som vi skriver som HLS, läst av ffmpeg och av vår egen läsare.
+use super::common::{Temp, ffmpeg, ffprobe};
+use super::server::{Server, file, respond};
+use super::{Keys, alike, film, lines, net, pictures, whole};
+use dopeplayer::record::{Format, Goal, Options, Phase, Sound, Status, start_as};
+use dopeplayer::player::Source;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+pub type Files = HashMap<String, Vec<u8>>;
+
+/// Allt i minnet, så som det ser ut när det är klart. Listorna kontrolleras varje gång.
+pub fn hls(name: &str, inputs: Vec<Source>, options: Options) -> (Files, Status) {
+    let files = Arc::new(Mutex::new(Files::new()));
+    let (all, title) = (files.clone(), name.to_owned());
+    let mut targets = HashMap::new();
+    let goal = Goal::Flow(Box::new(move |name, data| {
+        let mut all = all.lock().unwrap();
+        let name = name.unwrap().to_owned();
+        let Some(data) = data else { return all.remove(&name).is_some() };
+        if name.ends_with(".m3u8") {
+            whole_list(&title, &name, std::str::from_utf8(data).unwrap(), &all, &mut targets);
+        }
+        all.insert(name, data.to_vec());
+        true
+    }));
+    let options = Options { format: Some(Format::Hls), ..options };
+    let status = start_as(inputs, goal, Keys::default(), options).unwrap();
+    super::wait(name, &status, |_| false);
+    let status = status.finish();
+    assert_eq!((status.phase, &status.error), (Phase::Done, &None), "{name}: {status:?}");
+    let files = std::mem::take(&mut *files.lock().unwrap());
+    (files, status)
+}
+
+/// Allt som listan pekar på ska finnas, och löftena hållas.
+fn whole_list(title: &str, name: &str, text: &str, all: &Files, targets: &mut HashMap<String, u64>) {
+    let mut target = 0;
+    for line in text.lines() {
+        if let Some(t) = line.strip_prefix("#EXT-X-TARGETDURATION:") {
+            target = t.parse().unwrap();
+            assert_eq!(*targets.entry(name.into()).or_insert(target), target, "{title}: {name} ändrar sitt löfte");
+        }
+        if let Some(t) = line.strip_prefix("#EXTINF:") {
+            let long: f64 = t.trim_end_matches(',').parse().unwrap();
+            assert!(long.round() as u64 <= target, "{title}: {name}: {long} är mer än {target}");
+        }
+        let quoted = line.split("URI=\"").nth(1).and_then(|u| u.split('"').next());
+        if let Some(uri) = quoted.or(Some(line).filter(|l| !l.is_empty() && !l.starts_with('#'))) {
+            assert!(all.contains_key(uri), "{title}: {name} pekar på {uri} som inte finns");
+        }
+    }
+}
+
+/// I en egen mapp, för ffmpeg.
+pub struct Folder(pub String);
+
+impl Folder {
+    pub fn new(name: &str, files: &Files) -> Self {
+        let path = format!("{}/hls-{}-{}", env!("CARGO_TARGET_TMPDIR"), std::process::id(), name.replace(' ', "-"));
+        std::fs::create_dir_all(&path).unwrap();
+        files.iter().for_each(|(name, data)| std::fs::write(format!("{path}/{name}"), data).unwrap());
+        Self(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn text(files: &Files, name: &str) -> String {
+    String::from_utf8(files.get(name).unwrap_or_else(|| panic!("{name} saknas: {:?}", files.keys())).clone()).unwrap()
+}
+
+const PICTURE: &[&str] = &["-map", "0", "-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-bf", "2"];
+
+#[test]
+fn hls_ar_orord() {
+    let hevc = ["-map", "0", "-map", "1", "-c:v", "libx265", "-x265-params", "log-level=none:keyint=25:bframes=3", "-preset", "ultrafast"];
+    let h264 = [PICTURE, &["-map", "1"]].concat();
+    std::thread::scope(|scope| {
+        for (name, args) in [
+            ("aac", [&h264[..], &["-c:a", "aac"]].concat()),
+            ("ac3", [&h264[..], &["-c:a", "ac3"]].concat()),
+            ("hevc eac3", [&hevc[..], &["-c:a", "eac3"]].concat()),
+            ("mp4", [&h264[..], &["-c:a", "aac", "-f", "mp4"]].concat()),
+            ("mkv", [&h264[..], &["-c:a", "ac3", "-f", "matroska"]].concat()),
+        ] {
+            scope.spawn(move || {
+                let film = film(9, &args);
+                let plain = Temp::with(&format!("hls-in-{}", name.replace(' ', "-")), &film);
+                let facit = Temp::with(&format!("facit-hls-{}.ts", name.replace(' ', "-")), &ffmpeg(&["-i", &plain.0, "-map", "0", "-c", "copy", "-f", "mpegts"], &[]));
+                let (files, status) = hls(name, vec![whole(&film)], Options { segment: 2.0, ..Options::default() });
+                assert!((status.seconds - 9.0).abs() < 0.1 && status.omitted.is_empty(), "{name}: {status:?}");
+                let (master, list) = (text(&files, "master.m3u8"), text(&files, "main.m3u8"));
+                println!("{name}:\n{master}{list}");
+                assert_eq!(list.matches("#EXTINF:2.00000").count(), 4, "{name}");
+                assert!(list.ends_with("#EXT-X-ENDLIST\n") && list.contains("PLAYLIST-TYPE:VOD") && master.contains("FRAME-RATE=25.000"));
+                let folder = Folder::new(name, &files);
+                assert_eq!(pictures(&facit.0), pictures(&format!("{}/master.m3u8", folder.0)), "{name}");
+                // Ljudet orört, enligt ffmpeg.
+                let (right, ours) = (lines(&facit.0), lines(&format!("{}/main.m3u8", folder.0)));
+                let hash = |lines: &[super::Line]| -> Vec<String> { lines[1].pieces.iter().map(|p| p.hash.clone()).collect() };
+                let (right, ours) = (hash(&right), hash(&ours));
+                if name.contains("ac3") || name == "mkv" {
+                    assert!(right.ends_with(&ours) && right.len() - ours.len() <= 1, "{name}: {} {}", right.len(), ours.len());
+                }
+                // Och genom vår egen läsare, med tiderna.
+                let server = give(files);
+                let to = Temp::new(&format!("ur-hls-{}.ts", name.replace(' ', "-")));
+                let status = super::all(name, net(&server.url("/master.m3u8")), Keys::default(), &to.0);
+                assert_eq!((status.joined, status.skipped), (0, 0), "{name}");
+                alike(name, &facit.0, &to.0);
+            });
+        }
+    });
+}
+
+pub fn give(files: Files) -> Server {
+    Server::new(move |r, s| match files.get(r.path.trim_start_matches('/')) {
+        Some(data) => file(r, s, data),
+        None => respond(s, "404 Not Found", "", b""),
+    })
+}
+
+const TEXT: &str = "1\n00:00:01,000 --> 00:00:03,500\nHej <i>du</i> & jag\n\n2\n00:00:05,000 --> 00:00:06,000\nTvå\nrader\n\n";
+
+#[test]
+fn hls_med_flera_ljud_och_text() {
+    let srt = Temp::with("hls-text.srt", TEXT.as_bytes());
+    let args = [PICTURE, &["-map", "1", "-map", "1", "-map", "2", "-c:a:0", "mp2", "-c:a:1", "aac", "-c:s", "srt", "-metadata:s:a:0", "language=swe",
+        "-metadata:s:a:1", "language=eng", "-metadata:s:s:0", "language=swe", "-f", "matroska"]].concat();
+    let film = film(8, &[&["-i", &srt.0], &args[..]].concat());
+    let (files, status) = hls("flera", vec![whole(&film)], Options { segment: 2.0, ..Options::default() });
+    assert!(status.omitted.is_empty(), "{status:?}");
+    let master = text(&files, "master.m3u8");
+    println!("{master}{}{}", text(&files, "text1.m3u8"), text(&files, "text1-00000.vtt"));
+    for wanted in ["CODECS=\"avc1.", ",mp4a.40.2\"", "AUDIO=\"audio\"", "SUBTITLES=\"text\"", "LANGUAGE=\"swe\"", "LANGUAGE=\"eng\"", "RESOLUTION=320x240", "VIDEO-RANGE=SDR"] {
+        assert!(master.contains(wanted), "{wanted}");
+    }
+    // Texten står i varje bit där den syns, med samma tider.
+    let both = "00:00:01.000 --> 00:00:03.500\nHej <i>du</i> &amp; jag\n";
+    assert!(["text1-00000.vtt", "text1-00001.vtt"].iter().all(|n| text(&files, n).contains(both)));
+    assert!(text(&files, "text1-00002.vtt").contains("00:00:05.000 --> 00:00:06.000\nTvå\nrader\n") && !text(&files, "text1-00003.vtt").contains("-->"));
+    let folder = Folder::new("flera", &files);
+    let streams = lines(&format!("{}/master.m3u8", folder.0));
+    let names: Vec<&str> = streams.iter().map(|l| &l.codec[..]).collect();
+    assert_eq!(names.iter().filter(|n| **n == "aac").count(), 2, "{names:?}");
+    // MP2 blev AAC, och hörs på samma tid: samma brus i båda ljuden.
+    let pcm = |list: &str| -> Vec<f32> {
+        let raw = ffmpeg(&["-i", &format!("{}/{list}", folder.0), "-map", "0:a", "-ac", "1", "-ar", "48000", "-f", "f32le"], &[]);
+        raw.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
+    };
+    let (one, two) = (pcm("audio1.m3u8"), pcm("audio2.m3u8"));
+    let begins = |list: &str| lines(&format!("{}/{list}", folder.0))[0].pieces[0].pts.unwrap();
+    let apart = ((begins("audio2.m3u8") - begins("audio1.m3u8")) as f64 * 48.0 / 90.0).round() as i64;
+    let match_at = |by: i64| -> f64 {
+        let (from, count) = (100_000i64, 20_000i64);
+        let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
+        for n in from..from + count {
+            let (a, b) = (f64::from(one[(n + apart + by) as usize]), f64::from(two[n as usize]));
+            (ab, aa, bb) = (ab + a * b, aa + a * a, bb + b * b);
+        }
+        ab / (aa * bb).sqrt()
+    };
+    let best = (-2000..2000).map(|by| (match_at(by), by)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+    println!("ljuden ligger {} prov isär, likhet {:.3}", best.1, best.0);
+    assert!(best.0 > 0.8 && best.1.abs() <= 48, "{best:?}");
+}
+
+/// En sändning som byter bildstorlek och ljud mitt i, med en lista som glider.
+#[test]
+fn hls_sandning_som_byter_form() {
+    let part = |size: &str, codec: &str| {
+        let picture = format!("testsrc2=size={size}:rate=25:duration=9");
+        ffmpeg(&["-f", "lavfi", "-i", &picture, "-f", "lavfi", "-i", "sine=duration=9:sample_rate=48000", "-c:v", "libx264", "-preset", "veryfast", "-g", "25",
+            "-c:a", codec, "-ac", "2", "-f", "mpegts"], &[])
+    };
+    let (one, two) = (part("320x240", "aac"), part("640x360", "aac"));
+    let options = || Options { segment: 2.0, window: 3, ..Options::default() };
+    let (files, status) = hls("byter", vec![whole(&one), whole(&two), whole(&one)], options());
+    let list = text(&files, "main.m3u8");
+    println!("{list}{status:?}");
+    assert!((status.seconds - 27.0).abs() < 0.2, "{status:?}");
+    assert_eq!(list.matches("#EXTINF").count(), 3);
+    assert!(list.contains("#EXT-X-DISCONTINUITY-SEQUENCE:") && list.contains("#EXT-X-MEDIA-SEQUENCE:") && !list.contains("PLAYLIST-TYPE"));
+    assert!(files.keys().filter(|n| n.ends_with(".m4s")).count() <= 8, "{:?}", files.keys());
+    // Med allt kvar går hela att spela, och varje bild är med.
+    let (files, _) = hls("byter allt", vec![whole(&one), whole(&two), whole(&one)], Options { window: 0, ..options() });
+    let folder = Folder::new("byter", &files);
+    assert_eq!(text(&files, "main.m3u8").matches("#EXT-X-DISCONTINUITY\n").count(), 2);
+    let count = lines(&format!("{}/main.m3u8", folder.0)).iter().find(|l| l.codec == "h264").unwrap().pieces.len();
+    assert_eq!(count, 3 * 225);
+    let server = give(files);
+    let to = Temp::new("byter.ts");
+    let status = super::all("byter", net(&server.url("/master.m3u8")), Keys::default(), &to.0);
+    assert!((status.seconds - 27.0).abs() < 0.2, "{status:?}");
+    assert_eq!(pictures(&to.0).len(), 3 * 225);
+}
+
+/// Till filer i en mapp, med ett namn som inte får stå rakt av i en lista.
+#[test]
+fn hls_i_filer() {
+    let film = film(5, &[PICTURE, &["-map", "1", "-c:a", "mp2"]].concat());
+    let folder = Folder::new("filer", &Files::new());
+    let path = format!("{}/Å 1%.m3u8", folder.0);
+    let recording = start_as(vec![whole(&film)], Goal::File(path.clone()), Keys::default(), Options { segment: 2.0, ..Options::default() }).unwrap();
+    super::wait("filer", &recording, |_| false);
+    let status = recording.finish();
+    assert_eq!(status.phase, Phase::Done, "{status:?}");
+    let names: Vec<String> = std::fs::read_dir(&folder.0).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    println!("{names:?}\n{}", std::fs::read_to_string(&path).unwrap());
+    assert!(names.contains(&"Å 1%-main-00000.m4s".to_owned()) && names.iter().all(|n| !n.ends_with(".tmp")));
+    // Så som en webbläsare hämtar dem.
+    let read = |n: &String| (n.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-.".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect(), std::fs::read(format!("{}/{n}", folder.0)).unwrap());
+    let server = give(names.iter().map(read).collect());
+    let address = server.url("/%C3%85%201%25.m3u8");
+    let streams = ffprobe(&["-show_entries", "stream=codec_name,profile,sample_rate,channels"], &address);
+    assert!(streams.iter().any(|s| s.get("codec_name").is_some_and(|c| c == "aac") && s["channels"] == "2"), "{streams:?}");
+    assert_eq!(pictures(&address).len(), 125);
+    assert_eq!(start_as(vec![whole(&film)], Goal::File(path), Keys::default(), Options::default()).err().as_deref(), Some("filen finns redan"));
+}
+
+/// DTS i 5.1 till E-AC-3: huvudlistan säger vad det är, och det är sex kanaler.
+#[test]
+fn hls_med_dolby() {
+    let film = film(6, &[PICTURE, &["-map", "1", "-ac", "6", "-c:a", "dca", "-strict", "-2", "-f", "matroska"]].concat());
+    for (sound, codec, name) in [(Sound::Eac3, "ec-3", "eac3"), (Sound::Ac3, "ac-3", "ac3")] {
+        let (files, status) = hls(name, vec![whole(&film)], Options { sound: Some(sound), segment: 2.0, ..Options::default() });
+        assert!(status.omitted.is_empty(), "{status:?}");
+        let master = text(&files, "master.m3u8");
+        assert!(master.contains(&format!(",{codec}\"")), "{master}");
+        let folder = Folder::new(&format!("dolby-{name}"), &files);
+        let told = ffprobe(&["-select_streams", "a", "-show_entries", "stream=codec_name,channels"], &format!("{}/master.m3u8", folder.0));
+        assert_eq!((&told[0]["codec_name"][..], &told[0]["channels"][..]), (name, "6"));
+    }
+}

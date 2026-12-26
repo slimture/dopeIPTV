@@ -39,7 +39,7 @@ store.add({"id": "pa", "name": "Pirat", "kind": "xtream", "server": "http://pa.i
 store.add({"id": "pb", "name": "Nordic", "kind": "xtream", "server": "http://pb.invalid",
            "username": "u", "password": "p", "epg_url": "", "refresh": "never"})
 store.set_active("pa")
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 w = mw_mod.MainWindow(DemoClient(), settings, store)
 w.cover.resolver = None
 w._choice_dialog = lambda *a, **k: 0
@@ -290,7 +290,7 @@ os._exit(0)
 
 
 def test_the_column_under_the_video_follows_home():
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     r = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
                        capture_output=True, text=True, timeout=240)
     assert "HOME_DETAIL_OK" in r.stdout, (r.stdout[-3000:], r.stderr[-6000:])

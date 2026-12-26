@@ -7,7 +7,7 @@ ClearKey's included, and nothing said why. So:
 
 - ``ffmpeg_lacks`` - what the app's ffmpeg cannot read or write of what it
   is asked to (``FFMPEG_NEEDS``: DASH, HLS, MP4 and MPEG-TS in, MPEG-TS and
-  MP4 out), asked once per program; ``ffmpeg_reads`` one of them;
+  MP4 out), asked once per program;
 - ``mpv_lacks`` - the readers the player's libmpv has not (``MPV_NEEDS``),
   from its ``demuxer-lavf-list``; ``note_player`` keeps the player's list
   as its core is made, and ``player_reads`` says - True, False, or None
@@ -85,11 +85,6 @@ def ffmpeg_lacks(exe: str) -> list[str]:
         word = "reader" if kind == "demuxers" else "writer"
         out += [f"{n} {word}" for n in names if n not in have.get(kind, frozenset())]
     return out
-
-
-def ffmpeg_reads(exe: str, name: str) -> bool:
-    """Whether the ffmpeg at *exe* has the reader *name* ("dash")."""
-    return name in _formats(exe).get("demuxers", frozenset())
 
 
 def lavf_names(value: Any) -> frozenset[str]:

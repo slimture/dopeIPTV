@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import threading
-import time
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 
@@ -208,7 +207,9 @@ def test_rewind_uses_the_reconnect_setting_when_frozen_and_reopened(window, tmp_
     w._dvr_source = lambda: "A"
     w._dvr_private = Mock()
     w._dvr_playing_private = lambda: False
-    _bind(w, EmbeddedPlayer, "_dvr_keep", "_dvr_space_bytes", "_dvr_start")
+    w._dvr_from = None
+    _bind(w, EmbeddedPlayer, "_dvr_keep", "_dvr_space_bytes", "_dvr_own_pool", "_dvr_start",
+          "_dvr_named")
     try:
         w.settings["auto_reconnect_live"] = "false"
         assert w._dvr_start("http://a.invalid/42", "live:42")
@@ -445,6 +446,22 @@ def test_a_buffer_that_is_still_reading_never_gets_a_second_probe(window):
     assert not w.jobs
 
 
+def test_a_file_that_is_gone_is_said_at_once_and_asked_of_no_server(window, tmp_path):
+    from dopeiptv.i18n import tr
+    w = window
+    w._events_failed = w._discord_stopped = w._ms_leave = w._together_stopped = Mock()
+    w._show_stream_error, w._diagnose_stream_failure, w.player._end_dvr = Mock(), Mock(), Mock()
+    w._last_playback = {"kind": "local", "url": str(tmp_path / "gone.ts"), "key": "gone"}
+    w._playback_error(tr("own_why_file"))
+    w._show_stream_error.assert_called_once_with(tr("own_why_file"))
+    w._diagnose_stream_failure.assert_not_called()
+    assert not w.jobs and not w.timers and w.player.current_url is None
+    # A channel, whose buffer is a file too, is tried again as ever.
+    w._last_playback = _live(7)
+    w._playback_error(tr("own_why_file"))
+    assert w._show_stream_error.call_count == 1 and (w.jobs or w.timers)
+
+
 def test_with_reconnect_off_a_channel_that_never_started_is_told_why(window):
     w = window
     w.settings["auto_reconnect_live"] = "false"
@@ -544,30 +561,19 @@ def test_what_may_come_back_is_told_in_every_language():
 
 
 def test_with_reconnect_off_a_stream_keeps_its_keys_and_low_latency():
-    from dopeiptv.core import stream_extras
-    from dopeiptv.media.embedded import end_file_options, load_with_options, without_reconnect
-    from dopeiptv.media.players import _libmpv, numeric_c
-    lib = _libmpv
-    if lib is None:
-        pytest.skip("no libmpv here")
-    numeric_c()
-    m = lib.MPV(vo="null", ao="null", idle=True)
+    """Our player is told so in a word of its own, and what else was chosen for
+    the stream is left as it is."""
+    from dopeiptv.media.embedded import no_reconnect
+    dope_core = pytest.importorskip("dopeiptv.media.dope_core")
+    chosen = {"reconnect": "1", "reconnect_streamed": "1", "fflags": "+nobuffer", "cenc_decryption_keys": "k"}
+    m = dope_core.MPV(vo="null", ao="null", idle=True)
     try:
-        keys = (("11" * 16, "22" * 16), ("33" * 16, "44" * 16))
-        for url in ("http://x.invalid/a.mpd", "http://x.invalid/a.m3u8"):
-            for many in (True, False):
-                m["demuxer-lavf-o"] = {"reconnect": "1", "reconnect_streamed": "1",
-                                       "reconnect_delay_max": "5", "fflags": "+nobuffer",
-                                       **stream_extras.lavf_keys(keys, many, hls="m3u8" in url)}
-                want = {k: v for k, v in m["demuxer-lavf-o"].items()
-                        if not k.startswith("reconnect")}
-                assert len(want) >= 2
-                assert load_with_options(m, "av://lavfi:testsrc=duration=20",
-                                         {"demuxer-lavf-o": without_reconnect(m)}, plain=False)
-                end = time.monotonic() + 5      # the core takes the file up in its own time
-                while m["demuxer-lavf-o"] != want and time.monotonic() < end:
-                    time.sleep(0.02)
-                assert m["demuxer-lavf-o"] == want
-                assert end_file_options(m, 10)  # as play() does: the file's options back first
+        m["demuxer-lavf-o"] = dict(chosen)
+        assert no_reconnect(m) == {"reconnect": "no"}
+        assert m["demuxer-lavf-o"] == chosen
     finally:
         m.terminate()
+
+    # A player with mpv's word for it: its other options stay.
+    kept = no_reconnect({"demuxer-lavf-o": chosen})["demuxer-lavf-o"]
+    assert "reconnect" not in kept and "nobuffer" in kept and "cenc_decryption_keys" in kept

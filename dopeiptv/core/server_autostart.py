@@ -250,7 +250,9 @@ def way(platform: str | None = None, env: Mapping[str, str] | None = None,
     if snap.in_snap(env):
         return ""
     if platform == "darwin":
-        return LAUNCHD
+        # A copy kept apart (core/app_folders.home): the system starts the
+        # server without it, on the other copy's settings and in its place.
+        return "" if (os.environ if env is None else env).get("DOPEIPTV_HOME") else LAUNCHD
     if platform == "win32":
         return RUN_KEY
     if platform.startswith("linux"):

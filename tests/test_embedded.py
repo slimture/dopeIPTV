@@ -155,25 +155,21 @@ assert player.ts_timeline.parent() is player and \
 assert player._dock_ph.isHidden(), "placeholder lifts on dock-back"
 assert player.video.mpv is sentinel_mpv, "docked mpv still untouched"
 
-# The macOS/Windows GL mirror wiring must stay intact even though CI runs the
-# Linux raster path above: fake the platform and run one mirror cycle through
-# the cross-context widget branch - the exact branch macOS uses.
+# macOS where the picture is drawn on the window's thread: the raster path as
+# elsewhere. dopeplayer's painter is of one GL context, so no second surface
+# can borrow it.
 import sys as _sys
 _real_platform = _sys.platform
 _sys.platform = "darwin"
 try:
-    from dopeiptv.media.embedded import _MpvGLWidget as _GLW
-    host2 = _QW()
-    m2 = player.start_mirror(host2)
-    assert isinstance(m2, _GLW), "darwin branch must build the GL widget mirror"
-    assert m2._mirror_of is player.video, "mirror renders the docked video ctx"
-    assert m2.mpv is None and m2._ctx is None, "mirror owns no mpv/ctx"
-    assert player._ov_surface is m2
+    from dopeiptv.media.video_surface import _RasterMirror as _RM
+    m2 = player.start_mirror(_QW())
+    assert isinstance(m2, _RM), "darwin draws in the docked widget's own context"
+    assert m2._mirror_of is player.video and player._ov_surface is m2
     assert player.video.parent() is player, "GL surface still not reparented"
-    assert player.video.mpv is sentinel_mpv, "docked mpv untouched (darwin)"
     player.stop_mirror()
     assert player._mirror is None
-    assert player.video.mpv is sentinel_mpv
+    assert player.video.mpv is sentinel_mpv, "docked mpv untouched (darwin)"
 finally:
     _sys.platform = _real_platform
 
@@ -290,6 +286,10 @@ def test_video_playback_is_never_touched_by_the_music_features():
         AUDIO_EXTS = MainWindow.AUDIO_EXTS
         _apply_audio_visuals = MainWindow._apply_audio_visuals
         _eq_settings = MainWindow._eq_settings
+
+        @staticmethod
+        def _vis_wanted():
+            return True
 
         class settings:
             @staticmethod
@@ -945,26 +945,6 @@ def test_the_next_episode_card_clears_the_control_bar_and_nothing_more():
     episode.seek_overlay = _Bar()
     episode._place_nextup()
     assert episode.nextup_btn.pos == (1920 - 220 - inset, 1080 - 64 - inset - 52 - 10)
-
-
-def test_macos_can_opt_into_the_raster_mirror():
-    """macOS is the last platform still using the GL mirror, and the
-    fullscreen freeze is the same symptom - a GL surface in a second window
-    presenting a stale frame while reporting success - that moved Linux and
-    Windows to the raster path. DOPEIPTV_MAC_RASTER=1 selects it so the two
-    can be compared in one build, and it brings the stall watchdog, which
-    lives in the raster tick and has never run on macOS."""
-    import inspect
-
-    from dopeiptv.media.embedded import EmbeddedPlayer
-
-    src = inspect.getsource(EmbeddedPlayer.start_mirror)
-    assert 'os.environ.get("DOPEIPTV_MAC_RASTER") == "1"' in src
-    assert 'sys.platform == "darwin"' in src
-    # The default on macOS is unchanged - opt-in, not a silent switch.
-    assert "_mac_raster = (sys.platform" in src
-    # And the log says which path ran, so a report names it without asking.
-    assert 'path=%s' in src
 
 
 def test_a_display_without_opengl_disables_the_embedded_player(monkeypatch):

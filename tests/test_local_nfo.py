@@ -217,7 +217,7 @@ def test_an_episodes_nfo_names_it_and_its_id_is_never_asked(tmp_path):
 def test_tmdb_and_the_frame_wait_for_an_nfo_still_read(tmp_path, monkeypatch):
     """The guess is never looked up, nor a frame grabbed, for a title its
     NFO is still to name."""
-    import dopeiptv.providers.cast_bridge as cb
+    import dopeiptv.core.own_convert as oc
     import dopeiptv.ui.mw_local_library as mll
     from dopeiptv.ui.mw_local import _LocalFilesMixin
     root = tmp_path / "Movies"
@@ -231,7 +231,7 @@ def test_tmdb_and_the_frame_wait_for_an_nfo_still_read(tmp_path, monkeypatch):
     row = _row(w, path)
     assert w._nfo_waits(row) and tm.asked == [] and not row.get("stream_icon")
     # The frame grab as it would go: not for it while its NFO is read.
-    monkeypatch.setattr(cb, "ffmpeg_path", lambda: "ffmpeg")
+    monkeypatch.setattr(oc, "available", lambda: True)
     inline = mll.run_async
     monkeypatch.setattr(mll, "run_async", lambda pool, job, done, fail=None: None)
     _LocalFilesMixin._local_make_thumbs(w, [row])

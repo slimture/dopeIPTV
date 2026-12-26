@@ -2089,7 +2089,7 @@ def test_an_exception_in_a_timer_of_the_server_does_not_end_it(tmp_path):
     """PyQt6 ends the process (qFatal, SIGABRT) for an exception out of a
     slot while Python's own excepthook is in place: one failed look of the
     recorder's tick ended `dopeiptv --server`, and every recording with it."""
-    env = dict(_env(tmp_path), PYTHONPATH=str(ROOT))
+    env = dict(_env(tmp_path), PYTHONPATH=str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""))
     done = subprocess.run([sys.executable, "-c", _SLOT_RAISES], cwd=str(tmp_path), env=env,
                           capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr

@@ -211,7 +211,7 @@ from dopeiptv.ui import mw_place_series
 app = QApplication.instance() or QApplication([])
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 settings.setValue("home_enabled", "false")
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 w = MainWindow(DemoClient(), settings)
 w.cover.resolver = None
 asked_resume = []

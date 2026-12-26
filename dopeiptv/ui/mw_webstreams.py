@@ -30,8 +30,13 @@ from PyQt6 import sip
 from PyQt6.QtCore import QObject, QTimer
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QLabel, QLineEdit,
-    QPushButton, QVBoxLayout,
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
 )
 
 from ..core import offline, ytdlp
@@ -58,8 +63,10 @@ def _resolve_page(path: str, url: str):
     or the YtdlpError it raised handed back whole - a worker's failure is
     only its words, and whether yt-dlp said it lacks a JavaScript runtime
     would be lost with the rest."""
+    from ..media.players import _libmpv
+    apart = getattr(getattr(_libmpv, "MPV", None), "separate_sound", True)
     try:
-        return ytdlp.resolve(path, url)
+        return ytdlp.resolve(path, url) if apart else ytdlp.resolve(path, url, wanted=ytdlp.FORMAT_WHOLE)
     except ytdlp.YtdlpError as e:
         return e
 
@@ -151,7 +158,7 @@ class _WebStreamsMixin:
                 for x in self.web_favs.items(group, exclude_groups=exclude_groups)
                 if x.get("url")]
 
-    def _web_activate(self, it: dict, player=None, external: bool = False) -> None:
+    def _web_activate(self, it: dict, *, external: bool = False) -> None:
         """A saved address chosen (Favourites): a page through yt-dlp, any
         other address as Open address plays it."""
         url = str(it.get("url") or it.get("_url") or "")
@@ -160,13 +167,14 @@ class _WebStreamsMixin:
         if ytdlp.is_web_stream(url):
             self._play_web(url, it.get("name"),
                            {**it, "_kind": "web", "_key": url, "_named": True},
-                           player, external)
-        elif external or player == "vlc":
+                           external=external)
+        elif external:
             # Past the playback path's own door: a kids profile asked here.
             if not self._kids_may_play("web", it):
                 return
-            from ..media.players import launch_player
-            launch_player(player or "mpv", url, it.get("name") or url, self)
+            from ..media.players import launch_window
+            launch_window(url, it.get("name") or url, self,
+                          live=bool(it.get("_live", True)), outside=self._from_outside(url))
         else:
             self._play_address(url, it.get("name"))
 
@@ -179,16 +187,15 @@ class _WebStreamsMixin:
                 "_named": bool(title)}
 
     def _play_web(self, url: str, title: str | None = None, item: dict | None = None,
-                  player=None, external: bool = False) -> None:
+                  *, external: bool = False) -> None:
         """A web page (YouTube, Twitch, ...) played through yt-dlp. Offline
-        mode: refused before anything - yt-dlp, mpv's hook and an external
-        player each go to the page themselves. A kids profile plays no web
-        page, asked here first (mw_profiles._kids_may_play): an external
-        player and yt-dlp's offer come before the playback path's own door."""
+        mode: refused before anything - yt-dlp and mpv's hook each go to the
+        page themselves. A kids profile plays no web page, asked here first
+        (mw_profiles._kids_may_play): a window of its own and yt-dlp's offer
+        come before the playback path's own door."""
         if offline.refusal(url):
             self._offline_refused("a web page")
             return
-        from ..media.players import launch_player
         item = item or self._web_item(url, title)
         if not self._kids_may_play("web", item):
             return
@@ -198,34 +205,44 @@ class _WebStreamsMixin:
             # After this returns: a command from outside (the remote API, a
             # second start) is answered at once, not when the window closes.
             QTimer.singleShot(0, partial(self._ytdlp_offer, partial(
-                self._play_web, url, title, item, player, external)))
+                self._play_web, url, title, item, external=external)))
             return
         note_web(url)          # a log line names a web page by its host alone
         log.info("web stream: %s with %s", url_for_log(url), ytdlp.describe(found))
         pl = self.player
-        if external or player == "vlc" or pl is None:
-            # An external mpv runs its own ytdl hook (VLC its own scripts).
-            launch_player(player or "mpv", url, name, self)
-            return
         invalidate = getattr(self, "_invalidate_play_jobs", None)
         if invalidate is not None:
             invalidate()
         else:
             self._web_gen += 1
-        if pl.has_ytdl_hook():
+        if pl is not None and not external and pl.has_ytdl_hook():
             pl.set_ytdl_path(ytdlp.hook_path(found))
             self._start_playback(ytdlp.mpv_address(url), name, item.get("stream_icon"),
                                  url, "web", record=False, item=item)
             self._web_started(found, url, offer=not item.get("_trailer"))
             return
-        # No hook in this libmpv (built without Lua): yt-dlp is asked here.
+        # No hook in this player: yt-dlp is asked here - and for a window of
+        # its own, which is handed what it found.
         self._show_busy(tr("web_opening"))
         run_async(self.pool, partial(_resolve_page, found.path, url),
-                  partial(self._web_resolved, self._web_gen, url, name, item, found),
+                  partial(self._web_resolved, self._web_gen, url, name, item, found,
+                          external=external),
                   partial(self._web_resolve_failed, self._web_gen))
 
+    def _web_try_address(self, url: str) -> bool:
+        """The person's own address did not load as a stream, and the player
+        has no hook of its own: tried once as a web page (the player's
+        ``ytdl_ask``). False with no yt-dlp here or none allowed - then what
+        went wrong with the stream is said, and no download offered."""
+        item = self._web_item(url)
+        if self._ytdlp_found() is None or not self._kids_may_play("web", item):
+            return False
+        log.info("play: an address opened by hand did not load - tried once more through yt-dlp")
+        QTimer.singleShot(0, partial(self._play_web, url, None, item))
+        return True
+
     def _web_resolved(self, gen: int, url: str, name: str, item: dict,
-                      found: ytdlp.Found, info) -> None:
+                      found: ytdlp.Found, info, *, external: bool = False) -> None:
         if gen != self._web_gen:
             return
         if isinstance(info, ytdlp.YtdlpError):
@@ -236,6 +253,17 @@ class _WebStreamsMixin:
         title = name if item.get("_named") else (info.get("title") or name)
         item = {**item, "name": title,
                 "_live": bool(item.get("_live") or info.get("live"))}
+        if external:
+            # The profile may be another since the page was asked for.
+            if not self._kids_may_play("web", item):
+                return
+            from ..media.players import launch_window
+            note_web(info["url"], str(info.get("audio") or ""))
+            launch_window(info["url"], title, self, live=item["_live"], web=True,
+                          sound=str(info.get("audio") or ""),
+                          headers=dict(info.get("headers") or {}), kind="web",
+                          key=str(item.get("_key") or ""), item=item)
+            return
         # Its sound apart and its headers, for the player once it opens the
         # picture's address (_web_arm) - and offline mode's door, which
         # judges the sound's address with the picture's (_web_audio_for).

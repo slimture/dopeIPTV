@@ -66,7 +66,7 @@ def check(d):
     assert shell.search.text() == "M3U" and shell.stack.currentWidget() is shell.results
     assert not visits
     for page, query, target in [
-        ("audio", tr("set_link_picture", n=6), "nerd_player"),
+        ("audio", tr("set_link_picture", n=5), "nerd_player"),
         ("appearance", tr("card_popular"), "metadata"),
         ("privacy", tr("sync_title"), "sync"),
     ]:
@@ -105,7 +105,7 @@ os._exit(0)
 
 def test_search_aliases_navigation_and_hidden_rows(tmp_path):
     root = Path(__file__).resolve().parents[1]
-    env = dict(os.environ, HOME=str(tmp_path), QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(root))
+    env = dict(os.environ, HOME=str(tmp_path), QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(root) + os.pathsep + os.environ.get("PYTHONPATH", ""))
     result = subprocess.run([sys.executable, "-c", _CHILD], cwd=root, env=env,
                             capture_output=True, text=True, timeout=120)
     assert result.returncode == 0 and "SEARCH_LINKS_OK" in result.stdout, result.stderr[-2500:]

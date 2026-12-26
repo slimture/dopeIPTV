@@ -252,7 +252,7 @@ QMenu.exec = lambda self, *a, **k: None
 app = QApplication.instance() or QApplication([])
 epgmod.XmltvGuide.PARSE_ELSEWHERE = False
 epgmod.XmltvGuide._download = lambda self: (_ for _ in ()).throw(OSError("offline"))
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 store = PlaylistStore(settings)
@@ -375,7 +375,7 @@ os._exit(0)
 
 
 def test_the_sort_in_the_real_window():
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     r = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
                        capture_output=True, text=True, timeout=240)
     assert "HOME_SORT_OK" in r.stdout, (r.stdout[-3000:], r.stderr[-6000:])

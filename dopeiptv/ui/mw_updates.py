@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import VERSION
-from ..core import build_check, macupdate, offline, selfupdate, snap, usage_count, winupdate
+from ..core import build_check, offline, selfupdate, snap, usage_count
 from ..core.log import log
 from ..core.updates import GITHUB_REPO, fetch_update, is_nightly, leave_nightly, offered
 from ..core.xdg import link_ok, open_url
@@ -60,6 +60,7 @@ def _own_file(rel: dict) -> str:
     installer (the zip for a portable copy) - through dopeiptv.org, which
     counts it, as the site's own release links do. "" elsewhere, and when
     the build has no such file: its release page is opened then."""
+    from ..core import macupdate, winupdate
     tag, assets = rel.get("tag", "") or "", rel.get("assets") or []
     a = None
     if sys.platform == "darwin" and macupdate.arch():
@@ -78,6 +79,7 @@ def start_refused(e: OSError) -> str:
     """The update window's words when the downloaded installer would not
     start: Windows refusing it (winupdate.blocked_by_policy) said plainly,
     anything else as it is - and that nothing changed."""
+    from ..core import winupdate
     if winupdate.blocked_by_policy(e):
         return tr("update_blocked_windows")
     why = str(e).strip()
@@ -91,6 +93,7 @@ def _updater():
     (selfupdate), a copy the Windows installer put there (winupdate), our
     notarised app in a folder the user may write to (macupdate) - or
     nothing, and the download page is offered."""
+    from ..core import macupdate, winupdate
     for m in (selfupdate, winupdate, macupdate):
         if m.can_self_update():
             return m
@@ -520,10 +523,14 @@ class _UpdatesMixin:
         and the menu entry's launcher left naming a file that is gone (an
         AppImage replaced by hand) is pointed at this one; on Windows, the
         installer an update downloaded goes."""
-        if winupdate.installed_dir() is not None:
-            winupdate.cleanup()
-        if macupdate.app_bundle() is not None:
-            macupdate.cleanup()
+        if sys.platform == "win32":
+            from ..core import winupdate
+            if winupdate.installed_dir() is not None:
+                winupdate.cleanup()
+        elif sys.platform == "darwin":
+            from ..core import macupdate
+            if macupdate.app_bundle() is not None:
+                macupdate.cleanup()
         running = selfupdate.appimage_path()
         old = self.settings.value("selfupdate_old_path", "") or ""
         if old and running is not None:

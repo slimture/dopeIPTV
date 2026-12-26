@@ -21,11 +21,10 @@ from dopeiptv.core import (
     snap,
     standby,
 )
+from tests import workflows
 
 ROOT = Path(__file__).resolve().parent.parent
 SNAPCRAFT = (ROOT / "packaging/snap/snapcraft.yaml").read_text(encoding="utf-8")
-RELEASE = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-NIGHTLY = (ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8")
 
 
 def _ours(home: str = "/home/a") -> dict[str, str]:
@@ -169,7 +168,7 @@ def _jobs(text: str) -> dict[str, str]:
 
 
 def test_the_store_s_login_reaches_the_upload_alone():
-    jobs = _jobs(RELEASE)
+    jobs = _jobs(workflows.read("release.yml"))
     named = [n for n, body in jobs.items() if "SNAPCRAFT_STORE_CREDENTIALS" in body]
     assert named == ["snap-store"]
     store = jobs["snap-store"]
@@ -182,16 +181,16 @@ def test_the_store_s_login_reaches_the_upload_alone():
 
 
 def test_a_release_s_snap_waits_for_its_signed_checksums():
-    store = _jobs(RELEASE)["snap-store"]
+    store = _jobs(workflows.read("release.yml"))["snap-store"]
     assert "needs: [snap, checksums]" in store
     assert "startsWith(github.ref, 'refs/tags/') && needs.checksums.result == 'success'" in store
     assert "CHANNEL=edge" in store and "CHANNEL=stable" in store
 
 
 def test_the_snap_is_never_attached_to_a_release():
-    publish = _jobs(RELEASE)["publish"]
+    publish = _jobs(workflows.read("release.yml"))["publish"]
     assert "snap" not in publish
-    gather = NIGHTLY.split("- name: Gather the packages\n", 1)[1].split("      - name: ", 1)[0]
+    gather = workflows.read("nightly.yml").split("- name: Gather the packages\n", 1)[1].split("      - name: ", 1)[0]
     assert ".snap" not in gather
 
 

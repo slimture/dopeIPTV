@@ -7,9 +7,7 @@ never a password, token or MAC address.
     IP version                  the source's host over IPv4 / IPv6
     udpxy                       its status page
     picon folder                the picons in it, and the channels they match
-    mpv folder                  its mpv.conf and scripts
-    shaders                     the files exist
-    mpv options                 each one set on a real, throwaway mpv core
+    the player's options        each one set on a real, throwaway core
 
 Every check runs off the window's thread (they wait on the network).
 """
@@ -284,70 +282,18 @@ def check_picons(folder: str, rows: list[dict] | None = None) -> Check:
                                            "total": len(channels)}, detail)
 
 
-def check_mpv_dir(folder: str) -> Check:
-    path = os.path.expanduser(folder.strip())
-    if not os.path.isdir(path):
-        return Check(FAIL, "nerd_ck_folder_missing", {}, f"Not a folder: {path}")
-    scripts_dir = os.path.join(path, "scripts")
-    try:
-        scripts = sorted(n for n in os.listdir(scripts_dir) if n.endswith((".lua", ".js")))
-    except OSError:
-        scripts = []
-    conf = os.path.join(path, "mpv.conf")
-    lines = [f"Folder: {path}"]
-    try:
-        with open(conf, encoding="utf-8", errors="replace") as fh:
-            text = fh.read()
-    except OSError:
-        lines.append("mpv.conf: none")
-        lines.append(f"Scripts: {', '.join(scripts) or 'none'}")
-        state = OK if scripts else WARN
-        return Check(state, "nerd_ck_mpvconf_none", {"scripts": len(scripts)}, "\n".join(lines))
-    pairs = nerd.parse_mpv_options(text)
-    refused = _refused_in(text)
-    lines.append(f"mpv.conf: {len(pairs)} option(s): {', '.join(k for k, _v in pairs) or '-'}")
-    if refused:
-        lines.append(f"Left out (they would take the picture out of the app): {', '.join(refused)}")
-    lines.append(f"Scripts: {', '.join(scripts) or 'none'}")
-    return Check(WARN if refused else OK, "nerd_ck_mpvconf",
-                 {"n": len(pairs), "scripts": len(scripts)}, "\n".join(lines))
+# -- the player itself --------------------------------------------------------------
 
-
-def _refused_in(text: str) -> list[str]:
-    out = []
-    for raw in (text or "").splitlines():
-        key = raw.strip().lstrip("-").split("=", 1)[0].strip().lower().replace("_", "-")
-        if key in nerd.REFUSED and key not in out:
-            out.append(key)
-    return out
-
-
-def check_shaders(text: str) -> Check:
-    paths = [p.strip() for p in re.split(r"[\n;]", text or "") if p.strip()]
-    missing = [p for p in paths if not os.path.isfile(os.path.expanduser(p))]
-    lines = [f"{'✗ missing' if p in missing else '✓'}  {p}" for p in paths]
-    if missing:
-        return Check(FAIL, "nerd_ck_shaders_missing", {"missing": len(missing), "total": len(paths)},
-                     "\n".join(lines))
-    return Check(OK, "nerd_ck_shaders_ok", {"n": len(paths)}, "\n".join(lines))
-
-
-# -- mpv itself --------------------------------------------------------------
-
-def check_mpv_options(text: str, extra: list[tuple[str, str]] | None = None,
-                      make_mpv: Callable[[], Any] | None = None) -> Check:
-    """Each typed option (and *extra*, the page's own) set on a real mpv
-    core made for the purpose by *make_mpv* (media.players.throwaway_mpv;
-    core never loads the player itself): which it takes, which it refuses
-    and why."""
-    pairs = nerd.parse_mpv_options(text) + list(extra or [])
-    refused = _refused_in(text)
-    if not pairs and not refused:
+def check_options(pairs: list[tuple[str, str]], make_mpv: Callable[[], Any] | None = None) -> Check:
+    """Each of *pairs*, a page's own options, set on a real core made for
+    the purpose by *make_mpv* (media.players.throwaway_mpv; core never loads
+    the player itself): which it takes, which it refuses and why."""
+    if not pairs:
         return Check(INFO, "nerd_ck_mpv_empty")
     try:
         m = make_mpv() if make_mpv is not None else None
     except Exception as e:
-        log.info("nerd check: no mpv core: %s", e)
+        log.info("nerd check: no player core: %s", e)
         m = None
     if m is None:
         return Check(INFO, "nerd_ck_mpv_unavailable")
@@ -364,15 +310,12 @@ def check_mpv_options(text: str, extra: list[tuple[str, str]] | None = None,
         except Exception:
             pass
     lines = [f"{'✗' if any(b.startswith(k + '=') for b in bad) else '✓'}  {k}={v}" for k, v in pairs]
-    for k in refused:
-        lines.append(f"✗  {k}  →  not allowed: it would take the picture out of the app")
     if bad:
         lines.append("")
         lines += bad
-    total = len(pairs) + len(refused)
-    wrong = len(bad) + len(refused)
-    if wrong:
-        return Check(FAIL, "nerd_ck_mpv_refused", {"bad": wrong, "n": total}, "\n".join(lines))
+    total = len(pairs)
+    if bad:
+        return Check(FAIL, "nerd_ck_mpv_refused", {"bad": len(bad), "n": total}, "\n".join(lines))
     return Check(OK, "nerd_ck_mpv_ok", {"n": total}, "\n".join(lines))
 
 

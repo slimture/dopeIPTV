@@ -32,7 +32,7 @@ from dopeiptv.ui import app_menu
 import dopeiptv.ui.main_window as mw
 from dopeiptv.ui.tv_widgets import TvGrid, TvList, TvTile
 
-mw.launch_player = lambda *a, **k: None
+mw.launch_window = lambda *a, **k: None
 
 
 class Client(DemoClient):
@@ -496,7 +496,7 @@ def test_live_episode_titles_in_tv_rows_and_info_bar():
 
 
 def test_tv_mode_on_a_real_window():
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     out = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
                          capture_output=True, text=True, timeout=240)
     text = out.stdout + out.stderr

@@ -49,7 +49,7 @@ from dopeiptv.ui.settings_ui import SettingsShell, Stepper, ToggleSwitch
 app = QApplication.instance() or QApplication([])
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 settings.setValue("home_enabled", "false")
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 p = sl.pair(f"127.0.0.1:{port}", code, "Desk", "desktop", rounds=1000)
 sl.save(settings, p)
 w = MainWindow(DemoClient(), settings)
@@ -433,7 +433,7 @@ from dopeiptv.ui.settings_ui import SettingsShell
 app = QApplication.instance() or QApplication([])
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 settings.setValue("home_enabled", "false")
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 p = sl.pair(f"127.0.0.1:{port}", code, "Desk", "desktop", rounds=1000)
 sl.save(settings, p)
 # The server away, then back: every ask the page makes answers as it would.

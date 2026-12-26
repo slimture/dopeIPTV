@@ -342,7 +342,7 @@ def _label(ch: "Channel") -> str:
     return "<private>" if ch.private else _named(ch.stream, ch.name)
 
 
-# -- an adaptive (HLS) channel: copied into MPEG-TS by ffmpeg -----------------------------
+# -- an adaptive (HLS) channel: copied into MPEG-TS by the app's own player ------------------
 
 def is_hls(url: str) -> bool:
     """An HLS playlist rather than a TS stream (an M3U source's .m3u8, a
@@ -354,6 +354,35 @@ def is_hls(url: str) -> bool:
         return False
     return path.endswith((".m3u8", ".m3u"))
 
+
+#: Why a channel is not copied: its address could not be handed over other
+#: than as it is (NotAStream's words - not asked again).
+NO_PRIVATE_WAY = "an address the app could not hand over privately"
+
+
+def own_opener(src: dict | None) -> Callable[..., Any]:
+    """An Ingest opener that has the app's own player read an HLS channel
+    and copy its picture and sound, unchanged, into MPEG-TS
+    (core/own_stream.py) - with the source's user agent, headers and proxy
+    as the player has them (Nerd), through the app's bridge: what the list
+    names never lands on this computer or - for a source on the internet -
+    the home network. One picture quality, the best."""
+    from . import decrypt_here, manifest_pick, own_convert, own_stream, stream_extras
+
+    def opener(url: str, **_kw: Any) -> Any:
+        if decrypt_here.ready(url):
+            return decrypt_here.open_stream(src, url)
+        headers, agent = decrypt_here.headers_of(src, url, stream_extras.of(url))
+        try:
+            return own_stream.open_copy(src, url, headers, agent, manifest_pick.picker())
+        except own_stream.NoWay as e:
+            raise NotAStream(NO_PRIVATE_WAY) from e
+        except own_convert.Failed as e:
+            raise OSError("the app's own player could not begin") from e
+    return opener
+
+
+# -- the same by ffmpeg: for a downloaded HLS film (core/downloads.py) alone ----------------
 
 class _Piped:
     """ffmpeg's standard output as the Ingest reads a provider's answer: the
@@ -392,11 +421,6 @@ class _Piped:
             done()
 
 
-#: Why a channel is not copied: its address could not be handed to ffmpeg
-#: other than in its arguments (NotAStream's words - not asked again).
-NO_PRIVATE_WAY = "an address the app could not hand ffmpeg privately"
-
-
 def ffmpeg_opener(ffmpeg: str, src: dict | None) -> Callable[..., Any]:
     """An Ingest opener that has ffmpeg read an HLS channel and copy its
     picture and sound, unchanged, into MPEG-TS - with the source's user
@@ -414,9 +438,7 @@ def ffmpeg_opener(ffmpeg: str, src: dict | None) -> Callable[..., Any]:
     def opener(url: str, **_kw: Any) -> Any:
         from . import decrypt_here
         if decrypt_here.ready(url):
-            # Encrypted: decrypted by the same ffmpeg, its keys in a
-            # private list (core/decrypt_here.py).
-            return decrypt_here.open_stream(src, url, ffmpeg)
+            return decrypt_here.open_stream(src, url)
         n = nerd.current()
         headers = n.headers(src) if n.on else {}
         # One picture quality, the best: the copy maps every picture and

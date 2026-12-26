@@ -1,5 +1,5 @@
 """Subtitles made from a file's sound on this computer (core/whisper.py,
-ui/mw_whisper.py): the commands handed to ffmpeg and whisper-cli, the
+ui/mw_whisper.py): the sound the app's player reads, whisper-cli's command, the
 person's own files alone, the speech model's download (https to Hugging
 Face alone, its size and SHA-256, never offline) and its check before every
 use, the subtitle never written over a file, nothing while viewing
@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import ssl
 import stat
 import subprocess
@@ -21,7 +22,9 @@ from pathlib import Path
 
 import pytest
 
-from dopeiptv.core import offline, privacy, whisper
+from dopeiptv.core import offline, own_convert, privacy, whisper
+from tests import workflows
+from tests.own_player import Job, needs_player, no_program
 
 ROOT = Path(__file__).resolve().parent.parent
 POSIX = pytest.mark.skipif(sys.platform == "win32", reason="the fake programs are shell scripts")
@@ -60,14 +63,57 @@ def test_whisper_cli_gets_an_argument_list_with_every_path_after_its_option():
             whisper.whisper_args("w", "m", "s", "o", language=bad)
 
 
-def test_ffmpeg_reads_the_file_alone_and_writes_the_sound_whisper_reads():
-    cmd = whisper.extract_args("/usr/bin/ffmpeg", "/home/me/-Film.mkv", "/tmp/run/sound.wav")
-    assert cmd[cmd.index("-protocol_whitelist") + 1] == "file"
-    assert cmd[cmd.index("-i") + 1] == "file:/home/me/-Film.mkv"
-    assert "/home/me/-Film.mkv" not in cmd                  # never a word of its own
-    assert cmd[-1] == "file:/tmp/run/sound.wav"
-    assert cmd[cmd.index("-ar") + 1] == "16000" and cmd[cmd.index("-ac") + 1] == "1"
-    assert cmd[cmd.index("-c:a") + 1] == "pcm_s16le" and "-nostdin" in cmd
+@needs_player
+@POSIX
+def test_the_player_reads_the_first_sound_as_whisper_reads_it(tmp_path, monkeypatch):
+    import wave
+    started = no_program(monkeypatch)
+    film = tmp_path / "-Film.wmv.mp4"            # a name that could be an option
+    made = shutil.which("ffmpeg")
+    if made is None:
+        pytest.skip("ffmpeg makes the test's film")
+    subprocess.run([made, "-v", "error", "-f", "lavfi", "-i", "testsrc=s=128x72:d=3", "-f", "lavfi",
+                    "-i", "sine=frequency=440:duration=3", "-c:v", "mpeg4", "-c:a", "aac",
+                    "-ac", "2", str(film)], check=True)
+    started.clear()
+    wav = tmp_path / "sound.wav"
+    os.close(os.open(wav, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    run = whisper.Run(video=str(film), program="w", model=_model(BYTES), work_base="w", fallback=None)
+    run._extract(str(wav))
+    assert not started and stat.S_IMODE(os.stat(wav).st_mode) == 0o600
+    with wave.open(str(wav)) as w:
+        assert (w.getnchannels(), w.getframerate(), w.getsampwidth()) == (1, 16000, 2)
+        assert abs(w.getnframes() / 16000 - 3) < 0.15
+        assert max(w.readframes(16000)) > 0
+    # A film without a sound says so; what is no film at all is not read.
+    silent = tmp_path / "silent.mp4"
+    subprocess.run([made, "-v", "error", "-i", str(film), "-an", "-c", "copy", str(silent)], check=True)
+    for path, code in ((silent, "no_sound"), (tmp_path / "x.mkv", "extract")):
+        run.video = str(path)
+        with pytest.raises(whisper.WhisperError) as e:
+            run._extract(str(wav))
+        assert e.value.code == code
+
+
+def test_a_cancelled_run_stops_the_reading_of_the_sound(tmp_path, monkeypatch):
+    jobs = []
+
+    class Reading(Job):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            jobs.append(self)
+            threading.Timer(0.2, run.cancel).start()
+
+        def close(self):
+            self.kill()
+    monkeypatch.setattr(own_convert, "look", lambda path: None)
+    monkeypatch.setattr(own_convert, "Conversion", Reading)
+    run = whisper.Run(video="/m/film.mkv", program="w", model=_model(BYTES), work_base="w", fallback=None)
+    began = time.monotonic()
+    with pytest.raises(whisper.WhisperError) as e:
+        run._extract(str(tmp_path / "sound.wav"))
+    assert e.value.code == "cancelled" and time.monotonic() - began < 5
+    assert [(j.source, j.form, j.code) for j in jobs] == [("/m/film.mkv", "wav", 1)]
 
 
 def test_half_the_cores():
@@ -125,7 +171,7 @@ def test_only_a_file_of_this_computer(tmp_path):
 
 
 def test_a_run_refuses_anything_but_a_local_file(tmp_path):
-    run = whisper.Run(video="http://host/film.mkv", program="w", ffmpeg="f", model=_model(BYTES),
+    run = whisper.Run(video="http://host/film.mkv", program="w", model=_model(BYTES),
                       work_base=str(tmp_path / "work"), fallback=None, models_base=tmp_path)
     with pytest.raises(whisper.WhisperError) as e:
         run.start()
@@ -377,12 +423,6 @@ def test_a_folder_that_cannot_be_written_sends_it_to_the_cache(tmp_path, monkeyp
 
 # -- a whole run, with stand-ins for the programs ------------------------------------
 
-FAKE_FFMPEG = """#!/bin/sh
-for a; do last=$a; done
-out=${last#file:}
-head -c 32044 /dev/zero > "$out"
-"""
-
 FAKE_WHISPER = """#!/bin/sh
 while [ $# -gt 0 ]; do
   case $1 in --output-file) out=$2; shift ;; --model) model=$2; shift ;; esac
@@ -396,21 +436,33 @@ printf '1\\n00:00:00,000 --> 00:00:01,000\\nGeheim\\n' > "$out.srt"
 """
 
 
+@pytest.fixture
+def sound(monkeypatch):
+    """A second of nothing as the sound of whatever is read."""
+    class Read(Job):
+        def __init__(self, source, to, form):
+            super().__init__(source, to, form)
+            Path(to).write_bytes(bytes(32044))
+            self.code = 0
+
+        def close(self):
+            pass
+    monkeypatch.setattr(own_convert, "look", lambda path: None)
+    monkeypatch.setattr(own_convert, "Conversion", Read)
+
+
 def _fakes(tmp_path, sleep=""):
     bin_ = tmp_path / "bin"
     bin_.mkdir()
-    ff = bin_ / "ffmpeg"
-    ff.write_text(FAKE_FFMPEG)
     wc = bin_ / "whisper-cli"
     wc.write_text(FAKE_WHISPER.replace("SLEEP", sleep))
-    for p in (ff, wc):
-        p.chmod(0o755)
-    return str(ff), str(wc)
+    wc.chmod(0o755)
+    return str(wc)
 
 
 @POSIX
-def test_a_run_makes_the_subtitle_beside_the_file_and_leaves_no_sound_behind(tmp_path):
-    ff, wc = _fakes(tmp_path)
+def test_a_run_makes_the_subtitle_beside_the_file_and_leaves_no_sound_behind(tmp_path, sound):
+    wc = _fakes(tmp_path)
     model = _model(BYTES)
     (tmp_path / "models").mkdir()
     (tmp_path / "models" / model.file).write_bytes(BYTES)
@@ -418,7 +470,7 @@ def test_a_run_makes_the_subtitle_beside_the_file_and_leaves_no_sound_behind(tmp
     film.parent.mkdir()
     film.write_bytes(b"x")
     said = []
-    run = whisper.Run(video=str(film), program=wc, ffmpeg=ff, model=model,
+    run = whisper.Run(video=str(film), program=wc, model=model,
                       work_base=str(tmp_path / "work"), fallback=str(tmp_path / "cache"),
                       models_base=tmp_path / "models", progress=lambda *a: said.append(a))
     result = run.start()
@@ -433,13 +485,13 @@ def test_a_run_makes_the_subtitle_beside_the_file_and_leaves_no_sound_behind(tmp
 
 @POSIX
 def test_a_run_with_a_changed_model_does_not_start(tmp_path):
-    ff, wc = _fakes(tmp_path)
+    wc = _fakes(tmp_path)
     model = _model(BYTES)
     (tmp_path / "models").mkdir()
     (tmp_path / "models" / model.file).write_bytes(BYTES[::-1])
     film = tmp_path / "film.mkv"
     film.write_bytes(b"x")
-    run = whisper.Run(video=str(film), program=wc, ffmpeg=ff, model=model,
+    run = whisper.Run(video=str(film), program=wc, model=model,
                       work_base=str(tmp_path / "work"), fallback=None, models_base=tmp_path / "models")
     with pytest.raises(whisper.WhisperError) as e:
         run.start()
@@ -447,14 +499,14 @@ def test_a_run_with_a_changed_model_does_not_start(tmp_path):
 
 
 @POSIX
-def test_a_cancelled_run_ends_its_program_and_leaves_nothing(tmp_path):
-    ff, wc = _fakes(tmp_path, sleep="exec sleep 30")
+def test_a_cancelled_run_ends_its_program_and_leaves_nothing(tmp_path, sound):
+    wc = _fakes(tmp_path, sleep="exec sleep 30")
     model = _model(BYTES)
     (tmp_path / "models").mkdir()
     (tmp_path / "models" / model.file).write_bytes(BYTES)
     film = tmp_path / "film.mkv"
     film.write_bytes(b"x")
-    run = whisper.Run(video=str(film), program=wc, ffmpeg=ff, model=model,
+    run = whisper.Run(video=str(film), program=wc, model=model,
                       work_base=str(tmp_path / "work"), fallback=None, models_base=tmp_path / "models",
                       progress=lambda s, p, _l: run.cancel() if p == 50 else None)
     with pytest.raises(whisper.WhisperError) as e:
@@ -596,8 +648,8 @@ def test_the_build_knows_windows_line_ends_and_older_compilers(tmp_path):
         assert lines.read_text(encoding="utf-8") == keep
 
 
-def test_every_package_builds_and_bundles_it():
-    release = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+def test_every_package_builds_it():
+    release = workflows.read("release.yml")
     for job, after in (("linux-bundle", "macos-dmg"), ("macos-dmg", "windows-zip"),
                        ("windows-zip", "flatpak")):
         part = release.split(f"\n  {job}:\n", 1)[1].split(f"\n  {after}:\n", 1)[0]
@@ -608,6 +660,9 @@ def test_every_package_builds_and_bundles_it():
     assert "WHISPER_CMAKE_ARCH: ${{ matrix.cmake_arch }}" in win
     flat = release.split("\n  flatpak:\n", 1)[1]
     assert "w.program() == w.FLATPAK_PROGRAM" in flat
+
+
+def test_every_package_bundles_it():
     for spec in ("dopeiptv.spec", "dopeiptv-mac.spec", "dopeiptv-win.spec"):
         text = (ROOT / spec).read_text(encoding="utf-8")
         assert "def _find_whisper():" in text and "WHISPER_BINARIES" in text, spec
@@ -632,7 +687,6 @@ def test_tv_modes_options_make_them_with_no_window_to_fill_in(tmp_path, monkeypa
     w = _window(film, {"kind": "local", "key": film, "url": film, "title": "Film"})
     w.settings = type("S", (), {"value": lambda self, k, d=None: d,
                                 "setValue": lambda self, k, v: None})()
-    w.rec = type("Rec", (), {"ffmpeg": lambda self: "/usr/bin/ffmpeg"})()
     asked, started, fetched, told = [], [], [], []
     w._choice_dialog = lambda title, text, options, *a, **k: (asked.append((title, options)), 0)[1]
     w._whisper_start = lambda *a: started.append(a)

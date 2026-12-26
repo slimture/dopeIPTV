@@ -405,8 +405,7 @@ class _HomeLibraryMixin:
                 if s.poster else ""}
 
     # -- going in and out -------------------------------------------------------------------
-    def _hs_lib_activate(self, it: dict, external: bool = False,
-                         player: str | None = None) -> bool:
+    def _hs_lib_activate(self, it: dict, external: bool = False) -> bool:
         """A row of the server's library activated: a folder or a series
         opened, a file played. False for a row that is none of these."""
         kind = it.get("_kind")
@@ -417,7 +416,7 @@ class _HomeLibraryMixin:
             self._hs_lib_go((SERIES, sid, str(it.get("name") or "")))
             self._hs_lib_episodes(sid)
         elif kind == "srvlib":
-            self._hs_lib_play(it, external, player)
+            self._hs_lib_play(it, external)
         else:
             return False
         return True
@@ -501,7 +500,7 @@ class _HomeLibraryMixin:
         run_async(self.pool, work, done, lambda _m: None)
 
     # -- playing ----------------------------------------------------------------------------
-    def _hs_lib_play(self, it: dict, external: bool = False, player: str | None = None) -> None:
+    def _hs_lib_play(self, it: dict, external: bool = False) -> None:
         """A file of the server's library played from it through the relay,
         as the server's recordings play."""
         paired = self._hs_paired()
@@ -519,11 +518,13 @@ class _HomeLibraryMixin:
             from .mw_home_server import error_words
             self._set_status(error_words(_sl().UNREACHABLE), error=True)
             return
-        if external or player == "vlc":
-            if self._kids_may_play("local", it):
-                from ..media.players import launch_player
+        if external:
+            key = str(it.get("_key") or "")
+            at = self._ow_ask("recording", key, it) if self._kids_may_play("local", it) else None
+            if at is not None:
+                from ..media.players import launch_window
                 self._hs_relay_external = True
-                launch_player(player or "mpv", url, title, self)
+                launch_window(url, title, self, outside=True, kind="recording", key=key, item=it, at=at)
             return
         self._hs_lib_played = (str(it.get("_key") or ""), self._hs_lib_at)
         self._start_playback(url, title, it.get("stream_icon") or None,

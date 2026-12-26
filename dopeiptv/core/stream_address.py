@@ -147,6 +147,16 @@ _INTERNET = " from the internet"
 _ACESTREAM_NETLOCS = frozenset(("127.0.0.1:6878", "localhost:6878", "[::1]:6878"))
 
 
+#: What a film's address ends with. A sound file's is left out: a station's
+#: address often ends the same way, and never ends.
+FILMS = (".mp4", ".mkv", ".avi", ".mov", ".m4v", ".webm")
+
+
+def is_film(address: str) -> bool:
+    """Whether *address* is a film's, though a playlist of channels lists it."""
+    return urlsplit(address or "").path.lower().endswith(FILMS) if "://" in (address or "") else False
+
+
 def scheme_of(address: str) -> str:
     """The protocol of *address* as mpv reads it, lower case: a letter, then
     letters, digits, ``+``, ``-`` or ``.``, before ``://``. "" for a path."""

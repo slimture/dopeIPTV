@@ -392,7 +392,7 @@ from dopeiptv.ui import a11y, main_window as mw, theme
 from dopeiptv.ui.settings_ui import SettingsShell, Stepper
 
 i18n.set_language("en")
-mw.launch_player = lambda *a, **k: None
+mw.launch_window = lambda *a, **k: None
 asked = []
 from dopeiptv.ui import file_pick
 file_pick.folder = lambda *a, **k: asked.append("folder") or ""

@@ -19,6 +19,7 @@ import pytest
 from dopeiptv.core import backup, sync
 from dopeiptv.core import channel_volume as cv
 from dopeiptv.core import sound_output as so
+from tests.own_player import playing_core
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -320,14 +321,7 @@ def test_settings_has_the_switch_beside_night_mode():
 
 
 def test_a_real_core_takes_the_output_by_name():
-    try:
-        import locale
-
-        import mpv
-        locale.setlocale(locale.LC_NUMERIC, "C")
-        m = mpv.MPV(vo="null", ao="null", terminal=False, idle=True)
-    except Exception as e:            # no libmpv on this machine
-        pytest.skip(f"libmpv not here: {e}")
+    m = playing_core()
     try:
         listed = so.devices(m.audio_device_list)
         assert all(name != so.AUTO for name, _d in listed)

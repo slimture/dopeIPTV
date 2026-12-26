@@ -42,9 +42,16 @@ maybe_preload_allocator()
 
 # A frozen Linux build: VA-API's libraries from the host, before libmpv or
 # the bundle's ffmpeg loads them (dopeiptv/core/host_libs.py, issue #56).
-from dopeiptv.core.host_libs import settle  # noqa: E402
+from dopeiptv.core.host_libs import own_library, settle  # noqa: E402
 
 settle()
+own_library()
+
+# A stream in a window of its own (dopeiptv/ui/own_window.py): the app started
+# this start itself, and hands it what to play through its standard input.
+if sys.argv[1:] == ["--own-window"]:
+    from dopeiptv.ui.own_window import main as window_main
+    sys.exit(window_main())
 
 # Server mode without a window (dopeiptv/headless.py): no widget, no mpv -
 # and --pair / --restore from a terminal the same way (dopeiptv/terminal.py).

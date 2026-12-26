@@ -17,7 +17,7 @@ from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication, QMenu
 
-from ..core import drawn_art, mem_report
+from ..core import drawn_art
 from ..core.log import log
 from ..core.workers import run_async, tmdb_url_from_provider
 from ..i18n import tr
@@ -39,6 +39,7 @@ def _let_go_work() -> int:
     from ..providers.client import let_go_lists
     rows = let_go_lists()
     if rows >= TRIM_ROWS:
+        from ..core import mem_report
         mem_report.trim()
     return rows
 

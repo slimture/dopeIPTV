@@ -219,7 +219,7 @@ w._set_status = lambda text, *a, **k: (said["status"].append(text), real_status(
 w._show_toast = lambda text, *a, **k: said["toast"].append(text)
 w._show_stream_error = lambda text, *a, **k: said["error"].append(text)
 launched = []
-mw.launch_player = lambda *a, **k: launched.append(a[1])
+mw.launch_window = lambda *a, **k: launched.append(a[0])
 w.wake.acquire = lambda *a, **k: None
 w.wake.release = lambda *a, **k: None
 joined = []
@@ -3765,7 +3765,7 @@ NO_SOURCE_S = {
     "_podcast_play": "a podcast's episode",
     "_radio_play": "a station",
     "_web_activate": "a web page of the person's own",
-    "_play_web": "a web page of the person's own",
+    "_web_resolved": "a web page of the person's own",
 }
 
 
@@ -3785,13 +3785,13 @@ def test_every_external_player_on_a_source_s_address_is_told_to_the_home_server(
             def named(c, name):
                 f = c.func
                 return (f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")) == name
-            launches = [c for c in calls if named(c, "launch_player")]
+            launches = [c for c in calls if named(c, "launch_window")]
             told = [c.lineno for c in calls if named(c, "_hsw_external")]
             for c in launches:
                 seen += 1
                 if fn.name in PAST_THE_GATE or fn.name in NO_SOURCE_S:
                     continue
-                address = c.args[1] if len(c.args) > 1 else None
+                address = c.args[0]
                 if isinstance(address, ast.Name) and address.id == "path":
                     continue                    # a file of this computer's
                 assert any(t < c.lineno for t in told), (
@@ -4191,7 +4191,7 @@ r["d11_given_up"] = state()
 hw.HELD_EVERY_MS, hw.HELD_MAX_S = 15_000, 120.0
 
 # D12: a core that cannot start the server's channel: its session ended
-# there, the external player told as a direct hold.
+# there, and nothing else opened in its place.
 clean()
 w._hsw_counts = counts(0, 4)
 answers["open"] = [opened(4)]
@@ -4356,28 +4356,31 @@ def test_d6_a_direct_hold_ends_with_what_it_was_for(seen_d):
     assert not none["direct"] and ["end", "s_" + "8" * 20] in none["calls"]
 
 
-def test_d6_the_external_player_s_process_is_told_to_the_window(monkeypatch):
+def test_d6_the_window_s_process_is_told_to_the_window(monkeypatch):
+    import io
     pytest.importorskip("PyQt6.QtCore")
     from types import SimpleNamespace
     from dopeiptv.media import players
     told: list = []
     shown: list = []
     parent = SimpleNamespace(_external_launched=told.append)
-    monkeypatch.setattr(players, "handed_over", lambda url: False)
-    monkeypatch.setattr(players, "find_player_executable", lambda name: "/usr/bin/mpv")
-    monkeypatch.setattr(players.subprocess, "Popen", lambda cmd, **k: "PROC")
-    monkeypatch.setattr(players.message_box, "warning", lambda *a, **k: shown.append(a[1]))
-    assert players.launch_player("mpv", "http://192.0.2.1/1.ts", "T", parent) == "PROC"
-    monkeypatch.setattr(players, "find_player_executable", lambda name: None)
-    assert players.launch_player("mpv", "http://192.0.2.1/1.ts", "T", parent) is None
-    monkeypatch.setattr(players, "find_player_executable", lambda name: "/usr/bin/mpv")
+    proc = SimpleNamespace(stdin=io.BytesIO(), poll=lambda: 0)
+    monkeypatch.setattr(players.subprocess, "Popen", lambda cmd, **k: proc)
+    monkeypatch.setattr(players.message_box, "warning", lambda *a, **k: shown.append(a[2]))
+    assert players.launch_window("http://192.0.2.1/1.ts", "T", parent) is proc
+    # Refused before anything starts: no stream's address.
+    assert players.launch_window("--log-file=/tmp/x", "T", parent) is None
 
     def boom(cmd, **k):
         raise OSError("no exec")
     monkeypatch.setattr(players.subprocess, "Popen", boom)
-    with pytest.raises(OSError):
-        players.launch_player("mpv", "http://192.0.2.1/1.ts", "T", parent)
-    assert told == ["PROC", None, None], "none started is told too: the hold ends at once"
+    assert players.launch_window("http://192.0.2.1/1.ts", "T", parent) is None
+    assert shown == [players.tr("open_address_bad"), players.tr("own_window_failed")]
+    # A guard that fails tells it as well.
+    parent._vpn_guard_blocks = lambda url: 1 / 0
+    with pytest.raises(ZeroDivisionError):
+        players.launch_window("http://192.0.2.1/1.ts", "T", parent)
+    assert told == [proc, None, None, None], "none started is told too: the hold ends at once"
 
 
 def test_d7_the_tick_leaves_the_channel_an_ask_replaces_to_it(seen_d):
@@ -4418,11 +4421,11 @@ def test_d11_a_held_reconnect_is_tried_again_or_said_in_the_end(seen_d):
     assert gone["plays"] == [] and gone["error"] == [_tr("hsw_unanswered_status")]
 
 
-def test_d12_a_core_that_cannot_start_goes_to_the_external_player_told(seen_d):
+def test_d12_a_core_that_cannot_start_lets_the_session_go(seen_d):
     got = seen_d["d12"]
-    assert got["launched"] == [URL4]
+    assert got["launched"] == [], "no other player instead"
     assert ["end", S[4]] in got["calls"]
-    assert ["hold", "p1", False, "C4", "external"] in got["calls"], "the external player's own hold"
+    assert not [c for c in got["calls"] if c[0] == "hold"]
     assert got["cur"] is None
 
 
@@ -7284,9 +7287,8 @@ r["ext_hand"] = {"ea": ea, "mid": mid, "calls": list(calls), "players": players(
                  "b": w._hsw_ext.sid if w._hsw_ext else None,
                  "others": [o.sid for o in (w._hsw_ext_others or [])]}
 
-# L4: no embedded player (libmpv missing): every play an external mpv, each
-# counted as D4 counts them - through the playback path and the external
-# player's own way (limit 2).
+# L4: no embedded player: the playback path opens nothing and tells nothing;
+# windows of their own are counted as D4 counts them (limit 2).
 clean()
 LIMIT[0] = 2
 keep = w.player
@@ -7485,12 +7487,10 @@ def test_d4_an_untold_player_takes_on_its_source_s_hold_there(seen_h):
     assert got["players"] == ["player", "player"]
 
 
-def test_l4_without_libmpv_every_external_player_is_counted(seen_h):
+def test_l4_without_a_player_nothing_is_told_and_every_window_is_counted(seen_h):
     path = seen_h["l4_path"]
-    assert len(path["launched"]) == 2 and path["direct"] is False
-    assert path["uses"] == ["player", "player"] and path["held"] is True
-    holds = [c for c in path["calls"] if c[0] == "hold"]
-    assert holds and all("external" in c for c in holds)
+    assert path["launched"] == [] and path["direct"] is False
+    assert path["uses"] == [] and not [c for c in path["calls"] if c[0] == "hold"]
     ext = seen_h["l4_external"]
     assert ext["uses"] == ["player", "player"] and ext["held"] is True and ext["direct"] is False
 
@@ -7595,7 +7595,7 @@ for label in ("m3_answers", "m3_down"):
     settle()
 
 # D-M2: an address opened by hand, without libmpv and with a core that fails:
-# no source's - nothing told to the server, the external player started.
+# no source's - nothing told to the server, nothing else started.
 ADDR = "http://203.0.113.9:8080/live/x.ts"
 clean()
 keep = w.player
@@ -7820,19 +7820,18 @@ r["l7_tick"] = {"live": sorted(v[:4] for v in live.values()),
                 "ends": [c for c in calls if c[0] == "end"]}
 pa.done = pb.done = True
 
-# D-L8: the core fails on a film of p1 - its direct hold ends as the external
-# player's takes over: one hold for the one play.
+# D-L8: the core fails on a film of p1 - its direct hold ends with it.
 for lim in (1, 2):
     clean()
     LIMIT[0] = lim
-    real_launch = mw.launch_player
-    mw.launch_player = lambda *a, **k: (launched.append(a[1]), w._external_launched(Proc()))
+    real_launch = mw.launch_window
+    mw.launch_window = lambda *a, **k: (launched.append(a[0]), w._external_launched(Proc()))
     core_fails[0] = True
     film()
     rj()
     settle()
     core_fails[0] = False
-    mw.launch_player = real_launch
+    mw.launch_window = real_launch
     tick_now()
     r[f"l8_core_fails_{lim}"] = {"direct": w._hsw_direct is not None,
                                  "live": sorted(v[:4] for v in live.values()),
@@ -7893,8 +7892,8 @@ rj()
 r["ask_ext"] = {"bodies": [c["body"] for c in said["choice"]]}
 pa.done = True
 
-# Something raises between the external player's hold told and its launch:
-# the hold ended, never left for its four hours.
+# Something raises in the playback path where there is no player: nothing was
+# told of the play, so no hold is left for its four hours.
 clean()
 keep = w.player
 w.__dict__["player"] = None
@@ -7957,8 +7956,7 @@ def test_d_m3_an_ordinary_evening_asks_nothing(seen_i):
 @pytest.mark.parametrize("case", ["m2_no_libmpv", "m2_core_fails"])
 def test_d_m2_an_address_opened_by_hand_is_never_told_as_a_hold(seen_i, case):
     got = seen_i[case]
-    assert got["launched"] == ["http://203.0.113.9:8080/live/x.ts"]
-    assert got["holds"] == [] and got["wait"] is False
+    assert got["launched"] == [] and got["holds"] == [] and got["wait"] is False
 
 
 def test_d_m1_the_player_s_channel_is_asked_about_for_another_source(seen_i):
@@ -8004,9 +8002,9 @@ def test_d_l7_a_hold_goes_on_for_the_player_it_still_covers(seen_i):
 
 
 @pytest.mark.parametrize("lim", [1, 2])
-def test_d_l8_one_hold_for_a_play_the_core_could_not_start(seen_i, lim):
+def test_d_l8_no_hold_is_left_of_a_play_the_core_could_not_start(seen_i, lim):
     got = seen_i[f"l8_core_fails_{lim}"]
-    assert got["direct"] is False and got["live"] == ["ext:"] and len(got["launched"]) == 1
+    assert got["direct"] is False and got["live"] == [] and got["launched"] == []
 
 
 def test_a_hold_is_handed_on_only_within_its_source(seen_i):
@@ -8026,10 +8024,10 @@ def test_an_external_player_of_this_computer_s_is_counted_in_its_question(seen_i
     assert any(said in b for b in seen_i["ask_ext"]["bodies"])
 
 
-def test_an_external_hold_whose_launch_is_never_reached_is_ended(seen_i):
+def test_a_play_that_raises_without_a_player_leaves_no_hold(seen_i):
     got = seen_i["raise_ext"]
     assert got["raised"] is True and got["launched"] == []
-    assert "hold" in got["calls"] and "end" in got["calls"] and got["ext"] is False
+    assert "hold" not in got["calls"] and got["ext"] is False
 
 
 def test_viewer_switches_between_a_server_title_and_catchup_without_a_second_slot(tmp_path_factory):

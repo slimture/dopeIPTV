@@ -1,0 +1,287 @@
+//! Låsta prov (ISO 23001-7). Nyckeln kommer utifrån; här står bara hur den används.
+use super::boxes::{Boxes, Fields, Kind, find};
+use crate::demux::keys::Keys;
+use crate::net::aes::{Cbc, Ctr};
+use std::sync::Arc;
+
+const BLOCK: usize = 16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scheme {
+    /// Räknare, allt eller ett mönster av block.
+    Cenc,
+    Cens,
+    /// Kedja, allt eller ett mönster av block.
+    Cbc1,
+    Cbcs,
+}
+
+/// Hur ett prov är låst: `tenc`, eller en grupp med namnet `seig`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Lock {
+    id: [u8; 16],
+    protected: bool,
+    /// Så många block låsta och så många öppna, om vartannat.
+    crypt: usize,
+    skip: usize,
+    /// Så många bytes har varje prov för sig.
+    own: usize,
+    iv: [u8; 16],
+}
+
+/// Vad spåret säger om sina lås.
+pub struct Guard {
+    scheme: Scheme,
+    usual: Arc<Lock>,
+    groups: Vec<Arc<Lock>>,
+    /// För proven i `moov`.
+    pub table: Secrets,
+}
+
+/// Det som behövs för att låsa upp ett prov.
+#[derive(Clone)]
+pub struct Secret {
+    scheme: Scheme,
+    lock: Arc<Lock>,
+    iv: [u8; 16],
+    /// Bytes som är öppna och låsta, om vartannat. Tom när allt är låst.
+    parts: Vec<(u16, u32)>,
+}
+
+/// Proven i en tabell eller en bit.
+#[derive(Clone, Default)]
+pub struct Secrets {
+    each: Arc<Vec<Option<Secret>>>,
+    /// Gäller alla, när inget står om vart och ett.
+    all: Option<Secret>,
+}
+
+impl Secrets {
+    /// `None` när det inte står hur provet är låst.
+    pub fn get(&self, at: u32) -> Option<&Secret> {
+        self.all.as_ref().or_else(|| self.each.get(at as usize)?.as_ref())
+    }
+}
+
+fn lock(data: &[u8]) -> Option<Lock> {
+    let mut fields = Fields(data);
+    fields.u8()?;
+    let pattern = usize::from(fields.u8()?);
+    let protected = fields.u8()? != 0;
+    let own = usize::from(fields.u8()?);
+    let id = *fields.take(16)?.first_chunk()?;
+    let mut iv = [0; 16];
+    if protected && own == 0 {
+        let size = usize::from(fields.u8()?);
+        iv.get_mut(..size)?.copy_from_slice(fields.take(size)?);
+    }
+    matches!(own, 0 | 8 | 16).then_some(Lock { id, protected, crypt: pattern >> 4, skip: pattern & 15, own, iv })
+}
+
+/// Grupperna i `sgpd` med namnet `seig`.
+fn groups(data: &[u8]) -> Vec<Arc<Lock>> {
+    let mut out = Vec::new();
+    for (_, d) in Boxes(data).filter(|b| &b.0 == b"sgpd") {
+        let Some((version, _, mut fields)) = Fields::full(d) else { continue };
+        if fields.take(4) != Some(b"seig") {
+            continue;
+        }
+        let length = if version >= 1 { fields.u32().unwrap_or(0) } else { 20 };
+        if version >= 2 {
+            fields.u32();
+        }
+        for _ in 0..fields.u32().unwrap_or(0) {
+            let length = if length == 0 { fields.u32() } else { Some(length) };
+            let Some(entry) = length.and_then(|l| fields.take(l as usize)).and_then(lock) else { break };
+            out.push(Arc::new(entry));
+        }
+    }
+    out
+}
+
+impl Guard {
+    /// `sinf` hör till beskrivningen. Saknas `tenc` är det ett annat system.
+    pub fn new(sinf: &[u8]) -> Option<Self> {
+        let scheme = match find(sinf, b"schm")?.get(4..8)? {
+            b"cenc" => Scheme::Cenc,
+            b"cens" => Scheme::Cens,
+            b"cbc1" => Scheme::Cbc1,
+            b"cbcs" => Scheme::Cbcs,
+            _ => return None,
+        };
+        let usual = lock(find(find(sinf, b"schi")?, b"tenc")?.get(4..)?)?;
+        Some(Self { scheme, usual: Arc::new(usual), groups: Vec::new(), table: Secrets::default() })
+    }
+
+    pub fn can_open(&self, keys: &Keys) -> bool {
+        !self.usual.protected || keys.get(&self.usual.id).is_some()
+    }
+
+    /// Namnet på nyckeln som gäller när biten inte säger något annat.
+    pub fn key(&self) -> [u8; 16] {
+        self.usual.id
+    }
+
+    /// Det som står i `stbl`, för proven i `moov` och grupper som bitarna pekar på.
+    pub fn tables(&mut self, stbl: &[u8], count: u32) {
+        self.groups = groups(stbl);
+        self.table = self.secrets(stbl, count, &|_, _| None);
+    }
+
+    /// `at` ger en del av filen, för värden som ligger någon annanstans.
+    pub fn secrets<'a>(&self, data: &'a [u8], count: u32, at: &dyn Fn(u64, usize) -> Option<&'a [u8]>) -> Secrets {
+        let own = groups(data);
+        // Vilken grupp proven hör till, i tur och ordning.
+        let mut runs: Vec<(u32, Option<&Arc<Lock>>)> = Vec::new();
+        for (_, d) in Boxes(data).filter(|b| &b.0 == b"sbgp") {
+            let Some((version, _, mut fields)) = Fields::full(d) else { continue };
+            if fields.take(4) != Some(b"seig") {
+                continue;
+            }
+            fields.take(if version == 1 { 4 } else { 0 });
+            for _ in 0..fields.u32().unwrap_or(0) {
+                let (Some(samples), Some(group)) = (fields.u32(), fields.u32()) else { break };
+                let lock = match group as usize {
+                    0 => Some(&self.usual),
+                    n if n > 0x1_0000 => own.get(n - 0x1_0001),
+                    n => self.groups.get(n - 1),
+                };
+                runs.push((samples, lock));
+            }
+        }
+        let mut entries = entries(data, at).filter(|e| !e.fields.0.is_empty());
+        let secret = |lock: &Arc<Lock>, iv: Option<_>, parts| Secret { scheme: self.scheme, lock: lock.clone(), iv: iv.unwrap_or(lock.iv), parts };
+        if entries.is_none() && runs.is_empty() {
+            let all = (self.usual.own == 0 || !self.usual.protected).then(|| secret(&self.usual, None, Vec::new()));
+            return Secrets { all, ..Secrets::default() };
+        }
+        let mut runs = runs.into_iter();
+        let mut run = runs.next();
+        let mut out = Vec::new();
+        // Prov som finns på riktigt tar plats i tabellerna.
+        let count = count.min(data.len().max(1 << 16) as u32);
+        for _ in 0..count {
+            while run.is_some_and(|r| r.0 == 0) {
+                run = runs.next();
+            }
+            let lock = run.as_mut().map_or(Some(&self.usual), |r| {
+                r.0 -= 1;
+                r.1
+            });
+            let found = lock.and_then(|lock| {
+                let (iv, parts) = match &mut entries {
+                    Some(entries) => entries.next(if lock.protected { lock.own } else { 0 })?,
+                    None if lock.own == 0 || !lock.protected => (None, Vec::new()),
+                    None => return None,
+                };
+                Some(secret(lock, iv, parts))
+            });
+            out.push(found);
+        }
+        Secrets { each: Arc::new(out), all: None }
+    }
+}
+
+/// Värdena för varje prov.
+struct Entries<'a> {
+    fields: Fields<'a>,
+    /// Bara när de inte ligger i `senc`, där det står om proven är delade.
+    sizes: Option<(u8, Fields<'a>)>,
+    split: bool,
+}
+
+fn entries<'a>(data: &'a [u8], at: &dyn Fn(u64, usize) -> Option<&'a [u8]>) -> Option<Entries<'a>> {
+    if let Some((_, flags, mut fields)) = find(data, b"senc").and_then(Fields::full) {
+        fields.u32()?;
+        return Some(Entries { fields, sizes: None, split: flags & 2 != 0 });
+    }
+    // Båda kan ha ett namn först, för olika slags värden.
+    let get = |kind: &Kind| {
+        let (version, flags, mut fields) = Fields::full(find(data, kind)?)?;
+        fields.take(if flags & 1 != 0 { 8 } else { 0 })?;
+        Some((version, fields))
+    };
+    let (_, mut sizes) = get(b"saiz")?;
+    let (usual, count) = (sizes.u8()?, sizes.u32()?);
+    let (version, mut places) = get(b"saio")?;
+    if places.u32()? != 1 {
+        return None;
+    }
+    let total = match usual {
+        0 => sizes.0.iter().take(count as usize).map(|&s| usize::from(s)).sum(),
+        same => usize::from(same) * count as usize,
+    };
+    Some(Entries { fields: Fields(at(places.time(version)?, total)?), sizes: Some((usual, sizes)), split: false })
+}
+
+impl Entries<'_> {
+    fn next(&mut self, own: usize) -> Option<(Option<[u8; 16]>, Vec<(u16, u32)>)> {
+        let split = match &mut self.sizes {
+            None => self.split,
+            Some((0, sizes)) => usize::from(sizes.u8()?) > own,
+            Some((same, _)) => usize::from(*same) > own,
+        };
+        let iv = if own > 0 {
+            let mut iv = [0; 16];
+            iv[..own].copy_from_slice(self.fields.take(own)?);
+            Some(iv)
+        } else {
+            None
+        };
+        let mut parts = Vec::new();
+        for _ in 0..if split { self.fields.u16()? } else { 0 } {
+            parts.push((self.fields.u16()?, self.fields.u32()?));
+        }
+        Some((iv, parts))
+    }
+}
+
+impl Secret {
+    /// Namnet på nyckeln, om provet är låst.
+    pub fn key(&self) -> Option<[u8; 16]> {
+        self.lock.protected.then_some(self.lock.id)
+    }
+
+    /// Falskt när nyckeln saknas eller delarna inte ryms.
+    pub fn open(&self, keys: &Keys, data: &mut [u8]) -> bool {
+        if !self.lock.protected {
+            return true;
+        }
+        let Some(key) = keys.get(&self.lock.id) else { return false };
+        let whole = [(0, data.len() as u32)];
+        let parts: &mut dyn Iterator<Item = (u16, u32)> = match &self.parts[..] {
+            [] => &mut whole.into_iter(),
+            parts => &mut parts.iter().copied(),
+        };
+        let mut left = data;
+        let mut ctr = Ctr::new(key, self.iv);
+        let mut cbc = Cbc::new(key, self.iv);
+        for (clear, locked) in parts {
+            let Some((part, rest)) = left.split_at_mut_checked(usize::from(clear) + locked as usize) else { return false };
+            let part = &mut part[usize::from(clear)..];
+            match self.scheme {
+                Scheme::Cenc => ctr.apply(part),
+                Scheme::Cens => self.pattern(part, |blocks| ctr.apply(blocks)),
+                Scheme::Cbc1 => cbc.decrypt(part),
+                Scheme::Cbcs => {
+                    cbc.restart(self.iv);
+                    self.pattern(part, |blocks| cbc.decrypt(blocks));
+                }
+            }
+            left = rest;
+        }
+        true
+    }
+
+    /// De låsta blocken. Det som inte räcker till ett helt block är öppet.
+    fn pattern(&self, data: &mut [u8], mut open: impl FnMut(&mut [u8])) {
+        let (crypt, skip) = match (self.lock.crypt, self.lock.skip) {
+            (0, _) | (_, 0) => (data.len() / BLOCK + 1, 0),
+            both => both,
+        };
+        for part in data.chunks_mut((crypt + skip) * BLOCK) {
+            let length = part.len().min(crypt * BLOCK) / BLOCK * BLOCK;
+            open(&mut part[..length]);
+        }
+    }
+}

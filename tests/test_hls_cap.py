@@ -7,7 +7,6 @@ variant each cap allows (a stream that is not HLS untouched)."""
 from __future__ import annotations
 
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -16,6 +15,7 @@ import pytest
 from dopeiptv.core import hls_cap, nerd
 from dopeiptv.core.hls_cap import Cap, cap_of, mpv_options, pick
 from dopeiptv.core.nerd_check import FAIL, INFO, OK
+from tests.own_player import plays
 from tests.test_nerd import TS, S, _libmpv, _plays
 
 DATA = Path(__file__).parent / "data"
@@ -52,9 +52,8 @@ def test_a_cap_reaches_the_core_only_while_nerd_is_on_and_not_best():
     assert opts(nerd_enabled="true", nerd_hls_quality="", nerd_hls_max_kbps="0") == []
     assert opts(nerd_enabled="true", nerd_hls_quality="720") == [("hls-bitrate", "min")]
     assert opts(nerd_enabled="true", nerd_hls_max_kbps="4000") == [("hls-bitrate", "4000000")]
-    # After the user's own mpv options: the page's choice wins.
-    n = nerd.Nerd(S(nerd_enabled="true", nerd_mpv_options="hls-bitrate=max", nerd_hls_quality="lowest"))
-    assert [v for k, v in n.core_options() if k == "hls-bitrate"] == ["max", "min"]
+    n = nerd.Nerd(S(nerd_enabled="true", nerd_hls_quality="lowest"))
+    assert [v for k, v in n.core_options() if k == "hls-bitrate"] == ["min"]
     on = nerd.Nerd(S(nerd_enabled="true", nerd_hls_quality="480", nerd_hls_max_kbps="1500")).hls_cap()
     assert on == Cap(height=480, bits=1_500_000) and on.picks and on.active
     assert not Cap(lowest=True).picks and not Cap(bits=1).picks and not Cap().active
@@ -375,10 +374,10 @@ def test_the_player_page_stores_the_cap(app, tmp_path, monkeypatch):
     assert q.currentData() == "lowest" and rate.value() == 1500
 
 
-# -- a real mpv, a real HLS stream ---------------------------------------------------------------
+# -- the player, a real HLS stream ----------------------------------------------------------------
 
-VARIANTS = [("v720", 3_000_000, "hls_720.ts"), ("v480", 1_500_000, "hls_480.ts"),
-            ("v240", 400_000, "hls_240.ts")]
+VARIANTS = [("v720", 3_000_000, "hls_720.ts", "1280x720"), ("v480", 1_500_000, "hls_480.ts", "854x480"),
+            ("v240", 400_000, "hls_240.ts", "426x240")]
 
 
 class HlsServer:
@@ -387,9 +386,10 @@ class HlsServer:
 
     def __init__(self):
         self.requests: list[str] = []
-        segs = {f"/{name}/seg.ts": (DATA / file).read_bytes() for name, _b, file in VARIANTS}
+        segs = {f"/{name}/seg.ts": (DATA / file).read_bytes() for name, _b, file, _s in VARIANTS}
         master = "#EXTM3U\n" + "".join(
-            f"#EXT-X-STREAM-INF:BANDWIDTH={bits}\n{name}/index.m3u8\n" for name, bits, _f in VARIANTS)
+            f"#EXT-X-STREAM-INF:BANDWIDTH={bits},RESOLUTION={size}\n{name}/index.m3u8\n"
+            for name, bits, _f, size in VARIANTS)
         media = ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n"
                  "#EXTINF:0.6,\nseg.ts\n#EXT-X-ENDLIST\n")
         srv = self
@@ -442,28 +442,14 @@ def hls():
     srv.close()
 
 
-def _player_with(m):
-    """The player's own hook for the core, on a stand-in for the widget."""
-    from dopeiptv.media.embedded import EmbeddedPlayer
-
-    class _P:
-        _watch_variants = EmbeddedPlayer._watch_variants
-        _hls_cap = Cap()
-    p = _P()
-    # What play() does for each stream.
-    p._hls_cap = nerd.current().hls_cap()
-    if p._hls_cap.picks:
-        p._watch_variants(m)
-    return p
-
-
-def _playing(m) -> tuple[int, object, object]:
-    """(lines of the selected video track, its variant, the selected
-    sound's variant)."""
-    tracks = m.track_list or []
-    v = next((t for t in tracks if t.get("type") == "video" and t.get("selected")), None)
-    a = next((t for t in tracks if t.get("type") == "audio" and t.get("selected")), None)
-    return ((v or {}).get("demux-h") or 0, (v or {}).get("program-id"), (a or {}).get("program-id"))
+@pytest.fixture
+def own_core(monkeypatch):
+    """The app's player as the app names it (app.py): it takes the most
+    lines as an option of its own, so there is no list to pick from."""
+    from dopeiptv.core import player_exec
+    from dopeiptv.media import dope_core
+    monkeypatch.setattr(player_exec, "own_core", lambda: dope_core.MPV)
+    assert dope_core.MPV.lists_variants is False
 
 
 @pytest.mark.parametrize("on, quality, kbps, height", [
@@ -475,86 +461,60 @@ def _playing(m) -> tuple[int, object, object]:
     ("true", "", "2000", 480),
     ("true", "720", "1000", 240),
 ])
-def test_real_mpv_plays_the_variant_the_cap_allows(hls, on, quality, kbps, height, monkeypatch):
+def test_the_player_plays_the_variant_the_cap_allows(hls, own_core, on, quality, kbps, height):
     m = _libmpv()
     kw = {"nerd_enabled": on, "nerd_hls_quality": quality, "nerd_hls_max_kbps": kbps}
-    # The core is torn down only once the player's hook at file-loaded has
-    # run: python-mpv's terminate() while the event thread still asks the
-    # core something crashed the test process.
-    picked = threading.Event()
-    real_pick = hls_cap.apply_pick
-
-    def pick_and_say(core, cap):
-        try:
-            return real_pick(core, cap)
-        finally:
-            picked.set()
-    monkeypatch.setattr(hls_cap, "apply_pick", pick_and_say)
-    p = None
     try:
         nerd.install(S(**kw))
-        nerd.apply_core(m)
-        p = _player_with(m)
+        nerd.apply_core(m, picker=False)           # as video_surface does for it
         m.command("loadfile", f"{hls.base}/master.m3u8")
-        end = time.monotonic() + 20
-        now = (0, None, None)
-        while time.monotonic() < end:
-            try:
-                now = _playing(m)
-            except Exception:
-                pass
-            if now[0] == height and now[1] is not None and now[1] == now[2]:
-                break
-            time.sleep(0.05)
-        assert now[0] == height, (kw, now, m.track_list, getattr(m, "edition_list", None))
-        assert now[1] == now[2], ("picture and sound from one variant", now)
-        assert p._hls_cap.picks == (on == "true" and quality in ("480", "720", "1080"))
+        assert plays(m), kw
+        assert m.height == height, (kw, m.track_list)
+        # Never one above the cap asked for, not even to start with.
+        other = [r for r in hls.requests if r.endswith("seg.ts") and r != f"/v{height}/seg.ts"]
+        assert other == [], (kw, hls.requests)
     finally:
-        if p is not None and p._hls_cap.picks:
-            picked.wait(10)
         m.terminate()
 
 
-def test_real_mpv_plays_a_stream_that_is_not_adaptive_as_it_is(hls):
+def test_the_player_plays_a_stream_that_is_not_adaptive_as_it_is(hls, own_core):
     m = _libmpv()
     try:
         nerd.install(S(nerd_enabled="true", nerd_hls_quality="480"))
-        nerd.apply_core(m)
-        p = _player_with(m)
-        assert p._hls_cap.picks
+        nerd.apply_core(m, picker=False)
         assert _plays(m, f"{hls.base}/plain.ts")
-        assert m["vid"] in ("auto", 1, True) and _playing(m)[0] == 48
+        assert m.height == 48
     finally:
         m.terminate()
 
 
-def test_real_mpv_takes_a_changed_cap_and_goes_back_to_its_own_choice():
+def test_the_player_takes_a_changed_cap_and_goes_back_to_its_own_choice(own_core):
     """Settings changed while a core plays: the cap goes on it for the next
-    stream, and back to mpv's own (max) once it is Best again or Nerd off."""
+    stream, and back to the player's own once it is Best again or Nerd off."""
     m = _libmpv()
     try:
-        before = m["hls-bitrate"]
+        before = m["hls-bitrate"], m["max-height"]
         s = S(nerd_enabled="true")
         nerd.install(s)
-        nerd.apply_core(m)
+        nerd.apply_core(m, picker=False)
         s["nerd_hls_quality"] = "720"
         nerd.install(s)
-        nerd.reapply_core(m)
-        assert m["hls-bitrate"] == "min"
+        nerd.reapply_core(m, picker=False)
+        assert m["max-height"] == "720"
         s["nerd_hls_quality"], s["nerd_hls_max_kbps"] = "", "2500"
         nerd.install(s)
-        nerd.reapply_core(m)
-        assert m["hls-bitrate"] == 2_500_000
+        nerd.reapply_core(m, picker=False)
+        assert m["hls-bitrate"] == "2500000" and m["max-height"] == before[1]
         s["nerd_hls_max_kbps"] = "0"
         nerd.install(s)
-        assert "hls-bitrate" in nerd.reapply_core(m)["restored"]
-        assert m["hls-bitrate"] == before
+        assert "hls-bitrate" in nerd.reapply_core(m, picker=False)["restored"]
+        assert (m["hls-bitrate"], m["max-height"]) == before
         s["nerd_hls_quality"] = "lowest"
         nerd.install(s)
-        nerd.reapply_core(m)
+        nerd.reapply_core(m, picker=False)
         s["nerd_enabled"] = "false"
         nerd.install(s)
-        nerd.reapply_core(m)
-        assert m["hls-bitrate"] == before
+        nerd.reapply_core(m, picker=False)
+        assert (m["hls-bitrate"], m["max-height"]) == before
     finally:
         m.terminate()

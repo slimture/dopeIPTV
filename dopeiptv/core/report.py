@@ -256,17 +256,10 @@ def system_lines() -> list[str]:
         lines.append(qt_line(qVersion(), QT_VERSION_STR, PYQT_VERSION_STR))
     except Exception:
         pass
-    api = None
-    try:
-        import mpv  # type: ignore[import-not-found]
-        api = getattr(mpv, "MPV_VERSION", None)
-        lines.append(f"python-mpv {getattr(mpv, '__version__', '?')}")
-    except Exception:
-        lines.append("libmpv: not loaded")
     from . import host_libs, player_info, video_mode
-    # The libmpv that plays, what decodes the picture now, Sharpen when it
+    # The player that plays, what decodes the picture now, Sharpen when it
     # is on - as Nerd > Diagnostics says them (core/player_info).
-    lines += player_info.lines(api=api)
+    lines += player_info.lines()
     lines.append(video_mode.line())
     if host_libs.line():
         lines.append(host_libs.line())
@@ -282,7 +275,7 @@ def system_lines() -> list[str]:
 #: What a log line's message starts with, for each answer to "Where?" in the
 #: feedback window (the app's own prefixes: "play: ...", "EPG: ...").
 AREA_WORDS: dict[str, tuple[str, ...]] = {
-    "playback": ("play", "mpv", "stream", "eof", "embedded playback", "dvr", "local buffer", "gl context",
+    "playback": ("play", "mpv", "dopeplayer", "stream", "eof", "embedded playback", "dvr", "local buffer", "gl context",
                  "opengl", "vid", "mirror", "subtitle", "audio", "resume", "failover", "nerd stream", "retry",
                  "qt platform"),
     "guide": ("epg", "xmltv", "guide"),

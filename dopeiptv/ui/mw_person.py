@@ -15,7 +15,7 @@ the place under it, as it was.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PyQt6 import sip
 from PyQt6.QtGui import QPixmap
@@ -24,7 +24,9 @@ from ..core import film_view as fv
 from ..core.log import log
 from ..core.workers import tmdb_url_from_provider
 from ..i18n import tr
-from .person_page import PersonPage, poster_card
+
+if TYPE_CHECKING:
+    from .person_page import PersonPage
 
 
 class _PersonMixin:
@@ -48,6 +50,7 @@ class _PersonMixin:
         if page is not None and not sip.isdeleted(page):
             return page
         loader = getattr(self, "poster_art", None) or getattr(self, "logos", None)
+        from .person_page import PersonPage
         page = PersonPage(loader)
         page.back_requested.connect(self._leave_person_page)
         page.picked.connect(self._pp_picked)
@@ -162,6 +165,7 @@ class _PersonMixin:
         if not image:
             raw = it.get("stream_icon") or it.get("cover") or ""
             image = tmdb_url_from_provider(raw) or raw
+        from .person_page import poster_card
         return poster_card(title, line, image or "", f"{kind}:{self._item_key(it)}", (it, kind))
 
     # -- what it does --------------------------------------------------------------

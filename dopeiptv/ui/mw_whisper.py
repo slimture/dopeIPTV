@@ -60,7 +60,7 @@ _SAY_EVERY_S = 0.5
 _JOB_TIMEOUT_MS = 12 * 3600 * 1000
 
 _WHY = {
-    "no_program": "whisper_why_no_program", "no_ffmpeg": "whisper_why_no_ffmpeg",
+    "no_program": "whisper_why_no_program",
     "no_model": "whisper_why_no_model", "not_local": "whisper_why_not_local",
     "offline": "whisper_why_offline", "download": "whisper_why_download",
     "checksum": "whisper_why_checksum", "disk": "whisper_why_disk",
@@ -112,10 +112,6 @@ class _WhisperMixin:
             if self._whisper_prog:
                 log.info("whisper: whisper-cli at %s", self._whisper_prog)
         return self._whisper_prog or None
-
-    def _whisper_ffmpeg(self) -> str | None:
-        rec = getattr(self, "rec", None)
-        return rec.ffmpeg() if rec is not None else None
 
     def _whisper_offered(self, path: Any, kind: str = "local", key: Any = None,
                          video: bool = True) -> bool:
@@ -188,9 +184,6 @@ class _WhisperMixin:
         now = self._whisper_playing()
         if now is None or self._whisper_run is not None or self._whisper_dl is not None:
             return
-        if not self._whisper_ffmpeg():
-            self._whisper_tv_tell(tr("whisper_why_no_ffmpeg"))
-            return
         model = _w().model_by_key(self._whisper_model_key())
         if model is None:
             return
@@ -232,9 +225,6 @@ class _WhisperMixin:
             message_box.information(self, tr("whisper_title"), tr("whisper_busy"))
             return
         if not self._whisper_offered(path, kind, key):
-            return
-        if not self._whisper_ffmpeg():
-            message_box.warning(self, tr("whisper_title"), tr("whisper_why_no_ffmpeg"))
             return
         present = downloaded()
         models = [(m, m.key in present) for m in _w().models()]
@@ -337,10 +327,9 @@ class _WhisperMixin:
                        model: whisper.Model, language: str, translate: bool) -> None:
         if self._whisper_run is not None:
             return
-        program, ffmpeg = self._whisper_program(), self._whisper_ffmpeg()
-        if not program or not ffmpeg:
-            message_box.warning(self, tr("whisper_title"),
-                                why_text("no_program" if not program else "no_ffmpeg"))
+        program = self._whisper_program()
+        if not program:
+            message_box.warning(self, tr("whisper_title"), why_text("no_program"))
             return
         if privacy.private() or privacy.playback_private(kind, key if key is not None else path):
             return
@@ -358,7 +347,7 @@ class _WhisperMixin:
             last[0] = now
             on_gui_thread(self._whisper_progress, token, shown, stage, percent, left)
 
-        run = _w().Run(video=path, program=program, ffmpeg=ffmpeg, model=model,
+        run = _w().Run(video=path, program=program, model=model,
                           language=language, translate=translate,
                           work_base=str(default_image_cache_dir("whisper-work")),
                           fallback=str(default_image_cache_dir("subtitles")),

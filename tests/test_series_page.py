@@ -593,7 +593,7 @@ from dopeiptv.ui.main_window import MainWindow
 app = QApplication.instance() or QApplication([])
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 launched = []
-mw_mod.launch_player = lambda *a, **k: launched.append(a)   # never a real mpv
+mw_mod.launch_window = lambda *a, **k: launched.append(a)   # never a real mpv
 w = MainWindow(DemoClient(), settings)
 w.cover.resolver = None                                       # no TMDB here
 w._choice_dialog = lambda *a, **k: 0                          # no modal question
@@ -937,8 +937,8 @@ from dopeiptv.ui.main_window import MainWindow
 app = QApplication.instance() or QApplication([])
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 launched = []
-mw_mod.launch_player = lambda *a, **k: launched.append(a)
-mw_series_page.launch_player = lambda *a, **k: launched.append(a)
+mw_mod.launch_window = lambda *a, **k: launched.append(a)
+mw_series_page.launch_window = lambda *a, **k: launched.append(a)
 w = MainWindow(DemoClient(), settings)
 w.cover.resolver = None
 asked = []
@@ -1020,10 +1020,10 @@ w.client.slow_links = True
 w.client.link_ready = lambda name, ident: str(ident) in ready
 w._choice_dialog = lambda *a, **k: asked.append(a) or 1      # open anyway
 launched.clear()
-w._sp_play_external(episode("1002"), "mpv")
+w._sp_play_external(episode("1002"))
 settle(lambda: launched)
 assert blocked == [], f"the address was asked for on the window's thread: {blocked}"
-assert launched[-1][1].endswith("/1002.mkv"), launched
+assert launched[-1][0].endswith("/1002.mkv"), launched
 
 w._sp_play(episode("1001"))
 settle(lambda: str(w._last_playback["key"]) == "1001")
@@ -1110,8 +1110,8 @@ from dopeiptv.ui.main_window import MainWindow
 
 app = QApplication.instance() or QApplication([])
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
-mw_mod.launch_player = lambda *a, **k: None
-mw_series_page.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
+mw_series_page.launch_window = lambda *a, **k: None
 
 
 class FakeDialog:

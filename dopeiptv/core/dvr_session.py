@@ -23,7 +23,7 @@ from pathlib import Path
 from .dvr_ingest import Ingest
 from .dvr_record import BufferRecorder
 from .dvr_server import LIVE_LEAD, LocalServer
-from .dvr_store import Segment, SegmentStore, mark_private, session_dir
+from .dvr_store import Kept, Segment, SegmentStore, mark_private, session_dir
 from .log import log
 
 IngestFactory = Callable[[str, SegmentStore], Ingest]
@@ -36,14 +36,16 @@ class DvrSession:
                  key: str | None = None,
                  ingest_factory: IngestFactory | None = None,
                  source: str = "", min_free: int | None = None,
-                 memory: bool = False) -> None:
+                 memory: bool = False, kept: Kept | None = None) -> None:
         self.url = url
         self.key = key or url
         #: The source (id) whose account its connection is on - what the
         #: app's count says of a buffer a recording or a cast keeps after
         #: the player moved on; "" when not known (it counts on every one).
         self.source = source
-        self.token = secrets.token_hex(8)
+        #: *kept*: the history another process of the app handed over - its
+        #: folder is this one's already, and the session starts frozen.
+        self.token = kept.token if kept else secrets.token_hex(8)
         # *memory*: its folder checked to be in memory before anything
         # starts - dvr_store.NotInMemory, and no connection was opened.
         self.store = SegmentStore(session_dir(base, self.token),
@@ -53,15 +55,21 @@ class DvrSession:
         #: session from its start. None: on disk.
         self.memory_cap: int | None = None
         # Session time 0, kept across freezes: positions in the row stay put.
-        self.origin = time.time()
-        self.last_used = self.origin
+        self.origin = kept.origin if kept else time.time()
+        self.last_used = time.time()
         self._factory = ingest_factory or Ingest
-        self.server: LocalServer | None = LocalServer(self.store, self._gave_up)
-        self.ingest = ingest or self._factory(url, self.store)
+        self.server: LocalServer | None = None
+        if kept is not None:
+            self.store.take_in(kept.segments)
+            self.store.pause_input()
+        else:
+            self.server = LocalServer(self.store, self._gave_up)
+        # A frozen one asks for its connection when it is watched again.
+        self.ingest = ingest or (Ingest if kept else self._factory)(url, self.store)
         self.recorders: list[BufferRecorder] = []
         self.on_recording_done: Callable[["DvrSession"], None] | None = None
         self._closed = False
-        self._frozen = False
+        self._frozen = kept is not None
         self._freezing: threading.Thread | None = None
         self._draining: Ingest | None = None
         self._lock = threading.Lock()
@@ -79,7 +87,8 @@ class DvrSession:
         #: ``private`` alone says.
         self.device_private = False
         self._closing: threading.Thread | None = None
-        self.ingest.start()
+        if kept is None:
+            self.ingest.start()
 
     def mark_private(self) -> None:
         """What it holds was watched privately - from now to its end."""
@@ -158,6 +167,11 @@ class DvrSession:
         how many tries failed): only to be read."""
         i = self.ingest
         return id(i), int(getattr(i, "cuts", 0)), int(getattr(i, "failed_tries", 0))
+
+    @property
+    def trouble(self) -> int:
+        """Why its provider sends nothing just now (core/stream_trouble.py), 0 when it does."""
+        return int(getattr(self.ingest, "trouble", 0)) if self.streaming else 0
 
     @property
     def state(self) -> str:
@@ -323,6 +337,12 @@ class DvrSession:
                 self.store.resume_input()
                 self.ingest.start()
         log.info("DVR: %s again - its history kept", self._label())
+
+    @property
+    def let_go_of(self) -> bool:
+        """Frozen, and its provider connection really closed."""
+        with self._lock:
+            return self._frozen and self._draining is None and not getattr(self.ingest, "alive", False)
 
     def expire(self) -> None:
         self.store.expire()

@@ -46,7 +46,7 @@ class Source(DemoClient):
         opened.append(sid)
         return "http://127.0.0.1:9/none"
 
-main_window.launch_player = lambda *a, **k: None
+main_window.launch_window = lambda *a, **k: None
 w = main_window.MainWindow(Source(), s, store)
 w.cover.resolver = None
 w._ensure_xmltv_loaded = lambda: None
@@ -150,7 +150,7 @@ assert ids() == [2, 3]
 mw_variants._INLINE = 400
 
 played = []
-w.play_item = lambda item, player: played.append((item["stream_id"], player))
+w.play_item = lambda item: played.append(item["stream_id"])
 def variants_menu():
     m = QMenu(w)
     mw_variants.row_actions(w, m, model.item_at(0))
@@ -168,10 +168,10 @@ sub.actions()[0].trigger()
 assert not played and not opened
 sub = variants_menu()
 sub.actions()[0].trigger()
-assert played == [(1, "mpv")] and ids() == [2, 3]
+assert played == [1] and ids() == [2, 3]
 next(a for a in sub.actions() if a.text() == tr("variants_split")).trigger()
 assert not variants.load(s, "a") and ids() == [1, 2, 3]
-assert played == [(1, "mpv")] and not opened
+assert played == [1] and not opened
 # Automatic grouping is a source-specific view. Checking the playlist
 # never tunes, an untick survives a refresh, and no preference is invented.
 def auto(d):
@@ -188,7 +188,7 @@ assert variants.load_mode(s, "a") == variants.PICTURE
 sub = variants_menu()
 next(a for a in sub.actions() if a.text() == tr("variants_split")).trigger()
 w._apply_filter()
-assert ids() == [1, 2, 3] and not opened and played == [(1, "mpv")]
+assert ids() == [1, 2, 3] and not opened and played == [1]
 saved = variants.load(s, "a")
 optional_tools.set_enabled(s, "channels", False)
 w._apply_filter()
@@ -240,7 +240,7 @@ os._exit(0)
 
 
 def test_review_channels_offscreen(tmp_path):
-    env = dict(os.environ, HOME=str(tmp_path), QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(_ROOT))
+    env = dict(os.environ, HOME=str(tmp_path), QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(_ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""))
     for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
         env[name] = str(tmp_path / name.lower())
     out = subprocess.run([sys.executable, "-c", _CHILD], cwd=_ROOT, env=env, timeout=90,

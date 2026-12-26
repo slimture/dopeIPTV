@@ -77,6 +77,9 @@ class Chromecast:
         self.status = NS(volume_level=0.5, volume_muted=False)
         self.connected = False
 
+    def register_connection_listener(self, *_a) -> None:
+        pass
+
     def wait(self, timeout=None) -> None:
         if not self.connected:
             time.sleep(0.03)

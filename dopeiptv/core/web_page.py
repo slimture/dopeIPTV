@@ -27,6 +27,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .own_convert import WHY
 from .phone_page import CRYPTO_JS, _js_literal, _sha, css_vars
 
 #: The words the page shows (i18n keys).
@@ -45,7 +46,8 @@ WORDS = ("btn_back", "card_scroll_on", "common_cancel", "common_loading", "commo
          "webp_videos", "webp_live", "webp_files", "nav_recordings",
          "webp_server_plays", "webp_watch_along", "webp_taken", "webp_follow",
          "webp_server_stopped", "hs_rec_where", "hs_join_only", "hsw_full_status",
-         "cast_subtitles", "cast_subs_off", "webp_sub_forced")
+         "cast_subtitles", "cast_subs_off", "webp_sub_forced", "webp_full", "webp_quality",
+         "webp_quality_own", *sorted(set(WHY.values())))
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
@@ -213,6 +215,7 @@ _HTML = """<!doctype html>
     <button class="round" id="back" type="button"><svg class="flip" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="ptitle"><b id="pTitle" role="heading" aria-level="2"></b><small id="pSub" class="muted"></small></div>
     <button class="chipbtn" id="followBtn" type="button" aria-pressed="false" hidden></button>
+    <button class="chipbtn" id="qBtn" type="button" aria-haspopup="true" aria-expanded="false" hidden></button>
     <button class="round" id="ccBtn" type="button" aria-haspopup="true" aria-expanded="false" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 10.2a2.3 2.3 0 1 0 0 3.6M17 10.2a2.3 2.3 0 1 0 0 3.6"/></svg>
     </button>

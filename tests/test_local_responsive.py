@@ -63,9 +63,9 @@ def jobs(monkeypatch):
                         lambda pool, fn, done, err=None: queued.append(
                             (pool, fn, done, err)))
     monkeypatch.setattr(mll, "run_async", ml.run_async)
-    # No ffmpeg thumbnails, no network: neither is what is measured here.
-    import dopeiptv.providers.cast_bridge as cb
-    monkeypatch.setattr(cb, "ffmpeg_path", lambda: None)
+    # No thumbnails, no network: neither is what is measured here.
+    import dopeiptv.core.own_convert as oc
+    monkeypatch.setattr(oc, "available", lambda: False)
     from dopeiptv.core._lazy_requests import requests as _rq
 
     def offline(*_a, **_k):
@@ -486,8 +486,8 @@ from PyQt6.QtCore import QSettings
 from PyQt6.QtWidgets import QApplication
 _tmp = tempfile.mkdtemp()
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
-import dopeiptv.providers.cast_bridge as cb
-cb.ffmpeg_path = lambda: None                   # no thumbnails: not measured
+import dopeiptv.core.own_convert as oc
+oc.available = lambda: False                   # no thumbnails: not measured
 from dopeiptv.core._lazy_requests import requests as rq
 def offline(*_a, **_k):
     raise OSError("offline in the test")
@@ -501,7 +501,7 @@ settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 settings.setValue("home_enabled", "false")
 settings.setValue("local_dirs", json.dumps([tree]))
 settings.setValue("local_view", "series")
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 w = MainWindow(DemoClient(), settings)
 w.cover.resolver = None
 w.resize(1280, 800)

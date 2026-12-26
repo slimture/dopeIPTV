@@ -54,7 +54,7 @@ from dopeiptv.ui import message_box
 message_box.warning = lambda *a, **k: 0
 epgmod.XmltvGuide.PARSE_ELSEWHERE = False
 epgmod.XmltvGuide._download = lambda self: (_ for _ in ()).throw(OSError("offline"))
-mw_mod.launch_player = lambda *a, **k: None                  # never a real mpv
+mw_mod.launch_window = lambda *a, **k: None                  # never a real mpv
 
 
 class Pirat(DemoClient):

@@ -18,7 +18,7 @@
 - Website recognises the Windows `.zip` (sync `USER_EXTS` + `classify`), hero OS-detect updated.
 
 **Remaining before it's usable:**
-1. **Spike item B** — run `tools/hwdec_sub_test.py` on a real Windows box (Intel/AMD/NVIDIA) to confirm the libmpv render API paints. This is the go/no-go.
+1. **Spike item B** — run the app with `--video-check` on a real Windows box (Intel/AMD/NVIDIA) to confirm the picture is drawn. This is the go/no-go.
 2. **First CI run** — the libmpv-fetch step (zhongfly `mpv-dev-x86_64` archive) likely needs one tweak against the real asset names; `continue-on-error` keeps it from blocking a release meanwhile.
 3. Optional polish: item D (player paths), an installer instead of a zip.
 
@@ -39,7 +39,7 @@ before committing to the rest.
 
 ## Already cross-platform (no work)
 
-- **PyQt6/Qt**, **python-mpv**, **requests**, **PyChromecast/zeroconf** — all run on Windows.
+- **PyQt6/Qt**, **python-mpv**, **requests** — all run on Windows.
 - **`force_x11` / XWayland / Wayland** paths are Linux-only and already guarded
   (`mw_settings.py` `sys.platform.startswith("linux")`, `app.py` likewise) — they
   simply won't appear or run on Windows.
@@ -88,8 +88,7 @@ Qt6 on Windows may hand mpv either desktop OpenGL (`opengl32`) or ANGLE
   QSurfaceFormat.setDefaultFormat(fmt)
   # optionally AA_UseDesktopOpenGL
   ```
-- **Spike:** run the existing `tools/hwdec_sub_test.py` (already cross-platform,
-  PyQt6 + libmpv only) on Windows with Intel/AMD/NVIDIA GPUs to confirm the
+- **Spike:** run the app with `--video-check` on Windows with Intel/AMD/NVIDIA GPUs to confirm the
   render API paints. This is the single biggest unknown; if it paints, the rest
   is mechanical.
 
@@ -125,7 +124,7 @@ Model it on `dopeiptv.spec`. Must:
 ### F. CI — add a Windows job to `.github/workflows/release.yml`
 New `windows-build` job on `windows-latest`:
 1. `actions/setup-python`,
-2. `pip install PyQt6 requests python-mpv pychromecast pyinstaller`,
+2. `pip install PyQt6 requests python-mpv pyinstaller`,
 3. download + extract libmpv dev, drop `mpv-2.dll` next to the spec,
 4. `pyinstaller --noconfirm dopeiptv-win.spec`,
 5. package the `dist/dopeiptv/` folder as an **installer `.exe`** (Inno Setup or
@@ -155,7 +154,7 @@ the exe and installer.
 ---
 
 ## Suggested order of execution
-1. **Spike item B** (render API on Windows) with `tools/hwdec_sub_test.py`. Go/no-go.
+1. **Spike item B** (the picture on Windows) with `--video-check`. Go/no-go.
 2. Items A + E + H (bundle libmpv, spec, icon) → a working local `.exe`.
 3. Item F (CI) → automatic Windows release assets → auto-appears on the site.
 4. Items C, D, G, I (polish).

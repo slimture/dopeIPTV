@@ -145,13 +145,13 @@ class StartSaidMixin:
         if not said:
             return
         if said.lines:
-            log.info("player: the stream did not start - mpv said:")
+            log.info("player: the stream did not start - it said:")
             for line in said.lines:
                 log.info("player:   %s", line)
         if said.more:
             log.info("player:   and %d more", said.more)
         if said.withheld:
-            log.info("player: the stream did not start - %d messages from mpv, "
+            log.info("player: the stream did not start - %d messages from it, "
                      "not kept: it played privately", said.withheld)
 
     def _said_end(self, gen: int | None = None, left: bool = False) -> None:

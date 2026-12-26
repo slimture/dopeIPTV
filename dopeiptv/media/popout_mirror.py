@@ -1,11 +1,9 @@
 """The pop-out's picture: what plays, shown in another window.
 
 The real video widget never moves between windows. A surface on its own
-thread draws into the pop-out's own native window; on Linux and Windows
-(and on macOS with DOPEIPTV_MAC_RASTER=1) the docked surface renders into
-offscreen buffers the pop-out shows as images - the raster mirror, paced
-by a 60 Hz tick and mpv's new-frame flag; else (macOS) a second GL surface
-shares the docked one's render context. Meanwhile a placeholder covers the
+thread draws into the pop-out's own native window; else the docked surface
+renders into offscreen buffers the pop-out shows as images - the raster
+mirror, paced by a 60 Hz tick and the player's new-frame flag. Meanwhile a placeholder covers the
 docked video, the overlays float over the mirror instead, and the pop-out's
 control bar may hide itself until the pointer moves. The detached-window
 mode (set_popout_mode) and the settling after a reparent are here too.
@@ -14,7 +12,6 @@ Mixed into EmbeddedPlayer; it reads the player's attributes.
 """
 from __future__ import annotations
 
-import os
 import sys
 import time
 
@@ -30,33 +27,15 @@ from .video_surface import _MpvGLWidget, _RasterMirror
 class PopoutMirrorMixin:
     # -- detached pop-out window -----------------------------------------------
 
-    # -- macOS mirror pop-out (no reparent) ----------------------------------
+    # -- mirror pop-out (no reparent) ----------------------------------------
 
     def start_mirror(self, parent: QWidget) -> "_MpvGLWidget":
-        """macOS pop-out: build a MIRROR GL surface in *parent* (the pop-out
-        window) that renders this player's live mpv stream. The real video
-        widget is never moved - reparenting a QOpenGLWidget between windows on
-        macOS leaves cocoa presenting a stale (frozen) layer. Instead the mpv
-        render context is drawn into a second surface that shares GL resources,
-        and the docked video (still rendering, behind a placeholder) keeps
-        driving mpv's frame timing. Returns the mirror widget for the caller to
-        place in the window."""
+        """The pop-out: a surface in *parent* (its window) that shows what this
+        player plays. The real video widget is never moved - reparenting a
+        QOpenGLWidget between windows on macOS leaves cocoa presenting a stale
+        (frozen) layer. Returns the surface for the caller to place in the
+        window."""
         _t_start = time.monotonic()
-        # macOS can opt into the raster path with DOPEIPTV_MAC_RASTER=1.
-        #
-        # It is the same symptom here as there: a GL surface in a SECOND
-        # top-level window keeps presenting the frame it had, while
-        # rendering reports success the whole way. Linux and Windows both
-        # left the GL mirror behind for exactly that, and the raster path
-        # has been solid on both since. macOS kept the GL mirror because it
-        # was "proven there" - and the fullscreen freeze says it no longer
-        # is. This is opt-in rather than the default so the two can be
-        # compared in ONE build: same binary, one environment variable.
-        #
-        # It also brings the stall watchdog, which lives in the raster
-        # tick and has therefore never run on macOS.
-        _mac_raster = (sys.platform == "darwin"
-                       and os.environ.get("DOPEIPTV_MAC_RASTER") == "1")
         threaded = getattr(self.video, "threaded", False) is True
         if threaded:
             # The picture's own thread draws into the pop-out's own native
@@ -64,18 +43,15 @@ class PopoutMirrorMixin:
             # nothing GL moves between windows, no timer drives it.
             m = self.video.make_mirror(parent)
             tick, interval = None, 0
-        elif (sys.platform.startswith("linux") or sys.platform == "win32"
-                or _mac_raster):
-            # DEFAULT Linux and Windows path: raster mirror (see
-            # _RasterMirror). Every GL presentation route in a second window
-            # shows black on modern Qt/Mesa (X11 and Wayland alike), so all GL
-            # stays in the docked widget's proven context and the pop-out gets
-            # plain images.
-            #
-            # Windows joined this path after the GL mirror there rendered the
-            # picture upside down and then black - the same symptoms Linux had,
-            # and the same cause: a second top-level window's GL surface. macOS
-            # keeps the GL mirror, which is proven there.
+        else:
+            # The raster mirror (see _RasterMirror). Every GL presentation
+            # route in a second window shows black on modern Qt/Mesa (X11 and
+            # Wayland alike) and froze or came out upside down on Windows, so
+            # all GL stays in the docked widget's proven context and the
+            # pop-out gets plain images. macOS too: dopeplayer draws in the
+            # one GL context its painter was made in - contexts share textures
+            # and programs, never vertex arrays - so a second surface cannot
+            # borrow it as it could mpv's.
             # Pacing: a PRECISE 60 Hz poll whose tick renders ONLY when mpv
             # reports a new frame pending - so readbacks run at the stream's
             # real fps with <=16 ms cadence error. (A 30 fps coarse poll beat
@@ -93,10 +69,6 @@ class PopoutMirrorMixin:
             self._raster_pending_frame = True
             self.video.frame_ready.connect(self._raster_mark_frame)
             tick, interval = self._tick_raster_mirror, 16
-        else:
-            m = _MpvGLWidget(parent, mirror_of=self.video)
-            m.setMouseTracking(True)
-            tick, interval = m.update, 16
         self._mirror = m
         # Raster mirror: double-buffered offscreen targets. The tick reads
         # LAST tick's buffer (whose GPU work finished long ago - no stall)
@@ -174,8 +146,7 @@ class PopoutMirrorMixin:
         # than guessed at.
         log.info("VID mirror start took %.0fms (path=%s)",
                  (time.monotonic() - _t_start) * 1000,
-                 "thread" if threaded else
-                 "raster" if isinstance(m, _RasterMirror) else "gl")
+                 "thread" if threaded else "raster")
         return m
 
     def _raster_mark_frame(self) -> None:
@@ -293,12 +264,7 @@ class PopoutMirrorMixin:
                                   opengl_fbo={
                                       "fbo": int(fbos[i].handle()),
                                       "w": w, "h": h})
-                    # Keep reporting the present: dropping it degraded mpv's
-                    # timing estimate and made the judder worse.
-                    try:
-                        v._ctx.report_swap()
-                    except Exception:
-                        pass
+                    # No swap is told: a readback is none (video_surface._swapped).
                     self._mirror_pending = fbos[i]
                     self._mirror_fbo_i = 1 - i
             finally:

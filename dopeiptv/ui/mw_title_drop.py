@@ -36,7 +36,7 @@ def _short(end: float, at: float, whole: float) -> bool:
 
 
 @dataclass
-class _Drop:
+class Drop:
     key: object
     kind: str
     at: float
@@ -47,7 +47,7 @@ class _Drop:
 
 
 class _TitleDropMixin:
-    _title_drop: _Drop | None = None
+    _title_drop: Drop | None = None
 
     def _title_dropped(self, at: float) -> None:
         """(the player) A title's stream ended at *at*, far from its end."""
@@ -60,7 +60,7 @@ class _TitleDropMixin:
         drop = self._title_drop
         if (drop is None or drop.key != lp["key"] or drop.kind != lp["kind"]
                 or abs(at - drop.at) > PROGRESS_S):
-            drop = self._title_drop = _Drop(lp["key"], lp["kind"], at, time.monotonic())
+            drop = self._title_drop = Drop(lp["key"], lp["kind"], at, time.monotonic())
         self._title_wait(drop)
 
     def _title_failed(self) -> bool:
@@ -82,7 +82,7 @@ class _TitleDropMixin:
         self._title_wait(drop)
         return True
 
-    def _title_wait(self, drop: _Drop) -> None:
+    def _title_wait(self, drop: Drop) -> None:
         drop.lp, drop.waiting = self._last_playback, True
         if (not self._auto_reconnect_live()
                 or time.monotonic() - drop.since > GIVE_UP_S):
@@ -97,7 +97,7 @@ class _TitleDropMixin:
         n = drop.tries
         QTimer.singleShot(int(wait * 1000), lambda: self._title_due(drop, n))
 
-    def _title_waits(self) -> _Drop | None:
+    def _title_waits(self) -> Drop | None:
         """The drop the player stands at, or None: Stop, a seek back into
         what is held, or another play ended it."""
         drop = self._title_drop
@@ -109,7 +109,7 @@ class _TitleDropMixin:
             return None
         return drop
 
-    def _title_due(self, drop: _Drop, n: int) -> None:
+    def _title_due(self, drop: Drop, n: int) -> None:
         if self._title_waits() is not drop or drop.tries != n:
             return
         if self._offline():
@@ -126,7 +126,7 @@ class _TitleDropMixin:
         self._title_reopen(drop)
         return True
 
-    def _title_reopen(self, drop: _Drop) -> None:
+    def _title_reopen(self, drop: Drop) -> None:
         lp = drop.lp or {}
         drop.waiting = False
         n = drop.tries

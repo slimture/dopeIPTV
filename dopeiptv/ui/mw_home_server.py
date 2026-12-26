@@ -495,7 +495,7 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
             relay.close(wait=False)
             self._hs_relay = None
 
-    def _hs_rec_play(self, it: dict, external: bool = False, player: str | None = None) -> None:
+    def _hs_rec_play(self, it: dict, external: bool = False) -> None:
         """A recording of the server played from it, through the relay - as
         the app's own recordings play: its resume point, nothing in History."""
         sl = _sl()
@@ -510,11 +510,13 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
             log.info("home server: no relay for a recording (%s)", e)
             self._set_status(error_words(sl.UNREACHABLE), error=True)
             return
-        if external or player == "vlc":
-            if self._kids_may_play("recording", it):
-                from ..media.players import launch_player
+        if external:
+            key = str(it.get("_key") or "")
+            at = self._ow_ask("recording", key, it) if self._kids_may_play("recording", it) else None
+            if at is not None:
+                from ..media.players import launch_window
                 self._hs_relay_external = True
-                launch_player(player or "mpv", url, title, self)
+                launch_window(url, title, self, outside=True, kind="recording", key=key, item=it, at=at)
             return
         self._start_playback(url, title, None, str(it.get("_key") or ""), "recording",
                              record=False)

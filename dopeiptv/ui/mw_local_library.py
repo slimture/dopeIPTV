@@ -1684,7 +1684,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                          state.get("progressed"))
             # Whatever TMDB could not name gets a frame grab instead -
             # but only once the lookups are done, or we would spend
-            # ffmpeg on files that were still queued for a poster.
+            # frames on files that were still queued for a poster.
             self._local_make_thumbs(
                 [r for r in self.all_items
                  if r.get("_kind") == "local"
@@ -1715,25 +1715,16 @@ class _LocalLibraryMixin(_LocalNfoMixin):
     def _local_make_thumbs(self, rows: list[dict],
                            _round: int = 0) -> None:
         """A real thumbnail for a file TMDB knows nothing about: grab one
-        frame with ffmpeg into the image cache and point the row at the
+        frame with the app's player into the image cache and point the row at the
         file - the loader reads local paths directly. Bounded per batch and
-        chained until the shelf is done, 30 s per file; a file ffmpeg can
-        make nothing of is remembered so it is not tried again."""
-        import hashlib
-        import subprocess
-        # The same lookup the cast bridge uses: the ffmpeg shipped inside a
-        # frozen build first, then PATH and the usual install places. PATH
-        # alone found nothing in the Windows and macOS bundles (and nothing
-        # Homebrew-installed for an app launched from Finder), so those
-        # never got a single thumbnail.
-        from ..core.player_exec import NO_WINDOW
-        from ..providers.cast_bridge import ffmpeg_path
-        ff = ffmpeg_path()
+        chained until the shelf is done; a file nothing can be made of is
+        remembered so it is not tried again."""
+        from ..core import own_convert, rec_view
         bad = getattr(self, "_local_thumb_fail", None)
         if bad is None:
             bad = self._local_thumb_fail = set()
         # Files a job is grabbing now: a list read in slices asks for its
-        # rows' thumbnails at each, and one ffmpeg per file is enough.
+        # rows' thumbnails at each, and one frame per file is enough.
         busy = getattr(self, "_local_thumb_busy", None)
         if busy is None:
             busy = self._local_thumb_busy = set()
@@ -1745,7 +1736,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                 and r["_path"] not in bad and r["_path"] not in busy]
         todo = cand[:self._THUMB_BATCH]
         more = len(cand) > len(todo)
-        if not ff or not todo:
+        if not todo or not own_convert.available():
             return
         busy.update(p for _k, p in todo)
         from ..core.workers import default_image_cache_dir
@@ -1754,32 +1745,14 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         token = getattr(self, "_local_list_token", 0)
 
         def job():
-            os.makedirs(tdir, exist_ok=True)
             out = {}
             for key, path in todo:
-                tp = os.path.join(
-                    tdir,
-                    hashlib.sha1(path.encode("utf-8")).hexdigest() + ".jpg")
-                if not os.path.isfile(tp):
-                    for ss in ("120", "1"):   # short clips: retry from start
-                        try:
-                            subprocess.run(
-                                [ff, "-nostdin", "-v", "error", "-ss", ss,
-                                 "-i", path, "-frames:v", "1",
-                                 "-vf", "scale=480:-2", "-q:v", "4",
-                                 "-y", tp],
-                                timeout=30, check=True,
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,
-                                creationflags=NO_WINDOW)
-                        except Exception:
-                            continue
-                        # A seek past a short clip's end succeeds with no
-                        # frame at all: from its start then.
-                        if os.path.isfile(tp) and os.path.getsize(tp) > 0:
-                            break
-                if os.path.isfile(tp) and os.path.getsize(tp) > 0:
-                    out[key] = tp
+                try:
+                    made = rec_view.grab(tdir, path)
+                except OSError:             # the image cache cannot be written
+                    made = ""
+                if made:
+                    out[key] = made
             return out
 
         def done(out):
@@ -1788,7 +1761,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                     or token != getattr(self, "_local_list_token", 0):
                 return
             out = out or {}
-            # A file ffmpeg could not grab from stays iconless forever;
+            # A file no frame could be had of stays iconless forever;
             # without remembering it, the next round would pick the same
             # 24 and never reach the rest of the folder.
             bad.update(p for k, p in todo if k not in out)

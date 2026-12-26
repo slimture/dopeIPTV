@@ -4,63 +4,52 @@ The provider's archive is asked for stretch by stretch - each stretch ends
 where the panel had written up to - and the app's own rewind buffer
 (core/dvr_*) is a run of segments until a reconnect starts the next. Handed
 to a TV piece by piece, each end was the end of the title: the TV stopped,
-the app asked for the next stretch and the converter started again, in the
-middle of a GOP every time ("non-existing PPS 0 referenced").
+the app asked for the next stretch and the converter started again.
 
-A Feed reads the pieces here, one after the other, and writes them into the
-input of ONE converter run (providers/cast_bridge.py for a Chromecast,
-providers/airplay_bridge.py for an Apple TV), so the TV is handed one
-growing playlist and plays on - and can go back within what is written:
+A Feed reads the pieces here, one after the other, and hands them on as the
+input of ONE run of the converter (providers/cast_bridge.py for a
+Chromecast, providers/airplay_bridge.py for an Apple TV), so the TV is
+handed one growing playlist and plays on - and can go back within what is
+written:
 
-    piece 1 --reader ffmpeg--.
-    piece 2 --reader ffmpeg--+--> stdin of the converter --> HLS --> TV
+    piece 1 --Body--> MPEG-TS --.
+    piece 2 --Body--> MPEG-TS --+--> Pipe --> the converter --> HLS --> TV
     ...
 
-Each reader copies its piece as MPEG-TS: from its first keyframe (a stream
-copy drops what comes before one), with SPS/PPS in front of every keyframe
-(dump_extra), and its clock carried on from where the last piece ended
-(-output_ts_offset), so the converter sees one stream. Whatever the piece's
-address is - the provider's, or the rewind buffer's loopback server - only
-ffmpeg here reads it, and only as an alias through the app's bridge
-(core/net_bridge.hand_over): its command line names nothing of the address,
-its login, the buffer's token, a proxy or a header that may hold a token.
-The TV only ever sees the converter's playlist on the LAN.
+Each piece goes through a run of its own (cast_player.Conversion) that
+copies it from its first keyframe, says how many seconds it gave, and can
+find nothing in it without ending the cast. The converter puts the pieces'
+clocks together. Whatever a piece's address is - the provider's, or the
+rewind buffer's loopback server - it is only read here, and only as an alias
+through the app's bridge (core/net_bridge.hand_over). The TV only ever sees
+the converter's playlist on the LAN.
 """
 from __future__ import annotations
 
-import subprocess
+import http.client
+import socket
 import threading
 import time
-from typing import IO, Any, Callable
-from urllib.parse import urlsplit
+from collections.abc import Callable
+from typing import Any
+from urllib.parse import unquote, urljoin, urlsplit
 
+from ..core import net_bridge
 from ..core.log import log
 from ..core.privacy import url_for_log
-from ..core.player_exec import NO_WINDOW, ffmpeg_protocols
+from . import cast_player
 
-#: What the converter reads instead of an address.
-INPUT = "pipe:0"
-#: Its input options: a transport stream on stdin, probed as an archive
-#: window is (a piece can open far from a keyframe's SPS).
-INPUT_OPTIONS = ["-analyzeduration", "8000000", "-probesize", "8000000",
-                 "-f", "mpegts"]
-#: The readers' input: timestamps made where a panel left none, and what
-#: the network broke dropped before it reaches the converter.
-KEYFRAME_INPUT = ["-fflags", "+genpts+discardcorrupt"]
-#: Every keyframe carries its SPS/PPS, so the converter - and the TV - can
-#: start decoding at the first one of every piece.
-KEYFRAME_OUTPUT = ["-bsf:v", "dump_extra=freq=keyframe"]
-#: A little room between one piece's clock and the next, so their frames
-#: never overlap (which the converter would have to squeeze).
-JOIN_GAP_S = 0.25
 RETRIES = 3             # a piece that gives nothing, far from live
 NEAR_LIVE_WAIT_S = 15.0
 NEXT_WAIT_S = 5.0       # the buffer's next run not begun yet
+#: How long a connection may give nothing before the piece is over.
+READ_TIMEOUT_S = 30.0
+#: How much the pieces may lie ahead of the converter.
+PIPE_BYTES = 8_000_000
 
 #: (address, seconds into it to start, the wall-clock moment it starts at)
 Piece = tuple[str, float, float]
 UrlAt = Callable[[float], "Piece | None"]
-NetFor = Callable[[str], list[str]]
 
 
 def is_loopback(url: str) -> bool:
@@ -73,45 +62,195 @@ def is_loopback(url: str) -> bool:
     return host in ("localhost", "::1", "0.0.0.0") or host.startswith("127.")
 
 
-def reader_args(exe: str, url: str, start: float = 0.0, ts_offset: float = 0.0,
-                net: list[str] | None = None, audio: int = 0, read: str = "") -> list[str]:
-    """The command that copies one piece to stdout as MPEG-TS, reporting
-    how far it got on stderr (-progress: out_time_us=...). *read*: what it
-    reads in *url*'s place - its alias (core/net_bridge.hand_over).
+class Skip:
+    """Drops the first *seconds* of a transport stream, by its own clock
+    (the PCR): a panel gives an archive from the whole minute, and what it
+    sends cannot be sought in. Anything else is handed on as it is."""
 
-    Only the picture and the one sound track the cast plays (*audio*, what
-    -map 0:a:N counts): a second track with no packets in the probe (an
-    audio description that is silent for now) has no sample rate, and the
-    TS muxer then refuses to write anything at all."""
-    read = read or url
-    return [
-        exe, "-hide_banner", "-loglevel", "error", "-nostdin", "-nostats",
-        "-progress", "pipe:2",
-        "-analyzeduration", "8000000", "-probesize", "8000000",
-        *(net or []),
-        # What the piece's address leads to stays a stream's.
-        *ffmpeg_protocols(read, bridged=read != url),
-        *(["-ss", f"{start:.3f}"] if start > 0 else []),
-        *KEYFRAME_INPUT, "-i", read,
-        "-map", "0:v:0?", "-map", f"0:a:{max(0, int(audio))}?", "-sn", "-dn",
-        "-c", "copy", *KEYFRAME_OUTPUT,
-        *(["-output_ts_offset", f"{ts_offset:.3f}"] if ts_offset > 0 else []),
-        "-f", "mpegts", "pipe:1",
-    ]
+    _WRAP = 1 << 33
+
+    def __init__(self, seconds: float) -> None:
+        self._left = int(max(0.0, seconds) * 90_000)
+        self._sync: int | None = None
+        self._last: int | None = None
+        self._pid = -1
+        self._rest = b""
+
+    def __call__(self, data: bytes) -> bytes:
+        if self._left <= 0:
+            return data
+        data, at = self._rest + data, 0
+        if self._sync is None:
+            at = next((i for i in range(188) if data[i:i + 1] == b"\x47" == data[i + 188:i + 189]), -1)
+            if at < 0:
+                if len(data) >= 4096:
+                    self._left, self._rest = 0, b""     # no transport stream
+                    return data
+                self._rest = data
+                return b""
+            self._sync = at
+        while at + 188 <= len(data):
+            if data[at] != 0x47:                        # lost: the next one found
+                found = data.find(b"\x47", at)
+                at = found if found >= 0 else len(data)
+                continue
+            if self._passed(data[at:at + 12]):
+                self._left, self._rest = 0, b""
+                return data[at:]
+            at += 188
+        self._rest = data[at:]
+        return b""
+
+    def _passed(self, packet: bytes) -> bool:
+        pid = (packet[1] & 0x1F) << 8 | packet[2]
+        if not packet[3] & 0x20 or packet[4] < 7 or not packet[5] & 0x10 or self._pid not in (-1, pid):
+            return False
+        clock = int.from_bytes(packet[6:11], "big") >> 7
+        if self._last is not None:
+            step = (clock - self._last) % self._WRAP
+            if step < 10 * 90_000:              # a jump of the clock is no time passed
+                self._left -= step
+        self._last, self._pid = clock, pid
+        return self._left <= 0
 
 
-def progress_seconds(line: str) -> float | None:
-    """The output time in an ffmpeg -progress line, in seconds, or None."""
-    key, _, value = line.strip().partition("=")
-    try:
-        if key in ("out_time_us", "out_time_ms"):    # both microseconds
-            return max(0.0, int(value) / 1e6)
-        if key == "out_time":
-            h, m, s = value.split(":")
-            return max(0.0, int(h) * 3600 + int(m) * 60 + float(s))
-    except ValueError:
-        return None
-    return None
+class Body:
+    """What one http address gives, once: read from its start to where the
+    server ends it and never asked for again. A panel closes an archive at
+    its write head - the END of the stretch; asked again, one that ignores
+    Range starts the same stretch over."""
+
+    def __init__(self, way: net_bridge.Handoff, agent: str = "", skip: float = 0.0) -> None:
+        self._skip = Skip(skip)
+        self._lock = threading.Lock()
+        self._gone = False
+        self._sock: socket.socket | None = None
+        self._over = b""                        # skipped to, and more than was asked for
+        self._answer = self._open(way, agent)
+
+    def _open(self, way: net_bridge.Handoff, agent: str) -> http.client.HTTPResponse:
+        if way.bridge is None:
+            raise OSError("no way to the stream")
+        door = urlsplit(way.bridge.address)
+        url = way.address
+        for _hop in range(8):
+            link = http.client.HTTPConnection(door.hostname or "", door.port, timeout=READ_TIMEOUT_S)
+            link.connect()
+            with self._lock:
+                self._sock = link.sock
+                if self._gone:
+                    link.close()
+                    raise OSError("let go")
+            headers = {"Host": urlsplit(url).netloc, "User-Agent": agent, "Accept": "*/*", "Connection": "close",
+                       **_key(door.username, door.password)}
+            link.request("GET", url, headers={k: v for k, v in headers.items() if v})
+            answer = link.getresponse()
+            if answer.status in (301, 302, 303, 307, 308) and answer.getheader("Location"):
+                url = urljoin(url, answer.getheader("Location") or "")
+                link.close()
+                continue
+            if answer.status not in (200, 206):
+                link.close()
+                raise OSError(f"the server answered {answer.status}")
+            return answer
+        raise OSError("too many redirects")
+
+    def read(self, size: int) -> bytes:
+        """The next bytes, b"" at the end - also one the network made."""
+        while not self._gone and not self._over:
+            try:
+                data = self._answer.read1(size)
+            except (OSError, ValueError, AttributeError, http.client.HTTPException) as e:
+                if not self._gone:
+                    log.info("cast: the stream stopped (%s)", type(e).__name__)
+                return b""
+            if not data:
+                return b""
+            self._over = self._skip(data)
+        data, self._over = self._over[:size], self._over[size:]
+        return data
+
+    def let_go(self) -> None:
+        """End the connection, whoever is waiting for it."""
+        with self._lock:
+            self._gone = True
+            sock = self._sock
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def close(self) -> None:
+        self.let_go()
+        answer = getattr(self, "_answer", None)
+        if answer is not None:
+            answer.close()
+
+
+def _key(user: str | None, password: str | None) -> dict[str, str]:
+    """The bridge's own key, as a proxy is told one."""
+    if not user:
+        return {}
+    import base64
+    raw = f"{unquote(user)}:{unquote(password or '')}".encode()
+    return {"Proxy-Authorization": "Basic " + base64.b64encode(raw).decode("ascii")}
+
+
+class Pipe:
+    """Bytes from the pieces to the converter: ``write`` waits while
+    PIPE_BYTES lie unread, ``read`` while there are none."""
+
+    def __init__(self) -> None:
+        self._parts: list[bytes] = []
+        self._size = 0
+        self._ended = self._gone = False
+        self._changed = threading.Condition()
+
+    def write(self, data: bytes, stop: threading.Event) -> bool:
+        """False when nobody reads any more."""
+        with self._changed:
+            while self._size >= PIPE_BYTES and not self._gone and not stop.is_set():
+                self._changed.wait(0.2)
+            if self._gone or stop.is_set():
+                return False
+            self._parts.append(data)
+            self._size += len(data)
+            self._changed.notify_all()
+        return True
+
+    def read(self, size: int) -> bytes:
+        with self._changed:
+            while not self._parts and not self._ended and not self._gone:
+                self._changed.wait(0.5)
+            if self._gone or not self._parts:
+                return b""
+            first = self._parts[0]
+            if len(first) > size:
+                self._parts[0], first = first[size:], first[:size]
+            else:
+                self._parts.pop(0)
+            self._size -= len(first)
+            self._changed.notify_all()
+            return first
+
+    def end(self) -> None:
+        """No more is coming; what is there is still read."""
+        with self._changed:
+            self._ended = True
+            self._changed.notify_all()
+
+    def let_go(self) -> None:
+        """Nobody reads any more."""
+        with self._changed:
+            self._gone = True
+            self._parts.clear()
+            self._size = 0
+            self._changed.notify_all()
+
+    @property
+    def gone(self) -> bool:
+        return self._gone
 
 
 class Feed:
@@ -124,8 +263,8 @@ class Feed:
     minute it is still writing; the buffer follows live, 0). *on_close*:
     called once by close() - the rewind buffer's hold let go.
 
-    A bridge attaches the feed to its converter's stdin and detaches it
-    when it stops; attached again (a second try), it starts over from
+    A bridge attaches the feed to its converter and detaches it when it
+    stops; attached again (a second try), it starts over from
     *start*. Only the window closes it, when the cast is done with it.
     """
 
@@ -142,7 +281,6 @@ class Feed:
         #: How far the pieces read so far reach, wall clock.
         self.reached = self.first_wall
         self.pieces = 0
-        self.audio = 0
         #: The source's own headers for the provider's pieces (Nerd's, as
         #: AirPlay reads them): the bridge adds them (attach).
         self.headers: dict[str, str] = {}
@@ -152,47 +290,43 @@ class Feed:
         self.source: Any = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._reader: subprocess.Popen[bytes] | None = None
+        self._reader: cast_player.Conversion | None = None
+        self._pipe: Pipe | None = None
         self._lock = threading.Lock()
 
     @property
     def first_url(self) -> str:
         return self.first[0] if self.first else ""
 
-    def attach(self, sink: IO[bytes], exe: str,
-               net_for: NetFor | None = None, audio: int = 0,
-               headers: dict[str, str] | None = None) -> None:
-        """Begin writing the pieces into *sink* (a converter's stdin), on a
-        thread of its own; *sink* is closed when they run out. *audio*: the
-        one sound track the pieces carry (the converter reads it as 0:a:0).
-        *headers*: the source's own, for the provider's pieces - added by
-        the app's bridge, never in a reader's arguments but those that open
-        nothing (*net_for*'s)."""
+    def attach(self, agent: str = "", headers: dict[str, str] | None = None) -> Pipe:
+        """Begin reading the pieces, on a thread of its own, into the pipe
+        that is returned; it ends when they run out. *headers*: the source's
+        own, for the provider's pieces - added by the app's bridge."""
         self.detach()
-        self.audio = audio
         self.headers = dict(headers or {})
         if self.closed:
             raise RuntimeError("the feed was closed")
-        stop = threading.Event()
-        self._stop = stop
+        stop, pipe = threading.Event(), Pipe()
+        self._stop, self._pipe = stop, pipe
         self.reached, self.pieces = self.first_wall, 0
-        t = threading.Thread(target=self._run,
-                             args=(sink, exe, net_for or (lambda _u: []), stop),
-                             name="cast-feed", daemon=True)
+        t = threading.Thread(target=self._run, args=(pipe, agent, stop), name="cast-feed", daemon=True)
         self._thread = t
         t.start()
+        return pipe
 
     def running(self) -> bool:
         t = self._thread
         return t is not None and t.is_alive()
 
     def detach(self) -> None:
-        """Stop writing: the reader ends, the converter is the bridge's."""
+        """Stop reading; the converter is the bridge's to stop."""
         self._stop.set()
         with self._lock:
             reader = self._reader
+        if self._pipe is not None:
+            self._pipe.let_go()
         if reader is not None:
-            _end(reader)
+            reader.terminate()
         t = self._thread
         if t is not None and t is not threading.current_thread():
             t.join(3.0)
@@ -212,9 +346,8 @@ class Feed:
 
     # -- the pump ----------------------------------------------------------------
 
-    def _run(self, sink: IO[bytes], exe: str, net_for: NetFor,
-             stop: threading.Event) -> None:
-        piece, media, fails = self.first, 0.0, 0
+    def _run(self, pipe: Pipe, agent: str, stop: threading.Event) -> None:
+        piece, fails = self.first, 0
         try:
             while not stop.is_set():
                 if piece is None:
@@ -222,16 +355,14 @@ class Feed:
                     if piece is None:
                         break
                 url, at, wall = piece
-                got = self._read(sink, exe, url, at,
-                                 media + (JOIN_GAP_S if self.pieces else 0.0),
-                                 net_for(url), stop)
+                got = self._read(pipe, url, at, agent, stop)
                 if got is None or stop.is_set():
                     break                       # the converter went away
+                piece = None
                 if got < 0.5:
                     # Asked again from the same moment: near live the panel
                     # has simply not written it yet; further back, a few
                     # tries and the stream ends (the TV plays what it has).
-                    piece = None
                     if wall >= self._clock() - 2 * self.lag - 60:
                         stop.wait(NEAR_LIVE_WAIT_S)
                         continue
@@ -243,21 +374,16 @@ class Feed:
                     stop.wait(2.0 * fails)
                     continue
                 fails = 0
-                media += got + (JOIN_GAP_S if self.pieces else 0.0)
                 self.pieces += 1
                 self.reached = wall + got
                 log.info("cast feed: %s piece %d ended %.0f s in (%.0f s "
                          "behind live) - the next goes on the same playlist",
                          self.kind, self.pieces, got,
                          max(0.0, self._clock() - self.reached))
-                piece = None
         except Exception as e:
-            log.info("cast feed: stopped (%s: %s)", type(e).__name__, e)
+            log.info("cast feed: stopped (%s)", type(e).__name__)
         finally:
-            try:
-                sink.close()
-            except Exception:
-                pass
+            pipe.end()
 
     def _next(self, stop: threading.Event) -> Piece | None:
         """The piece after what has been read, once there is one."""
@@ -269,133 +395,61 @@ class Feed:
             try:
                 piece = self.url_at(self.reached)
             except Exception as e:
-                log.info("cast feed: no next piece (%s)", e)
+                log.info("cast feed: no next piece (%s)", type(e).__name__)
                 return None
             if piece is not None:
                 return piece
             stop.wait(NEXT_WAIT_S)
         return None
 
-    def _read(self, sink: IO[bytes], exe: str, url: str, at: float,
-              ts_offset: float, net: list[str],
-              stop: threading.Event) -> float | None:
-        """Copy one piece into *sink*: how many seconds it gave, or None
-        when *sink* is gone - or the piece cannot be handed to a reader
-        privately, which ends the stream (nothing is read otherwise)."""
+    def _read(self, pipe: Pipe, url: str, at: float, agent: str, stop: threading.Event) -> float | None:
+        """Copy one piece into *pipe*: how many seconds it gave, or None
+        when nobody reads *pipe* - or the piece cannot be read privately,
+        which ends the stream (nothing is read otherwise)."""
         way = _hand_over(url, self.headers)
         if way is None:
-            log.warning("cast feed: the %s cannot be handed to a reader privately - the "
-                        "stream ends here", self.kind)
+            log.warning("cast feed: the %s cannot be read privately - the stream ends here", self.kind)
             return None
+        log.info("cast feed: reading the %s from %s", self.kind, url_for_log(url))
+        body: Body | None = None
         try:
-            return self._copy(sink, exe, url, at, ts_offset, net, stop, way)
-        finally:
+            source: Any = url
+            if way.bridge is not None and not urlsplit(url).path.lower().endswith(".m3u8"):
+                body = Body(way, agent, at)
+                source = body.read
+            run = cast_player.Conversion(
+                source, lambda _name, data, _stopping: data is None or pipe.write(data, stop), "ts",
+                start=0.0 if body is not None else at, agent=agent, way=way,
+                let_go=body.let_go if body is not None else None)
+        except Exception as e:      # noqa: BLE001 - this piece gave nothing
+            log.info("cast feed: the piece could not be read (%s)", e)
+            if body is not None:
+                body.close()
             way.close()
-
-    def _copy(self, sink: IO[bytes], exe: str, url: str, at: float,
-              ts_offset: float, net: list[str], stop: threading.Event,
-              way: Any) -> float | None:
-        args = reader_args(exe, url, at, ts_offset, net, self.audio, read=way.address)
-        try:
-            proc = subprocess.Popen(args, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, env=way.env,
-                                    creationflags=NO_WINDOW)
-        except OSError as e:
-            log.info("cast feed: the reader did not start (%s)", e)
             return 0.0
         with self._lock:
-            self._reader = proc
-        if stop.is_set():
-            _end(proc)
-        log.info("cast feed: reading the %s from %s", self.kind,
-                 url_for_log(url))
-        out: list[float] = [0.0]
-        errs = threading.Thread(target=_progress, args=(proc, out), daemon=True)
-        errs.start()
-        gone = False
-        stdout = proc.stdout
+            self._reader = run
         try:
-            while stdout is not None:
-                chunk = stdout.read(65536)
-                if not chunk:
-                    break
-                try:
-                    sink.write(chunk)
-                except (OSError, ValueError):
-                    gone = True
-                    break
-        except Exception:
-            pass
+            if stop.is_set():
+                run.terminate()
+            run.wait()
+            if run.error and run.seconds < 0.5:
+                log.info("cast feed: the player: %s", run.error)
+            return None if pipe.gone else run.seconds
         finally:
-            if gone or stop.is_set():
-                _end(proc)
-            try:
-                proc.wait(timeout=5)
-            except Exception:
-                _end(proc)
-            errs.join(2.0)
             with self._lock:
-                if self._reader is proc:
-                    self._reader = None
-        return None if gone else out[0]
+                self._reader = None
+            if body is not None:
+                body.close()
+            way.close()
 
 
-def _hand_over(url: str, headers: dict[str, str]) -> Any:
-    """How a reader reads the piece at *url* (core/net_bridge.hand_over):
-    the provider's piece as the cast's source's (core/nerd.cast_source), its
-    headers added by the bridge; the rewind buffer's own server on this
-    computer as no source's, its token kept out of the reader's arguments
-    too."""
-    from ..core import net_bridge, nerd
+def _hand_over(url: str, headers: dict[str, str]) -> net_bridge.Handoff | None:
+    """How the piece at *url* is read (core/net_bridge.hand_over): the
+    provider's as the cast's source's (core/nerd.cast_source), its headers
+    added by the bridge; the rewind buffer's own server on this computer as
+    no source's."""
+    from ..core import nerd
     if is_loopback(url):
         return net_bridge.hand_over(None, url)
     return net_bridge.hand_over(nerd.cast_source(), url, headers)
-
-
-def _progress(proc: subprocess.Popen[bytes], out: list[float]) -> None:
-    said = 0
-    try:
-        assert proc.stderr is not None
-        for raw in iter(proc.stderr.readline, b""):
-            line = raw.decode("utf-8", "replace").strip()
-            secs = progress_seconds(line)
-            if secs is not None:
-                out[0] = max(out[0], secs)
-            elif line and "=" not in line and said < 10:
-                said += 1
-                log.info("cast feed: ffmpeg: %s", line)
-    except Exception:
-        pass
-
-
-def _end(proc: subprocess.Popen[Any]) -> None:
-    for step, grace in ((proc.terminate, 1.0), (proc.kill, 0.5)):
-        try:
-            step()
-            proc.wait(timeout=grace)
-            return
-        except Exception:
-            continue
-
-
-def written(playlist: bytes) -> float:
-    """Seconds of media an HLS playlist lists (its EXTINFs)."""
-    total = 0.0
-    for line in playlist.splitlines():
-        if line.startswith(b"#EXTINF:"):
-            try:
-                total += float(line[8:].split(b",", 1)[0])
-            except ValueError:
-                continue
-    return total
-
-
-def start_at_beginning(playlist: bytes) -> bytes:
-    """An EVENT playlist without its end yet reads as live to a player,
-    which starts at its newest segments: the moment asked for is its first
-    one. EXT-X-START says so (RFC 8216 4.3.5.2)."""
-    if b"#EXT-X-START" in playlist or not playlist.startswith(b"#EXTM3U"):
-        return playlist
-    head, sep, rest = playlist.partition(b"\n")
-    return head + sep + b"#EXT-X-START:TIME-OFFSET=0,PRECISE=YES\n" + rest

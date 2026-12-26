@@ -35,6 +35,8 @@ OPTIONS: list[tuple[str, str]] = [
     ("demuxer-lavf-analyzeduration", "0.5"), ("demuxer-lavf-probesize", "500000"),
     ("video-latency-hacks", "yes"),
 ]
+#: Our own player has one for it all: so many seconds behind the channel at most.
+OWN: list[tuple[str, str]] = [("max-behind", "2")]
 #: Set by the player for every stream before these (play()): never put back here.
 PER_STREAM = frozenset({"cache-secs"})
 
@@ -121,7 +123,7 @@ def apply(mpv: Any, live: bool) -> list[str]:
         base = core.get("demuxer-lavf-o") or mpv["demuxer-lavf-o"]
     except Exception:
         base = None
-    pairs = options(base)
+    pairs = OWN if getattr(type(mpv), "own_distance", False) else options(base)
     nerd.remember(mpv, [k for k, _v in pairs if k not in PER_STREAM])
     took = nerd.apply_options(mpv, pairs)
     if took:
@@ -137,8 +139,13 @@ def apply(mpv: Any, live: bool) -> list[str]:
 
 def check(make_mpv: Callable[[], Any] | None) -> Any:
     """Each option set on a throwaway mpv core: does this player take them."""
-    from .nerd_check import OK, Check, check_mpv_options
-    result = check_mpv_options("", extra=options(), make_mpv=make_mpv)
+    from .nerd_check import OK, Check, check_options
+    try:
+        made = make_mpv() if make_mpv is not None else None
+    except Exception:
+        made = None
+    pairs = OWN if getattr(type(made), "own_distance", False) else options()
+    result = check_options(pairs, make_mpv=lambda: made)
     if result.state == OK:
-        return Check(OK, "nerd_ck_latency_ok", {"n": len(options())}, result.detail)
+        return Check(OK, "nerd_ck_latency_ok", {"n": len(pairs)}, result.detail)
     return result

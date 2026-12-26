@@ -14,7 +14,6 @@ Mixed into EmbeddedPlayer; it reads the player's attributes.
 """
 from __future__ import annotations
 
-from ..core import dvr_clip
 from ..i18n import tr
 
 
@@ -31,6 +30,7 @@ class ClipMixin:
         session = getattr(self, "_dvr", None)
         if session is None or self.current_url is None:
             return None
+        from ..core import dvr_clip
         store = getattr(session, "store", None)
         until = self._dvr_wall_now()
         if until is None and store is not None:

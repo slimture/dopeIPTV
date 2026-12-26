@@ -3,7 +3,7 @@
 In full screen the picture lies over its whole window, so the compositor may
 say that window is covered and send it no more frames. A renderer that held
 its frames back for that froze the picture for everyone in full screen
-(2.0.1, 2.0.2). weston, without a screen, stands in for the desktop."""
+(2.0.1, 2.0.2). weston or mutter, without a screen, stands in for the desktop."""
 from __future__ import annotations
 
 import os
@@ -11,38 +11,27 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
 import pytest
 
+from tests.own_player import CLIP
+
 ROOT = Path(__file__).resolve().parent.parent
-
-#: A compositor with no screen: weston, else GNOME's mutter on a session bus
-#: of its own (what a computer with GNOME has).
-WESTON = ["weston", "--backend=headless", "--renderer=gl", "--width=1280", "--height=720",
-          "--socket=wl-test", "--idle-time=0"]
-MUTTER = ["dbus-run-session", "--", "mutter", "--headless", "--wayland", "--no-x11",
-          "--virtual-monitor", "1280x720", "--wayland-display", "wl-test"]
-
-
-def compositor() -> list[str] | None:
-    if shutil.which("weston"):
-        return WESTON
-    if shutil.which("mutter") and shutil.which("dbus-run-session"):
-        return MUTTER
-    return None
-
-
-pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux") or not compositor(),
-                                reason="neither weston nor mutter is installed")
+#: What stands in for the desktop, without a screen: None where neither is installed.
+COMPOSITOR = (["weston", "--backend=headless", "--renderer=gl", "--width=1280", "--height=720",
+               "--socket=wl-test", "--idle-time=0"] if shutil.which("weston") else
+              ["dbus-run-session", "--", "mutter", "--headless", "--wayland", "--no-x11",
+               "--virtual-monitor", "1280x720", "--wayland-display", "wl-test"]
+              if shutil.which("mutter") and shutil.which("dbus-run-session") else None)
+NO_DESKTOP = not sys.platform.startswith("linux") or COMPOSITOR is None
+pytestmark = pytest.mark.skipif(NO_DESKTOP, reason="neither weston nor mutter is installed")
 
 _CHILD = r"""
-import locale, os, sys, time
+import os, sys, time
 from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
 app = QApplication([])
-locale.setlocale(locale.LC_NUMERIC, "C")
 from dopeiptv.media import video_thread as vt
 covered = "covered" in sys.argv
 state = {"covered": False, "slow": False}
@@ -75,7 +64,9 @@ s = vt.ThreadedVideoSurface(host)
 box.addWidget(s)
 host.show()
 spin(1)
-s.mpv.play("av://lavfi:testsrc=size=640x360:rate=25")
+s.mpv["ao"] = "null"
+s.mpv["loop-file"] = "inf"
+s.mpv.play(sys.argv[2])
 end = time.monotonic() + 20
 while not s._renderer.frames and time.monotonic() < end:
     spin(0.1)
@@ -95,44 +86,38 @@ os._exit(0)
 
 @pytest.fixture(scope="module")
 def desktop(tmp_path_factory):
-    """A Wayland desktop of the test's own, used from other files too. Its socket's path must fit a socket's name (108
-    bytes), so it is in a short folder of the system's temporary one."""
-    if not sys.platform.startswith("linux") or not compositor():
+    if NO_DESKTOP:      # used from other files too
         pytest.skip("neither weston nor mutter is installed")
-    run = Path(tempfile.mkdtemp(prefix="wl-"))
+    run = tmp_path_factory.mktemp("wl")
     run.chmod(0o700)
-    env = {**os.environ, "XDG_RUNTIME_DIR": str(run), "HOME": str(run)}
-    for name in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
-        env.pop(name, None)
-    log = open(run / "compositor.log", "wb")
-    # A session of its own: mutter's bus and what it starts end with it.
-    proc = subprocess.Popen(compositor(), env=env, stdout=log, stderr=log, start_new_session=True)
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS")}
+    env.update(XDG_RUNTIME_DIR=str(run), HOME=str(run))
+    log = open(run / "log", "wb")
+    # A group of its own: all of it is ended together.
+    desk = subprocess.Popen(COMPOSITOR, env=env, stdout=log, stderr=log, start_new_session=True)
     try:
-        until = time.monotonic() + 30
+        until = time.monotonic() + 20
         while not (run / "wl-test").exists():
-            if proc.poll() is not None or time.monotonic() > until:
-                pytest.skip("no headless compositor here: "
-                            + (run / "compositor.log").read_text(errors="replace")[-300:])
+            assert desk.poll() is None and time.monotonic() < until, \
+                (run / "log").read_text(errors="replace")[-2000:]
             time.sleep(0.1)
         yield {**env, "WAYLAND_DISPLAY": "wl-test", "QT_QPA_PLATFORM": "wayland",
-               "PYTHONPATH": str(ROOT)}
+               "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")}
     finally:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except OSError:
-            pass
-        try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait(5)
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(desk.pid, sig)
+            except ProcessLookupError:
+                break
+            time.sleep(0.2)
+        desk.wait(10)
         log.close()
-        shutil.rmtree(run, ignore_errors=True)
 
 
 @pytest.mark.parametrize("how", ["shown", "covered"])
 def test_the_picture_goes_on_in_full_screen_after_a_slow_moment(desktop, how):
-    got = subprocess.run([sys.executable, "-c", _CHILD, how], env=desktop, cwd=ROOT,
+    got = subprocess.run([sys.executable, "-c", _CHILD, how, CLIP], env=desktop, cwd=ROOT,
                          capture_output=True, text=True, timeout=90)
     line = [x for x in got.stdout.splitlines() if x.startswith("RESULT")]
     assert line, got.stdout[-1500:] + got.stderr[-3000:]

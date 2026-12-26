@@ -31,20 +31,28 @@ PLAN = {
     "places": (18, 18, 3),      # every place, 54 times; long: 450
     "settings": (1, 2, 2),      # Settings with every page built, 4 times; long: 40
     "cast": (5, 8, 3),          # the cast window, 24 times; long: 200
-    "series": (4, 6, 3),        # a series' page opened and closed, 18 times; long: 150
+    "series": (6, 6, 3),        # a series' page opened and closed, 18 times; long: 150
 }
 if perf.LONG:
     PLAN = {"zap": (30, 100, 10), "places": (18, 45, 10), "settings": (1, 4, 10),
-            "cast": (5, 20, 10), "series": (4, 15, 10)}
+            "cast": (5, 20, 10), "series": (15, 15, 10)}    # (each show measured has its page kept from the warm-up)
 
 #: What may grow from after the warm-up to after the last round, at most:
 #: QObjects under the window, widgets, top-level windows, objects Python
 #: tracks, and KB Python allocated. Measured: no window object, widget or
 #: window at all (each cast window had stayed: 84 objects, 53 widgets and a
-#: window a time), at most 65 Python objects and 28 KB - the last few
-#: hundred log lines an error report shows (core/log.py), a time noted.
-GROWTH = {"children": 3, "widgets": 3, "toplevel": 0, "gc": 200, "py_kb": 128}
-#: Milliseconds each takes, at most (the quickest round): about three times
+#: window a time), at most 10 Python objects and 28 KB - the last few
+#: hundred log lines an error report shows (core/log.py), a time noted -,
+#: 60 in the longer run: the notices' history, which keeps 300. One object
+#: kept a zap is 160, over the budget.
+GROWTH = {"children": 3, "widgets": 3, "toplevel": 0, "gc": 100, "py_kb": 128}
+#: What is made once however long the window is used is no growth, and is not
+#: in the count: a round in which a part of the app was first read (a timer of
+#: the start's: core/review_ask 77 objects, core/window_notes 28, some 10 and
+#: 20 s in - in the middle of the zaps on a busy machine) is a warm-up too,
+#: and as many whole rounds are measured after it (``rounds`` in _CHILD).
+#: Milliseconds each takes, at most (the quickest round, without the time the
+#: thread stood in line for a processor other programs had): about three times
 #: what each took - a zap 25 ms, a place 30 ms, Settings with every page
 #: built 555 ms, the cast window 25 ms, a series' page 47 ms.
 MS_PER = {"zap": 75, "places": 90, "settings": 1700, "cast": 75, "series": 150}
@@ -102,7 +110,7 @@ pump()
 wait(1.0)
 if w.player is not None:
     w.player.play = lambda url, title, *a, **k: True
-mw.launch_player = lambda *a, **k: None
+mw.launch_window = lambda *a, **k: None
 w.wake.acquire = lambda *a, **k: None
 w.wake.release = lambda *a, **k: None
 type(w).SETTINGS_KEEP_MS = 0
@@ -145,12 +153,21 @@ def series_page(i):
 
 def pace():
     # Fixed work the window has no part in: how fast this computer is now.
-    t0 = time.perf_counter()
+    t0, line0 = time.perf_counter(), in_line()
     kept = {}
     for i in range(60_000):
         kept[str(i)] = [i, i + 1]
     sum(len(k) + v[1] for k, v in kept.items())
-    return (time.perf_counter() - t0) * 1000
+    return (time.perf_counter() - t0 - (in_line() - line0)) * 1000
+
+
+def in_line():
+    # Seconds this thread was ready to run but waited for a processor (Linux).
+    try:
+        with open("/proc/thread-self/schedstat") as f:
+            return int(f.read().split()[1]) / 1e9
+    except (OSError, ValueError, IndexError):
+        return 0.0
 
 
 DO = {"zap": zap, "places": place, "settings": settings, "cast": cast, "series": series_page}
@@ -203,23 +220,29 @@ for kind, (warm, per, rounds) in PLAN.items():
             lambda self, *a, _real=real_init, **k: (made.append(1), _real(self, *a, **k))[1])
     for i in range(warm):
         fn(i)
-    base = alive(types=True)
-    base_types = base.pop("types")
-    # What this count of types takes is there in every round too.
-    base["py_kb"] = tracemalloc.get_traced_memory()[0] // 1024
-    seen, took, paces = [], [], []
-    for r in range(rounds):
+    alive()     # the first look makes PyQt fill in the classes it meets: 113 objects, once
+    base, seen, took, paces, done_rounds = None, [], [], [], 0
+    while len(seen) < rounds:
+        if base is None:
+            read = set(sys.modules)
+            base = alive(types=True)
+            base_types = base.pop("types")
+            # What this count of types takes is there in every round too.
+            base["py_kb"] = tracemalloc.get_traced_memory()[0] // 1024
         paces += [pace(), pace()]
-        t0 = time.perf_counter()
+        t0, line0 = time.perf_counter(), in_line()
         for i in range(per):
             fn(i)
-        took.append((time.perf_counter() - t0) / per * 1000)
-        paces.append(pace())
-        seen.append(alive(types=r == rounds - 1))
+        took.append((time.perf_counter() - t0 - (in_line() - line0)) / per * 1000)
+        done_rounds += 1
+        seen.append(alive(types=len(seen) == rounds - 1))
+        if set(sys.modules) - read and done_rounds < 3 * rounds:
+            base, seen = None, []       # something was read for the first time: from here again
     grew = seen[-1].pop("types") - base_types
     # The quickest round: a busy moment of the machine's is not the window's.
     result[kind] = {"base": base, "rounds": seen, "ms": min(took), "ms_rounds": took, "pace": sum(paces) / len(paces),
-                    "grew": grew.most_common(8), "made": len(made)}
+                    "grew": grew.most_common(8), "made": len(made),
+                    "done": warm + per * done_rounds}
 result["tried"] = sorted(set(tried))
 done(result)
 """
@@ -233,7 +256,8 @@ def seen():
 
 def test_each_thing_was_done_and_nothing_went_out(seen):
     warm, per, rounds = PLAN["cast"]
-    assert seen["cast"]["made"] == warm + per * rounds      # a cast window each time
+    # A cast window each time.
+    assert seen["cast"]["made"] == seen["cast"]["done"] >= warm + per * rounds
     assert seen["tried"] == []
 
 

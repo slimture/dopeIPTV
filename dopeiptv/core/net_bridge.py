@@ -114,8 +114,8 @@ goes through it - a tunnel (CONNECT) for https and for what the client
 tunnels, the absolute address for plain http, the proxy's login sent with
 each - and there the proxy connects: what is judged is the address as
 written (dest_guard's rule for a proxied connection too). An http proxy
-only; another (socks) is none the bridge can take - nor FFmpeg, which
-connects itself past one (``effective_proxy``). With none of Nerd's, the
+only; another (socks) is none the bridge can take, and nothing is then
+opened (``cannot_take``), never past it. With none of Nerd's, the
 environment's http_proxy, as FFmpeg itself takes it (``system_proxy``).
 
 **A source's own headers** (Nerd's, ``headers``): the bridge adds them to
@@ -386,6 +386,24 @@ def source_place(source: dict | None, url: str) -> tuple[bool, bool]:
         remote = kind != "m3u" or server.strip().lower().startswith(("http://", "https://"))
         return remote, remote and _source_on_internet(kind, server, src)
     return True, stream_address.on_internet(url)
+
+
+#: What a list the stream's server answers with (M3U, PLS, ASX) may lead the
+#: player to, besides http(s): what it reaches through a proxy, and the rest.
+_TUNNELLED = "http,https,rtsp,rtsps,rtmp,rtmps"
+_ANYWHERE = _TUNNELLED + ",srt,udp,rtp"
+
+
+def follow_schemes(source: dict | None, url: str, proxy: str = "") -> str:
+    """The protocols the player may follow from a list at *url* that only
+    names another address. The app judges an address before it plays it, and
+    one inside such an answer it never sees: from the person's own lists and
+    the home network anything goes; from the internet only what the player
+    asks *proxy* for, where that is the app's bridge, which judges where each
+    connection may land - never srt, udp or rtp, which go past it."""
+    if not source_place(source, url)[1]:
+        return _ANYWHERE
+    return _TUNNELLED if bridge_at(proxy) is not None else "http,https"
 
 
 def policy_for(source: dict | None, url: str) -> Policy:
@@ -2020,54 +2038,6 @@ def _no_proxy_names(text: str, host: str) -> bool:
     return False
 
 
-#: Said once: the environment's no_proxy kept from the player, or not.
-_no_proxy_said: list[str] = []
-
-
-def keep_no_proxy_from_player() -> str:
-    """Take the environment's ``no_proxy`` out of this process's own
-    environment before libmpv runs here, and say what was done ("" when
-    there was nothing to do). FFmpeg inside libmpv reads ``getenv
-    ("no_proxy")`` for every connection even with the player's http-proxy
-    set: every host it names - localhost, 127.0.0.1, a home name, a
-    provider's own domain - was connected to past the bridge, so the guard
-    never saw an HLS segment, key or redirect there. FFmpeg reads that
-    lower-case name alone.
-
-    Only the C environment changes (os.unsetenv / os.putenv): Python's
-    os.environ keeps both names as they were, so the app's own requests
-    (requests' and urllib's proxy bypass) and system_proxy read exactly
-    what they did, and a program started with an environment of the app's
-    making (core/xdg.system_env, a recorder's) gets it as before. A program
-    started with none gets the same value as ``NO_PROXY``, which every
-    reader but FFmpeg takes when the lower-case name is not there - as
-    curl and Python do, the lower-case value first. On Windows names are
-    one whatever their case, so nothing can be taken from FFmpeg alone
-    there: said once, nothing changed (docs/SECURITY.md)."""
-    value = os.environ.get("no_proxy") or ""
-    if not value.strip():
-        return ""
-    if os.name != "posix":
-        what = "kept"
-        if not _no_proxy_said:
-            _no_proxy_said.append(what)
-            log.warning("net bridge: the environment's no_proxy names hosts the player connects "
-                        "to past the bridge on this system")
-        return what
-    try:
-        os.unsetenv("no_proxy")
-        os.putenv("NO_PROXY", value)
-    except OSError as e:
-        log.warning("net bridge: the environment's no_proxy not kept from the player (%s)", e)
-        return "kept"
-    if not _no_proxy_said:
-        _no_proxy_said.append("taken")
-        log.info("net bridge: the environment's no_proxy kept from the player - every stream "
-                 "of a source on the internet goes through the bridge; the app's own requests "
-                 "read it as before")
-    return "taken"
-
-
 def system_proxy(url: str) -> str:
     """The proxy FFmpeg itself takes a stream at *url* through when it is
     handed none: the environment's http_proxy - an http:// one only - unless
@@ -2084,13 +2054,28 @@ def system_proxy(url: str) -> str:
 
 
 def effective_proxy(given: str, url: str) -> str:
-    """The proxy FFmpeg goes through for *url* when handed *given* (its
-    http_proxy option, "" for none): an http:// one; another - a socks or an
-    https one - none, FFmpeg connects itself past it; with none handed, the
-    environment's (system_proxy)."""
-    if given:
-        return given if given.startswith("http://") else ""
-    return system_proxy(url)
+    """The proxy the stream at *url* goes through when *given* is the
+    person's own ("" for none): that one, also when no bridge can go through
+    it (cannot_take) - the stream is then not opened, never sent past it;
+    with none given, the environment's (system_proxy)."""
+    return written_out(given) or system_proxy(url)
+
+
+def written_out(proxy: str) -> str:
+    """*proxy* with its http:// said, as requests reads one without."""
+    text = str(proxy or "").strip()
+    return text if not text or "://" in text else "http://" + text
+
+
+def cannot_take(proxy: str) -> bool:
+    """Is *proxy* one that no stream can go through here (socks, https, no
+    host)? Then nothing of the stream is opened: a person with a proxy is
+    never sent past it."""
+    try:
+        upstream_of(proxy)
+    except ValueError:
+        return True
+    return False
 
 
 def stream_proxy(source: dict | None, url: str, n: object = None) -> str:

@@ -11,7 +11,7 @@ source per title, handed over as it starts (``set_thumbs``):
   wanted decoded out of it (core/workers.decode_part);
 - ``BifThumbs``: Plex's index pictures, its one BIF file fetched once;
 - ``FileThumbs``: a recording's own file, or a video of Local files
-  (``local_thumbs``), a frame taken by ffmpeg for each ten seconds hovered
+  (``local_thumbs``), a frame taken by the app's player for each ten seconds hovered
   (core/rec_view.thumb_at), kept beside Local files' frames. Nothing of a
   local video's file is looked at on the window's thread - it may be on a
   share that answers slowly -: whether it is there is the worker's to find
@@ -51,8 +51,8 @@ WAIT_MS = 250
 #: A recording's frames: one for each this many seconds.
 FILE_STEP_S = 10
 #: A file's frames that failed in a row, none made between, before the
-#: title is asked for no more: a file ffmpeg reads nothing of, on a share,
-#: never queues one run after another of up to rec_view.PROBE_TIMEOUT_S.
+#: title is asked for no more: a file nothing can be read of, on a share,
+#: never queues one run after another of up to own_convert.LOOK_S.
 FILE_FAILS_MAX = 3
 
 
@@ -269,17 +269,17 @@ class BifThumbs(ThumbSource):
 
 
 class FileThumbs(ThumbSource):
-    """A recording's own file, or a video of Local files: a frame of
-    ffmpeg's for each ``FILE_STEP_S`` hovered, kept beside Local files'
+    """A recording's own file, or a video of Local files: a frame
+    for each ``FILE_STEP_S`` hovered, kept beside Local files'
     frames (core/rec_view.thumb_at). Whether the file is there is asked on
     the worker, once: one gone is asked nothing more."""
 
     fails_max = FILE_FAILS_MAX
 
-    def __init__(self, path: str, ffmpeg: str, thumbs_dir: str,
+    def __init__(self, path: str, thumbs_dir: str,
                  allowed: Callable[[], bool] | None = None) -> None:
         super().__init__(allowed)
-        self.path, self.ffmpeg, self.thumbs_dir = path, ffmpeg, thumbs_dir
+        self.path, self.thumbs_dir = path, thumbs_dir
         self._there: bool | None = None
 
     def where(self, secs: float) -> tuple[Any, Any] | None:
@@ -296,7 +296,7 @@ class FileThumbs(ThumbSource):
             with self._lock:
                 self._given_up = True
             return None
-        made = rec_view.thumb_at(self.ffmpeg, self.thumbs_dir, self.path, float(key))
+        made = rec_view.thumb_at(self.thumbs_dir, self.path, float(key))
         if not made:
             return None
         with open(made, "rb") as fh:
@@ -372,15 +372,16 @@ class ThumbsMixin:
 
 
 def recording_thumbs(path: str, allowed: Callable[[], bool]) -> FileThumbs | None:
-    """A recording's pictures, when ffmpeg is here and the file is."""
+    """A recording's pictures, when the app's player and the file are
+    here."""
     if not path or not os.path.isfile(path):
         return None
     return _file_thumbs(path, allowed)
 
 
 def local_thumbs(path: str, allowed: Callable[[], bool]) -> FileThumbs | None:
-    """One of the person's own videos' pictures (Local files), when ffmpeg is
-    here: nothing of the file looked at on this thread (a share may answer
+    """One of the person's own videos' pictures (Local files), when the
+    app's player is here: nothing of the file looked at on this thread (a share may answer
     slowly) - the worker finds out whether it is there."""
     if not path:
         return None
@@ -388,9 +389,8 @@ def local_thumbs(path: str, allowed: Callable[[], bool]) -> FileThumbs | None:
 
 
 def _file_thumbs(path: str, allowed: Callable[[], bool]) -> FileThumbs | None:
+    from ..core import own_convert
     from ..core.workers import default_image_cache_dir
-    from ..providers.cast_bridge import ffmpeg_path
-    ff = ffmpeg_path() or ""
-    if not ff:
+    if not own_convert.available():
         return None
-    return FileThumbs(path, ff, str(default_image_cache_dir("thumbs")), allowed)
+    return FileThumbs(path, str(default_image_cache_dir("thumbs")), allowed)

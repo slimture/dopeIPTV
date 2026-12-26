@@ -144,7 +144,7 @@ class Run:
                if not k.startswith(("XDG_", "DOPEIPTV_", "QT_"))}
         # The packages of this user's own site stay found with another HOME.
         env.update(PYTHONUSERBASE=site.getuserbase(), HOME=str(self.home),
-                   TMPDIR=str(self.tmp), QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(ROOT))
+                   TMPDIR=str(self.tmp), QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""))
         if system == "linux":
             env.update(XDG_CONFIG_HOME=str(self.home / ".config"),
                        XDG_CACHE_HOME=str(self.home / ".cache"),

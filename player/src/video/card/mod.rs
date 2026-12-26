@@ -1,0 +1,182 @@
+//! Avkodning på grafikkortet: det som är lika för alla kort, och bytet till
+//! programvaran när kortet inte räcker till.
+//!
+//! Strömmen tolkas här, en gång, och en `Engine` avkodar bara bilderna.
+//! `Hybrid` väljer mellan kortet och programvaran.
+mod backlog;
+mod hybrid;
+mod plain;
+mod streams;
+mod track;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+pub(super) use hybrid::{Hybrid, Out};
+pub use plain::Event;
+pub(super) use plain::{Av1, Vp9, Whole};
+pub(super) use streams::{H264, Hevc};
+pub use track::Reply;
+
+use super::{av1, h264, hevc, vp9};
+
+/// Vilka strömmar som kan avkodas på ett kort.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Codec {
+    H264,
+    Hevc,
+    Vp9,
+    Av1,
+}
+
+/// Varför kortet inte avkodar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fault {
+    /// Kortet klarar inte strömmen, eller finns inte.
+    Never(String),
+    /// Kortet är förlorat, upptaget eller hänger. Det kan gå bättre senare.
+    Gone(String),
+}
+
+impl Fault {
+    pub fn why(&self) -> &str {
+        let (Self::Never(why) | Self::Gone(why)) = self;
+        why
+    }
+}
+
+/// En avkodare på ett kort.
+///
+/// Den får en bild i taget, i avkodningsordning, och bara bilder vars
+/// referenser den redan har fått. Svaren lämnas i samma ordning, från vilken
+/// tråd som helst. Ordningen som bilderna visas i sköts utanför.
+///
+/// Ett fel, direkt eller i svaret, betyder att kortet inte används mer:
+/// programvaran avkodar då om allt som inte har visats.
+pub trait Engine: Send {
+    /// Kortets namn, för journalen.
+    fn name(&self) -> String;
+    /// En helbild, eller båda fälten i en bild.
+    fn h264(&mut self, fields: &[&h264::Picture], reply: Reply) -> Result<(), Fault>;
+    fn hevc(&mut self, picture: &hevc::Picture, reply: Reply) -> Result<(), Fault>;
+
+    fn vp9(&mut self, _picture: &vp9::Coded, _reply: Reply) -> Result<(), Fault> {
+        Err(Fault::Never("VP9 avkodas inte på kortet".into()))
+    }
+
+    fn av1(&mut self, _picture: &av1::Coded, _reply: Reply) -> Result<(), Fault> {
+        Err(Fault::Never("AV1 avkodas inte på kortet".into()))
+    }
+
+    /// Bilderna ska ritas direkt ur kortets minne, om motorn kan det. Kan den
+    /// inte för en bild lämnar den punkterna i datorns minne i stället.
+    fn show_direct(&mut self) {}
+
+    /// Hur den senaste bilden når skärmen, för journalen. `None` när det är som vanligt.
+    fn path(&self) -> Option<String> {
+        None
+    }
+
+    /// Så många färdiga bilder får vänta på att hämtas.
+    fn waiting(&self) -> usize {
+        WAITING
+    }
+}
+
+/// Så många färdiga bilder får annars vänta på att hämtas.
+pub(super) const WAITING: usize = 32;
+
+/// Öppnar ett kort för en ström. Anropas igen när ett kort som försvann ska
+/// provas på nytt.
+pub type Maker = Arc<dyn Fn(Codec) -> Result<Box<dyn Engine>, Fault> + Send + Sync>;
+
+/// Första väntan innan ett förlorat kort provas igen. Den dubblas varje gång.
+const RETRY: Duration = Duration::from_secs(10);
+
+/// Ska kortet användas? Valet "hwdec" i C-gränssnittet.
+#[derive(Clone, Default)]
+pub enum Choice {
+    #[default]
+    No,
+    /// När det finns ett riktigt grafikkort som klarar strömmen.
+    Auto,
+    /// Som `Auto`, och bilden ritas direkt ur kortets minne när det går.
+    Direct,
+    /// Som `Auto`, och också när drivrutinen räknar på processorn.
+    Yes,
+    /// Ett visst kort, och så länge vi väntar innan ett förlorat provas igen.
+    /// För proven.
+    Engine(Maker, Duration),
+}
+
+impl Choice {
+    fn maker(&self) -> Option<(Maker, Duration)> {
+        match self {
+            Self::No => None,
+            Self::Auto => Some((Arc::new(|codec| open(codec, false)), RETRY)),
+            Self::Direct => Some((
+                Arc::new(|codec| {
+                    let mut engine = open(codec, false)?;
+                    engine.show_direct();
+                    Ok(engine)
+                }),
+                RETRY,
+            )),
+            Self::Yes => Some((Arc::new(|codec| open(codec, true)), RETRY)),
+            Self::Engine(maker, retry) => Some((maker.clone(), *retry)),
+        }
+    }
+}
+
+/// Systemets väg till kortet.
+#[cfg(target_vendor = "apple")]
+fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
+    use super::toolbox::{Card, system::VideoToolbox};
+    if matches!(codec, Codec::Vp9 | Codec::Av1) {
+        return Err(Fault::Never("VP9 och AV1 avkodas inte med VideoToolbox än".into()));
+    }
+    Ok(Box::new(Card::new(VideoToolbox, codec, any)))
+}
+
+/// Systemets väg till kortet.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))]
+fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
+    Ok(Box::new(super::gpu::Card::new(super::gpu::Device::get(codec, any)?)))
+}
+
+#[cfg(not(any(target_vendor = "apple", target_os = "linux", target_os = "android", target_os = "windows")))]
+fn open(_codec: Codec, _any: bool) -> Result<Box<dyn Engine>, Fault> {
+    Err(Fault::Never("avkodning på grafikkortet finns inte för det här systemet än".into()))
+}
+
+impl Choice {
+    /// Ur "auto", "direct", "yes" eller "no".
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "no" | "" => Some(Self::No),
+            "auto" => Some(Self::Auto),
+            "direct" => Some(Self::Direct),
+            "yes" => Some(Self::Yes),
+            _ => None,
+        }
+    }
+}
+
+/// Vem som avkodar, och varför det blev så.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Route {
+    /// Kortets namn, eller `None` för programvaran.
+    pub card: Option<String>,
+    /// Varför det blev programvaran, eller hur bilden når skärmen från kortet.
+    pub why: String,
+}
+
+impl std::fmt::Display for Route {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match &self.card {
+            Some(_) if !self.why.is_empty() => f.write_str(&self.why),
+            Some(name) => write!(f, "bilden avkodas på grafikkortet, {name}"),
+            None => write!(f, "bilden avkodas i programvara: {}", self.why),
+        }
+    }
+}

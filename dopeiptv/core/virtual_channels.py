@@ -202,7 +202,7 @@ def fingerprint(path: str, roots, busy) -> tuple[int, int, int, int] | None:
 
 
 def _video_header(path: str) -> bool:
-    # Even a file-only FFmpeg probe could follow a local concat playlist
+    # Even a look at the file could follow a local concat playlist
     # outside the library. Require a media container before invoking it.
     try:
         with open(path, "rb") as source:

@@ -19,6 +19,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests import workflows
+
 _SPEC = Path(__file__).resolve().parent.parent / "dopeiptv.spec"
 _WAYLAND = ("client", "cursor", "egl", "server")
 _HOST_PACKAGES = (
@@ -151,8 +153,7 @@ def test_libmpv_collection_leaves_host_libraries_on_the_host(
 
 
 def _linux_release() -> str:
-    workflow = (_SPEC.parent / ".github/workflows/release.yml").read_text(
-        encoding="utf-8")
+    workflow = workflows.read("release.yml")
     job = workflow.split("  linux-bundle:\n", 1)[1]
     job = job.split("  macos-dmg:\n", 1)[0]
     return "\n".join(line for line in job.splitlines()

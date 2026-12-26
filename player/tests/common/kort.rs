@@ -1,0 +1,371 @@
+//! Ett låtsaskort som avkodar i programvara, en bild i taget, och som kan gå
+//! sönder på alla sätt. Det får bara det som ett riktigt kort får, och säger
+//! ifrån när det inte räcker.
+#![allow(dead_code)]
+use dopeplayer::demux::{Codec, Packet};
+use dopeplayer::video::card::{self, Choice, Engine, Fault, Reply, Route};
+use dopeplayer::video::{Decoder, Picture, Pixels, Samples, h264, hevc};
+use std::collections::VecDeque;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// Hur kortet går sönder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Break {
+    /// Bilden tas inte emot.
+    Refuse,
+    /// Kortet klarar inte strömmen.
+    Never,
+    /// Felet kommer som svar.
+    Answer,
+    /// Svaret försvinner.
+    Drop,
+    /// Kortet svarar aldrig, varken på den här bilden eller på fler.
+    Hang,
+    /// Vår egen kod för kortet går sönder.
+    Panic,
+}
+
+pub const BREAKS: [Break; 6] = [Break::Refuse, Break::Never, Break::Answer, Break::Drop, Break::Hang, Break::Panic];
+
+/// Det som alla motorer från samma låtsaskort delar.
+#[derive(Default)]
+pub struct Log {
+    /// Bilder som kortet har avkodat, och så många gånger det har öppnats.
+    pub decoded: AtomicUsize,
+    pub opened: AtomicU32,
+    /// Motorer som finns nu.
+    pub alive: AtomicUsize,
+    pub wrong: Mutex<Vec<String>>,
+}
+
+impl Log {
+    fn wrong(&self, what: String) {
+        self.wrong.lock().unwrap().push(what);
+    }
+}
+
+struct Fake {
+    h264: h264::Decoder,
+    hevc: hevc::Decoder,
+    /// Bilderna som ligger på kortet.
+    held: Vec<u32>,
+    count: usize,
+    fails: Option<(usize, Break)>,
+    answers: Option<Sender<(Reply, Answer)>>,
+    kept: Vec<Reply>,
+    log: Arc<Log>,
+}
+
+enum Answer {
+    Done(Pixels, bool),
+    Fail(Fault),
+    Drop,
+}
+
+impl Drop for Fake {
+    fn drop(&mut self) {
+        self.log.alive.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+impl Fake {
+    /// `None` när bilden ska avkodas, annars hur det gick i stället.
+    fn broken(&mut self, reply: Reply) -> Result<Reply, Result<(), Fault>> {
+        self.count += 1;
+        let Some((at, how)) = self.fails.filter(|(at, _)| self.count > *at) else { return Ok(reply) };
+        if self.count > at + 1 && how != Break::Hang && how != Break::Answer && how != Break::Drop {
+            self.log.wrong("kortet fick en bild efter felet".into());
+        }
+        let answer = match how {
+            Break::Refuse => return Err(Err(Fault::Gone("låtsasfel".into()))),
+            Break::Never => return Err(Err(Fault::Never("låtsasfel".into()))),
+            Break::Panic => std::panic::resume_unwind(Box::new("låtsasfel")),
+            Break::Hang => {
+                self.kept.push(reply);
+                return Err(Ok(()));
+            }
+            Break::Answer => Answer::Fail(Fault::Gone("låtsasfel".into())),
+            Break::Drop => Answer::Drop,
+        };
+        self.send(reply, answer);
+        Err(Ok(()))
+    }
+
+    fn send(&mut self, reply: Reply, answer: Answer) {
+        self.answers.as_ref().unwrap().send((reply, answer)).unwrap();
+    }
+
+    /// Släpper det som inte längre är referens, och ser att resten finns.
+    fn keep(&mut self, id: u32, listed: &[u32], used: &[u32]) -> Vec<u32> {
+        let (kept, gone) = self.held.iter().partition(|&&held| listed.contains(&held) && held != id);
+        self.held = kept;
+        for id in used.iter().filter(|used| **used != id && !self.held.contains(used)) {
+            self.log.wrong(format!("bild {id} finns inte på kortet"));
+        }
+        self.held.push(id);
+        gone
+    }
+}
+
+impl Engine for Fake {
+    fn name(&self) -> String {
+        "låtsaskort".into()
+    }
+
+    fn h264(&mut self, fields: &[&h264::Picture], reply: Reply) -> Result<(), Fault> {
+        let reply = match self.broken(reply) {
+            Ok(reply) => reply,
+            Err(result) => return result,
+        };
+        let first = fields[0];
+        let fitting = match fields {
+            [one] => one.structure == h264::Structure::Frame,
+            [a, b] => a.id == b.id && !a.second_field && b.second_field && a.structure != b.structure,
+            _ => false,
+        };
+        if !fitting {
+            self.log.wrong(format!("fälten hör inte ihop: {:?}", fields.iter().map(|f| (f.id, f.structure)).collect::<Vec<_>>()));
+        }
+        let listed: Vec<u32> = fields.iter().flat_map(|f| f.refs.iter().map(|r| r.id)).collect();
+        let used: Vec<u32> = fields.iter().flat_map(|f| f.used_refs()).collect();
+        let mut events: VecDeque<_> = self.keep(first.id, &listed, &used).into_iter().map(h264::Event::Free).collect();
+        events.extend(fields.iter().map(|&f| h264::Event::Decode(Box::new(f.clone()))));
+        events.push_back(h264::Event::Show(h264::Shown {
+            id: first.id,
+            pts: None,
+            poc: first.poc.map(Some),
+            trust: first.trust,
+            idr: first.idr,
+            key: first.idr,
+            kind: first.kind,
+            field_coded: fields.len() == 2,
+            pic_struct: None,
+            sps: first.sps.clone(),
+        }));
+        self.h264.resume(h264::Frontend::default(), events);
+        let Some(output) = self.h264.next() else {
+            let why = self.h264.stats().unsupported.unwrap_or("ingen bild");
+            return Err(Fault::Never(why.into()));
+        };
+        self.log.decoded.fetch_add(1, Ordering::Relaxed);
+        self.send(reply, Answer::Done(output.picture().pixels, !output.damaged));
+        Ok(())
+    }
+
+    fn hevc(&mut self, picture: &hevc::Picture, reply: Reply) -> Result<(), Fault> {
+        let reply = match self.broken(reply) {
+            Ok(reply) => reply,
+            Err(result) => return result,
+        };
+        let used: Vec<u32> = picture.refs[..picture.curr_refs()].iter().filter_map(|r| r.id).collect();
+        if used.len() != picture.curr_refs() {
+            self.log.wrong("en referens saknas".into());
+        }
+        let listed: Vec<u32> = picture.refs.iter().filter_map(|r| r.id).collect();
+        let mut events: VecDeque<_> = self.keep(picture.id, &listed, &used).into_iter().map(hevc::Event::Free).collect();
+        events.push_back(hevc::Event::Decode(Box::new(picture.clone())));
+        events.push_back(hevc::Event::Show(hevc::Shown {
+            id: picture.id,
+            pts: None,
+            poc: picture.poc,
+            trust: picture.trust,
+            irap: picture.irap,
+            key: picture.irap,
+            kind: picture.kind,
+            pic_timing: picture.pic_timing,
+            colour: picture.colour.clone(),
+            sps: picture.sps.clone(),
+        }));
+        self.hevc.resume(hevc::Frontend::new(), events);
+        let Some(frame) = self.hevc.wait_frame() else {
+            return Err(Fault::Never(self.hevc.unsupported.unwrap_or("ingen bild").into()));
+        };
+        self.log.decoded.fetch_add(1, Ordering::Relaxed);
+        self.send(reply, Answer::Done(frame.picture().pixels, !frame.damaged));
+        Ok(())
+    }
+}
+
+/// Ett kort som går sönder efter så många bilder. `fails` får veta vilken
+/// gång i ordningen det öppnas. Ett förlorat kort provas igen efter `retry`.
+pub fn choice(log: &Arc<Log>, retry: Duration, fails: impl Fn(u32) -> Option<(usize, Break)> + Send + Sync + 'static) -> Choice {
+    let log = log.clone();
+    let make = move |_: card::Codec| {
+        let time = log.opened.fetch_add(1, Ordering::Relaxed);
+        let fails = fails(time);
+        match fails {
+            Some((usize::MAX, Break::Never)) => return Err(Fault::Never("finns inte".into())),
+            Some((usize::MAX, Break::Panic)) => std::panic::resume_unwind(Box::new("låtsasfel")),
+            Some((usize::MAX, _)) => return Err(Fault::Gone("upptaget".into())),
+            _ => {}
+        }
+        let (answers, queue) = channel::<(Reply, Answer)>();
+        // Svaren kommer från en annan tråd, ibland sent.
+        std::thread::spawn(move || {
+            for (n, (reply, answer)) in queue.into_iter().enumerate() {
+                if n % 5 == 0 {
+                    std::thread::sleep(Duration::from_micros(300));
+                }
+                match answer {
+                    Answer::Done(pixels, sound) => reply.done(pixels, sound),
+                    Answer::Fail(fault) => reply.fail(fault),
+                    Answer::Drop => drop(reply),
+                }
+            }
+        });
+        log.alive.fetch_add(1, Ordering::Relaxed);
+        let mut software = hevc::Decoder::new();
+        software.verify_hash = false;
+        software.survive = true;
+        Ok(Box::new(Fake {
+            h264: h264::Decoder::with_threads(0),
+            hevc: software,
+            held: Vec::new(),
+            count: 0,
+            fails,
+            answers: Some(answers),
+            kept: Vec::new(),
+            log: log.clone(),
+        }) as Box<dyn Engine>)
+    };
+    Choice::Engine(Arc::new(make), retry)
+}
+
+/// En visad bild: tiden, om den är skadad, formen och punkterna.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Seen {
+    pub time: Option<u64>,
+    pub damaged: bool,
+    pub size: (usize, usize),
+    pub sum: u64,
+}
+
+fn seen(picture: &Picture) -> Seen {
+    let mut sum = DefaultHasher::new();
+    for plane in 0..3 {
+        let view = picture.plane(plane);
+        for y in 0..view.height {
+            match view.samples {
+                Samples::U8(s) => s[y * view.stride..][..view.width].hash(&mut sum),
+                Samples::U16(s) => s[y * view.stride..][..view.width].hash(&mut sum),
+            }
+        }
+    }
+    let format = format!("{:?} {:?} {} {} {}", picture.format, picture.kind, picture.progressive, picture.top_first, picture.repeat_first);
+    format.hash(&mut sum);
+    Seen { time: picture.pts, damaged: picture.damaged, size: (picture.format.width, picture.format.height), sum: sum.finish() }
+}
+
+/// Spelar strömmen som spelarens tråd gör. Med `pause` går det så lång tid
+/// mellan paketen.
+pub fn play(codec: Codec, private: &[u8], packets: &[Packet], choice: &Choice, pause: Duration) -> (Vec<Seen>, Vec<Route>) {
+    let mut decoder = Decoder::new(codec, private).unwrap();
+    let early = decoder.use_card(choice);
+    let (mut pictures, mut routes) = (Vec::new(), Vec::new());
+    assert_eq!(early.is_some(), matches!(choice, Choice::No));
+    routes.extend(std::iter::from_fn(|| decoder.news()));
+    for packet in packets {
+        decoder.push(packet);
+        loop {
+            let next = decoder.next_picture(false);
+            routes.extend(std::iter::from_fn(|| decoder.news()));
+            let Some(picture) = next else { break };
+            pictures.push(seen(&picture));
+        }
+        if !pause.is_zero() {
+            std::thread::sleep(pause);
+        }
+    }
+    decoder.finish();
+    loop {
+        let next = decoder.next_picture(true);
+        routes.extend(std::iter::from_fn(|| decoder.news()));
+        let Some(picture) = next else { break };
+        pictures.push(seen(&picture));
+    }
+    (pictures, routes)
+}
+
+/// Det programvaran ensam visar.
+pub fn alone(codec: Codec, private: &[u8], packets: &[Packet]) -> Vec<Seen> {
+    let (pictures, routes) = play(codec, private, packets, &Choice::No, Duration::ZERO);
+    assert!(routes.is_empty());
+    pictures
+}
+
+/// Kortet får inte ha sett något det inte klarar, och alla motorer är borta.
+pub fn sound(log: &Log) {
+    assert_eq!(*log.wrong.lock().unwrap(), Vec::<String>::new());
+    assert_eq!(log.alive.load(Ordering::Relaxed), 0, "en motor finns kvar");
+}
+
+pub fn same(card: &[Seen], software: &[Seen], what: &str) {
+    if let Some(at) = (0..card.len().max(software.len())).find(|&at| card.get(at) != software.get(at)) {
+        panic!("{what}: bild {at} skiljer, {} mot {} bilder\n{:?}\n{:?}", card.len(), software.len(), card.get(at), software.get(at));
+    }
+}
+
+/// Provar en ström på allt: hela vägen på kortet, varje sorts fel på olika
+/// ställen, ett kort som inte går att öppna, och ett som kommer tillbaka.
+/// `open` är om bilder kan bygga på det som är före en startpunkt.
+pub fn all(codec: Codec, private: &[u8], packets: &[Packet], name: &str, open: bool) {
+    let software = alone(codec, private, packets);
+    assert!(software.len() > 5, "{name}: bara {} bilder", software.len());
+    let long = Duration::from_secs(600);
+    let log = Arc::new(Log::default());
+    let (pictures, routes) = play(codec, private, packets, &choice(&log, long, |_| None), Duration::ZERO);
+    same(&pictures, &software, name);
+    assert!(routes.len() == 1 && routes[0].card.is_some(), "{name}: {routes:?}");
+    sound(&log);
+    let count = log.decoded.load(Ordering::Relaxed);
+    assert!(count >= software.len() / 2, "{name}: kortet avkodade bara {count}");
+
+    for how in BREAKS {
+        // Att vänta på ett kort som hänger tar två sekunder.
+        let places = if how == Break::Hang { vec![count / 2] } else { vec![0, 1, 2, count / 3, count / 2, count - 2, count - 1] };
+        for at in places {
+            let what = format!("{name}, {how:?} vid bild {at} av {count}");
+            let log = Arc::new(Log::default());
+            let (pictures, routes) = play(codec, private, packets, &choice(&log, long, move |_| Some((at, how))), Duration::ZERO);
+            same(&pictures, &software, &what);
+            assert!(routes.len() == 2 && routes[1].card.is_none() && !routes[1].why.is_empty(), "{what}: {routes:?}");
+            sound(&log);
+        }
+    }
+    for how in [Break::Never, Break::Refuse, Break::Panic] {
+        let log = Arc::new(Log::default());
+        let (pictures, routes) = play(codec, private, packets, &choice(&log, long, move |_| Some((usize::MAX, how))), Duration::ZERO);
+        same(&pictures, &software, name);
+        assert!(routes.len() == 1 && routes[0].card.is_none(), "{name}: {routes:?}");
+    }
+    // Kortet går sönder var sjunde bild och kommer tillbaka direkt, vid nästa
+    // bild som det går att börja på.
+    let log = Arc::new(Log::default());
+    let (pictures, routes) = play(codec, private, packets, &choice(&log, Duration::from_micros(1), |_| Some((7, Break::Answer))), Duration::ZERO);
+    // Bilderna som visas före den, men bygger på bilder från före bytet, är
+    // skarven. Allt annat är samma.
+    let mut rest = software.iter();
+    for picture in &pictures {
+        assert!(rest.any(|other| other == picture), "{name}, fram och tillbaka: en bild som inte finns i programvaran");
+    }
+    let (back, lost) = (routes[1..].iter().filter(|r| r.card.is_some()).count(), software.len() - pictures.len());
+    assert!(back > 0 && lost <= if open { 4 * back } else { 0 }, "{name}: {lost} bilder borta på {back} byten tillbaka");
+    sound(&log);
+    println!("{name}: {} bilder, {count} på kortet, {back} byten tillbaka, {lost} bilder borta i dem", software.len());
+}
+
+/// De hela bilderna ska vara desamma. Efter två sekunder utan en hel bild visar
+/// programvaran en skadad, och där byter kortet till den: då är det en färre,
+/// och svaret sant.
+pub fn whole_same(card: &[Seen], software: &[Seen], what: &str) -> bool {
+    let whole = |all: &[Seen]| all.iter().copied().filter(|p| !p.damaged).collect::<Vec<_>>();
+    let (card, software) = (whole(card), whole(software));
+    let mut rest = software.iter();
+    assert!(card.iter().all(|picture| rest.any(|other| other == picture)), "{what}: en bild som inte finns i programvaran");
+    assert!(software.len() - card.len() <= 1, "{what}: {} mot {} bilder", card.len(), software.len());
+    software.len() > card.len()
+}

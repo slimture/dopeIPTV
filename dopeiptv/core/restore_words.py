@@ -18,9 +18,6 @@ from ..i18n import tr
 
 #: Each risky setting's words: the rows it has in Settings, joined by " · ".
 RISKY_LABELS = {"nerd_rec_post": ("nerd_card_rec_after", "nerd_rec_post"),
-                "nerd_mpv_options": ("nerd_mpv_options",),
-                "nerd_mpv_config_dir": ("nerd_mpv_dir",),
-                "nerd_shaders": ("nerd_card_player", "nerd_shaders"),
                 "nerd_other_networks": ("nerd_card_lan",),
                 "nerd_log_file": ("nerd_log_file",),
                 "nerd_proxy": ("nerd_proxy",),
@@ -60,8 +57,7 @@ SIGN_INS = {"trakt_access_token": "Trakt", "simkl_access_token": "Simkl"}
 #: What a switch says beside itself for the setting that widens it.
 WIDER = {"nerd_remote_lan": "nerd_remote_home", "nerd_server_adult": "srv_adult"}
 #: What runs something on this computer: shown whole, up to WHOLE.
-RUNS = frozenset({"nerd_rec_post", "nerd_mpv_options", "nerd_mpv_config_dir",
-                  "nerd_shaders"})
+RUNS = frozenset({"nerd_rec_post"})
 WHOLE = 4000
 
 

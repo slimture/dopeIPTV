@@ -73,7 +73,7 @@ from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui import main_window as mw
 
-mw.launch_player = lambda *a, **k: (_ for _ in ()).throw(AssertionError("external player"))
+mw.launch_window = lambda *a, **k: (_ for _ in ()).throw(AssertionError("external player"))
 s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
 w = mw.MainWindow(DemoClient(), s, PlaylistStore(s))
 if w.player is None:

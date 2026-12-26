@@ -33,9 +33,9 @@ from ..media.video_thread import WindowChanges
 from ..providers.epg import XmltvGuide, epg_cache_path, prune_epg_caches
 from ..services.coverart import CoverArtService
 from ..core.series_rules import SeriesRuleStore
-from ..media.players import launch_player
+from ..media.players import embedded_playback_reason, launch_window
 from ..core.contest import ContestWatch
-from ..core import agent_fallback, guide_files, library, privacy
+from ..core import agent_fallback, guide_files, library, privacy, stream_address
 from ..core.names import collapse_repeats
 from ..core.privacy import for_log, url_for_log
 from ..core.health import StreamHealth
@@ -59,6 +59,7 @@ from .mw_cast import _CastMixin
 from .mw_cast_rx import _CastRxMixin
 from .mw_cast_watch import _CastWatchMixin
 from .mw_chanprefs import _ChannelPrefsMixin
+from .mw_own_window import _OwnWindowMixin
 from .mw_failover import _FailoverMixin
 from .mw_connections import _ConnectionsMixin
 from .mw_mirrors import _MirrorsMixin
@@ -141,7 +142,6 @@ from .mw_sidebar import _SidebarMixin
 from .mw_sort import _SortMixin
 from .mw_start_channel import _StartChannelMixin
 from .mw_hwdec_hint import _HwdecHintMixin
-from .mw_picture_ease import _PictureEaseMixin
 from .mw_review import _ReviewMixin
 from .mw_crash_note import _CrashNoteMixin
 from .mw_subtitles import _SubtitlesMixin, title_preference, title_preference_key
@@ -149,6 +149,7 @@ from .mw_whisper import _WhisperMixin
 from .mw_updates import _UpdatesMixin
 from .mw_podcasts import _PodcastsMixin
 from .mw_radio import _RadioMixin
+from .mw_scripts import _ScriptsMixin
 from .mw_webstreams import _WebStreamsMixin
 from .mw_tv import _TvMixin
 from .mw_tv_library import _TvLibraryMixin
@@ -214,13 +215,13 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _MprisMixin,
                  _FollowMixin, _PaneFollowMixin, _PlaceTvMixin, _SubtitlesMixin, _WhisperMixin, _CastMixin, _CastWatchMixin, _AirPlayMixin, _DonateMixin,
                  _BoxMixin, _CommandsMixin, _PrivacyMixin, _FailoverMixin,
-                 _HealthMixin, _TsAnalysisMixin, _StreamInfoMixin, _ChannelPrefsMixin, _RemoteMixin, _PhoneMixin, _CastRxMixin, _ServerMixin, _HomeServerMixin, _HomeLibraryMixin, _HomeWatchMixin, _HomeCastMixin, _RecNowServerMixin, _StrmMixin, _CalendarMixin,
+                 _HealthMixin, _TsAnalysisMixin, _StreamInfoMixin, _ScriptsMixin, _ChannelPrefsMixin, _OwnWindowMixin, _RemoteMixin, _PhoneMixin, _CastRxMixin, _ServerMixin, _HomeServerMixin, _HomeLibraryMixin, _HomeWatchMixin, _HomeCastMixin, _RecNowServerMixin, _StrmMixin, _CalendarMixin,
                  _EventsMixin, _ReportMixin,
                  _PortalArchiveMixin, _StreamExtrasMixin, _SeriesMixin, _SyncMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
                  _SimklMixin, _DiscordMixin, _ListenBrainzMixin, _MediaServerMixin, _TvMixin,
                  _TvLibraryMixin, _SideMusicMixin, _TitleDropMixin, _AccountUseMixin,
-                 _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin, _PictureEaseMixin, _ReviewMixin,
+                 _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin, _ReviewMixin,
                  _CrashNoteMixin,
                  _BuildMixin,
                  QMainWindow):
@@ -560,8 +561,6 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Hardware decoding suggested once where the processor does not
         # keep up (mw_hwdec_hint).
         self._hwdec_hint_arm()
-        # The easier scaling tried where frames are lost (mw_picture_ease).
-        self._picture_ease_arm()
         # Rate dopeIPTV asked now and then, at most twice (mw_review).
         self._review_arm_later()
         # What plays, in the file a crash outside Python is told from
@@ -978,7 +977,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # What the column shows from a series' page or from Home plays
             # as that page plays it; else the list's row.
             if not (self._detail_play() or self._mitt_detail_play()):
-                self.play("mpv")
+                self.play()
         elif state == "stop":
             if self.player:
                 # The button, not player.stop(): it is what also ends the
@@ -1971,11 +1970,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         else:
             self._extras_refuse(tr("diag_generic"))
 
-    def play(self, player=None, external: bool = False) -> None:
+    def play(self, *, external: bool = False) -> None:
         it = self.list_model.item_at(self.listw.currentIndex().row())
-        self.play_item(it, player, external)
+        self.play_item(it, external=external)
 
-    def play_item(self, it, player=None, external: bool = False) -> None:
+    def play_item(self, it, *, external: bool = False) -> None:
         if not it or it.get("_header"):
             return
         # Another source's channel in Every source: from that source, the
@@ -1987,16 +1986,16 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # A Continue-watching episode row plays straight from its stored series
         # context (it isn't reachable through the normal series drill-down).
         if it.get("_kind") == "episode" and it.get("_series_ctx") is not None:
-            self._play_continue_episode(it, player, external)
+            self._play_continue_episode(it, external=external)
             return
         # A radio station or a web stream (YouTube, Twitch), wherever its row
         # is: Radio, Favourites, History.
         row_kind = it.get("_kind") or it.get("_ekind")
         if self.mode == "radio" or row_kind in ("radio", "radiogroup"):
-            self._radio_activate(it, player, external)
+            self._radio_activate(it, external=external)
             return
         if row_kind == "web":
-            self._web_activate(it, player, external)
+            self._web_activate(it, external=external)
             return
         # A SERIES row is never playable, whatever the drill state believes.
         # series_ctx alone used to decide that a row was an episode, so if
@@ -2041,23 +2040,25 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if self.mode == "rec":
             if it.get("_srv"):
                 # A recording of the home server, played from it (mw_home_server).
-                self._hs_rec_play(it, external=external, player=player)
+                self._hs_rec_play(it, external=external)
                 return
             path = it.get("_path")
             if not path or not os.path.exists(path):
                 return
             title = it.get("name") or tr("rec_status_recording")
-            if external or player == "vlc":
+            if external:
                 # Past the playback path's door: a kids profile asked here.
                 if self._kids_may_play("recording", it):
-                    launch_player(player or "mpv", path, title, self)
+                    at = self._ow_ask("recording", path, it)
+                    if at is not None:
+                        launch_window(path, title, self, kind="recording", key=path, item=it, at=at)
                 return
             self._start_playback(path, title, None, path, "recording",
                                  record=False)
             return
         if self.mode == "local":
             lib = getattr(self, "_hs_lib_activate", None)
-            if lib is not None and lib(it, external, player):
+            if lib is not None and lib(it, external):
                 return                  # the paired server's library (mw_home_library)
             path = it.get("_path")
             if it.get("_kind") == "localdir":
@@ -2072,9 +2073,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if not path or not os.path.isfile(path):
                 return
             title = it.get("name") or os.path.basename(path)
-            if external or player == "vlc":
+            if external:
                 if self._kids_may_play("local", it):
-                    launch_player(player or "mpv", path, title, self)
+                    at = self._ow_ask("local", path, it)
+                    if at is not None:
+                        launch_window(path, title, self, kind="local", key=path, item=it, at=at)
                 return
             self._start_playback(path, title, it.get("stream_icon"), path,
                                  "local", record=True, item=it)
@@ -2099,7 +2102,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         else:
             if self._links_later(
                     lambda: self._stream_for(it),
-                    lambda: self.play_item(it, player, external)):
+                    lambda: self.play_item(it, external=external)):
                 return
             url, title = self._stream_for(it)
             icon = it.get("stream_icon") or it.get("cover")
@@ -2108,17 +2111,21 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._box_no_live(it)
             return
 
-        if external or player == "vlc":
-            # Which door playback went through - a silent external window
-            # left no way to tell a deliberate "open externally" from the
-            # embedded player refusing the stream.
-            log.info("play: external requested (player=%r external=%r) %s",
-                     player, external, for_log(title))
-            # An external player starts past the playback path's door: a
+        if external:
+            log.info("play: its own window requested %s", for_log(title))
+            # A window of its own starts past the playback path's door: a
             # kids profile is asked here, as _start_playback asks it.
             if not self._kids_may_play(kind, it, key):
                 return
-            if not self._confirm_external_while_playing():
+            # What the playlist says of the channel: a DRM nothing here opens,
+            # or keys its key server has yet to give (mw_stream_extras).
+            if kind == "live" and self._extras_gate(
+                    url, title, partial(self.play_item, it, external=True), look=False):
+                return
+            # Where it starts, and whether what plays here is to stop - what
+            # plays here already goes on there where it is (mw_own_window).
+            at = self._ow_ask(kind, key, it)
+            if at is None:
                 return
             if kind not in ("local", "recording") and self._vpn_guard_blocks(url):
                 return
@@ -2126,7 +2133,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # the account may be full (mw_home_watch).
             if not self._hsw_external(url, title, kind, key, it):
                 return
-            launch_player(player or "mpv", url, title, self)
+            launch_window(url, title, self, live=kind == "live", kind=kind, key=key, item=it, at=at,
+                          ctx=it.get("_series_ctx"))
             if self.mode != "history":
                 self.history.add(url, title, icon, key, kind)
             return
@@ -2181,7 +2189,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         return str(path or "").lower().endswith(self.VIDEO_EXTS)
 
     def _confirm_external_while_playing(self) -> bool:
-        """Opening an external player pulls a SECOND stream from the provider
+        """A window of its own pulls a SECOND stream from the provider
         (many accounts allow only one). If the mini player is busy, ask first:
         stop it, open anyway, or cancel. Returns False to abort."""
         busy = (self.player is not None and self.player.isVisible()
@@ -2190,8 +2198,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not busy:
             return True
         idx = self._choice_dialog(
-            tr("ext_play_title"), tr("ext_play_body"),
-            [(tr("ext_play_stop_open"), "primary"),
+            tr("own_window_ask_title"), tr("own_window_ask_body"),
+            [(tr("own_window_ask_stop"), "primary"),
              (tr("ext_play_keep_open"), "normal"),
              (tr("common_cancel"), "normal")])
         if idx == 0:
@@ -2374,7 +2382,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
 
     def playback_mode(self) -> str:
         """The in-app embedded player is the only playback surface. Without
-        libmpv we fall back to launching an external mpv window per channel."""
+        the player's library nothing plays here ("external")."""
         return "embedded" if self.player else "external"
 
     # Content kinds whose playback position is worth remembering/resuming.
@@ -2493,8 +2501,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._playback_max_pct = max(self._playback_max_pct,
                                      self.player.progress_percent())
 
-    def _play_continue_episode(self, it, player=None,
-                               external: bool = False) -> None:
+    def _play_continue_episode(self, it, *, external: bool = False) -> None:
         """Replay a partly-watched episode from the Continue-watching list,
         using its stored series context to build the stream URL."""
         ctx = it.get("_series_ctx") or None
@@ -2516,12 +2523,16 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if not url:
                 return
             title = it.get("name") or it.get("title") or "dopeIPTV"
-            if external or player == "vlc":
+            if external:
                 # A served source's: told to the home server, asked first
                 # where the account may be full (mw_home_watch).
-                if (self._kids_may_play("episode", it) and not self._vpn_guard_blocks(url)
-                        and self._hsw_external(url, title, "episode", it.get("id"), it)):
-                    launch_player(player or "mpv", url, title, self)
+                if not self._kids_may_play("episode", it) or self._vpn_guard_blocks(url):
+                    return
+                key = self._item_key(it)
+                at = self._ow_ask("episode", key, it)
+                if at is not None and self._hsw_external(url, title, "episode", it.get("id"), it):
+                    launch_window(url, title, self, kind="episode", key=key, item=it, at=at,
+                                  ctx=self.series_ctx)
                 return
             # No autoplay-queue from this flat list: pin an empty override so
             # _start_playback doesn't snapshot the Continue list as episodes.
@@ -3038,6 +3049,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # kept by an older app can say) said once, for everything told of
         # it below - the window, History, the media controls (core/names).
         title = collapse_repeats(title)
+        # A film in a playlist of channels is listed as one, and has an end:
+        # played as a channel its end was a drop, opened again and again.
+        if kind == "live" and not catchup and stream_address.is_film(url):
+            kind = "movie"
+            if isinstance(item, dict):      # a channel's row still, to what a kids profile may play
+                item = {**item, "_kind": item.get("_kind") or "live"}
         # What the playlist said of the channel (mw_stream_extras): a DRM
         # nothing here opens is said so and nothing opened; a ClearKey
         # channel's keys asked of its key server first, then it plays.
@@ -3073,63 +3090,50 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # without its sound - the player not touched (mw_side_music).
         if self._sm_takes(url, title, icon_url, key, kind, item):
             return
-        if not self._play_may_start(url, title, icon_url, key, kind, item, catchup, to_cast,
-                                    own_buffer):
+        if not self._play_may_start(url, title, icon_url, key, kind, item, catchup, to_cast):
             return
-        try:
-            # Where it starts, asked before anything is left: the resume
-            # question's Cancel - or the question closed - plays nothing, and
-            # what plays goes on as it was.
-            resume_at = self._play_start_at(key, kind, item, catchup, start_at)
+        # Where it starts, asked before anything is left: the resume
+        # question's Cancel - or the question closed - plays nothing, and
+        # what plays goes on as it was.
+        resume_at = self._play_start_at(key, kind, item, catchup, start_at)
+        if resume_at is None:
+            return
+        # A cast ends, and the TV lets go of the stream, before it is
+        # opened here - unless something newer was asked for (mw_cast).
+        if not self._cast_let_go(url, kind, title, icon_url):
+            return
+        # A video over a song: the song goes on beside it; a station or a
+        # song for the player ends the music beside it (mw_side_music).
+        self._sm_hand_over(url, kind)
+        self._play_leave(url, key, catchup)
+        if kind == "virtual":
+            resume_at = self._virtual_position(url, item)
             if resume_at is None:
-                if (getattr(self, "_hsw_ext_wait", None) is not None
-                        or getattr(self, "_external_source_wait", None) is not None):
-                    self._external_launched(None)
                 return
-            # A cast ends, and the TV lets go of the stream, before it is
-            # opened here - unless something newer was asked for (mw_cast).
-            if not self._cast_let_go(url, kind, title, icon_url):
-                if (getattr(self, "_hsw_ext_wait", None) is not None
-                        or getattr(self, "_external_source_wait", None) is not None):
-                    self._external_launched(None)
-                return
-            # A video over a song: the song goes on beside it; a station or a
-            # song for the player ends the music beside it (mw_side_music).
-            self._sm_hand_over(url, kind)
-            self._play_leave(url, key, catchup)
-            if kind == "virtual":
-                resume_at = self._virtual_position(url, item)
-                if resume_at is None:
-                    return
-            self._play_note(url, title, icon_url, key, kind, item, record, own_buffer)
-            # What a replay as VLC needs (core/agent_fallback.py): where it
-            # began, and whether its server was sent VLC's already.
-            self._agent_began = {"url": url, "key": key, "start_at": resume_at,
-                                 "as_vlc": bool(agent_fallback.agent_for(url))}
-            self._play_tell(title, key, kind, item, restart)
-            tell(self, "begin", reconnect)
-            log.info("play: embedded path kind=%s player=%s %s",
-                     kind, "yes" if self.player else "NO", for_log(title))
-            if self.player:
-                self._play_prepare(url, title, key, kind, item)
-                self._play_gave_way = False
-                self._play_open(url, title, icon_url, key, kind, item, catchup, own_buffer,
-                                resume_at, reconnect)
-                if self._play_gave_way is True:
-                    return          # a newer play ran inside this one (_play_open)
-                if getattr(self, "_hs_card", None) is not None:
-                    self._hs_activity_sync()
-            else:
-                # No embedded player (libmpv unavailable): open externally.
-                launch_player("mpv", url, title, self)
-        except BaseException:
-            # An external player's hold told for this play (mw_home_watch)
-            # whose launch was never reached - something raised on the way:
-            # ended now, never left for its four hours.
-            if (getattr(self, "_hsw_ext_wait", None) is not None
-                    or getattr(self, "_external_source_wait", None) is not None):
-                self._external_launched(None)
-            raise
+        self._play_note(url, title, icon_url, key, kind, item, record, own_buffer)
+        # What a replay as VLC needs (core/agent_fallback.py): where it
+        # began, and whether its server was sent VLC's already.
+        self._agent_began = {"url": url, "key": key, "start_at": resume_at,
+                             "as_vlc": bool(agent_fallback.agent_for(url))}
+        self._play_tell(title, key, kind, item, restart)
+        tell(self, "begin", reconnect)
+        log.info("play: embedded path kind=%s player=%s %s",
+                 kind, "yes" if self.player else "NO", for_log(title))
+        if self.player:
+            self._play_prepare(url, title, key, kind, item)
+            self._play_gave_way = False
+            self._play_open(url, title, icon_url, key, kind, item, catchup, own_buffer,
+                            resume_at, reconnect)
+            if self._play_gave_way is True:
+                return          # a newer play ran inside this one (_play_open)
+            if getattr(self, "_hs_card", None) is not None:
+                self._hs_activity_sync()
+        else:
+            # No embedded player (dopeplayer or OpenGL missing): said, and
+            # nothing told to the home server - a window of its own would
+            # have none either.
+            self._show_stream_error(embedded_playback_reason(localized=True)
+                                    or tr("play_not_started"))
         # Reflect the new playback state on the poster overlay (play -> pause /
         # stop) when the item being played is the one shown in the detail pane.
         self._apply_play_icon()
@@ -3144,7 +3148,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             QTimer.singleShot(5000, lambda t=token: self._verify_catchup(t))
 
     def _play_may_start(self, url: str, title: str, icon_url, key, kind: str, item,
-                        catchup: bool, to_cast: bool, own_buffer: bool = True) -> bool:
+                        catchup: bool, to_cast: bool) -> bool:
         """Whether this may start here at all - nothing is changed when it
         may not, nor when a running cast takes it instead."""
         # A kids profile plays only what its lists may show, however it was
@@ -3170,13 +3174,6 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # player stays as it is (mw_cast). Stopping the cast is explicit.
         if to_cast and self._cast_zap(url, title, icon_url, key, kind, item,
                                       catchup):
-            return False
-        # No embedded player (libmpv missing): an external mpv opens it next,
-        # a served source's told to the home server as every external player
-        # is - asked first where the account may be full (mw_home_watch); an
-        # address opened by hand is no source's.
-        if self.player is None and not self._hsw_external(url, title, kind, key, item,
-                                                          own_buffer):
             return False
         return True
 
@@ -3448,7 +3445,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                    catchup: bool, own_buffer: bool, resume_at: float,
                    reconnect: bool) -> None:
         """The player opens it; then whoever follows a playback is told - or,
-        not opened, it is said on the video, or an external mpv takes it."""
+        not opened, it is said on the video."""
         self._arm_loading(icon_url, reconnect)
         # own_buffer False is an address opened by hand (a dopeiptv://
         # link, --play, the remote API, Open address…): the source's
@@ -3523,31 +3520,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._show_stream_error(tr("tv_play_refused"))
             self._tv_refused()      # said on its page, back on it
         else:
-            log.warning("embedded play() refused %s - falling back to an "
-                        "external mpv window", url_for_log(url))
-            # A channel the home server's session was to play here: that
-            # session ended there, and the external player told as a direct
-            # hold - asked first where the account may be full - or not
-            # opened (mw_home_watch).
+            # The player could not start: said on the video. Never another
+            # player instead - and a channel the home server's session was to
+            # play here is let go there (mw_home_watch).
+            log.warning("embedded play() refused %s", url_for_log(url))
             self._hsw_core_failed(kind, key)
-            if not self._hsw_external(url, title, kind, key, item, own_buffer):
-                return
-            self.player.hide()
-            launch_player("mpv", self._external_address(url, key, kind), title, self)
-
-    @staticmethod
-    def _external_address(url: str, key, kind: str) -> str:
-        """What an external mpv is handed in the player's place: a web page
-        the app asked yt-dlp for itself goes as the page - the picture's
-        address alone would be without its sound, which yt-dlp may have
-        picked apart; the external mpv's own yt-dlp opens the page as it
-        does when asked for one (mw_webstreams._play_web). Anything else,
-        and mpv's own word for a page (ytdl://), as it is."""
-        from ..core import ytdlp
-        if (kind == "web" and isinstance(key, str) and not url.startswith("ytdl://")
-                and ytdlp.is_web_stream(key)):
-            return key
-        return url
+            self._show_stream_error(tr("play_not_started"))
 
     def _loop_arm(self, kind: str, item) -> None:
         """A channel the source plays as a film on a loop (the demo's,
@@ -3712,6 +3690,22 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # The host may have withdrawn its old buffer to switch titles.
             self._hs_movie_failed = True
             self._hs_follow_check()
+            return
+        played = str((getattr(self, "_last_playback", None) or {}).get("url") or "")
+        if (msg in (tr("proxy_not_taken"), tr("own_why_denied"))
+                or msg == tr("own_why_file") and (os.path.isabs(played) or played.startswith("file:"))):
+            # Nothing was opened, and no other try would be: not asked again,
+            # nor the server asked why - that would go past the proxy, and a
+            # file of this computer's has none.
+            self._stream_retries = 0
+            if self.player:
+                self.player._end_dvr()
+                self.player.current_url = None
+            self._events_failed()
+            self._discord_stopped()
+            self._ms_leave()
+            self._together_stopped()
+            self._show_stream_error(msg)
             return
         # A catch-up segment that fails right after starting is usually the
         # wrong archive-URL format for this provider - walk to the next
@@ -4338,6 +4332,13 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if seekable:
             self._ts_format_plays()
             return   # genuine archive segment
+        if getattr(type(m), "unsure_of_archives", False):
+            # Our own player calls a stream without a length not seekable,
+            # an archive too: no reason to throw a playing one away.
+            if recheck:
+                log.info("[ts] candidate %s plays and says no length - kept",
+                         getattr(self, "_ts_candidate_idx", 0))
+            return
         if not recheck:
             QTimer.singleShot(
                 7000, lambda t=token: self._verify_catchup(t, recheck=True))

@@ -171,21 +171,6 @@ def test_a_core_that_has_neither_is_no_error(settings):
     assert w.player.video.mpv.sets == []
 
 
-def test_the_persons_own_option_is_theirs(settings):
-    settings["nerd_video_sync"] = "display-resample"
-    settings["nerd_mpv_options"] = "display-fps-override=50"
-    w, _screen = _window()
-    assert w.player.video.mpv.sets == []
-    # Set by the app first, then typed by the person: never put back over it.
-    settings["nerd_mpv_options"] = ""
-    w._dfps_sync()
-    core = w.player.video.mpv
-    assert core.sets == [(NAME, 59.94)]
-    settings["nerd_mpv_options"] = "override-display-fps=50"
-    w._dfps_sync()
-    assert core.sets == [(NAME, 59.94)]
-
-
 def test_a_new_core_is_told_as_its_stream_begins(settings):
     settings["nerd_video_sync"] = "display-resample"
     w, _screen = _window()
@@ -239,9 +224,6 @@ def test_display_fps_wanted():
     assert not n.display_fps_wanted()
     s["nerd_interpolation"] = "true"
     assert n.display_fps_wanted()
-    s["nerd_mpv_options"] = "display-fps-override=60"
-    assert not n.display_fps_wanted()
-    assert n.typed_keys() == {"display-fps-override"} and not n.typed_tls()
 
 
 def test_real_qt_windows_and_screens(settings, monkeypatch):

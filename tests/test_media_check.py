@@ -79,14 +79,12 @@ def test_what_an_ffmpeg_lacks_is_named_and_it_is_asked_once(monkeypatch):
     full = OLD + " D  hls x\n D  mpegts x\n"
     calls = _fake_ffmpeg(monkeypatch, full, " --\n  E mpegts x\n  E mp4 x\n")
     assert media_check.ffmpeg_lacks("/opt/ffmpeg") == []
-    assert media_check.ffmpeg_reads("/opt/ffmpeg", "dash")
     assert len(calls) == 2                     # demuxers and muxers, once
     media_check.forget()
     # Homebrew's: no DASH reader.
     homebrew = full.replace(" D  dash            Dynamic Adaptive Streaming over HTTP\n", "")
     _fake_ffmpeg(monkeypatch, homebrew, " --\n  E mpegts x\n  E mp4 x\n")
     assert media_check.ffmpeg_lacks("/opt/brew") == ["dash reader"]
-    assert not media_check.ffmpeg_reads("/opt/brew", "dash")
 
 
 def test_an_ffmpeg_that_cannot_be_asked_has_nothing(monkeypatch):
@@ -133,6 +131,7 @@ def test_the_self_check_fails_a_package_without_dash_or_without_ffmpeg(monkeypat
         def terminate(self):
             self.ended = True
     good = ["dash", "hls", "mov,mp4", "mpegts"]
+    monkeypatch.setenv("DOPE_WITHOUT_MPV", "0")         # they are asked for by name
     monkeypatch.setattr(players, "throwaway_mpv", lambda: Core(good))
     monkeypatch.setattr(RecordingManager, "ffmpeg", staticmethod(lambda: "/opt/ffmpeg"))
     monkeypatch.setattr(media_check, "ffmpeg_lacks", lambda _e: [])
@@ -149,6 +148,12 @@ def test_the_self_check_fails_a_package_without_dash_or_without_ffmpeg(monkeypat
     assert app._media_readers_missing() == ""
     monkeypatch.setattr(app.sys, "frozen", True, raising=False)
     assert app._media_readers_missing() == "this package has no ffmpeg"
+    # One made without mpv and FFmpeg has none, and says nothing of it.
+    monkeypatch.setenv("DOPE_WITHOUT_MPV", "1")
+    assert app._media_readers_missing() == ""
+    monkeypatch.delenv("DOPE_WITHOUT_MPV")
+    assert app._media_readers_missing() == ""
+    monkeypatch.setenv("DOPE_WITHOUT_MPV", "0")
     monkeypatch.setattr(app.sys, "frozen", False, raising=False)
     monkeypatch.setenv("FLATPAK_ID", "io.github.slimture.dopeIPTV")
     assert app._media_readers_missing() == "this package has no ffmpeg"

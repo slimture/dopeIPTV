@@ -5,15 +5,21 @@ address and port. Only the standard library.
 The question goes out from an ordinary port, which makes it a "legacy
 unicast" query: every responder answers straight back to that port (RFC
 6762, 6.7), so nothing here joins the multicast group or competes with the
-system's own responder for port 5353.
+system's own responder for port 5353 - unless *listen* asks for it (a
+Chromecast's search): a firewall that lets only the group's own port in drops
+the straight answers, so the same question goes out from port 5353 as well,
+shared with whoever has it, for as long as the search takes.
 """
 from __future__ import annotations
 
 import ipaddress
 import random
+import selectors
 import socket
 import struct
+import sys
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -217,9 +223,16 @@ def instances(packets: list[tuple[bytes, str]], service: str) -> list[Instance]:
 
 
 def _missing_srv(packets: list[tuple[bytes, str]], service: str) -> list[Name]:
+    return [n for n, t in _missing(packets, service) if t == T_SRV]
+
+
+def _missing(packets: list[tuple[bytes, str]], service: str,
+             txt: bool = False) -> list[tuple[Name, int]]:
+    """What the answers left out of the instances they named: the SRV and,
+    with *txt*, the TXT."""
     want = _key(labels(service))
     ptr: dict[Name, Name] = {}
-    have: set[Name] = set()
+    have: set[tuple[Name, int]] = set()
     for data, _sender in packets:
         try:
             records = parse(data)
@@ -228,38 +241,55 @@ def _missing_srv(packets: list[tuple[bytes, str]], service: str) -> list[Name]:
         for name, rtype, value in records:
             if rtype == T_PTR and _key(name) == want and value:
                 ptr.setdefault(_key(value), value)
-            elif rtype == T_SRV:
-                have.add(_key(name))
-    return [full for key, full in ptr.items() if key not in have]
+            elif rtype in (T_SRV, T_TXT):
+                have.add((_key(name), rtype))
+    return [(full, t) for t in ((T_SRV, T_TXT) if txt else (T_SRV,))
+            for key, full in ptr.items() if (key, t) not in have]
 
 
-def _collect(sock: socket.socket, until: float,
+def _askable(name: Name) -> bool:
+    """Whether a name an answer gave can be written in a question: one whose
+    bytes were no text grew as it was read."""
+    try:
+        encode_name(name)
+    except ValueError:
+        return False
+    return True
+
+
+def _collect(socks: list[socket.socket], until: float,
              packets: list[tuple[bytes, str]]) -> None:
-    while True:
-        left = until - time.monotonic()
-        if left <= 0:
-            return
-        sock.settimeout(min(left, 0.3))
-        try:
-            data, sender = sock.recvfrom(MAX_PACKET)
-        except socket.timeout:
-            continue
-        except OSError as e:
-            log.debug("mdns: receiving stopped (%s)", e)
-            return
-        if len(packets) >= MAX_PACKETS:
-            return                      # a home's devices fit many times over
-        packets.append((data, sender[0]))
+    with selectors.DefaultSelector() as sel:
+        for s in socks:
+            s.setblocking(False)
+            sel.register(s, selectors.EVENT_READ)
+        while sel.get_map():
+            left = until - time.monotonic()
+            if left <= 0:
+                return
+            for key, _events in sel.select(min(left, 0.3)):
+                sock = key.fileobj
+                assert isinstance(sock, socket.socket)
+                try:
+                    data, sender = sock.recvfrom(MAX_PACKET)
+                except (BlockingIOError, InterruptedError):
+                    continue
+                except OSError as e:
+                    log.debug("mdns: receiving stopped (%s)", e)
+                    sel.unregister(sock)
+                    continue
+                if len(packets) >= MAX_PACKETS:
+                    return              # a home's devices fit many times over
+                packets.append((data, sender[0]))
 
 
-def browse(service: str, timeout: float = 2.5,
-           addr: tuple[str, int] = MDNS_ADDR,
-           iface: str | None = None) -> list[Instance]:
-    """Ask the network for *service* ("_xbmc-jsonrpc-h._tcp.local") and
-    return the instances that answer within *timeout* seconds. *iface*: the
-    address of the interface to ask from (the LAN's, not a VPN's)."""
-    ident = random.randrange(1, 0xFFFF)
-    packets: list[tuple[bytes, str]] = []
+#: Linux's IP_MULTICAST_ALL, which Python's socket does not name.
+_IP_MULTICAST_ALL = 49
+
+
+def _asking(iface: str | None, group: tuple[str, int] | None = None) -> socket.socket:
+    """A socket that asks out of the interface at *iface*: from a port of
+    its own or, with *group*, from the group's port and hearing the group."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     try:
         sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
@@ -269,20 +299,78 @@ def browse(service: str, timeout: float = 2.5,
                                 socket.inet_aton(iface))
             except OSError:
                 pass
-        sock.bind(("", 0))
-        ask = query([(labels(service), T_PTR)], ident)
-        for _ in range(2):              # UDP: a question can simply get lost
-            sock.sendto(ask, addr)
-        _collect(sock, time.monotonic() + timeout, packets)
-        # A responder that left the SRV out of its answer is asked for it.
-        missing = _missing_srv(packets, service)
-        if missing:
-            sock.sendto(query([(n, T_SRV) for n in missing[:8]], ident), addr)
-            _collect(sock, time.monotonic() + min(1.0, timeout), packets)
-    except OSError as e:
-        log.info("mdns: the question could not be sent (%s)", e)
-    finally:
+        if group is None:
+            sock.bind(("", 0))
+            return sock
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, "SO_REUSEPORT"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        if sys.platform.startswith("linux"):
+            sock.setsockopt(socket.IPPROTO_IP, _IP_MULTICAST_ALL, 0)
+        sock.bind(("", group[1]))
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                        socket.inet_aton(group[0]) + socket.inet_aton(iface or "0.0.0.0"))
+        return sock
+    except OSError:
         sock.close()
+        raise
+
+
+def browse(service: str, timeout: float = 2.5,
+           addr: tuple[str, int] = MDNS_ADDR,
+           iface: str | None = None, ifaces: Iterable[str] = (),
+           txt: bool = False, listen: bool = False) -> list[Instance]:
+    """Ask the network for *service* ("_xbmc-jsonrpc-h._tcp.local") and
+    return the instances that answer within *timeout* seconds. *iface*: the
+    address of the interface to ask from (the LAN's, not a VPN's), *ifaces*:
+    several, all asked at once. *txt*: an instance whose TXT record was left
+    out is asked for it. *listen*: asked from the group's own port too."""
+    ident = random.randrange(1, 0xFFFF)
+    packets: list[tuple[bytes, str]] = []
+    socks: list[socket.socket] = []
+    #: The socket, and whether it is one on the group's port: its question
+    #: carries no id there (RFC 6762, 18.1).
+    ways: list[tuple[socket.socket, int]] = []
+
+    def ask(questions: list[tuple[Name, int]]) -> None:
+        for sock, own in ways:
+            try:
+                sock.sendto(query(questions, own), addr)
+            except OSError as e:
+                log.info("mdns: the question could not be sent (%s)", e)
+
+    try:
+        ours: list[str | None] = [*dict.fromkeys(ifaces)]
+        for one in ours or [iface]:
+            for group in ((None, addr) if listen else (None,)):
+                try:
+                    sock = _asking(one, group)
+                except OSError as e:
+                    if group is None:
+                        log.info("mdns: the question could not be sent (%s)", e)
+                    else:
+                        log.debug("mdns: port %d is not shared (%s)", addr[1], e)
+                    continue
+                socks.append(sock)
+                ways.append((sock, ident if group is None else 0))
+        first = [(labels(service), T_PTR)]
+        for _ in range(2):              # UDP: a question can simply get lost
+            ask(first)
+        end = time.monotonic() + timeout
+        if timeout > 2.0 and listen:
+            # And once more: a device asleep on Wi-Fi misses the first ones.
+            _collect(socks, end - timeout + 1.2, packets)
+            ask(first)
+        _collect(socks, end, packets)
+        # A responder that left the SRV out of its answer is asked for it.
+        missing = [(n, t) for n, t in _missing(packets, service, txt) if _askable(n)]
+        if missing:
+            for i in range(0, min(len(missing), 32), 8):
+                ask(missing[i:i + 8])
+            _collect(socks, time.monotonic() + min(1.0, timeout), packets)
+    finally:
+        for sock in socks:
+            sock.close()
     found = instances(packets, service)
     log.info("mdns: %d instance(s) of %s", len(found), service)
     return found

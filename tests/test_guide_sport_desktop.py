@@ -175,7 +175,7 @@ os._exit(0)
 
 def test_sport_desktop_actions_and_spoilers(tmp_path):
     root = Path(__file__).resolve().parents[1]
-    env = dict(os.environ, HOME=str(tmp_path), PYTHONPATH=str(root), QT_QPA_PLATFORM="offscreen")
+    env = dict(os.environ, HOME=str(tmp_path), PYTHONPATH=str(root) + os.pathsep + os.environ.get("PYTHONPATH", ""), QT_QPA_PLATFORM="offscreen")
     result = subprocess.run([sys.executable, "-c", _CHILD], cwd=root, env=env,
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0 and "OK" in result.stdout, result.stderr[-2500:]

@@ -944,9 +944,6 @@ def test_tv_mode_is_one_at_a_time(seen):
 def test_the_core_plays_for_real():
     """The sound-only core: a song from a point, its end said once it went
     idle, a song that cannot open said, and nothing held once closed."""
-    from dopeiptv.media import players
-    if players._libmpv is None:
-        pytest.skip("no libmpv here")
     out = subprocess.run([sys.executable, "-c", _CORE], cwd=ROOT, capture_output=True,
                          text=True, timeout=120, env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
     line = next((ln for ln in out.stdout.splitlines() if ln.startswith("RESULT")), None)
@@ -1017,8 +1014,10 @@ app = QCoreApplication([])
 ffmpeg = shutil.which("ffmpeg")
 if not ffmpeg:
     print("SKIP: no ffmpeg here"); sys.exit(0)
-sound = subprocess.run([ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=6",
-                        "-ar", "48000", "-f", "adts", "-"], capture_output=True).stdout
+# On the air: another six seconds each time it is asked. The same ones again
+# are a file that has ended, to the player.
+sounds = [subprocess.run([ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", f"sine=f={440 + 90 * n}:d=6",
+                          "-ar", "48000", "-f", "adts", "-"], capture_output=True).stdout for n in range(6)]
 asked = []
 
 
@@ -1027,6 +1026,7 @@ class H(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        sound = sounds[len(asked) % len(sounds)]
         asked.append(self.headers.get("User-Agent"))
         self.send_response(200)
         self.send_header("Content-Type", "audio/aac")
@@ -1065,12 +1065,12 @@ if not got["started"]:
     print("SKIP: no core here"); sys.exit(0)
 got.update(title="", pos=0.0)
 until = time.time() + 15
-while time.time() < until and not ends:
+while time.time() < until and not ends and not (len(asked) > 2 and got["title"] and got["pos"] > 1):
     app.processEvents()
     time.sleep(0.05)
     got["title"] = got["title"] or s.icy_title()
     got["pos"] = max(got["pos"], s.position())
-got.update(ends=ends[:1], agent=asked[0] if asked else "", first=s._core is not None)
+got.update(ends=ends[:1], asked=len(asked), agent=asked[0] if asked else "", first=s._core is not None)
 core = s._core
 got["refused"] = [s.play(u, station=True) for u in
                   ("file:///etc/hostname", "lavfi://sine", "av://lavfi:sine", "/etc/hostname")]
@@ -1084,12 +1084,9 @@ os._exit(0)
 
 
 def test_the_core_plays_a_station_for_real():
-    """A radio server on this computer: heard, what it says is on read, its
-    end said; only a network stream is opened as a station, and a song after
+    """A radio server on this computer: heard, what it says is on read, asked
+    for again when it goes quiet; only a network stream is opened as a station, and a song after
     it gets a core of its own - nothing of the station's way out left on it."""
-    from dopeiptv.media import players
-    if players._libmpv is None:
-        pytest.skip("no libmpv here")
     out = subprocess.run([sys.executable, "-c", _STATION], cwd=ROOT, capture_output=True,
                          text=True, timeout=60, env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
     if "SKIP" in out.stdout:
@@ -1097,6 +1094,8 @@ def test_the_core_plays_a_station_for_real():
     line = next((ln for ln in out.stdout.splitlines() if ln.startswith("RESULT")), None)
     assert line, out.stdout[-2000:] + out.stderr[-3000:]
     got = json.loads(line[6:])
-    assert got["started"] and got["pos"] > 1 and got["ends"] == ["ended"]
+    assert got["started"] and got["pos"] > 1
+    # The station went quiet: asked for again by the player, and no end while it is.
+    assert got["ends"] == [] and got["asked"] > 1
     assert got["title"] == "Artist - Song" and got["agent"] == "dopeIPTV/1.0"
     assert got["refused"] == [False] * 4 and got["new_core"]

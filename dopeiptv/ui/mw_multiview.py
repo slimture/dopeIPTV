@@ -124,7 +124,7 @@ class _MultiviewMixin:
         if players.opengl_available():
             return True
         try:
-            self._show_toast(tr("embedded_gl_failed"), 5000)
+            self._show_toast(tr("video_no_gl"), 5000)
         except Exception:
             pass
         return False

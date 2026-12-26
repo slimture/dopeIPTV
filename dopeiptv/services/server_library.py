@@ -83,8 +83,9 @@ subtitles by its key too: for a file as it is, each file beside it whole as
 WebVTT (``sN.vtt``, its address in the play's answer); for HLS a master
 playlist (``master.m3u8`` - the answer's ``url`` when there are any) naming
 each track's playlist (``sN.m3u8``: one WebVTT segment, ``sN-NNNNN.vtt``,
-for each of the picture's), a track inside the file waited for up to
-server_subtitles.INSIDE_WAIT_S while its ffmpeg reads (``_inside_cues``).
+for each of the picture's); a track inside the file comes with the picture
+(``_inside_cues``). The master playlist is the ``url`` too where the file has
+several sounds.
 A file beside it opened only inside its shared folder, never through a
 link. ``info`` names ``library_subtitles`` while the library is on.
 """
@@ -972,8 +973,9 @@ def poster(h: Any, kind: str, ident: str, method: str, dev: Any) -> None:
 # -- a play (services/server_transcode.py) ----------------------------------------------------
 
 def begin_play(h: Any, dev: Any, iid: str) -> None:
-    """``POST library/items/<id>/play`` ``{"can": [...], "start": s}``: the
-    file as it is or HLS made of it, as the device plays (201)."""
+    """``POST library/items/<id>/play`` ``{"can": [...], "start": s,
+    "max_height", "max_bitrate", "burn"}``: the file as it is or HLS made of
+    it, as the device plays and asks (201)."""
     from ..core.num import number
     from . import server_transcode as st
     _shelf, it = _item(h.api, dev, iid)
@@ -989,7 +991,7 @@ def begin_play(h: Any, dev: Any, iid: str) -> None:
     if start is None:
         start = 0.0
     plays = st.plays_of(h.api)
-    play, key = plays.begin(dev, it.iid, it.path, st.can_of(raw_can or []), float(start))
+    play, key = plays.begin(dev, it.iid, it.path, st.can_of(raw_can or []), float(start), wish=st.wish_of(body))
     from . import server_subtitles as ss
     from .server_api import PREFIX
     out = st.view(play)
@@ -998,7 +1000,7 @@ def begin_play(h: Any, dev: Any, iid: str) -> None:
         tail = "file"
         out["subtitles"] = [ss.view(t, f"{here}{t.id}.vtt") for t in play.subs]
     else:
-        tail = ss.MASTER if play.subs else "index.m3u8"
+        tail = ss.MASTER if play.master else "index.m3u8"
     out["url"] = here + tail
     out["resume"] = file_points(h.api, dev, [it]).get(it.iid)
     h._send(201, out)
@@ -1026,7 +1028,7 @@ def by_key(h: Any, route: str, method: str) -> bool:
     or HLS opened by its own key alone, as a session's stream is
     (server_sessions.by_key): a wrong key for a play there is is a 401
     counted as a wrong token; a play that is gone a 404, never counted; its
-    playlist or init segment while ffmpeg still starts a 503 ``starting``
+    playlist or init segment while it still starts a 503 ``starting``
     with Retry-After (server_transcode.STARTS)."""
     if not route.startswith("library/play/"):
         return False
@@ -1086,7 +1088,7 @@ def by_key(h: Any, route: str, method: str) -> bool:
     from . import server_rec
     with api.home.media_traffic.reading(h, owner, "library"):
         server_rec.serve_file(h, _HlsFile(path), head,
-                              ctype=st.TYPES.get(name, st.SEGMENT_TYPE))
+                              ctype=st.type_of(name))
     return True
 
 
@@ -1129,35 +1131,15 @@ def _beside_cues(api: Any, play: Any, t: Any) -> tuple[Any, ...]:
     return t.cues
 
 
-def _inside_cues(play: Any, t: Any, until: float | None) -> tuple[Any, ...]:
-    """The cues of a track inside a play's file as its ffmpeg has read
-    them, in the file's own time - waited for up to INSIDE_WAIT_S while it
-    has not read past *until* (the play's time), then as they are."""
+def _inside_cues(play: Any, t: Any) -> tuple[Any, ...]:
+    """The cues so far of a track inside a play's file, in the file's own
+    time. They come with the picture: what its playlist names, the cues of
+    are here."""
     from . import server_subtitles as ss
-    path = os.path.join(play.folder, ss.inside_name(t))
-    deadline = time.monotonic() + ss.INSIDE_WAIT_S
-    while until is not None:
-        read, done = ss.progress_of(play.folder)
-        proc = play.subs_proc
-        ended = proc is None or proc.poll() is not None
-        if done or ended or play.ended:
-            break
-        if read is not None and play.start + read >= play.begins + until + ss.INSIDE_MARGIN_S:
-            break
-        if time.monotonic() >= deadline:
-            break
-        time.sleep(0.2)
-    data = ss.read_file(path, ss.INSIDE_MAX)
-    if data is None:
+    kept = play.inside.get(t.index)
+    if kept is None:
         return ()
-    if t.cues is not None and t.stamp == len(data):
-        return t.cues
-    cues = ss.parse(data.decode("utf-8", "replace"), "vtt")
-    shift = play.start
-    if shift:
-        cues = tuple(ss.Cue(c.start + shift, c.end + shift, c.text) for c in cues)
-    t.cues, t.stamp = cues, len(data)
-    return cues
+    return tuple(ss.Cue(c.start + play.begins, c.end + play.begins, c.text) for c in kept.cues())
 
 
 def _file_subtitles(h: Any, play: Any, name: str, head: bool) -> None:
@@ -1172,7 +1154,7 @@ def _file_subtitles(h: Any, play: Any, name: str, head: bool) -> None:
 
 def _picture_segments(play: Any) -> Any:
     """The picture's playlist as the subtitles follow it, waited for as
-    the picture's is; a 503 while ffmpeg starts."""
+    the picture's is; a 503 while the play starts."""
     from . import server_subtitles as ss
     from . import server_transcode as st
     path = st.wait_for(play, "index.m3u8")
@@ -1191,11 +1173,15 @@ def _hls_subtitles(h: Any, play: Any, name: str, head: bool) -> bool:
     """A play's master playlist, a track's playlist or one of its
     segments; False for any other name."""
     from . import server_subtitles as ss
+    from . import server_transcode as st
     if name == ss.MASTER:
-        if not play.subs:
-            raise _api_error(404, "not_found", "no such thing")
-        _picture_segments(play)         # its 503 while ffmpeg starts, as index.m3u8's
-        serve_text(h, ss.master(play.subs, play.rate), head, ss.PLAYLIST_TYPE)
+        _picture_segments(play)         # its 503 while the play starts, as index.m3u8's
+        own = st.wait_for(play, ss.MASTER)
+        data = ss.read_file(own, 1024 * 1024) if own else None
+        if not data:
+            raise _api_error(404, "not_found", "not made yet")
+        serve_text(h, ss.master(data.decode("utf-8", "replace"), play.subs, play.rate), head,
+                   ss.PLAYLIST_TYPE)
         return True
     m = ss.TRACK_NAME.fullmatch(name)
     if m is not None:
@@ -1213,7 +1199,7 @@ def _hls_subtitles(h: Any, play: Any, name: str, head: bool) -> bool:
         raise _api_error(404, "not_found", "no such thing")
     t0, t1 = window
     cues = (_beside_cues(h.api, play, t) if t.source == ss.BESIDE
-            else _inside_cues(play, t, t1))
+            else _inside_cues(play, t))
     serve_text(h, ss.segment(cues, play.begins, t0, t1), head, ss.VTT_TYPE)
     return True
 

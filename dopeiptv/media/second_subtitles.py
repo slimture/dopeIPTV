@@ -127,9 +127,11 @@ def _choices(player, tracks: list[dict]) -> tuple[int | None, list[dict]] | None
     from ..core.whisper import looks_local
     prepared = _prepared(player)
     path = player.current_url
-    if not prepared and ("://" in path or not looks_local(path)):
-        return None
     m = player.video.mpv
+    # The app's own player changes text without asking the server again.
+    free = getattr(m, "changes_text_freely", False) is True
+    if not prepared and not free and ("://" in path or not looks_local(path)):
+        return None
     try:
         if prepared:
             second = m.secondary_sid
@@ -137,6 +139,9 @@ def _choices(player, tracks: list[dict]) -> tuple[int | None, list[dict]] | None
                     or not _opted_in(player._settings) or not _stream(m, prepared.address)
                     or not all(_embedded(t) for t in tracks)
                     or not any(t["id"] == second for t in tracks)):
+                return None
+        elif free:
+            if m.path is None or not m.secondary_sub_visibility:
                 return None
         elif (m.path != path or m.stream_open_filename != path
                 or m.demuxer_via_network is not False
@@ -180,7 +185,7 @@ def _set(player, tid: int | None) -> bool:
     if tid is not None:
         if _prepared(player):
             return _visibility(player, tid)
-        if "://" in player.current_url:
+        if "://" in player.current_url and getattr(m, "changes_text_freely", False) is not True:
             return False
     try:
         m.file_local["secondary-sid"] = tid or "no"

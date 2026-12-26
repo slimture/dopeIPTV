@@ -6,14 +6,17 @@ serve. Every source's reminders go in, each under its source's name."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from ..core import ical
 from ..i18n import tr
+
+if TYPE_CHECKING:
+    from ..core import ical
 
 
 class _CalendarMixin:
     def _calendar_events(self) -> list[ical.Event]:
+        from ..core import ical
         store = getattr(self, "playlist_store", None)
         sources = [p for p in (store.playlists() if store is not None else []) if p.get("id")]
         active = store.active_id if store is not None else None
@@ -53,6 +56,7 @@ class _CalendarMixin:
         return out
 
     def _calendar_text(self) -> str:
+        from ..core import ical
         return ical.calendar(self._calendar_events(), name="dopeIPTV")
 
     def _calendar_counts(self) -> tuple[int, int]:

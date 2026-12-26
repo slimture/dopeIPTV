@@ -1,17 +1,14 @@
-"""mpv's ytdl hook takes the person's own web page alone
-(media/video_surface.YTDL_OWN_ONLY): libmpv's default ran it, as its "full
-hook", on any http(s) address that failed to load - a provider's channel
-that answers with no stream had yt-dlp fetch the address itself, past the
-bridge, the guard and Nerd's route, with the person's own yt-dlp settings
-(an outside review of 1.7.3). The address the app gives a web stream
-(core/ytdlp.mpv_address: ytdl://...) still goes through it and plays. The
-real tests run the player's own core with a stand-in yt-dlp that notes how
-it was run."""
+"""yt-dlp is for the person's own web page alone: libmpv's default ran it on
+any http(s) address that failed to load - a provider's channel that answers
+with no stream had yt-dlp fetch the address itself, past the bridge, the
+guard and Nerd's route, with the person's own yt-dlp settings (an outside
+review of 1.7.3). An address the person opened by hand is tried once through
+it. The real test runs the player with a stand-in yt-dlp that notes how it
+was run."""
 from __future__ import annotations
 
 import http.server
 import json
-import locale
 import os
 import threading
 import time
@@ -19,6 +16,7 @@ import time
 import pytest
 
 from dopeiptv.media import open_guard
+from tests.own_player import playing_core
 
 
 def _server(body: bytes, kind: str):
@@ -62,25 +60,6 @@ def ytdlp(tmp_path, monkeypatch):
     return ran, write
 
 
-def _core():
-    pytest.importorskip("PyQt6.QtWidgets")
-    try:
-        locale.setlocale(locale.LC_NUMERIC, "C")
-        from dopeiptv.media import video_surface
-        if video_surface._libmpv is None:
-            pytest.skip("libmpv not available")
-        core = video_surface._create_core()
-    except Exception as e:     # no libmpv here: CI installs it, a dev box may not
-        pytest.skip(f"libmpv not available: {e}")
-    core["ao"] = "null"
-    try:
-        core.command("script-message-to", "ytdl_hook", "dopeiptv-probe")
-    except Exception:
-        core.terminate()
-        pytest.skip("this libmpv has no ytdl hook (built without Lua)")
-    return core
-
-
 def _ends(core) -> list[int]:
     ends: list[int] = []
     core.register_event_callback(
@@ -92,9 +71,8 @@ def test_a_sources_address_that_is_no_stream_is_never_handed_to_yt_dlp(ytdlp):
     """The review's own case: a provider's channel answers with a page."""
     ran, _write = ytdlp
     srv, seen = _server(b"<html><body>not a stream</body></html>", "text/html")
-    core = _core()
+    core = playing_core()
     try:
-        assert core["script-opts"].get("ytdl_hook-exclude") == "."
         ends = _ends(core)
         channel = f"http://127.0.0.1:{srv.server_port}/live/u/p/1.ts"
         open_guard.expect(core, channel, {"_kind": "xtream", "_server": "http://provider.example"})
@@ -108,43 +86,6 @@ def test_a_sources_address_that_is_no_stream_is_never_handed_to_yt_dlp(ytdlp):
     finally:
         core.terminate()
         srv.shutdown()
-
-
-def test_the_persons_own_web_stream_still_goes_through_the_hook(ytdlp):
-    """Open address… with a YouTube page: the app hands mpv ytdl://<page>,
-    the hook runs yt-dlp on the page and mpv opens what it answers."""
-    ran, write = ytdlp
-    srv, seen = _server(b"\x47" + b"\x1f\xff\x10" + b"\xff" * 184, "video/mp2t")
-    media = f"http://127.0.0.1:{srv.server_port}/clip.ts"
-    write({"url": media, "title": "A page", "extractor": "generic", "protocol": "http",
-           "webpage_url": "https://www.youtube.com/watch?v=x"})
-    core = _core()
-    try:
-        page = "ytdl://https://www.youtube.com/watch?v=x"
-        open_guard.expect(core, page, None, web=True)
-        core.command("loadfile", page, "replace")
-        end = time.monotonic() + 15
-        while time.monotonic() < end and not seen:
-            time.sleep(0.05)
-        assert ran.exists() and "-- https://www.youtube.com/watch?v=x" in ran.read_text()
-        assert seen and set(seen) == {"/clip.ts"}, seen   # mpv opened what yt-dlp answered
-    finally:
-        core.terminate()
-        srv.shutdown()
-
-
-def test_the_persons_own_script_opts_keep_it():
-    """A script-opts typed in Nerd's mpv options replaces the core's: the
-    exclusion goes back on after it."""
-    core = _core()
-    try:
-        core["script-opts"] = "osc-visibility=never"
-        from dopeiptv.media import video_surface
-        assert video_surface.keep_ytdl_to_own(core)
-        opts = core["script-opts"]
-        assert opts.get("ytdl_hook-exclude") == "." and opts.get("osc-visibility") == "never"
-    finally:
-        core.terminate()
 
 
 # -- the person's own address: tried once more through yt-dlp ------------------------
@@ -195,6 +136,22 @@ out["own"] = {"last": core.loads[-1], "errors": list(errors), "current": p.curre
 p._on_playback_error("loading failed")
 out["own_again"] = {"errors": list(errors), "ytdl": core.loads.count("ytdl://" + url)}
 errors.clear(); core.loads.clear()
+# The same with a player that has no hook: the window is asked, once.
+asked = []
+p.has_ytdl_hook = lambda: False
+for takes in (True, False):
+    p.ytdl_ask = lambda u: asked.append(u) or takes
+    p.ytdl_next()
+    p.play(url, "x", own_buffer=False, outside=True)
+    p._on_playback_error("unrecognized file format")
+    out["asked_" + str(takes)] = {"errors": list(errors), "asked": list(asked),
+                                  "ytdl": core.loads.count("ytdl://" + url)}
+    errors.clear(); asked.clear(); core.loads.clear()
+p.play("http://192.0.2.1/live/u/p/1.ts", "One")
+p._on_playback_error("loading failed")
+out["asked_source"] = {"errors": list(errors), "asked": list(asked), "ytdl": 0}
+p.has_ytdl_hook = lambda: True
+errors.clear(); core.loads.clear()
 # A source's channel: not armed.
 p.play("http://192.0.2.1/live/u/p/1.ts", "One")
 p._on_playback_error("loading failed")
@@ -238,6 +195,32 @@ def test_an_address_opened_by_hand_that_does_not_load_goes_once_through_yt_dlp(p
     assert own["last"] == "ytdl://" + url and own["errors"] == [] and own["current"] == url
     again = player_said["own_again"]
     assert again["errors"] == ["loading failed"] and again["ytdl"] == 1   # once: then said
+
+
+def test_a_player_without_the_hook_has_the_window_ask(player_said):
+    url = "http://192.0.2.5/watch/something"
+    assert player_said["asked_True"] == {"errors": [], "asked": [url], "ytdl": 0}
+    # Nobody to ask (no yt-dlp here): what went wrong is said.
+    assert player_said["asked_False"] == {"errors": ["unrecognized file format"], "asked": [url], "ytdl": 0}
+    assert player_said["asked_source"] == {"errors": ["loading failed"], "asked": [], "ytdl": 0}
+
+
+def test_the_window_tries_the_address_as_a_page_once_and_offers_no_download():
+    qt = pytest.importorskip("PyQt6.QtWidgets")
+    from types import SimpleNamespace
+
+    from dopeiptv.ui.mw_webstreams import _WebStreamsMixin
+    app = qt.QApplication.instance() or qt.QApplication([])
+    url, played = "http://192.0.2.5/watch/something", []
+    host = SimpleNamespace(_web_item=lambda u: {"url": u}, _ytdlp_found=lambda: object(),
+                           _kids_may_play=lambda *_a: True, _play_web=lambda *a: played.append(a))
+    assert _WebStreamsMixin._web_try_address(host, url)
+    app.processEvents()
+    assert played == [(url, None, {"url": url})]
+    for no in ({"_ytdlp_found": lambda: None}, {"_kids_may_play": lambda *_a: False}):
+        assert not _WebStreamsMixin._web_try_address(SimpleNamespace(**{**vars(host), **no}), url)
+    app.processEvents()
+    assert len(played) == 1
 
 
 def test_never_for_a_sources_address_or_one_that_loaded(player_said):

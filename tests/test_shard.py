@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tests import shard
+from tests import shard, workflows
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -56,12 +56,15 @@ def _parts_tool():
     return mod
 
 
-def test_the_times_name_real_files_and_ci_runs_every_part():
+def test_the_times_name_real_files():
     times = shard.load_times()
     assert times, "tests/shard_times.json is read"
     missing = [f for f in times if not (ROOT / f).is_file()]
     assert len(missing) <= len(times) // 10, f"shard_times.json is stale: {missing[:5]}"
-    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+
+def test_ci_runs_every_part():
+    ci = workflows.read("ci.yml")
     tests_job = ci.split("\n  tests:\n", 1)[1].split("\n  lint-test:\n", 1)[0]
     jobs = re.search(r"job:\s*\[([^\]]*)\]", tests_job)
     assert jobs, "ci.yml's test jobs have a job matrix"
@@ -123,7 +126,7 @@ def test_every_part_notes_what_it_collected(tmp_path):
     for k in (1, 2):
         note = tmp_path / f"note{k}.json"
         env = dict(os.environ, DOPEIPTV_SHARD=f"{k}/2", DOPEIPTV_SHARD_NOTE=str(note),
-                   PYTHONPATH=str(ROOT), QT_QPA_PLATFORM="offscreen")
+                   PYTHONPATH=str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""), QT_QPA_PLATFORM="offscreen")
         done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                                "test_a.py", "test_b.py"],
                               cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)

@@ -1,149 +1,30 @@
-"""External playback: launch an external mpv/VLC process, plus libmpv
-detection used by the embedded player."""
+"""The player's library found, and a stream opened in a window of its own
+(launch_window): the app once more, in a process of its own."""
 
 from __future__ import annotations
 
 import os
 import subprocess
-import sys
 from typing import Any
 
 from ..core import offline
 from ..core.log import log
-from ..core.privacy import for_log, url_for_log
-from ..core.xdg import system_env
+from ..core.privacy import for_log
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QObject, QTimer, pyqtSignal
 
 from ..i18n import english, tr
 from ..ui import message_box
 
-from ..core.player_exec import HANDOFF_S as _HANDOFF_S
-from ..core.player_exec import (address_scheme, carries_login, fetchable,
-                                find_player_executable, handed_privately, private_file)
+from ..core.player_exec import address_scheme, fetchable
 
 _libmpv_error: str | None = None
 
-
-def _prepare_bundled_libmpv() -> None:
-    """Point python-mpv at the libmpv we ship inside the frozen bundle.
-
-    python-mpv finds libmpv with ctypes.util.find_library('mpv'), which only
-    searches the *system* library path - never our PyInstaller bundle. So on a
-    machine with no system mpv installed (exactly the machine bundling libmpv
-    is meant to serve) it raised "Cannot find libmpv in the usual places" and
-    the embedded player was silently disabled. It only ever worked where the
-    user happened to have mpv installed system-wide - Arch, Homebrew, the CI
-    runner - which is why "it works on my machine" but nowhere else. When
-    frozen, monkeypatch find_library so 'mpv' resolves to the shipped file.
-    A plain source run isn't frozen, so this is a no-op there and the normal
-    system lookup applies."""
-    if not getattr(sys, "frozen", False):
-        return
-    import ctypes.util
-    if sys.platform == "darwin":
-        soname = "libmpv.2.dylib"
-    elif sys.platform == "win32":
-        soname = "mpv-2.dll"
-    else:
-        soname = "libmpv.so.2"
-    candidates = [getattr(sys, "_MEIPASS", None),
-                  os.path.dirname(sys.executable)]
-    bundled = next((os.path.join(d, soname) for d in candidates
-                    if d and os.path.exists(os.path.join(d, soname))), None)
-    if sys.platform.startswith("linux"):
-        # VA-API from the host (its GPU driver), and another libmpv where
-        # DOPEIPTV_LIBMPV picks one (core/host_libs.py; issue #56).
-        from ..core import host_libs
-        host_libs.settle()
-        bundled = host_libs.prepare_libmpv() or bundled
-    if not bundled:
-        return
-    _orig = ctypes.util.find_library
-
-    def _find(name):
-        if name == "mpv":
-            return bundled
-        return _orig(name)
-
-    ctypes.util.find_library = _find
-
-
-if sys.platform == "darwin":
-    from ..core.platform_macos import find_libmpv
-    find_libmpv()
-elif sys.platform == "win32":
-    from ..core.platform_windows import find_libmpv
-    find_libmpv()
-
-_prepare_bundled_libmpv()
-
-
-def _keep_no_proxy_from_player() -> None:
-    """FFmpeg in libmpv connects past the player's http-proxy - the app's
-    bridge - to every host the environment's no_proxy names: taken out of
-    this process's own environment before it loads (core/net_bridge
-    .keep_no_proxy_from_player; the app's own requests read it as before)."""
-    try:
-        from ..core import net_bridge
-        net_bridge.keep_no_proxy_from_player()
-    except Exception as e:
-        log.warning("no_proxy not kept from the player: %s", e)
-
-
-_keep_no_proxy_from_player()
-
 try:
-    import mpv as _libmpv
+    from . import dope_core as _libmpv
 except Exception as _e:
-    _libmpv = None
+    _libmpv = None  # type: ignore[assignment]
     _libmpv_error = f"{type(_e).__name__}: {_e}"
-
-
-def numeric_c() -> bool:
-    """Whether LC_NUMERIC is "C" now - set so first when it is not.
-
-    libmpv makes no core under another numeric locale: mpv_create() says
-    "Non-C locale detected" and hands back NULL, and python-mpv passes that
-    NULL straight on to mpv_set_option_string - a segfault (crash report
-    a8f41ba99eed: Nerd's check of the mpv options made its core on a
-    worker before the player had made one, on a system in Swedish). Qt's
-    QApplication sets every category from the environment on Unix - a
-    LC_ALL there wins over the LC_NUMERIC the start puts beside it - and a
-    native file dialog can again, so every core is made after this; Qt and
-    Python format numbers without the C locale, so nothing else changes.
-    Asked first and set only when it is not "C": the locale is the whole
-    process's, and a worker should not write it while nothing needs it."""
-    import locale
-    try:
-        was = locale.setlocale(locale.LC_NUMERIC)
-        if was == "C":
-            return True
-        locale.setlocale(locale.LC_NUMERIC, "C")
-        log.info("LC_NUMERIC was %s: set to C for libmpv", was)
-        return locale.setlocale(locale.LC_NUMERIC) == "C"
-    except locale.Error as e:
-        log.warning("could not set LC_NUMERIC=C: %s", e)
-        return False
-
-
-def without_curl(core: Any) -> bool:
-    """*core* reads http(s) through FFmpeg, as every libmpv did before 0.42,
-    never through the curl reader that one may be built with and turns on by
-    itself. curl reads NO_PROXY where FFmpeg does not (the name
-    net_bridge.keep_no_proxy_from_player moves no_proxy to): each host it
-    names was connected to past the bridge and its guard. It also signs in
-    with Basic alone: a Digest login in the address, Tvheadend's, was
-    refused. Whether it is off - a libmpv without the option has no such
-    reader."""
-    try:
-        core["curl-enabled"] = "no"
-        return True
-    except AttributeError:      # python-mpv's word for an option not there
-        return True
-    except Exception as e:
-        log.warning("mpv: its curl reader not turned off (%s)", e)
-        return False
 
 
 def throwaway_mpv(sound: bool = False, **options: Any):
@@ -151,14 +32,18 @@ def throwaway_mpv(sound: bool = False, **options: Any):
     options on (Nerd's checks), or with *sound* one that plays sound alone
     (media/side_music.py), *options* over these; None without libmpv, or
     where libmpv would make none. An option this libmpv lacks raises."""
-    if _libmpv is None or not numeric_c():
+    if _libmpv is None:
         return None
     made: dict[str, Any] = {"vo": "null", "terminal": False, "idle": True}
     if not sound:
         made["ao"] = "null"
-    core = _libmpv.MPV(**{**made, **options})
-    without_curl(core)
-    return core
+    return _libmpv.MPV(**{**made, **options})
+
+
+def lacks(option: str) -> bool:
+    """Whether the player cannot do what *option* (mpv's name) asks, so that
+    a choice of it is shown as one there is not."""
+    return option in getattr(getattr(_libmpv, "MPV", None), "lacks", ())
 
 
 # Set by probe_opengl() when the display offers no OpenGL at all.
@@ -224,8 +109,8 @@ def probe_opengl(platform: str) -> None:
     a VNC or remote X session, a headless test runner - Qt does not fail a
     video widget gracefully: it aborts the whole process ("Could not
     initialize GLX") the moment one is created. With the answer in hand the
-    window is built without the embedded player, so the app opens and plays
-    through an external player instead of dying on launch. Only X11 is
+    window is built without the player, so the app opens and says why there is
+    no picture instead of dying on launch. Only X11 is
     asked; elsewhere nothing changes."""
     global _gl_error
     if platform != "xcb":
@@ -238,8 +123,7 @@ def probe_opengl(platform: str) -> None:
         log.warning("OpenGL probe failed: %s", e)
         return
     if usable is False:
-        _gl_error = ("this display offers no usable OpenGL (GLX), so video "
-                     "opens in an external player")
+        _gl_error = "this display offers no usable OpenGL (GLX), which the picture needs"
 
 
 def opengl_available() -> bool:
@@ -252,18 +136,11 @@ def embedded_playback_reason(localized: bool = False) -> str | None:
     log, or in the user's language (*localized*) for Settings."""
     say = tr if localized else english
     if _gl_error:
-        return say("play_err_no_gl")
+        return say("play_err_gl")
     if _libmpv is None:
-        hint = ""
-        if sys.platform == "darwin":
-            from ..core.platform_macos import libmpv_install_hint
-            hint = libmpv_install_hint(say)
-        elif sys.platform == "win32":
-            from ..core.platform_windows import libmpv_load_hint
-            hint = libmpv_load_hint(say)
-        return say("play_err_libmpv", error=_libmpv_error) + hint
+        return say("play_err_libmpv", error=_libmpv_error)
     if not hasattr(_libmpv, "MpvRenderContext"):
-        return say("play_err_old_mpv")
+        return say("play_err_libmpv", error="nothing to draw with")
     return None
 
 
@@ -271,202 +148,150 @@ def embedded_playback_supported() -> bool:
     return embedded_playback_reason() is None
 
 
-_TELETEXT_DECODER = "libzvbi_teletextdec"
-_teletext_answer: list[bool | None] = []
-
-
-def _loaded_avcodec() -> list[str]:
-    """The libavcodec files loaded in this process (libmpv's), where the
-    system tells: /proc/self/maps on Linux, dyld's images on macOS, the
-    usual DLL names on Windows."""
-    found: list[str] = []
-    try:
-        if sys.platform.startswith("linux"):
-            with open("/proc/self/maps", encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    path = line.rsplit(" ", 1)[-1].strip()
-                    if "libavcodec" in os.path.basename(path) and path not in found:
-                        found.append(path)
-        elif sys.platform == "darwin":
-            import ctypes
-            dyld = ctypes.CDLL(None)
-            dyld._dyld_image_count.restype = ctypes.c_uint32
-            dyld._dyld_get_image_name.restype = ctypes.c_char_p
-            dyld._dyld_get_image_name.argtypes = [ctypes.c_uint32]
-            for i in range(dyld._dyld_image_count()):
-                name = (dyld._dyld_get_image_name(i) or b"").decode("utf-8", "replace")
-                if "libavcodec" in os.path.basename(name):
-                    found.append(name)
-        elif sys.platform == "win32":
-            import ctypes
-            kernel = ctypes.WinDLL("kernel32")
-            kernel.GetModuleHandleW.restype = ctypes.c_void_p
-            for v in range(58, 64):
-                if kernel.GetModuleHandleW(f"avcodec-{v}.dll"):
-                    found.append(f"avcodec-{v}.dll")
-    except Exception as e:
-        log.debug("teletext: libavcodec not looked up: %s", e)
-    return found
-
-
 def teletext_decoder() -> bool | None:
-    """Can the FFmpeg inside this libmpv decode teletext - was it built with
-    libzvbi? True / False, or None when it cannot tell (an FFmpeg linked
-    into libmpv itself, as on Windows): then a track that will not play
-    says so once tried (media/teletext_subs.py). Asked once."""
-    if _teletext_answer:
-        return _teletext_answer[0]
-    answer: bool | None = None
-    if _libmpv is not None:
-        import ctypes
-        libs: list[object] = [getattr(_libmpv, "backend", None)]
-        for path in _loaded_avcodec():
-            try:
-                libs.append(ctypes.CDLL(path))
-            except OSError:
-                continue
-        for lib in libs:
-            find = getattr(lib, "avcodec_find_decoder_by_name", None) if lib is not None else None
-            if find is None:
-                continue
-            try:
-                find.restype = ctypes.c_void_p
-                find.argtypes = [ctypes.c_char_p]
-                answer = bool(find(_TELETEXT_DECODER.encode()))
-            except Exception as e:
-                log.debug("teletext: decoder not asked: %s", e)
-                continue
-            if answer:
-                break
-    log.info("teletext decoder (libzvbi) in libmpv's FFmpeg: %s",
-             {True: "yes", False: "no", None: "cannot tell"}[answer])
-    _teletext_answer.append(answer)
-    return answer
+    """The player decodes teletext itself."""
+    return True
 
 
-# Spawning a system player from inside a frozen bundle needs the bundle's
-# library paths stripped first, or the player loads OUR Qt/libmpv/ffmpeg and
-# never starts. That now lives in core.xdg, because opening a LINK has
-# exactly the same problem and exactly the same cure.
-_system_env = system_env
+def launch_window(url: str, title: str | None = None, parent: object = None, *,
+                  live: bool = False, outside: bool = False, web: bool = False, sound: str = "",
+                  headers: dict[str, str] | None = None, kind: str = "", key: Any = None,
+                  item: Any = None, at: float | None = 0.0, ctx: Any = None) -> subprocess.Popen | None:
+    """*url* in a window of its own: this app once more, playing with the
+    same player in a process of its own (ui/own_window.py) - a crash there
+    leaves the app alone, and the window lives on when the app is closed.
+    Never on an address offline mode or the VPN guard refuses.
 
+    *kind*, *key*, *item* (*ctx*: an episode's series): what it is in the
+    app, *at*: where it starts (ui/mw_own_window.py) - what the app plays
+    itself is taken over, where it is.
 
-def player_command(player: str, exe: str, url: str, title: str,
-                   handoff: str = "") -> list[str]:
-    """The external player's command line for *url* - or, given *handoff*,
-    for the playlist file that holds it (``handoff_file``).
-
-    The address comes after "--", which ends the options for mpv and VLC
-    alike. A playlist's line is whatever its author wrote, and one that
-    starts with a dash was read as an option of the player's:
-    "--log-file=~/.bashrc" overwrote that file with mpv's log - the title,
-    also the playlist's, written into it - and "--include=http://..." took
-    mpv's whole configuration from a stranger's server. After "--" such a
-    line is a file that does not open, and nothing else.
-
-    With a handoff the title is the playlist's own line (#EXTINF), which
-    both players show, and stands nowhere in the command line: every
-    account on a Linux computer reads that, and a title watched privately
-    is not theirs to read. A file's path is there anyway, so a file keeps
-    its title beside it."""
-    if player == "mpv":
-        if handoff:
-            return [exe, "--user-agent=dopeIPTV/1.0", "--playlist=" + handoff]
-        return [exe, "--force-media-title=" + title, "--user-agent=dopeIPTV/1.0", "--", url]
-    if handoff:
-        return [exe, "--http-user-agent=dopeIPTV/1.0", "--", handoff]
-    return [exe, "--meta-title", title, "--http-user-agent=dopeIPTV/1.0", "--", url]
-
-
-#: How long a handoff file waits for its player before it is deleted: the
-#: player reads it as it starts.
-HANDOFF_S = _HANDOFF_S
-_HANDOFF_PREFIX = "dopeiptv-play-"
-
-
-def handoff_file(url: str, title: str, folder: str | None = None) -> str:
-    """A one-entry playlist holding *url*, this user's alone (0600, a name
-    nobody can guess, in their runtime folder on Linux), deleted once its
-    player has had HANDOFF_S to read it; "" when it cannot be made. An
-    http(s) address, and any other with a login in it, goes to an external
-    player this way, never as an argument: every account on a Linux
-    computer can read a process's command line (/proc/<pid>/cmdline), and
-    an Xtream address there is its login."""
-    if any(c in url for c in "\r\n"):
-        return ""
-    name = "".join(c for c in title if c.isprintable()) or "dopeIPTV"
-    return private_file(f"#EXTM3U\n#EXTINF:-1,{name}\n{url}\n", _HANDOFF_PREFIX, ".m3u",
-                        folder, keep=HANDOFF_S)
-
-
-def handed_over(url: str) -> bool:
-    """Whether *url* goes to an external player in a handoff file: an
-    http(s) address, any other network address but a multicast group's,
-    and a group's with a login in it (player_exec.handed_privately)."""
-    scheme = address_scheme(url)
-    return scheme in ("http", "https") or handed_privately(url) or (
-        scheme not in ("", "file") and carries_login(url))
-
-
-def allowed_page(player: str, url: str) -> bool:
-    """mpv's own word for a page it opens through yt-dlp (ytdl://<a web
-    address>), which the app itself hands it (core/ytdlp.mpv_address)."""
-    if player != "mpv" or not url.startswith("ytdl://"):
-        return False
-    rest = url[len("ytdl://"):]
-    return rest.lower().startswith(("http://", "https://")) and fetchable(rest)
-
-
-def launch_player(player: str, url: str, title: str | None = None,
-                  parent: object = None) -> subprocess.Popen | None:
-    """Spawn an external mpv or VLC process - never on an address offline
-    mode refuses. Its process, or None when none was started - told to
+    What it plays goes in through its standard input (core/window_handoff.py),
+    never as an argument; of the person's own player settings those that count
+    for it (mw_scripts). Its process, or None when none was started - told to
     *parent* too (``_external_launched``: the home server's direct hold for
     it lasts as long as the process, ui/mw_home_watch.py)."""
+    # Read with the first window, not at the app's start.
+    from ..core import standby, window_handoff
     proc: subprocess.Popen | None = None
+    title = title or "dopeIPTV"
     try:
-        log.info("launching EXTERNAL %s for %s", player,
-                 for_log(title) if title else url_for_log(url))
-        title = title or "dopeIPTV"
-        name = "mpv" if player == "mpv" else "VLC"
-        if not fetchable(url) and not allowed_page(player, url):
-            # No stream's address and no file's path (player_exec.fetchable):
-            # a playlist's line that would have the player read this
-            # computer's files by another name, or one that starts with a
-            # dash. Never handed to a player, whatever "--" then does with it.
-            log.warning("external %s not started: not a stream's address (%s:)",
-                        name, address_scheme(url)[:20] or "-")
-            message_box.warning(parent, name, tr("open_address_bad"))
+        log.info("own window: opening %s", for_log(title))
+        why = _window_refused(url, sound, parent)
+        if why:
+            message_box.warning(parent, tr("own_window_open"), why)
+        if why is not None:
             return None
-        if offline.stream_refusal(url):
-            # Offline mode: the player (an external mpv's own yt-dlp too)
-            # would go to the internet itself - said as the window's door
-            # says it.
-            log.info("external %s not started: offline mode - it needs the network", name)
-            say = getattr(parent, "_offline_refused", None)
-            if callable(say):
-                say("an external player")
-            else:
-                message_box.information(parent, name, tr("offline_needs_network"))
+        settings = getattr(parent, "settings", None)
+        ours = getattr(parent, "_own_settings_for", None)
+        own = ours(url, title, kind or ("live" if live else ""), item, outside) if callable(ours) else ""
+        made = getattr(parent, "_ow_made", None)
+        more, taking, later = made(url, kind, key, item, at, ctx) if callable(made) else ({}, None, None)
+        data = window_handoff.packet(url, title, settings, live=live, outside=outside, web=web,
+                                     sound=sound, headers=headers, more=more, own=own)
+        try:
+            proc = subprocess.Popen(
+                window_handoff.argv(), env=window_handoff.environment(),
+                **{**standby.popen_options(), "stdin": subprocess.PIPE,
+                   **({"stdout": subprocess.PIPE} if taking else {})})
+        except OSError as e:
+            log.warning("own window: not started (%s)", type(e).__name__)
+            message_box.warning(parent, tr("own_window_open"), tr("own_window_failed"))
+            _tell(parent, "_ow_started", more, None)
             return None
-        exe = find_player_executable(player)
-        if not exe:
-            message_box.warning(parent, tr("status_player_not_found"),
-                                tr("status_player_not_found_msg", name=name))
-            return None
-        handoff = handoff_file(url, title) if handed_over(url) else ""
-        if handed_over(url) and not handoff:
-            # Never the address in its command line instead, where every
-            # account on this computer could read it: not started, and said.
-            log.warning("external %s not started: no private file for its address", name)
-            message_box.warning(parent, name, tr("status_player_no_handoff", name=name))
-            return None
-        cmd = player_command(player, exe, url, title, handoff)
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                start_new_session=True, env=_system_env())
+        _tell(parent, "_ow_started", more, getattr(proc, "pid", 0))
+        out = window_handoff.hand_over(proc.stdin, data, 1 + bool(taking) + bool(later))
+        _watch_window(proc, title, parent)
+        if taking:
+            taking.begin(proc, out)
+        if later:
+            def give(queue: dict[str, Any] | None) -> None:
+                told = window_handoff.queue_told(queue, settings) if queue else {}
+                _tell(parent, "_ow_started", told, proc.pid)
+                out.put(window_handoff.line(told) if told else b"")
+            later(give)
         return proc
     finally:
         _tell_launched(parent, proc)
+
+
+def _window_refused(url: str, sound: str, parent: object) -> str | None:
+    """Why no window is opened for *url*, in the person's words - "" when
+    the app has said it already; None: it may open."""
+    if not fetchable(url) or (sound and not fetchable(sound)):
+        # No stream's address and no file's path (player_exec.fetchable): a
+        # playlist's line that would read this computer's files by another name.
+        log.warning("own window: not a stream's address (%s:)", address_scheme(url)[:20] or "-")
+        return tr("open_address_bad")
+    if offline.stream_refusal(url) or (sound and offline.stream_refusal(sound)):
+        log.info("own window: offline mode - it needs the network")
+        say = getattr(parent, "_offline_refused", None)
+        if callable(say):
+            say("a window of its own")
+            return ""
+        return tr("offline_needs_network")
+    blocked = getattr(parent, "_vpn_guard_blocks", None)
+    if callable(blocked) and blocked(url):
+        return ""                               # said by the guard itself
+    return None
+
+
+#: The windows opened by this run that are not known to have ended, and the
+#: clock that looks at them.
+_windows: list[tuple[subprocess.Popen, str, Any]] = []
+_windows_clock: QTimer | None = None
+
+
+def _watch_window(proc: subprocess.Popen, title: str, parent: object) -> None:
+    """*proc* looked at until it ends: one that could not show anything, or
+    crashed, is said in the app - it has nobody else to say it."""
+    global _windows_clock
+    if QCoreApplication.instance() is None:
+        return
+    _windows.append((proc, title, parent))
+    if _windows_clock is None:
+        _windows_clock = QTimer()
+        _windows_clock.setInterval(1000)
+        _windows_clock.timeout.connect(_look_at_windows)
+    _windows_clock.start()
+
+
+def forget_window(proc: subprocess.Popen) -> None:
+    """*proc*'s end is nothing to say: whoever ended it says so."""
+    _windows[:] = [w for w in _windows if w[0] is not proc]
+
+
+def _tell(parent: object, name: str, *args: Any) -> None:
+    fn = getattr(parent, name, None)
+    if callable(fn):
+        try:
+            fn(*args)
+        except RuntimeError:                    # the app's window is gone
+            pass
+
+
+def _look_at_windows() -> None:
+    from ..core.window_handoff import CANNOT_SHOW
+    for entry in list(_windows):
+        proc, title, parent = entry
+        code = proc.poll()
+        if code is None:
+            _tell(parent, "_ow_tick")
+            continue
+        _windows.remove(entry)
+        _tell(parent, "_ow_ended", getattr(proc, "pid", 0))
+        if not code:
+            continue
+        log.warning("own window: it ended with %s", code)
+        say = getattr(parent, "_show_toast", None)
+        if callable(say):
+            try:
+                say(tr("own_window_failed") if code == CANNOT_SHOW
+                    else tr("own_window_gone", title=title), 8000)
+            except RuntimeError:                # the app's window is gone
+                pass
+    if not _windows and _windows_clock is not None:
+        _windows_clock.stop()
 
 
 def _tell_launched(parent: object, proc: subprocess.Popen | None) -> None:
@@ -474,8 +299,8 @@ def _tell_launched(parent: object, proc: subprocess.Popen | None) -> None:
     if callable(note):
         try:
             note(proc)
-        except Exception as e:  # noqa: BLE001 - the player is started either way
-            log.debug("external player: not told: %s", e)
+        except Exception as e:  # noqa: BLE001 - the window is open either way
+            log.debug("own window: not told: %s", e)
 
 
 class _EndFileRelay(QObject):

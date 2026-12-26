@@ -121,10 +121,11 @@ def search_and_cancel(self):
     visible = lambda: [nav.item(i).data(0x0100) for i in range(nav.count())
                        if not nav.item(i).isHidden()
                        and nav.item(i).data(0x0100)]
-    # Every page, Nerd's Status too (its switch is on it); Nerd's five other
+    # Every page, Nerd's Status too (its switch is on it); Nerd's seven other
     # pages are left out while it is off.
-    shown = len(shell.pages) - 5
-    assert shell._off == {"nerd_net", "nerd_boxes", "nerd_player", "nerd_serve", "nerd_diag"}, shell._off
+    shown = len(shell.pages) - 7
+    assert shell._off == {"nerd_net", "nerd_boxes", "nerd_player", "nerd_serve", "nerd_diag",
+                          "own_settings", "own_scripts"}, shell._off
     assert len(visible()) == shown >= 18, (visible(), shown)
     shell.search.setText(tr("setting_sub_lang_fallback")[:-2])
     assert visible() == ["audio"], visible()
@@ -251,8 +252,8 @@ def layout(self):
     assert keys[7:11] == ["playlists", "mine", "local", "metadata"], keys
     assert keys[11:15] == ["history", "sync", "integrations", "home_server"], keys
     assert keys[15:18] == ["general", "privacy", "appearance"], keys
-    nerd_pages = ["nerd_net", "nerd_boxes", "nerd_player", "nerd_serve", "nerd_diag"]
-    assert keys[-6:] == ["nerd"] + nerd_pages, keys
+    nerd_pages = ["nerd_net", "nerd_boxes", "nerd_player", "nerd_serve", "nerd_diag", "own_settings", "own_scripts"]
+    assert keys[-8:] == ["nerd"] + nerd_pages, keys
     at = {k: i for i, (k, _f) in enumerate(rows) if k}
     assert not nav.item(at["nerd"]).isHidden()
     assert all(nav.item(at[k]).isHidden() for k in nerd_pages)

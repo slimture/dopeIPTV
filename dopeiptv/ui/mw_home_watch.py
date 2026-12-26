@@ -701,9 +701,8 @@ class _HomeWatchMixin:
             self._hsw_not_ours()
             return False
         if getattr(self, "player", None) is None:
-            # No embedded player (libmpv missing): an external mpv plays it,
-            # told as each external player is - as the path opens it, past
-            # its guards (``_hsw_external``, from main_window._play_may_start).
+            # No embedded player (dopeplayer or OpenGL missing): nothing plays
+            # here, and the path says so (main_window._start_playback).
             return False
 
         def ask_start() -> bool:
@@ -2305,7 +2304,7 @@ class _HomeWatchMixin:
         self._hsw_ext_others = list(reversed(living[1:])) or None
 
     def _external_launched(self, proc: Any) -> None:
-        """(media/players.launch_player) The external player for the direct
+        """(media/players.launch_window) The external player for the direct
         hold just told: its process kept, so the hold ends with it (the
         tick) - or none started, and the hold ended at once."""
         d, self._hsw_ext_wait = self._hsw_ext_wait, None
@@ -2339,8 +2338,7 @@ class _HomeWatchMixin:
     def _hsw_core_failed(self, kind: str, key: Any) -> None:
         """(the playback path: the player's core could not start) The
         channel the server's session was to play here: that session let go
-        there before the external player takes the stream - and the play's
-        direct hold, one hold per playback."""
+        there, and the play's direct hold."""
         cur = self._hsw_cur
         if cur is not None and cur.key == f"{kind}:{key}":
             log.info("home server: the player could not start - its session let go")
@@ -2348,8 +2346,7 @@ class _HomeWatchMixin:
         d = self._hsw_direct
         if d is not None and d.key == str(key):
             # Its direct hold too (D-L8): the player still names the play
-            # (``_stoppable``), so ``_hsw_direct_check`` would keep it; an
-            # external player that takes over is told a hold of its own.
+            # (``_stoppable``), so ``_hsw_direct_check`` would keep it.
             self._hsw_direct = None
             self._hsw_end_direct(d)
 

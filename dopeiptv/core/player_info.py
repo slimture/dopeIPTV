@@ -2,15 +2,19 @@
 (media/stats_overlay.py), Nerd > Diagnostics (ui/nerd_settings.diagnostics)
 and the error report's versions (core/report.system_lines).
 
-- ``version`` - the libmpv the player runs: mpv's own version and its
-  FFmpeg as a core says them, and the client API python-mpv found;
+- ``version`` - the player: the app's own, dopeplayer, and its library's
+  API as the core says it; of a libmpv its version, its FFmpeg and the
+  client API python-mpv found;
 - ``decoder`` - what decodes the picture now, from mpv's ``hwdec-current``
   through core/hwdec.in_use (the processor, the graphics card copying back,
   the graphics card directly; nothing while no picture plays), in a
   report's words (``decoder_words``) or Stats for nerds' (``decoder_short``);
 - ``sharpen`` - Settings' Sharpen as the core has it, only when it is not 0:
   it adds grain to compressed TV, so a report of a grainy picture says it;
-- ``lines`` - the three as Diagnostics and the report say them, of the
+- ``pixels`` and ``colour`` - how the picture's points and colours are kept,
+  as the app's own player says it (its ``figures``): bits and 4:2:0, SDR or
+  HDR, the matrix and the range;
+- ``lines`` - all of it as Diagnostics and the report say them, of the
   docked player's core: the player is handed in as it is made (``watch``),
   held weakly, and its core read only when the lines are asked.
 
@@ -37,6 +41,14 @@ _SHORT = {hwdec.CPU: "software",
           hwdec.COPY: "{name} (GPU, copy-back)",
           hwdec.ZERO_COPY: "{name} (GPU, direct)"}
 
+#: What dope-figures' "hdr" is called.
+_HDR = {0: "SDR", 1: "HDR10 (PQ)", 2: "HLG"}
+#: What dope-figures' other numbers are called (dope_info in dopeplayer.h).
+_MATRIX: dict[Any, str] = {1: "RGB", 2: "Dolby Vision", 601: "BT.601", 709: "BT.709", 2020: "BT.2020"}
+_PRIMARIES: dict[Any, str] = {3: "P3", 709: "BT.709", 2020: "BT.2020"}
+_RANGE: dict[Any, str] = {1: "limited range", 2: "full range"}
+_SAMPLING: dict[Any, str] = {400: "grey", 420: "4:2:0", 422: "4:2:2", 444: "4:4:4"}
+
 _watched: list[weakref.ReferenceType] = []
 
 
@@ -60,10 +72,13 @@ def _text(value: Any) -> str:
 
 
 def version(core: Any = None, api: Any = None) -> str:
-    """The libmpv the player runs: "mpv 0.37.0, FFmpeg 6.1.1 (client API
-    2.2)" - "not started yet" before a core said it; the client API only
+    """The player that runs: "dopeplayer (library API 1)"; a libmpv "mpv
+    0.37.0, FFmpeg 6.1.1 (client API 2.2)" - "not started yet" before a core said it; the client API only
     when *api* is one ((2, 2), python-mpv's MPV_VERSION)."""
     mpv = _text(_read(core, "mpv_version")) or "not started yet"
+    if mpv == "dopeplayer":     # no FFmpeg in it: that answer is only for the stream keys
+        own = number(_read(core, "dope_api"), None, lo=0, hi=10 ** 6)
+        return mpv if own is None else f"{mpv} (library API {int(own)})"
     ffmpeg = _text(_read(core, "ffmpeg_version"))
     out = f"{mpv}, FFmpeg {ffmpeg}" if ffmpeg else mpv
     try:
@@ -103,6 +118,28 @@ def sharpen(core: Any) -> float | None:
     return value
 
 
+def figures(core: Any) -> dict | None:
+    """The app's own player's counts (media/dope_core), None for another."""
+    got = _read(core, "dope_figures")
+    return got if isinstance(got, dict) else None
+
+
+def colour(own: dict) -> str:
+    """The picture's colour: "HDR10 (PQ) · BT.2020 · limited range"; the
+    primaries too where they are others than the matrix's."""
+    matrix, primaries = _MATRIX.get(own.get("matrix")), _PRIMARIES.get(own.get("primaries"))
+    same = own.get("matrix") == own.get("primaries") or (own.get("matrix"), own.get("primaries")) == (601, 709)
+    said = [_HDR.get(own["hdr"]), matrix, None if same or not primaries else f"primaries {primaries}",
+            _RANGE.get(own.get("range"))]
+    return " · ".join(x for x in said if x) or "—"
+
+
+def pixels(own: dict) -> str:
+    """How the picture's points are kept: "10-bit 4:2:0", "" not known."""
+    sampling = _SAMPLING.get(own.get("sampling"))
+    return f"{own['depth']}-bit {sampling}" if own.get("depth") and sampling else ""
+
+
 def watch(owner: Any) -> None:
     """The docked player whose core (``owner.video.mpv``) the lines read:
     held weakly, the last one handed in."""
@@ -129,8 +166,11 @@ def lines(core: Any = None, api: Any = None) -> list[str]:
     watched player's when none is given."""
     if core is None:
         core = watched_core()
-    out = [f"mpv: {version(core, api)}",
+    out = [f"Player: {version(core, api)}",
            f"Decoding now: {decoder_words(*decoder(core))}"]
+    own = figures(core)
+    if own and pixels(own):
+        out.append(f"Picture now: {pixels(own)} · {colour(own)}")
     sharp = sharpen(core)
     if sharp is not None:
         out.append(f"Sharpen: {sharp:.1f} (adds grain on compressed TV)")

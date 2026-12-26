@@ -1,0 +1,353 @@
+//! MPEG-4 del 2 (ISO 14496-2), Simple och Advanced Simple Profile: det som
+//! Xvid och DivX gör, med B-bilder, fjärdedels punkter, rörelse för hela bilden
+//! och sammanflätning. Skriven efter standarden.
+mod block;
+mod header;
+pub(super) mod motion;
+mod picture;
+mod sprite;
+pub(super) mod tables;
+
+use super::mpeg2::bits::Bits;
+use super::vpx::Pace;
+use super::{Colour, Picture, Pixels, Plane, VideoFormat};
+use crate::demux::ColourInfo;
+use header::{Layer, Vop};
+use picture::{Distance, Moved, Work};
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+/// En bild som andra bygger på.
+#[derive(Clone)]
+struct Reference {
+    planes: Arc<[Plane; 3]>,
+    moved: Arc<Vec<Moved>>,
+    picture: Picture,
+}
+
+/// Bildernas egen klocka, i strömmens steg.
+#[derive(Clone, Copy, Default)]
+struct Clock {
+    /// Hela sekunder, vid den senaste bilden som andra bygger på och den före.
+    seconds: [i64; 2],
+    /// Den senaste sådana bildens tid, och hur långt det var från den före.
+    last: i64,
+    apart: i64,
+    /// En bilds längd, när strömmen inte säger den.
+    frame: i64,
+}
+
+pub struct Decoder {
+    /// Det strömmen inte säger om färgerna, men filen gör.
+    pub described: Option<ColourInfo>,
+    colour: Option<ColourInfo>,
+    version: u32,
+    layer: Option<Arc<Layer>>,
+    clock: Clock,
+    /// Näst senaste och senaste bilden som andra bygger på.
+    references: [Option<Reference>; 2],
+    /// Den senaste referensen har inte visats än. Med sin tid i strömmens steg.
+    held: Option<(Picture, i64)>,
+    /// En bild som tog slut för tidigt: resten kan ligga i nästa paket.
+    rest: Option<(Vec<u8>, Option<u64>)>,
+    /// Två bilder har kommit i samma paket. Då håller en tom platsen efteråt.
+    packed: bool,
+    reorders: bool,
+    damaged: bool,
+    /// Tiden för den senaste bilden som visades, hos filen och i strömmen.
+    shown: Option<(u64, i64)>,
+    pace: Pace,
+    out: VecDeque<Arc<Picture>>,
+}
+
+/// Var delarna i ett paket börjar och slutar, från och med sorten.
+fn units(data: &[u8]) -> Vec<&[u8]> {
+    let mut starts = Vec::new();
+    let mut at = 0;
+    while at + 3 < data.len() {
+        match data[at + 2] {
+            0 => at += 1,
+            1 if data[at] == 0 && data[at + 1] == 0 => {
+                starts.push(at + 3);
+                at += 4;
+            }
+            _ => at += 3,
+        }
+    }
+    let ends = starts.iter().skip(1).map(|s| s - 3).chain([data.len()]);
+    starts.iter().zip(ends).map(|(&from, to)| &data[from..to.max(from + 1)]).collect()
+}
+
+impl Default for Decoder {
+    fn default() -> Self {
+        Self::new(&[])
+    }
+}
+
+impl Decoder {
+    /// `private` är spårets beskrivning, när filen har en.
+    pub fn new(private: &[u8]) -> Self {
+        let mut this = Self {
+            described: None, colour: None, version: 1, layer: None, clock: Clock::default(), references: [None, None], held: None, rest: None,
+            packed: false, reorders: false, damaged: false, shown: None, pace: Pace::default(), out: VecDeque::new(),
+        };
+        this.push(private, None);
+        this
+    }
+
+    /// Något gick förlorat. Bilder märks som skadade fram till nästa I-bild.
+    pub fn discontinuity(&mut self) {
+        self.rest = None;
+        self.damaged = true;
+    }
+
+    /// Ett paket: oftast en hel bild med det som hör till den.
+    pub fn push(&mut self, data: &[u8], pts: Option<u64>) {
+        let (joined, mut pts) = match self.rest.take() {
+            Some((rest, own)) if !data.starts_with(&[0, 0, 1]) && !data.is_empty() => ([&rest[..], data].concat(), own.or(pts)),
+            Some((rest, own)) => {
+                self.vop(&rest[4..], own, true);
+                (data.to_vec(), pts)
+            }
+            None => (data.to_vec(), pts),
+        };
+        let units = units(&joined);
+        let mut pictures = 0;
+        for (n, unit) in units.iter().enumerate() {
+            let body = &unit[1..];
+            match unit[0] {
+                0x20..=0x2f => self.start(Layer::parse(&mut Bits::new(body), self.version)),
+                0xb5 => {
+                    let (version, colour) = header::object(&mut Bits::new(body));
+                    (self.version, self.colour) = (version, colour.or(self.colour));
+                }
+                0xb3 => {
+                    let mut bits = Bits::new(body);
+                    let (hours, minutes) = (bits.take(5), bits.take(6));
+                    bits.skip(1);
+                    self.clock.seconds[1] = i64::from(hours * 3600 + minutes * 60 + bits.take(6));
+                }
+                0xb6 => {
+                    pictures += 1;
+                    if pictures == 2 && body.first().is_some_and(|b| b >> 6 == 2) {
+                        // Tiden gäller den som visas först, och det är den här.
+                        self.packed = true;
+                        pts = pts.or(self.held.as_mut().and_then(|h| h.0.pts.take()));
+                    }
+                    if !self.vop(body, pts, n + 1 < units.len()) {
+                        self.rest = Some(([&[0, 0, 1, 0xb6], body].concat(), pts));
+                    }
+                    pts = None;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Inget mer kommer: lämna ut det som finns kvar.
+    pub fn finish(&mut self) {
+        if let Some((rest, pts)) = self.rest.take() {
+            self.vop(&rest[4..], pts, true);
+        }
+        self.release();
+    }
+
+    pub fn next_picture(&mut self) -> Option<Arc<Picture>> {
+        self.out.pop_front()
+    }
+
+    fn start(&mut self, layer: Option<Layer>) {
+        // En trasig beskrivning mitt i strömmen ska inte förstöra den som gäller.
+        let Some(layer) = layer else { return };
+        if let Some(old) = &self.layer {
+            if **old == layer {
+                return;
+            }
+            if old.mbs() != layer.mbs() {
+                self.release();
+                self.references = [None, None];
+            }
+        }
+        self.layer = Some(Arc::new(layer));
+    }
+
+    /// Falskt när bilden tog slut för tidigt och det kan komma mer av den.
+    fn vop(&mut self, body: &[u8], pts: Option<u64>, whole: bool) -> bool {
+        let Some(layer) = self.layer.clone() else { return true };
+        let mut bits = Bits::new(body);
+        let Some(vop) = layer.vop(&mut bits) else {
+            self.damaged = true;
+            return true;
+        };
+        let is_b = vop.kind == header::Kind::B;
+        if !vop.coded {
+        self.repeat(&layer, &vop, pts);
+            return true;
+        }
+        let (clock, time, distance) = self.clock.at(&layer, &vop);
+        let [older, newer] = &self.references;
+        if vop.kind != header::Kind::I && newer.is_none() || is_b && older.is_none() {
+            // Den bygger på något från före början. Klockan går ändå.
+            self.clock = clock;
+            return true;
+        }
+        let (columns, rows) = layer.mbs();
+        let mut planes = match newer {
+            Some(p) => (*p.planes).clone(),
+            None => [(16, 16), (8, 128), (8, 128)]
+                .map(|(size, value)| Plane { data: vec![value; columns * rows * size * size], stride: columns * size }),
+        };
+        let planes_of = |r: &'_ Option<Reference>| r.as_ref().map(|r| r.planes.clone());
+        let sources = if is_b { [planes_of(older), planes_of(newer)] } else { [planes_of(newer), None] };
+        let colocated = newer.as_ref().filter(|_| is_b).map(|r| r.moved.clone()).unwrap_or_default();
+        let references = [sources[0].as_deref(), sources[1].as_deref()];
+        let mut work = Work::new(&layer, &vop, &mut planes, references, &colocated, distance.unwrap_or(Distance::MIDDLE));
+        work.decode(&mut bits);
+        let missing = work.incomplete();
+        let moved = std::mem::take(&mut work.moved);
+        // En kod som är avhuggen går inte att läsa, också om några bitar är kvar.
+        if missing && !whole && bits.position() + 64 > body.len() * 8 {
+            return false;
+        }
+        self.clock = clock;
+        if vop.kind == header::Kind::I {
+            self.damaged = false;
+        }
+        let damaged = self.damaged || missing || is_b && distance.is_none();
+        let planes = Arc::new(planes);
+        let picture = Picture {
+            format: self.format(&layer, pts),
+            kind: match vop.kind {
+                header::Kind::I => super::Kind::I,
+                header::Kind::B => super::Kind::B,
+                _ => super::Kind::P,
+            },
+            pixels: Pixels::Memory { owner: planes.clone(), at: (0, 0) },
+            pts,
+            progressive: !layer.interlaced,
+            top_first: vop.top_first,
+            repeat_first: false,
+            damaged,
+            dolby: None,
+        };
+        if is_b {
+            self.reorders = true;
+            self.show(picture, time);
+            return true;
+        }
+        self.damaged = damaged; // Felet följer med till nästa I-bild.
+        self.refer(Reference { planes, moved: Arc::new(moved), picture }, time);
+        true
+    }
+
+    /// Nästa bild som andra bygger på. Nu kan den förra visas.
+    fn refer(&mut self, new: Reference, time: i64) {
+        self.release();
+        self.held = Some((new.picture.clone(), time));
+        self.references.swap(0, 1);
+        self.references[1] = Some(new);
+        if !self.reorders && self.layer.as_ref().is_some_and(|l| l.low_delay) {
+            self.release();
+        }
+    }
+
+    /// En bild utan innehåll: den förra en gång till, eller bara en plats i filen.
+    fn repeat(&mut self, layer: &Layer, vop: &Vop, pts: Option<u64>) {
+        if self.packed {
+            if let Some(held) = &mut self.held {
+                held.0.pts = held.0.pts.or(pts);
+            }
+            return;
+        }
+        let (clock, time, _) = self.clock.at(layer, vop);
+        let Some(last) = self.references[1].clone() else { return };
+        let picture = Picture { pts, ..last.picture };
+        if vop.kind == header::Kind::B {
+            return self.show(picture, time);
+        }
+        self.clock = clock;
+        let still = vec![Moved::STILL; last.moved.len()];
+        self.refer(Reference { picture, moved: Arc::new(still), ..last }, time);
+    }
+
+    fn format(&mut self, layer: &Layer, pts: Option<u64>) -> VideoFormat {
+        let own = self.colour.map(|c| c.or(self.described)).or(self.described);
+        let paced = self.pace.of(pts);
+        // Klockan får gå i vilken takt som helst: bara rimliga tal gäller.
+        let told = layer.step.map(|step| (layer.resolution, step)).filter(|r| (5 * r.1..=120 * r.1).contains(&r.0));
+        VideoFormat {
+            width: layer.width,
+            height: layer.height,
+            aspect: layer.shape(),
+            rate: told.unwrap_or(paced),
+            progressive: !layer.interlaced,
+            colour: own.map_or(Colour::default(), |c| Colour::new(c, 0)),
+            ..VideoFormat::default()
+        }
+    }
+
+    /// Visar den senaste referensen, om den inte redan är visad.
+    fn release(&mut self) {
+        if let Some((picture, time)) = self.held.take() {
+            self.show(picture, time);
+        }
+    }
+
+    fn show(&mut self, mut picture: Picture, time: i64) {
+        if picture.pts.is_none() && let (Some((pts, from)), Some(layer)) = (self.shown, &self.layer) {
+            let after = (time - from).clamp(0, 10 * i64::from(layer.resolution));
+            picture.pts = Some(pts + after as u64 * 90_000 / u64::from(layer.resolution));
+        }
+        if let Some(pts) = picture.pts {
+            self.shown = Some((pts, time));
+        }
+        self.out.push_back(Arc::new(picture));
+    }
+}
+
+impl Distance {
+    /// När tiderna är trasiga: mitt emellan.
+    const MIDDLE: Self = Self { whole: (2, 1), fields: (4, 2) };
+}
+
+impl Clock {
+    /// Klockan efter bilden, bildens tid, och för en B-bild hur långt den är från
+    /// de andra. Inget när den inte ligger mellan dem.
+    fn at(mut self, layer: &Layer, vop: &Vop) -> (Self, i64, Option<Distance>) {
+        let place = |seconds: i64| seconds * i64::from(layer.resolution) + i64::from(vop.steps);
+        if vop.kind != header::Kind::B {
+            self.seconds = [self.seconds[1], self.seconds[1] + i64::from(vop.seconds)];
+            let time = place(self.seconds[1]);
+            (self.apart, self.last) = (time - self.last, time);
+            return (self, time, None);
+        }
+        let time = place(self.seconds[0] + i64::from(vop.seconds));
+        let before = self.last - self.apart;
+        let whole = (self.apart, time - before);
+        if whole.1 <= 0 || whole.1 >= whole.0 {
+            return (self, time, None);
+        }
+        if self.frame == 0 {
+            self.frame = layer.step.map_or(whole.1, i64::from);
+        }
+        // Räknat i hela bilder, och två halvbilder i varje.
+        let frames = |time: i64| (time + self.frame / 2).div_euclid(self.frame);
+        let fields = (2 * (frames(self.last) - frames(before)), 2 * (frames(time) - frames(before)));
+        let fields = if fields.1 > 1 && fields.0 > fields.1 { fields } else { Distance::MIDDLE.fields };
+        (self, time, Some(Distance { whole, fields }))
+    }
+}
+/// Går huvudet bland delarna att avkoda? Inget när där inte finns något.
+pub(super) fn is_known<'a>(units: impl Iterator<Item = &'a [u8]>) -> Option<bool> {
+    let mut version = 1;
+    for unit in units.filter(|u| !u.is_empty()) {
+        match unit[0] {
+            0xb5 => version = header::object(&mut Bits::new(&unit[1..])).0,
+            0x20..=0x2f => return Some(Layer::parse(&mut Bits::new(&unit[1..]), version).is_some()),
+            0xb6 => break,
+            _ => {}
+        }
+    }
+    None
+}
+

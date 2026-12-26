@@ -13,13 +13,16 @@ is not shown afterwards either. Without an application id in the build
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PyQt6.QtCore import QObject
 
-from ..core import discord_rpc, offline, privacy
+from ..core import offline, privacy
 from ..core.log import log
 from ..i18n import tr
+
+if TYPE_CHECKING:
+    from ..core import discord_rpc
 
 #: The settings: the switch, and whether names are shown ("names") or only
 #: "Watching TV" ("tv").
@@ -29,6 +32,7 @@ KEY_DETAIL = "discord_presence_detail"
 
 def discord_offered() -> bool:
     """Whether this build can show a Discord status at all."""
+    from ..core import discord_rpc
     return bool(discord_rpc.DISCORD_APP_ID)
 
 
@@ -63,6 +67,7 @@ class _DiscordMixin:
                 if self._discord is not None:
                     self._discord.show(None)
                 return
+            from ..core import discord_rpc
             act = discord_rpc.activity_for(self._discord_now, self._discord_names(),
                                            self._discord_held, self._discord_texts())
             if self._discord is None:

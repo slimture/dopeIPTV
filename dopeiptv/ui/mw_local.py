@@ -722,7 +722,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
 
     def _local_walk_pool(self):
         """The search's own threads. On the shared pool a slice waited
-        behind the tag reads, art lookups and ffmpeg thumbnails the matches
+        behind the tag reads, art lookups and thumbnails the matches
         themselves set off - each a network round trip on a share, a
         thumbnail up to a minute - and the search stood still meanwhile.
         Two: a cancelled walk ends its folder while the next one starts."""
@@ -1283,7 +1283,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
                             it.get("_series_title") or "", it))
         else:
             m.addAction(tr("btn_play"),
-                        lambda: self.play_item(it, "mpv"))
+                        lambda: self.play_item(it))
             if self._is_audio(it.get("_path")):
                 sel = self._local_selected_rows() or [it]
                 m.addAction(tr("queue_play_next"),
@@ -1293,11 +1293,8 @@ class _LocalFilesMixin(_LocalLibraryMixin):
                 m.addAction(tr("queue_show"), self.open_queue)
             else:
                 self._virtual_menu(m, it)
-            ext = m.addMenu(tr("ctx_open_externally"))
-            ext.addAction("mpv",
-                          lambda: self.play_item(it, "mpv", external=True))
-            ext.addAction("VLC",
-                          lambda: self.play_item(it, "vlc", external=True))
+            m.addAction(tr("own_window_open"),
+                        lambda: self.play_item(it, external=True))
             m.addAction(tr("ctx_cast_to_chromecast"),
                         lambda: self._open_cast_dialog(it))
             # A video's subtitles made from its own sound (mw_whisper).

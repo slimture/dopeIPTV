@@ -250,7 +250,7 @@ def compare(w: Any) -> None:
             return
         item = actual.get(dialog.picked["stream_id"])
         if item is not None and (item.get("_xs") or w._catalog_filter("live")(item)):
-            w.play_item(item, "mpv")
+            w.play_item(item)
 
     if len(rows) <= _INLINE:
         show(variants.compare(visible()))
@@ -335,7 +335,7 @@ def row_actions(w: Any, menu: QMenu, row: dict) -> None:
 
     def play(member):
         if _current(w, scope) and w._catalog_filter("live")(member):
-            w.play_item(member, "mpv")
+            w.play_item(member)
 
     def split():
         if _current(w, scope):

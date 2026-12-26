@@ -10,6 +10,8 @@ import sys
 
 import pytest
 
+from tests import workflows
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -46,7 +48,7 @@ def test_the_image_runs_server_mode_as_a_user_of_its_own():
 
 
 def test_only_the_publish_job_may_push_and_only_its_own_package():
-    wf = _read(".github", "workflows", "release.yml")
+    wf = workflows.read("release.yml")
     build = _job(wf, "docker")
     assert re.search(r"permissions:\n\s+contents: read", build)
     assert "packages:" not in build and "docker push" not in build and "docker login" not in build
@@ -63,13 +65,13 @@ def test_only_the_publish_job_may_push_and_only_its_own_package():
 
 
 def test_a_test_build_may_hand_its_image_to_the_publish_job():
-    nightly = _read(".github", "workflows", "nightly.yml")
+    nightly = workflows.read("nightly.yml")
     build = _job(nightly, "build")
     assert "packages: write" in build, "a called workflow gets no more than its caller grants"
 
 
 def test_the_image_is_tried_before_it_is_handed_on():
-    build = _job(_read(".github", "workflows", "release.yml"), "docker")
+    build = _job(workflows.read("release.yml"), "docker")
     for what in ("server: settings in a browser at", "docker stop", "State.ExitCode", "Traceback"):
         assert what in build, what
 

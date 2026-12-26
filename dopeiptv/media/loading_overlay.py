@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import functools
 import math
+import time
 import weakref
 from dataclasses import dataclass
 
@@ -669,6 +670,8 @@ class LoadingMixin:
         """The position poll saw the stream play: whatever event did not
         come, nothing is loading."""
         if not playing:
+            if self._ld_wait_fired or self._ld_phase == "start" and self._ld_show_fired:
+                self._ld_refresh()      # whose fault it is may be known by now
             return
         if self._ld_phase == "start":
             if not self._ld_waiting:    # the stream before plays on meanwhile
@@ -691,17 +694,41 @@ class LoadingMixin:
         except Exception:
             return False
 
+    #: A fault is said once it has lasted this long: a short one passes by itself.
+    LOADING_FAULT_S = 2.0
+    _ld_fault_since: tuple[int, float] = (0, 0.0)
+
+    def _ld_fault(self) -> str:
+        """Whose fault it is that the picture waits - the viewer's line, the
+        provider's server, the stream itself - as the player says, or ""."""
+        try:
+            fault = int(self.video.mpv["dope-fault"] or 0) if not self._ld_waiting else 0
+        except Exception:
+            fault = 0
+        now = time.monotonic()
+        if fault != self._ld_fault_since[0]:
+            self._ld_fault_since = (fault, now)
+        if not 1 <= fault <= 5 or now - self._ld_fault_since[1] < self.LOADING_FAULT_S:
+            return ""
+        return tr(("player_fault_connection", "player_fault_server", "player_fault_stream",
+                   "player_fault_slow", "player_fault_account")[fault - 1])
+
     def _ld_note(self) -> tuple[str, str] | None:
         """(the muted line, the widest it gets), or None for nothing."""
+        whose = self._ld_fault()
         if self._ld_phase == "start":
             if not self._ld_show_fired:
                 return None
+            if whose:
+                return whose, ""
             if self._ld_reconnect:
                 return tr("status_reconnecting"), ""
             if self._ld_slow:
                 return tr("player_loading_slow"), ""
             return tr("player_loading_connecting"), ""
         if (self._ld_phase == "wait" or self._ld_buffering) and self._ld_wait_fired:
+            if whose:
+                return whose, ""
             pct = self._ld_pct
             if self._ld_buffering and pct is not None and 0 <= pct <= 100:
                 return (tr("player_loading_buffering_pct", n=pct),

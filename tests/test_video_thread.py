@@ -8,6 +8,7 @@ error report see it. The drawing itself is checked with the real player
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -18,31 +19,12 @@ from dopeiptv.core import video_mode
 from dopeiptv.media import video_surface, video_thread
 
 
-def test_linux_audio_preserves_native_order_without_sdl_or_file_outputs():
-    class Core(dict):
-        drivers = ["pulse", "pipewire", "alsa", "jack", "sdl", "sndio", "null", "pcm", "lavc"]
-
-        def _get_property(self, key):
-            assert key == "option-info/ao/choices"
-            return self.drivers
-
-    outputs = video_surface._linux_audio_outputs
-    core = Core({"ao": [], "audio-device": "auto"})
-    assert outputs(core) == "pulse,pipewire,alsa,jack,sndio"
-    core["audio-device"] = "alsa/custom"
-    assert not outputs(core)
-    core["audio-device"] = "auto"
-    core["ao"] = ["pulse"]
-    assert not outputs(core)
-    core["ao"] = []
-    core.drivers = ["alsa", "null", "pcm"]
-    assert not outputs(core)
-    core.drivers = ["sdl", "null", "pcm"]
-    assert not outputs(core)
-    assert not outputs({})
-
-
 app = QApplication.instance() or QApplication([])
+
+
+#: The player as can_start asks of it: one that draws the window's widgets
+#: over the picture itself.
+_DRAWS = SimpleNamespace(MPV=SimpleNamespace(_do_overlay_add=None))
 
 
 class _Settings:
@@ -157,11 +139,16 @@ def test_can_start_says_why_not(monkeypatch):
     assert video_thread.can_start() == "libmpv not loaded"
 
 
+def test_a_player_that_draws_no_widgets_over_the_picture_stays_on_the_window_thread(monkeypatch):
+    monkeypatch.setattr(video_thread, "_libmpv", SimpleNamespace(MPV=SimpleNamespace()))
+    assert "widgets over the picture" in video_thread.can_start()
+
+
 def test_after_a_failure_every_surface_uses_the_window_thread(monkeypatch):
     monkeypatch.setattr(video_thread.QGuiApplication, "platformName", staticmethod(lambda: "xcb"))
     monkeypatch.setattr(video_thread.QOpenGLContext, "supportsThreadedOpenGL",
                         staticmethod(lambda: True))
-    monkeypatch.setattr(video_thread, "_libmpv", object())
+    monkeypatch.setattr(video_thread, "_libmpv", _DRAWS)
     assert video_thread.can_start() == ""
     video_mode.note_failed("no frame could be shown")
     assert video_thread.can_start() == "no frame could be shown"
@@ -182,7 +169,7 @@ def test_on_macos_can_start_asks_its_own_context_not_qt(monkeypatch):
     monkeypatch.setattr(video_thread.QGuiApplication, "platformName", staticmethod(lambda: "cocoa"))
     monkeypatch.setattr(video_thread.QOpenGLContext, "supportsThreadedOpenGL",
                         staticmethod(lambda: False))
-    monkeypatch.setattr(video_thread, "_libmpv", object())
+    monkeypatch.setattr(video_thread, "_libmpv", _DRAWS)
     monkeypatch.setattr(video_macos, "unavailable", lambda: "")
     assert video_thread.can_start() == ""
     monkeypatch.setattr(video_macos, "unavailable",
@@ -965,6 +952,43 @@ def test_a_surface_destroyed_without_shutdown_ends_what_it_runs():
     host.deleteLater()
     _deferred()
     assert t.finished and c.ended
+
+
+def test_a_program_that_ends_with_an_error_stops_the_picture_before_pyqt_deletes_it():
+    # The render thread's GL context was deleted in the middle of a frame:
+    # a segfault in place of the error (prov/krasch.py draws for real).
+    import subprocess
+    import sys
+    done = subprocess.run([sys.executable, "-c", """
+from PyQt6 import sip
+from PyQt6.QtCore import QCoreApplication, QObject
+from dopeiptv.media import video_surface
+
+class Surface:
+    def __init__(self, broken):
+        self.gl, self.broken = QObject(), broken
+    def shutdown(self):
+        print("deleted" if sip.isdeleted(self.gl) or sip.isdeleted(held()) else "there")
+        if self.broken:
+            raise RuntimeError("one that cannot be stopped")
+
+def held():
+    return video_surface._EXIT_HOOKED[0]
+
+def main():
+    app = QCoreApplication([])
+    global kept
+    kept = [Surface(True), Surface(False)]
+    for each in kept:
+        video_surface.stop_at_exit(each, last)
+    raise SystemExit(3)
+
+def last():
+    print("last")
+
+main()
+"""], capture_output=True, text=True, timeout=60, check=False)
+    assert (done.returncode, done.stdout.split()) == (3, ["there", "there", "last"]), done.stderr
 
 
 # -- the mouse on the picture: as on the window-thread surface ------------------------

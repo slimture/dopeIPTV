@@ -281,7 +281,7 @@ def test_the_app_s_own_command_runs_it_without_a_window(tmp_path):
     assert ctl_arguments(["status", "--ctl"]) is None
     assert ctl_arguments(["dopeiptv://play?x", "--ctl"]) is None
     env = dict(os.environ, HOME=str(tmp_path), XDG_CONFIG_HOME=str(tmp_path / "config"),
-               QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(ROOT))
+               QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""))
     probe = ("import runpy, sys; sys.argv = ['dopeiptv.py', '--ctl', 'status']\n"
              "try:\n    runpy.run_path(%r, run_name='__main__')\n"
              "finally:\n    print('LOADED', [m for m in ('PyQt6.QtWidgets', 'PyQt6.QtGui', 'mpv', "

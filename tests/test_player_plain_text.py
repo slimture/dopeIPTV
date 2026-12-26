@@ -50,7 +50,7 @@ print("ok")
 
 
 def test_the_players_overlay_and_number_badge_show_words():
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     proc = subprocess.run([sys.executable, "-c", _CHILD, HOSTILE], capture_output=True,
                           text=True, timeout=120, env=env, cwd=_REPO_ROOT)
     assert proc.returncode == 0 and "ok" in proc.stdout, proc.stdout + proc.stderr

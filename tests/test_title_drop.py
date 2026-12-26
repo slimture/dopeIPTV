@@ -14,7 +14,7 @@ from types import SimpleNamespace as N
 import pytest
 
 from dopeiptv.core import dvr_ingest as di
-from tests.test_fullscreen_wayland import ROOT, compositor, desktop  # noqa: F401 - the fixture
+from tests.test_fullscreen_wayland import ROOT, desktop  # noqa: F401 - the fixture
 from tests.test_home_watch import _PRE, _child
 from tests.test_link_real import clips  # noqa: F401 - the fixture
 
@@ -67,7 +67,7 @@ def _dropped_film(monkeypatch):
                         "icon_url": ""}
     w.player = N(current_url="http://h/a.mkv", _frame_told=True, _user_paused=False,
                  at_drop=lambda: False, set_overlay_info=lambda *_a: None)
-    w._title_drop = td._Drop("m1", "movie", 600.0, time.monotonic(), w._last_playback, 1)
+    w._title_drop = td.Drop("m1", "movie", 600.0, time.monotonic(), w._last_playback, 1)
     w._title_reopen(w._title_drop)
 
     def due():
@@ -305,8 +305,6 @@ os._exit(0)
 
 @pytest.fixture(scope="module")
 def real(desktop, clips, tmp_path_factory):  # noqa: F811
-    if not sys.platform.startswith("linux") or not compositor():
-        pytest.skip("neither weston nor mutter is installed")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
                     "testsrc=size=320x180:rate=25:duration=120", "-c:v", "mpeg4", "-b:v", "300k",
                     "-movflags", "+faststart", str(clips / "film.mp4")], check=True, timeout=60)
@@ -335,7 +333,7 @@ def real(desktop, clips, tmp_path_factory):  # noqa: F811
 def test_a_title_goes_on_where_its_connection_dropped(real, name, key):
     got = real.get(name)
     assert got, real["err " + name]
-    assert got["fell"] and got["key"] == key and got["plays"], got
+    assert got["fell"] and got["at_once"] and got["key"] == key and got["plays"], got
     assert abs(got["at"] - got["where"]) < 12 and not got["asked"], got
     assert len(set(got["started"])) == 1, "never the next episode"
 

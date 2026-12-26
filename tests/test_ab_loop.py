@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from dopeiptv.core import shortcut_keys
+from tests.own_player import playing_core
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -208,14 +209,7 @@ def test_their_rows_in_settings_show_only_while_nerd_is_on(app, tmp_path):
 
 
 def test_a_real_core_takes_the_loop_and_lets_it_go():
-    try:
-        import locale
-
-        import mpv
-        locale.setlocale(locale.LC_NUMERIC, "C")
-        m = mpv.MPV(vo="null", ao="null", terminal=False, idle=True)
-    except Exception as e:            # no libmpv on this machine
-        pytest.skip(f"libmpv not here: {e}")
+    m = playing_core()
     try:
         m["ab-loop-a"] = 1.5
         m["ab-loop-b"] = 2.5

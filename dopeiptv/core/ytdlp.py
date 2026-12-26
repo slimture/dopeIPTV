@@ -89,6 +89,9 @@ FORMAT = ("best[vcodec!=none][acodec!=none][height>=720][height<=1080]"
           "/best[vcodec!=none][acodec!=none][height<=1080]"
           f"/bestvideo{_WHOLE}+bestaudio{_WHOLE}"
           "/best")
+#: For a player that takes no sound from an address of its own: the best
+#: stream with both, small as it may be - never a picture without its sound.
+FORMAT_WHOLE = "best[vcodec!=none][acodec!=none][height<=1080]/best[vcodec!=none][acodec!=none]/best"
 #: The longest stream address taken from yt-dlp's answer: a googlevideo
 #: address is a few kilobytes; past this it is not one.
 ADDRESS_MAX = 16 * 1024
@@ -478,8 +481,8 @@ def capped_run(cmd: list[str], timeout: float, cap: int = OUTPUT_MAX,
 
 
 def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
-            timeout: float = 60.0) -> dict[str, Any]:
-    """Ask yt-dlp for the stream behind *url* (``FORMAT``): {"url", "audio",
+            timeout: float = 60.0, wanted: str = FORMAT) -> dict[str, Any]:
+    """Ask yt-dlp for the stream behind *url* (*wanted*: ``FORMAT``): {"url", "audio",
     "title", "live", "headers"} - "url" the picture's address (or the one
     stream with picture and sound, or sound alone), "audio" the sound's own
     address where yt-dlp picked the two apart, else "" (``read_answer``).
@@ -493,7 +496,7 @@ def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
         raise YtdlpError("offline", "offline mode")
     if not _may_run(path):
         raise YtdlpError("checksum", "the app's copy changed since it was checked")
-    cmd = [path, "-J", "--no-playlist", "-f", FORMAT, "--", url]
+    cmd = [path, "-J", "--no-playlist", "-f", wanted, "--", url]
     try:
         done = run(cmd, timeout=timeout, **_run_kwargs())
     except subprocess.TimeoutExpired as e:

@@ -147,12 +147,14 @@ def test_server_mode_starts_with_its_settings_this_user_s_alone(tmp_path):
 def test_the_window_s_start_narrows_them_before_the_restore_writes_them():
     src = (ROOT / "dopeiptv" / "app.py").read_text(encoding="utf-8")
     body = src[src.index("def main() -> int:"):]
+    # A copy with a folder of its own (DOPEIPTV_HOME) protects the files there.
+    assert body.index("app_folders.point_home()") < body.index("settings_files.protect()")
     assert body.index("settings_files.protect()") < body.index("_put_restore_in_place()")
     # The settings are made in _settings_at_start (tests/test_upgrade.py
     # starts the app by the same steps), which main() calls after protect().
     assert body.index("settings_files.protect()") < body.index("_settings_at_start()")
     made = src[src.index("def _settings_at_start():"):src.index("def _profiles_at_start(")]
-    assert "profiles.ProfileSettings(ORG, ORG)" in made
+    assert "profiles.ProfileSettings(*app_folders.settings_at())" in made
 
 
 # -- a drive that keeps no permissions: the app starts, and says so once ------------

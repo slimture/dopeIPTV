@@ -11,6 +11,7 @@ import inspect
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 from dopeiptv.core import platform_macos
 from dopeiptv.media import video_surface as vs
@@ -29,7 +30,7 @@ class _Owner:
 
 
 def _built(monkeypatch, owner) -> dict:
-    monkeypatch.setattr(vs, "_create_core", _Core)
+    monkeypatch.setattr(vs, "_libmpv", SimpleNamespace(MPV=_Core))
     monkeypatch.delenv("DOPEIPTV_HWDEC", raising=False)
     monkeypatch.setattr(sys, "platform", "darwin")
     return vs.build_core(owner)
@@ -42,9 +43,16 @@ def test_no_hwdec_comes_back_into_the_mac_options():
 def test_the_docked_players_core_on_a_mac_has_the_settings_decoder(monkeypatch):
     class Docked(_Owner):
         hwdec_pref = "auto-copy-safe"
-    core = _built(monkeypatch, Docked())
-    assert core["hwdec"] == "auto-copy-safe" and core["ao"] == platform_macos.MAC_AO
+    assert _built(monkeypatch, Docked())["hwdec"] == "auto-copy-safe"
     assert _built(monkeypatch, _Owner())["hwdec"] == "no"
+
+
+def test_the_environments_decoder_reaches_a_core_no_play_tells_one(monkeypatch):
+    """A multiview cell off macOS: DOPEIPTV_HWDEC is all it ever hears."""
+    _built(monkeypatch, _Owner())
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("DOPEIPTV_HWDEC", "auto-copy-safe")
+    assert vs.build_core(_Owner())["hwdec"] == "auto-copy-safe"
 
 
 def test_a_multiview_cell_on_a_mac_decodes_as_it_always_has(monkeypatch):
@@ -52,13 +60,6 @@ def test_a_multiview_cell_on_a_mac_decodes_as_it_always_has(monkeypatch):
         EXTRA_OPTS = platform_macos.cell_mpv_opts()
     core = _built(monkeypatch, Cell())
     assert core["hwdec"] == platform_macos.CELL_HWDEC == "videotoolbox-copy"
-    assert core["ao"] == platform_macos.MAC_AO
-    # The very options, in the very order, a cell's core had when every
-    # Mac core was given the hwdec.
-    monkeypatch.setattr(platform_macos, "extra_mpv_opts",
-                        lambda: {"hwdec": "videotoolbox-copy", "ao": platform_macos.MAC_AO})
-    before = _built(monkeypatch, _Owner())
-    assert list(core.items()) == list(before.items())
 
 
 def test_the_cell_takes_its_own_on_a_mac_alone():

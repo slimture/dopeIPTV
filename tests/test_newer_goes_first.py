@@ -6,7 +6,6 @@ overtook."""
 from __future__ import annotations
 
 import os
-import sys
 import threading
 import time
 from datetime import datetime
@@ -19,7 +18,7 @@ from dopeiptv.core import privacy
 from dopeiptv.core import virtual_channels as vc
 from dopeiptv.providers import airplay_bridge as ab
 from dopeiptv.providers import casting
-from tests.test_airplay import _pump, fake_ffmpeg, macos, qapp  # noqa: F401
+from tests.test_airplay import _pump, macos, player, qapp, stream  # noqa: F401
 from tests.test_cast_kodi_end import _gone, _played_to, _window, tv  # noqa: F401
 from tests.test_virtual_channels import channel, window  # noqa: F401
 from tests.test_virtual_disk import until
@@ -76,13 +75,11 @@ def test_a_new_cast_on_its_way_is_not_sent_over_by_the_archive(tv):  # noqa: F81
     assert not did
 
 
-def test_an_airplay_send_another_replaced_was_stopped_not_failed(qapp, macos, fake_ffmpeg, monkeypatch):  # noqa: F811
+def test_an_airplay_send_another_replaced_was_stopped_not_failed(qapp, macos, stream, monkeypatch):  # noqa: F811
     am, _ = macos
-    fake_ffmpeg(0, "live")
+    stream(0, "live")
     monkeypatch.setattr(am.ab, "probe", lambda *a, **k: {"video": "h264", "audio": ["aac"], "duration": 0.0})
-    monkeypatch.setattr(casting.ChromecastManager, "available", staticmethod(lambda: True))
     rx = am.AirPlayReceiver()
-    rx.bridge.exe = sys.executable
     rx.context = lambda: {"kind": "live"}
     hub = casting.CastHub()
     hub.add_receiver(rx)
@@ -97,7 +94,7 @@ def test_an_airplay_send_another_replaced_was_stopped_not_failed(qapp, macos, fa
     a = threading.Thread(target=cast, args=(1,))
     a.start()
     _pump(qapp, 1.0)
-    fake_ffmpeg(4, "live")
+    stream(4, "live")
     b = threading.Thread(target=cast, args=(2,))
     b.start()
     end = time.monotonic() + 25
@@ -107,14 +104,13 @@ def test_an_airplay_send_another_replaced_was_stopped_not_failed(qapp, macos, fa
     assert "stopped" in str(out[1]), out
 
 
-def test_private_viewing_after_a_full_disk_leaves_nothing_of_an_airplay_cast(fake_ffmpeg, monkeypatch):  # noqa: F811
-    fake_ffmpeg(4, "live")
+def test_private_viewing_after_a_full_disk_leaves_nothing_of_an_airplay_cast(stream, monkeypatch):  # noqa: F811
+    stream(4, "live")
     free = [10 << 40]
     monkeypatch.setattr(ab.shutil, "disk_usage", lambda _p: NS(free=free[0]))
     monkeypatch.setattr(ab, "WATCH_EVERY", 0.05)
     b = ab.AirPlayBridge()
-    b.exe = sys.executable
-    b.start(ab.plan("", "http://p/movie/u/pw/1.mkv", ["mpeg2video"], live=False))
+    b.start(ab.plan("", "http://p/movie/u/pw/1.mkv", ["h264"], live=False))
     try:
         assert b.wait_ready(10)
         folder, proc = b.folder, b._proc

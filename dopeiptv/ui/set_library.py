@@ -255,7 +255,7 @@ def card(ctx: SettingsContext, page: Any,
         limit = Stepper(lo=1, hi=st.MAX_JOBS, value=st.job_limit(settings, key))
         limit.spin.setAccessibleName(tr(label))
         limit.valueChanged.connect(lambda _n: soon())
-        c.shown_if(c.row(tr(label), limit, tr(label + "_hint"), search="cpu ffmpeg hls"), sharing)
+        c.shown_if(c.row(tr(label), limit, tr(label + "_hint"), search="cpu hls"), sharing)
         limits[key] = limit
     server_on.toggled.connect(lambda _v: c.refresh())
     music.toggled.connect(lambda _v: c.refresh())

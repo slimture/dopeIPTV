@@ -256,7 +256,7 @@ print("GUIDE_TITLES_OK")
 
 def test_visible_title_in_the_guide_with_and_without_programme_filter(tmp_path):
     root = Path(__file__).resolve().parents[1]
-    env = dict(os.environ, HOME=str(tmp_path), QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(root))
+    env = dict(os.environ, HOME=str(tmp_path), QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(root) + os.pathsep + os.environ.get("PYTHONPATH", ""))
     result = subprocess.run([sys.executable, "-c", _CHILD], cwd=root, env=env,
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0 and "GUIDE_TITLES_OK" in result.stdout, result.stderr[-2500:]

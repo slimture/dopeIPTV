@@ -231,7 +231,7 @@ os._exit(0)
                     reason="no dbus-run-session: the readers above stand in")
 def test_against_a_stand_in_portal_on_a_private_bus(tmp_path):
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", REPO=_REPO, TMPDIR_T=str(tmp_path),
-               PYTHONPATH=_REPO)
+               PYTHONPATH=_REPO + os.pathsep + os.environ.get("PYTHONPATH", ""))
     env.pop("DBUS_SESSION_BUS_ADDRESS", None)
     out = subprocess.run(["dbus-run-session", "--", sys.executable, "-c", _CHILD], cwd=_REPO,
                          env=env, capture_output=True, text=True, timeout=180)

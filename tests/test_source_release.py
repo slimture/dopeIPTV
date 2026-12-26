@@ -13,6 +13,7 @@ from dopeiptv.core.dvr_ingest import Ingest, wait_until
 from dopeiptv.core.dvr_pool import DvrPool
 from dopeiptv.media.dvr_player import DvrPlayerMixin
 from dopeiptv.ui.source_release import capture
+from tests.own_player import playing_core
 
 
 class Core(dict):
@@ -175,7 +176,7 @@ def test_dvr_waits_for_the_actual_reader_even_after_freeze(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("route", ["dvr", "direct", "bridge"])
-def test_real_mpv_finishes_the_first_provider_before_opening_the_second(route, tmp_path, monkeypatch):
+def test_the_player_finishes_the_first_provider_before_opening_the_second(route, tmp_path, monkeypatch):
     """Keep A open until a frame is available, then fail all its retries."""
     for key in ("no_proxy", "NO_PROXY"):
         monkeypatch.delenv(key, raising=False)
@@ -213,12 +214,7 @@ def test_real_mpv_finishes_the_first_provider_before_opening_the_second(route, t
                     counts.append(counts[-1] - 1)
 
     p = Player()
-    try:
-        import mpv
-        m = p.video.mpv = mpv.MPV(config=False, vo="null", ao="null", ytdl=False,
-                                  terminal=False, idle=True, keep_open="yes", speed=6)
-    except Exception as e:
-        pytest.skip(f"libmpv unavailable: {e}")
+    m = p.video.mpv = playing_core(keep_open="yes", speed=4, reconnect="no")
     server = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
     threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
     base = f"http://127.0.0.1:{server.server_port}"
@@ -238,7 +234,7 @@ def test_real_mpv_finishes_the_first_provider_before_opening_the_second(route, t
         gate.set()
         assert wait_until(lambda: m.eof_reached is True or m.idle_active is True, 8)
         if pool:
-            # mpv can exhaust its buffered clip while the DVR is still
+            # The player can exhaust its buffered clip while the DVR is still
             # trying A. Its EOF is not the final upstream failure.
             assert wait_until(lambda: s.state == "failed", 6)
             assert requests.count("/a.ts") == 1 + Ingest.MAX_FAILURES

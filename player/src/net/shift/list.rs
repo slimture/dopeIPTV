@@ -1,0 +1,696 @@
+//! Paus och spolning i en sändning som kommer i bitar från en lista, längre
+//! bakåt än listan räcker. Bitarna sparas var för sig med allt som hör till dem,
+//! så att läsaren kan börja vid vilken som helst och välja ljud och text.
+use super::super::error::{Error, Kind};
+use super::super::hls::{Hls, Listed, Place, Role};
+use super::super::http::{Client, Note, Options};
+use super::super::{Chunk, Feed, cancel::Cancel};
+use super::store::{Body, Store};
+use super::{LEAST, NAP, SECOND, limits};
+use crate::demux::keys::Secret;
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// Så många måltider från sändningen slutar fönstret, som i en lista som inte sparas.
+const FROM_END: f64 = 3.0;
+/// Så mycket hämtas i förväg så länge servern ändå har det kvar.
+const AHEAD: f64 = 60.0;
+/// Så många måltider före det att biten försvinner hos servern hämtas den.
+const HURRY: f64 = 4.0;
+/// Så mycket får två bitar gå om lott utan att det är samma tid.
+const OVERLAP: f64 = 0.1;
+/// Så lite före platsen börjar ett ljud som väljs under tiden.
+const BEFORE: f64 = 0.5;
+
+/// Så länge väntar vi på ett valt ljud innan ett annat får låta i stället.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+fn ticks(seconds: f64) -> i64 {
+    (seconds * SECOND as f64).round() as i64
+}
+
+fn seconds(ticks: i64) -> f64 {
+    ticks as f64 / SECOND as f64
+}
+
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// En bit av bilden, ljudet eller texten.
+struct Piece {
+    number: u64,
+    role: Role,
+    lane: usize,
+    start: f64,
+    end: f64,
+    /// Så många gånger har något nytt börjat, och något hoppats över, före den.
+    parts: u64,
+    holes: u64,
+    ts: bool,
+    head: Option<Arc<Vec<u8>>>,
+    shift: Option<i64>,
+    key: Option<Secret>,
+    /// Det som har kommit, och om det är allt.
+    data: Mutex<(Vec<Arc<Body>>, bool)>,
+}
+
+impl Piece {
+    /// Halva biten, för att jämföra tider som inte är exakta.
+    fn half(&self) -> f64 {
+        (self.end - self.start) / 2.0
+    }
+
+    fn overlap(&self) -> f64 {
+        self.half().min(OVERLAP)
+    }
+}
+
+/// Vad som gäller för en egen ström medan den hämtas.
+#[derive(Default, Clone)]
+struct Lane {
+    head: Arc<Vec<u8>>,
+    /// Huvudet är inte helt än.
+    fresh: bool,
+    shift: Option<i64>,
+    key: Option<Secret>,
+}
+
+/// Det tråden med förbindelsen ska göra.
+#[derive(Default)]
+struct Orders {
+    choose: [Option<(Option<usize>, Option<i64>)>; 2],
+    heavy: Option<usize>,
+    seek: Option<f64>,
+}
+
+struct Ring {
+    pieces: VecDeque<Arc<Piece>>,
+    store: Store,
+    bytes: usize,
+    /// Nummer på nästa bit, och den som hämtas nu med sitt nummer i listan.
+    number: u64,
+    open: Option<(Arc<Piece>, u64)>,
+    parts: u64,
+    holes: u64,
+    orders: Orders,
+    /// Från och till vilken tid servern själv har kvar, och när vi fick veta det.
+    server: Option<(f64, f64, Instant)>,
+    target: f64,
+    speed: Option<u64>,
+    listed: Vec<Listed>,
+    /// Ett ljud som är beställt, och när det kom något av det.
+    coming: Option<(usize, Instant)>,
+    end: Option<Result<Chunk, Error>>,
+    quit: bool,
+    /// Hit har spelaren kommit, och de som spelar in.
+    reader: Option<f64>,
+    followers: Vec<Weak<AtomicU64>>,
+    /// Spelarens tid minus vår. I DASH är de samma.
+    apart: f64,
+}
+
+pub struct Shared {
+    ring: Mutex<Ring>,
+    changed: Condvar,
+}
+
+impl Shared {
+    fn wait<'a>(&self, ring: MutexGuard<'a, Ring>) -> MutexGuard<'a, Ring> {
+        self.changed.wait_timeout(ring, NAP).unwrap_or_else(|e| e.into_inner()).0
+    }
+}
+
+impl Ring {
+    fn picture(&self) -> impl DoubleEndedIterator<Item = &Arc<Piece>> {
+        self.pieces.iter().filter(|p| p.role == Role::Picture)
+    }
+
+    /// Från och till vilken tid det finns bild.
+    fn range(&self) -> Option<(f64, f64)> {
+        Some((self.picture().next()?.start, self.picture().next_back()?.end))
+    }
+
+    /// Finns bilden som visas då?
+    fn has(&self, time: f64) -> bool {
+        self.picture().any(|p| (p.start..p.end + OVERLAP).contains(&time))
+    }
+
+    /// Det som finns här och det som servern har kvar, i ett.
+    fn window(&self) -> Option<(f64, f64)> {
+        let (from, to) = self.range()?;
+        let to = to - FROM_END * self.target;
+        let (from, to) = self.server.map_or((from, to), |(first, last, at)| {
+            // Listan är aldrig nyare än så här, och under tiden har sändningen gått vidare.
+            let gone = (at.elapsed().as_secs_f64() - 2.0 * self.target).max(0.0);
+            (if first + gone < to { from.min(first + gone) } else { from }, to.max(last + gone))
+        });
+        (to - from >= seconds(LEAST)).then_some((from, to))
+    }
+
+    /// Så många sekunder har spelaren inte läst än.
+    fn unread(&self) -> f64 {
+        self.range().zip(self.reader).map_or(0.0, |((_, end), here)| (end - here).max(0.0))
+    }
+
+    /// Vill någon ha mer nu, eller räcker det att servern har det kvar?
+    fn is_hungry(&mut self) -> bool {
+        self.followers.retain(|f| f.strong_count() > 0);
+        let Some((_, end)) = self.range() else { return true };
+        let first = self.followers.iter().filter_map(Weak::upgrade).map(|f| f64::from_bits(f.load(Ordering::Relaxed)));
+        first.fold(self.reader.unwrap_or(f64::MIN), f64::max) > end - AHEAD
+    }
+
+    fn close(&mut self) {
+        if let Some((piece, _)) = self.open.take() {
+            let mut data = lock(&piece.data);
+            data.0.last().iter().for_each(|b| self.store.close(b));
+            data.1 = true;
+        }
+    }
+
+    /// Det som kom hör till `place`.
+    fn add(&mut self, data: &[u8], place: &Place, lane: &mut Lane) {
+        if place.head {
+            if !std::mem::replace(&mut lane.fresh, true) {
+                lane.head = Arc::default();
+            }
+            return Arc::make_mut(&mut lane.head).extend_from_slice(data);
+        }
+        lane.fresh = false;
+        if self.open.as_ref().is_none_or(|(p, n)| (p.lane, p.role, *n) != (place.lane, place.role, place.number)) {
+            self.close();
+            let piece = Arc::new(Piece {
+                number: self.number, role: place.role, lane: place.lane, start: place.start, end: place.start + place.length, parts: self.parts, holes: self.holes,
+                ts: data.first() == Some(&0x47), head: Some(lane.head.clone()).filter(|_| place.headed), shift: lane.shift, key: lane.key, data: Mutex::default(),
+            });
+            self.number += 1;
+            self.coming = self.coming.map(|c| if c.0 == place.lane { (c.0, Instant::now()) } else { c });
+            self.pieces.push_back(piece.clone());
+            self.open = Some((piece, place.number));
+        }
+        if let Some((piece, _)) = &self.open {
+            let mut parts = lock(&piece.data);
+            let new = self.store.add(parts.0.last(), data);
+            parts.0.extend(new);
+        }
+        self.bytes += data.len();
+        // Tiden räknas utan den äldsta: hellre lite för mycket än för lite kvar.
+        let length = |ring: &Self| ring.picture().nth(1).map(|p| p.start).zip(ring.range()).map_or(0.0, |(start, (_, end))| end - start);
+        while let long = length(self) && self.pieces.len() > 1 && self.store.is_full(self.bytes, long) {
+            if let Some(old) = self.pieces.pop_front() {
+                self.bytes -= lock(&old.data).0.iter().map(|b| b.len()).sum::<usize>();
+            }
+        }
+    }
+}
+
+/// Var någon läser för en av de tre sorterna.
+#[derive(Default)]
+struct Track {
+    /// Det som är valt. Är inget sagt gäller det som kommer.
+    wanted: Option<Option<usize>>,
+    /// Det valda har inte kommit än, och ska börja här.
+    pending: Option<f64>,
+    /// Numret på den senaste biten, och var den slutar.
+    seen: Option<u64>,
+    time: f64,
+    /// Strömmen som lästes senast, och vad den kallas.
+    lane: Option<(usize, usize)>,
+    head: Option<Arc<Vec<u8>>>,
+    shift: Option<i64>,
+    key: Option<Secret>,
+}
+
+/// En plats i det sparade, med vad som är sagt till den som läser.
+struct Reader {
+    tracks: [Track; 3],
+    parts: Option<(u64, u64)>,
+    lane: Option<usize>,
+    /// Bitar med lägre nummer är från före en spolning.
+    floor: u64,
+    /// Biten som läses, delen av den och platsen i delen.
+    piece: Option<(Arc<Piece>, usize, usize)>,
+    head: Option<(Arc<Vec<u8>>, usize)>,
+    say: VecDeque<Chunk>,
+    /// Nästa bit börjar vid sin tid och så här mycket till.
+    at: Option<f64>,
+}
+
+const ROLES: [Role; 3] = [Role::Sound, Role::Picture, Role::Text];
+
+impl Reader {
+    fn new() -> Self {
+        let mut this = Self { tracks: Default::default(), floor: 0, parts: None, lane: None, piece: None, head: None, say: VecDeque::new(), at: None };
+        this.go(f64::MIN, 0);
+        this
+    }
+
+    /// Härifrån läses det nu, bland bitar från numret `floor`.
+    fn go(&mut self, time: f64, floor: u64) {
+        (self.floor, self.piece, self.head, self.parts) = (floor, None, None, None);
+        self.say.clear();
+        for track in &mut self.tracks {
+            (track.time, track.seen, track.pending) = (time, None, None);
+        }
+    }
+
+    /// Till biten som visas vid `time`, eller den första. Tiden där den börjar.
+    fn seek(&mut self, ring: &Ring, time: f64) -> Option<f64> {
+        let start = ring.picture().take_while(|p| p.start <= time + 0.001).last().or(ring.picture().next())?.start;
+        self.go(start, 0);
+        Some(start)
+    }
+
+    fn choose(&mut self, text: bool, lane: Option<usize>, now: Option<f64>) {
+        let track = &mut self.tracks[if text { Role::Text } else { Role::Sound } as usize];
+        track.wanted = Some(lane);
+        // Hellre lite för mycket av det nya ljudet än en lucka.
+        let from = now.unwrap_or(track.time) - BEFORE;
+        track.pending = lane.filter(|l| track.lane.is_none_or(|t| t.0 != *l)).map(|_| from);
+    }
+
+    /// Nästa bit av en sort.
+    fn candidate<'a>(&self, ring: &'a Ring, role: Role) -> Option<&'a Arc<Piece>> {
+        let track = &self.tracks[role as usize];
+        let wanted = track.wanted.unwrap_or(Some(0).filter(|_| role == Role::Picture));
+        if track.wanted == Some(None) {
+            return None;
+        }
+        let coming = |p: &&Arc<Piece>, from: f64| p.end > from + p.overlap() || p.start >= from;
+        let all = || ring.pieces.iter().filter(move |p| p.role == role && p.number >= self.floor);
+        let new = |p: &&Arc<Piece>| track.seen.is_none_or(|seen| p.number > seen);
+        let next = all().filter(new).find(|p| coming(p, track.time));
+        // Samma tid kan finnas två gånger, när någon har bytt. Då tas det valda.
+        let from = track.pending.unwrap_or(track.time);
+        let mine = all().filter(|p| Some(p.lane) == wanted && (track.pending.is_some() || new(p))).find(|p| coming(p, from));
+        match (mine, next) {
+            (Some(mine), Some(next)) if mine.start > next.start + next.half() => Some(next),
+            (Some(mine), _) => Some(mine),
+            (None, next) => next,
+        }
+    }
+
+    /// Öppnar nästa bit, den tidigaste. Falskt när ingen finns.
+    fn open(&mut self, ring: &Ring, dash: bool) -> bool {
+        let order = |p: &Piece| (p.parts + p.holes, p.start);
+        let all = ROLES.iter().filter_map(|role| self.candidate(ring, *role));
+        let Some(piece) = all.reduce(|a, b| if order(b) < order(a) { b } else { a }).cloned() else { return false };
+        let track = &mut self.tracks[piece.role as usize];
+        let coming = ring.coming.filter(|c| Some(Some(c.0)) == track.wanted && c.0 != piece.lane && c.1.elapsed() < PATIENCE);
+        let on_its_way = |lane: usize| ring.pieces.iter().rev().find(|p| p.lane == lane).is_none_or(|p| p.end < piece.start + piece.half());
+        if coming.is_some_and(|c| on_its_way(c.0)) && track.pending.is_none() && piece.role == Role::Sound {
+            return false; // Efter en spolning finns inget gammalt ljud att spela så länge.
+        }
+        // Finns inte det valda här får det andra låta i dess ställe.
+        let label = track.wanted.flatten().filter(|_| track.pending.is_none()).unwrap_or(piece.lane);
+        if track.lane != Some((piece.lane, label)) {
+            if track.lane.is_none_or(|l| l.1 != label) {
+                (track.head, track.key) = (None, None);
+            }
+            track.shift = None;
+            track.lane = Some((piece.lane, label));
+        }
+        if track.wanted == Some(Some(piece.lane)) {
+            track.pending = None;
+        }
+        if self.lane != Some(label) {
+            self.lane = Some(label);
+            self.say.push_back(Chunk::Lane(label));
+        }
+        if let Some(apart) = self.at.take().filter(|_| !dash) {
+            self.say.push_back(Chunk::At(ticks(piece.start + apart)));
+        }
+        let now = (piece.parts, piece.holes);
+        // En lucka utan att något har sagts är det som har kastats innan det lästes.
+        let gap = track.seen.is_some() && piece.role != Role::Text && piece.start > track.time + piece.half().max(1.0);
+        match self.parts {
+            Some((parts, _)) if now.0 > parts => self.say.push_back(Chunk::New),
+            Some((_, holes)) if now.1 > holes || gap => self.say.push_back(Chunk::Skipped),
+            _ => {}
+        }
+        self.parts = Some(self.parts.map_or(now, |p| (p.0.max(now.0), p.1.max(now.1))));
+        if piece.shift.is_some() && track.shift != piece.shift {
+            track.shift = piece.shift;
+            self.say.extend(piece.shift.map(Chunk::Shift));
+        }
+        if track.key != piece.key {
+            track.key = piece.key;
+            self.say.push_back(Chunk::Key(piece.key));
+        }
+        let same = track.head.as_ref().zip(piece.head.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(a, b));
+        if !same {
+            self.head = piece.head.clone().map(|head| (head, 0));
+            track.head = piece.head.clone();
+        }
+        (track.seen, track.time) = (Some(piece.number), piece.end);
+        self.piece = Some((piece, 0, 0));
+        true
+    }
+
+    /// `None` när inget har kommit.
+    fn read(&mut self, ring: MutexGuard<'_, Ring>, dash: bool, out: &mut [u8]) -> Option<Chunk> {
+        loop {
+            if let Some(chunk) = self.say.pop_front() {
+                return Some(chunk);
+            }
+            if let Some((head, at)) = &mut self.head {
+                let count = (head.len() - *at).min(out.len());
+                out[..count].copy_from_slice(&head[*at..*at + count]);
+                *at += count;
+                if *at == head.len() {
+                    self.head = None;
+                }
+                if count > 0 {
+                    return Some(Chunk::Data(count));
+                }
+                continue;
+            }
+            let Some((piece, part, at)) = &mut self.piece else {
+                if !self.open(&ring, dash) {
+                    return None;
+                }
+                continue;
+            };
+            let data = lock(&piece.data);
+            let Some(body) = data.0.get(*part) else {
+                if !data.1 {
+                    return None;
+                }
+                drop(data);
+                self.piece = None;
+                return Some(Chunk::Segment);
+            };
+            let count = body.len().saturating_sub(*at).min(out.len());
+            if count == 0 {
+                if *part + 1 == data.0.len() && !data.1 {
+                    return None;
+                }
+                (*part, *at) = (*part + 1, 0);
+                continue;
+            }
+            let (body, from) = (body.clone(), *at);
+            *at += count;
+            drop(data);
+            drop(ring); // Disken kan vara långsam.
+            return Some(body.read(from, &mut out[..count]).map_or(Chunk::Skipped, Chunk::Data));
+        }
+    }
+}
+
+pub struct Shift {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+    cancel: Cancel,
+    reader: Reader,
+    /// Den senaste biten av bilden, och hur många bilder ur den som har fått sin tid.
+    placed: Option<(u64, usize)>,
+    /// Så mycket lades till vid den senaste spolningen, och så mycket senare än det
+    /// som kommer först låg bilden sedan. Räknas när den har synts.
+    said: f64,
+    late: f64,
+    landed: bool,
+    chosen: bool,
+    dash: bool,
+    pub name: &'static str,
+}
+
+impl Shift {
+    /// `feed` är en lista som har börjat.
+    pub fn new(mut feed: Feed, options: &Options) -> Self {
+        let name = feed.list().unwrap_or("HLS");
+        let ring = Ring {
+            pieces: VecDeque::new(), store: Store::new(&limits(options)), bytes: 0, number: 0, open: None, parts: 0, holes: 0, orders: Orders::default(),
+            server: None, target: 1.0, speed: None, listed: feed.listed(), coming: None, end: None, quit: false, reader: None, followers: Vec::new(), apart: 0.0,
+        };
+        let shared = Arc::new(Shared { ring: Mutex::new(ring), changed: Condvar::new() });
+        let (s, cancel) = (shared.clone(), feed.cancel());
+        let thread = std::thread::spawn(move || {
+            let result = fetch(&mut feed, &s);
+            let mut ring = lock(&s.ring);
+            ring.close();
+            ring.end = Some(result);
+            s.changed.notify_all();
+        });
+        let reader = Reader { at: Some(0.0), ..Reader::new() };
+        Self { shared, thread: Some(thread), cancel, reader, placed: None, said: 0.0, late: 0.0, landed: false, chosen: false, dash: name == "DASH", name }
+    }
+
+    pub fn read(&mut self, out: &mut [u8]) -> Result<Chunk, Error> {
+        for turn in 0..2 {
+            let ring = lock(&self.shared.ring);
+            let (end, busy) = (ring.end.clone(), ring.orders.seek.is_some());
+            let chunk = if busy { drop(ring); None } else { self.reader.read(ring, self.dash, out) };
+            if let Some(chunk) = chunk {
+                let time = self.reader.tracks[Role::Picture as usize].time;
+                let mut ring = lock(&self.shared.ring);
+                if ring.reader != Some(time) && time > f64::MIN {
+                    ring.reader = Some(time);
+                    self.shared.changed.notify_all();
+                }
+                return Ok(chunk);
+            }
+            if let Some(end) = end {
+                return end;
+            }
+            if self.cancel.is_cancelled() {
+                return Err(Kind::Cancelled.into());
+            }
+            if turn == 0 {
+                drop(self.shared.wait(lock(&self.shared.ring)));
+            }
+        }
+        Ok(Chunk::Nothing)
+    }
+
+    /// Bilden som just lästes visas vid `time`. Listans tider är ungefärliga, så
+    /// de rättas efter spelarens vid varje ny bit.
+    pub fn placed(&mut self, time: i64) {
+        let Some((piece, ..)) = self.reader.piece.as_ref().filter(|p| p.0.role == Role::Picture && !self.dash) else { return };
+        // I TS kommer det sista ur en bit först när nästa börjar.
+        let late = usize::from(piece.ts && self.landed);
+        let (number, count) = self.placed.filter(|p| p.0 == piece.number).unwrap_or((piece.number, 0));
+        self.placed = Some((number, count + 1));
+        if count == late {
+            let apart = seconds(time) - piece.start;
+            lock(&self.shared.ring).apart = apart;
+            if !std::mem::replace(&mut self.landed, true) {
+                self.late = apart - self.said;
+                self.placed = Some((number, usize::MAX / 2)); // Den andra bilden säger inget nytt.
+            }
+        }
+    }
+
+    pub fn window(&self) -> Option<(i64, i64)> {
+        let ring = lock(&self.shared.ring);
+        ring.window().map(|w| (ticks(w.0 + ring.apart), ticks(w.1 + ring.apart)))
+    }
+
+    pub fn range(&self) -> Option<(i64, i64)> {
+        let ring = lock(&self.shared.ring);
+        ring.range().map(|r| (ticks(r.0 + ring.apart), ticks(r.1 + ring.apart)))
+    }
+
+    pub fn is_behind(&self) -> bool {
+        let ring = lock(&self.shared.ring);
+        self.chosen || ring.unread() > 2.0 * ring.target + 3.0
+    }
+
+    pub fn speed(&self) -> Option<u64> {
+        lock(&self.shared.ring).speed
+    }
+
+    pub fn listed(&self) -> Vec<Listed> {
+        lock(&self.shared.ring).listed.clone()
+    }
+
+    pub fn lighten(&mut self, height: usize) {
+        lock(&self.shared.ring).orders.heavy = Some(height);
+    }
+
+    pub fn choose(&mut self, text: bool, lane: Option<usize>, now: Option<i64>) {
+        let mut ring = lock(&self.shared.ring);
+        let now = now.map(|t| seconds(t) - ring.apart);
+        self.reader.choose(text, lane, now);
+        if !text {
+            ring.coming = lane.map(|lane| (lane, Instant::now()));
+        }
+        ring.orders.choose[usize::from(text)] = Some((lane, now.map(ticks)));
+        self.shared.changed.notify_all();
+    }
+
+    pub fn seek(&mut self, time: i64) {
+        let mut ring = lock(&self.shared.ring);
+        let time = seconds(time) - ring.apart;
+        let Some((_, last)) = ring.window().or(ring.range()) else { return };
+        self.chosen = last - time > ring.target + 3.0;
+        // Ljudet som kommer först kan börja lite före bilden i samma bit.
+        (self.said, self.placed, self.landed) = (ring.apart - self.late, None, false);
+        self.reader.at = Some(self.said);
+        // Det servern har kvar men inte vi hämtas därifrån. Det börjar med nästa bit.
+        let there = ring.server.is_some_and(|(from, _, at)| time >= from + at.elapsed().as_secs_f64()) && ring.end.is_none();
+        ring.orders.seek = Some(time).filter(|_| there && !ring.has(time));
+        if ring.orders.seek.is_some() {
+            self.reader.go(f64::MIN, ring.number);
+            ring.reader = Some(time);
+        } else {
+            ring.reader = self.reader.seek(&ring, time).or(ring.reader);
+        }
+        self.shared.changed.notify_all();
+    }
+
+    pub fn tail(&self) -> Arc<Shared> {
+        self.shared.clone()
+    }
+}
+
+impl Drop for Shift {
+    fn drop(&mut self) {
+        // Kontot ska vara ledigt när vi är klara här.
+        lock(&self.shared.ring).quit = true;
+        self.cancel.cancel();
+        self.shared.changed.notify_all();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Gör det spelaren har bett om.
+fn obey(shared: &Shared, hls: &mut Hls, client: &mut Client) {
+    let mut ring = lock(&shared.ring);
+    let orders = Orders { seek: ring.orders.seek, ..std::mem::take(&mut ring.orders) };
+    ring.orders.seek = orders.seek;
+    drop(ring);
+    for (text, order) in [false, true].into_iter().zip(orders.choose) {
+        if let Some((lane, now)) = order {
+            hls.choose(text, lane, now);
+        }
+    }
+    if let Some(height) = orders.heavy {
+        hls.lighten(height);
+    }
+    let Some(time) = orders.seek else { return };
+    hls.seek(client, ticks(time));
+    let mut ring = lock(&shared.ring);
+    if ring.orders.seek != Some(time) {
+        return; // Någon hann ändra sig. Det som hämtas nu räknas som ett hopp ändå.
+    }
+    ring.orders.seek = None;
+    ring.close();
+    ring.holes += 1;
+    if ring.range().is_some_and(|(_, end)| time < end) {
+        // Bakåt: det som är sparat kommer igen, och allt ska ligga i ordning.
+        ring.pieces.clear();
+        ring.bytes = 0;
+    }
+    shared.changed.notify_all();
+}
+
+/// Läser listan tills den tar slut, eller tills ingen vill ha den.
+fn fetch(feed: &mut Feed, shared: &Shared) -> Result<Chunk, Error> {
+    let mut part = vec![0; 64 << 10];
+    let mut lanes: HashMap<usize, Lane> = HashMap::new();
+    let supply = feed.supply();
+    let mut heard = Instant::now();
+    loop {
+        if let Some((hls, client)) = feed.parts() {
+            obey(shared, hls, client);
+            let mut ring = lock(&shared.ring);
+            supply.keep(ring.unread());
+            // Ligger det kvar hos servern hämtas det när någon snart behöver det.
+            if hls.spare() > HURRY * hls.target() && ring.open.is_none() && !ring.is_hungry() && !ring.quit {
+                if heard.elapsed() > Duration::from_secs(5) {
+                    client.close(); // Förbindelsen gör ingen nytta, och servern stänger den ändå.
+                }
+                drop(shared.wait(ring));
+                continue;
+            }
+        }
+        heard = Instant::now();
+        let chunk = feed.read(&mut part)?;
+        let Some((hls, _)) = feed.parts() else { return Ok(Chunk::End) };
+        let place = hls.place();
+        let mut ring = lock(&shared.ring);
+        if ring.quit || chunk == Chunk::End {
+            return Ok(Chunk::End);
+        }
+        let lane = lanes.entry(place.lane).or_default();
+        match chunk {
+            Chunk::Data(count) => ring.add(&part[..count], &place, lane),
+            Chunk::Segment => ring.close(),
+            Chunk::New => {
+                ring.close();
+                ring.parts += 1;
+            }
+            Chunk::Skipped | Chunk::Lost => {
+                ring.close();
+                ring.holes += 1;
+            }
+            Chunk::Shift(by) => lane.shift = Some(by),
+            Chunk::Key(key) => lane.key = key,
+            Chunk::At(_) | Chunk::Lane(_) | Chunk::Title(_) | Chunk::Nothing | Chunk::Done | Chunk::End => {}
+        }
+        if chunk != Chunk::Nothing {
+            let age = Duration::from_secs_f64(hls.age());
+            ring.server = hls.window().map(|(a, b)| (seconds(a), seconds(b), Instant::now().checked_sub(age).unwrap_or_else(Instant::now)));
+            (ring.target, ring.speed) = (hls.target(), hls.speed());
+            if !matches!(chunk, Chunk::Data(_)) {
+                ring.listed = hls.listed();
+            }
+            shared.changed.notify_all();
+        }
+        if let Some(error) = ring.store.trouble() {
+            drop(ring);
+            feed.note(Note::Disk(crate::record::explain(&error)));
+        }
+    }
+}
+
+/// Läser en gång till, från en egen plats och utan att röra spelarens.
+pub struct Follow {
+    shared: Arc<Shared>,
+    cancel: Cancel,
+    reader: Reader,
+    time: Arc<AtomicU64>,
+}
+
+impl Follow {
+    /// Från biten som visas vid `time`, i spelarens tid, eller från början.
+    pub fn new(shared: &Arc<Shared>, time: Option<i64>, cancel: Cancel) -> Option<Self> {
+        let mut ring = lock(&shared.ring);
+        let mut reader = Reader::new();
+        let start = reader.seek(&ring, time.map_or(f64::MIN, |t| seconds(t) - ring.apart))?;
+        let time = Arc::new(AtomicU64::new(start.to_bits()));
+        ring.followers.push(Arc::downgrade(&time));
+        drop(ring);
+        Some(Self { shared: shared.clone(), cancel, reader, time })
+    }
+
+    pub fn listed(&self) -> Vec<Listed> {
+        lock(&self.shared.ring).listed.clone()
+    }
+
+    pub fn read(&mut self, out: &mut [u8]) -> Result<Chunk, Error> {
+        loop {
+            if self.cancel.is_cancelled() {
+                return Err(Kind::Cancelled.into());
+            }
+            let ring = lock(&self.shared.ring);
+            let end = ring.end.clone();
+            if let Some(chunk) = self.reader.read(ring, true, out) {
+                self.time.store(self.reader.tracks[Role::Picture as usize].time.to_bits(), Ordering::Relaxed);
+                return Ok(chunk);
+            }
+            match end {
+                // Kanalen byttes. Allt som hann komma helt är med, och det är inget fel.
+                Some(Err(error)) if error.is_cancelled() => self.cancel.cancel(),
+                Some(end) => return end,
+                None => drop(self.shared.wait(lock(&self.shared.ring))),
+            }
+        }
+    }
+}

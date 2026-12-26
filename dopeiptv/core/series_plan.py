@@ -199,8 +199,7 @@ def schedule(found: list, rec: Any, store: Any, settings: Any, *, later: bool,
                  len(out.left_out), at_once, series_rules.MAX_AT_ONCE,
                  len(out.left_out) - at_once, max_connections or "?")
     if plans and not rec.recorder()[1] and getattr(rec, "open_shared", None) is None:
-        log.info("[series] %d airing(s) to record, but neither ffmpeg nor "
-                 "mpv is there", len(plans))
+        log.info("[series] %d airing(s) to record, but dopeplayer is not there", len(plans))
         out.blocked = NO_RECORDER
     elif plans and rec.total_cap_exceeded():
         log.info("[series] %d airing(s) to record, but the recordings "

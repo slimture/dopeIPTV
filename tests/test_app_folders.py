@@ -232,11 +232,9 @@ ALLOWED = {
 #: A main settings call outside core/app_folders.py: (file, the call as
 #: written) - and why. Only these calls: another in the same file is caught.
 ALLOWED_SETTINGS = {
-    ("dopeiptv/app.py", "profiles.ProfileSettings(ORG, ORG)"):
-        "the window's start (_settings_at_start): no demo has a window",
     ("dopeiptv/app.py", "QSettings(ORG, ORG)"):
-        "the window's choices read before QApplication (X11, EGL, the size of text): no demo "
-        "has a window",
+        "the window's choices read before QApplication (X11, EGL) on Linux: no demo has a "
+        "window",
 }
 #: A writableLocation call outside core/app_folders.py that is not a folder
 #: of the app's: (file, the location it names) - and why.
@@ -315,8 +313,7 @@ def test_app_py_may_ask_its_own_calls_alone():
     """The window's start reads the main settings before any demo could be
     - only those calls: a cache asked of Qt there, or the main settings
     asked another way, is caught."""
-    start = ("settings = profiles.ProfileSettings(ORG, ORG)\n"
-             "x = QSettings(ORG, ORG).value('force_x11', 'false')\n")
+    start = "x = QSettings(ORG, ORG).value('force_x11', 'false')\n"
     assert offences(start, "dopeiptv/app.py") == []
     assert offences(start, "dopeiptv/ui/other.py"), "in app.py alone"
     later = ("c = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)\n"

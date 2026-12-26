@@ -1,8 +1,6 @@
-"""Locate external player binaries (mpv / VLC) on the host.
-
-A small OS-integration helper. It lives in ``core`` because both the
-recording manager (``core``) and the external-player launchers
-(``media``) need it, and neither layer should reach up into the other.
+"""The programs the app starts: where they are, and how one is handed an
+address. In ``core`` because both the recording manager (``core``) and the
+players (``media``) need it, and neither layer should reach up into the other.
 """
 
 from __future__ import annotations
@@ -11,6 +9,32 @@ import os
 import shutil
 import stat
 import sys
+from collections.abc import Callable
+from typing import Any
+
+#: The class of the app's own player core (media/dope_core.MPV), given by the
+#: start (app.py, headless.py): ``core`` records with it (own_recorder.py)
+#: and never reaches up for it. None: there is none, and nothing records.
+own_core: Callable[[], Any] | None = None
+
+
+def own_records() -> bool:
+    """Whether the app's own player is here and can record."""
+    try:
+        return bool(own_core is not None and own_core().records)
+    except Exception:
+        return False
+
+
+def without_mpv() -> bool:
+    """Whether the app does without mpv and FFmpeg: neither is started, not
+    even one the computer has. It does, unless they are asked for by name
+    (DOPE_WITHOUT_MPV=0): then ffmpeg, or mpv, takes over a recording, a
+    download or an MP4 the app's own player could not make. Never by itself:
+    what the player cannot do is to be seen, not covered up. A package made
+    without them says so as it starts (packaging/own_player.py)."""
+    return os.environ.get("DOPE_WITHOUT_MPV", "") != "0"
+
 
 #: Popen creationflags for a console program (ffmpeg, ffprobe) started from
 #: the app. A windowed Windows build has no console of its own, so Windows
@@ -349,11 +373,11 @@ def bundled_or_system(name: str) -> str | None:
 
 
 def find_player_executable(player: str) -> str | None:
-    """Locate the mpv or vlc binary, or None if it isn't installed."""
-    if player == "mpv":
-        candidates = ["mpv"]
-    else:
-        candidates = ["vlc", "cvlc"]
+    """The mpv the recorder falls back on without ffmpeg (core/recording.py),
+    or None if it isn't installed."""
+    if without_mpv():
+        return None
+    candidates = [player]
     if sys.platform == "darwin":
         from .platform_macos import extra_player_candidates
         candidates += extra_player_candidates(player)

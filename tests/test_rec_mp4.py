@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from dopeiptv.core import rec_mp4
+from tests.own_player import needs_player
 
 PY = sys.executable
 
@@ -456,13 +457,11 @@ def test_a_real_remux_is_whole_and_starts_with_its_index(tmp_path, monkeypatch):
     assert not os.path.exists(src)
 
 
-def test_every_ffmpeg_that_reads_a_recording_reads_files_alone(tmp_path):
+def test_every_ffmpeg_that_reads_a_recording_reads_files_alone():
     # A recording's bytes came from a provider: whatever they turn out to
     # be (a playlist that names addresses), ffmpeg is kept to the file
     # protocol for it - said before the input it is for, and nothing of
     # what the remux writes changed.
-    from dopeiptv.core import rec_view
-
     def files_only(argv):
         at = argv.index("-protocol_whitelist")
         return argv[at + 1] == "file" and at < argv.index("-i")
@@ -472,14 +471,37 @@ def test_every_ffmpeg_that_reads_a_recording_reads_files_alone(tmp_path):
     assert cmd[cmd.index("-i") + 1:] == [
         "in.ts", "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-tag:v", "hvc1",
         "-max_muxing_queue_size", "9999", "-movflags", "+faststart", "-f", "mp4", "out.mp4.part"]
-    ran = []
 
-    def run(argv, timeout):
-        ran.append(argv)
-        return 1, ""
-    rec_view.probe("ffmpeg", str(tmp_path / "thumbs"), str(tmp_path / "rec.ts"), run=run)
-    rec_view.thumb_at("ffmpeg", str(tmp_path / "thumbs"), str(tmp_path / "rec.ts"), 5.0, run=run)
-    assert len(ran) >= 3 and all(files_only(argv) for argv in ran)
+
+@needs_player
+def test_a_recording_that_is_a_playlist_is_looked_into_without_fetching_what_it_names(tmp_path):
+    # The same for the frame and the length, which the app's player finds.
+    import http.server
+    import threading
+    from dopeiptv.core import own_convert, rec_view
+    asked = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_error(404)
+
+        def log_message(self, *_a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        for name in ("rec.ts", "rec.m3u8", "rec.mkv"):
+            rec = tmp_path / name
+            rec.write_text("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\n"
+                           f"http://127.0.0.1:{srv.server_port}/a.ts\n#EXT-X-ENDLIST\n")
+            assert rec_view.probe(str(tmp_path / "thumbs"), str(rec)) == rec_view.Probe()
+            assert rec_view.thumb_at(str(tmp_path / "thumbs"), str(rec), 5.0) == ""
+            assert own_convert.look(str(rec)) is None
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert asked == []
 
 
 def test_a_ts_that_could_not_be_removed_keeps_its_own_metadata(tmp_path, monkeypatch):

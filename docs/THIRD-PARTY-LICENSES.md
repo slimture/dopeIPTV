@@ -15,10 +15,8 @@ compatible with all of them at once:
 | **PyQt6** (Riverbank Computing) | GUI toolkit the whole app is written against | GPL-3.0 (or commercial) | Using PyQt6 under its free licence requires the combined work to be GPL-3.0-compatible. This is the strongest single constraint and is why the project is GPLv3 rather than GPLv2. |
 | **libmpv / mpv** | Embedded video playback (OpenGL render API) | GPL-2.0-or-later (parts LGPL-2.1+) | GPL-2.0-**or-later** can be combined into a GPLv3 work. |
 | **FFmpeg** (via mpv) | Demuxing/decoding backend | LGPL-2.1-or-later, or GPL if built with `--enable-gpl` | Compatible; if a GPL build is used the GPL terms apply, which the project already satisfies. |
-| **VLC / libVLC** (optional external player) | Alternative playback backend, launched as a separate process | GPL-2.0-or-later / LGPL-2.1+ | dopeIPTV only *invokes* VLC as a separate program; even so, GPLv3 keeps the project clear of any combined-work concerns. |
 | **python-mpv** | Python bindings to libmpv | GPL-2.0-or-later / LGPL-2.1+ (per file) | Compatible with GPLv3. |
-| **PyChromecast** | Chromecast / Google Cast support | MIT | Permissive — combinable with GPLv3. |
-| **zeroconf** | mDNS discovery (Cast) | LGPL-2.1-or-later | Compatible with GPLv3. |
+| **dopeplayer** | The app's own player, taking mpv's and FFmpeg's place (`packaging/own_player.py`) | Not decided: its repository names no licence | Before a package with it is handed out it needs a licence that can be combined with GPL-3.0, and its source offered with the package. |
 | **requests** | HTTP client for provider/TMDB APIs | Apache-2.0 | Apache-2.0 is one-way compatible into GPLv3. |
 | **PyInstaller** (build only) | Packaging | GPL-2.0-or-later with a bootloader exception | Build tool; does not affect the licence of the produced binary beyond the bundled libraries' own terms. |
 

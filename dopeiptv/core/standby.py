@@ -113,16 +113,13 @@ def _say_not_own(env: Mapping[str, str], executable: str) -> None:
              "it does not update itself in place", why)
 
 
-def server_argv(env: Mapping[str, str] | None = None, frozen: bool | None = None,
-                executable: str | None = None, root: str | None = None,
-                standby: bool = True) -> list[str]:
-    """The command that starts this copy of the app as a standby server -
-    or, with *standby* False, as a plain ``--server`` (what starts with the
-    computer, core/server_autostart.py)."""
+def app_argv(*tail: str, env: Mapping[str, str] | None = None, frozen: bool | None = None,
+             executable: str = "", root: str = "") -> list[str]:
+    """This copy of the app started once more with the arguments *tail*: its
+    AppImage, the frozen program, or Python on dopeiptv.py."""
     env = os.environ if env is None else env
     frozen = getattr(sys, "frozen", False) if frozen is None else frozen
     executable = executable or sys.executable
-    tail = ["--server", FLAG] if standby else ["--server"]
     appimage = own_appimage(env, frozen, executable)
     if appimage:
         return [appimage, *tail]
@@ -130,6 +127,16 @@ def server_argv(env: Mapping[str, str] | None = None, frozen: bool | None = None
         return [executable, *tail]
     root = root or str(Path(__file__).resolve().parent.parent.parent)
     return [executable, os.path.join(root, "dopeiptv.py"), *tail]
+
+
+def server_argv(env: Mapping[str, str] | None = None, frozen: bool | None = None,
+                executable: str | None = None, root: str | None = None,
+                standby: bool = True) -> list[str]:
+    """The command that starts this copy of the app as a standby server -
+    or, with *standby* False, as a plain ``--server`` (what starts with the
+    computer, core/server_autostart.py)."""
+    tail = ["--server", FLAG] if standby else ["--server"]
+    return app_argv(*tail, env=env, frozen=frozen, executable=executable or "", root=root or "")
 
 
 def child_env(env: Mapping[str, str] | None = None) -> dict[str, str]:

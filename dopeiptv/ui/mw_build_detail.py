@@ -131,6 +131,7 @@ class _BuildDetailMixin:
             self.player.stop_btn.clicked.connect(self._trakt_stop_current)
             self.player.stop_btn.clicked.connect(self._simkl_stop_current)
             self.player.playback_error.connect(self._playback_error)
+            self.player.ytdl_ask = self._web_try_address
             self.player.keys_wrong.connect(self._extras_keys_wrong)
             self.player.zap.connect(self._zap)
             self.player.popout_requested.connect(self._toggle_popout)
@@ -236,7 +237,7 @@ class _BuildDetailMixin:
             # window owns the settings behind both.
             self.player.open_equaliser = self.open_equaliser
             self.player.vis_state = lambda: (
-                self.settings.value("vis_on", "true") == "true",
+                self._vis_wanted(),
                 self.settings.value("vis_style", "bars"))
             self.player.vis_choose = self._vis_choose
             # Now playing - the cover, the song and its words - in the
@@ -338,8 +339,8 @@ class _BuildDetailMixin:
         # when the poster size changes. A film's form has its own Play
         # instead (hidden there).
         self.play_mpv = QPushButton(self.d_logo, objectName="PlayGhost")
-        self.play_mpv.setToolTip(tr("tooltip_play_in_mpv"))
-        self.play_mpv.setAccessibleName(tr("tooltip_play_in_mpv"))
+        self.play_mpv.setToolTip(tr("btn_play"))
+        self.play_mpv.setAccessibleName(tr("btn_play"))
         self.play_mpv.setFixedSize(30, 30)
         self.play_mpv.setCursor(Qt.CursorShape.PointingHandCursor)
         self._apply_play_icon(30)

@@ -126,10 +126,7 @@ class _DisplayFpsMixin:
         if not n.display_fps_wanted():
             self._dfps_follow(None, None)
             if self._dfps_core is not None:
-                # The person's own mpv options setting it now are theirs:
-                # left as those options put it on the core, only forgotten
-                # here.
-                self._dfps_put_back(theirs=bool(n.typed_keys() & set(nerd.DISPLAY_FPS)))
+                self._dfps_put_back()
             return
         handle = self._dfps_picture_window()
         try:
@@ -187,15 +184,14 @@ class _DisplayFpsMixin:
             log.info("display fps: mpv told the screen's %.3f Hz (Nerd's display sync)", rate)
             return
 
-    def _dfps_put_back(self, theirs: bool = False) -> None:
+    def _dfps_put_back(self) -> None:
         """Neither on: the override off again (mpv's own) on the core it
-        was set on, while that is still the player's - unless the person's
-        own options set it now (*theirs*)."""
+        was set on, while that was set on, while that is still the player's."""
         ref, self._dfps_core = self._dfps_core, None
         name, self._dfps_name = self._dfps_name, ""
         self._dfps_rate = UNSET
         core = ref() if ref is not None else None
-        if theirs or core is None or not name or core is not self._dfps_core_now():
+        if core is None or not name or core is not self._dfps_core_now():
             return
         try:
             core[name] = UNSET

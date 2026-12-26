@@ -288,15 +288,34 @@ def check(cap: Cap, make_mpv: Callable[[], Any] | None = None) -> Check:
     if not cap.active:
         return nc.Check(nc.INFO, "nerd_ck_hls_best")
     pairs = mpv_options(cap)
-    tried = nc.check_mpv_options("", extra=pairs, make_mpv=make_mpv)
+    from . import player_exec
+    own = player_exec.own_core
+    if cap.picks and own is not None and getattr(own(), "takes_height", False):
+        pairs = [("max-height", str(cap.height)), *mpv_options(cap, picker=False)]
+        options = ", ".join(f"{k}={v}" for k, v in pairs)
+        tried = nc.check_options(pairs, make_mpv=make_mpv)
+        if tried.state == nc.OK:
+            what = " · ".join([f"{cap.height}p"] + ([f"{cap.bits // 1000} kbit/s"] if cap.bits else []))
+            return nc.Check(nc.OK, "nerd_ck_hls_cap", {"what": what}, f"Cap: {describe(cap)}\nThe player: {options}")
+        return tried
+    lists: list[bool] = []
+
+    def made() -> Any:
+        core = make_mpv() if make_mpv is not None else None
+        lists.append(getattr(core, "lists_variants", True))
+        return core
+    tried = nc.check_options(pairs, make_mpv=made)
+    if cap.picks and lists == [False]:
+        return nc.Check(nc.FAIL, "nerd_ck_hls_refused", {},
+                        "This player chooses a version by its bitrate (or the lowest), not by its picture's size.")
     options = ", ".join(f"{k}={v}" for k, v in pairs)
     if cap.picks:
         within = f", announced at {cap.bits // 1000} kbit/s or less" if cap.bits else ""
-        how = (f"mpv: {options} - a stream opens on its smallest variant; then the player "
+        how = (f"Player: {options} - a stream opens on its smallest variant; then the player "
                f"switches to the tallest one up to {cap.height} lines{within}, its picture and "
                "its sound together.")
     else:
-        how = f"mpv: {options} - mpv picks the variant itself."
+        how = f"Player: {options} - the player picks the variant itself."
     detail = "\n".join([f"Cap: {describe(cap)}", how,
                         "Streams that are not adaptive (HLS) are not affected.", "", tried.detail])
     if tried.state == nc.FAIL:

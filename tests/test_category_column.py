@@ -86,7 +86,7 @@ for sid, name in (("pa", "Pirat"), ("pb", "Nordic")):     # two sources: Every s
     store.add({"id": sid, "name": name, "kind": "xtream", "server": f"http://{sid}.invalid",
                "username": "u", "password": "p", "epg_url": "", "refresh": "never"})
 store.set_active("pa")
-mw_mod.launch_player = lambda *a, **k: None                  # never a real mpv
+mw_mod.launch_window = lambda *a, **k: None                  # never a real mpv
 w = MainWindow(DemoClient(), settings, store)
 w.cover.resolver = None
 w.client.lists_recent = True

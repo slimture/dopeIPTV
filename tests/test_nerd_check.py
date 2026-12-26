@@ -252,45 +252,21 @@ def test_picons_count_and_the_channels_they_match(tmp_path):
     assert ck.check_picons(str(empty)).key == "nerd_ck_picons_none"
 
 
-def test_the_mpv_folder(tmp_path):
-    assert ck.check_mpv_dir(str(tmp_path / "nope")).key == "nerd_ck_folder_missing"
-    (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "stats.lua").write_text("--")
-    r = ck.check_mpv_dir(str(tmp_path))
-    assert (r.key, r.params) == ("nerd_ck_mpvconf_none", {"scripts": 1})
-    (tmp_path / "mpv.conf").write_text("deband=yes\nvo=gpu\n[profile]\nscale=x\nvolume-max=150\n")
-    r = ck.check_mpv_dir(str(tmp_path))
-    assert (r.state, r.key, r.params) == (ck.WARN, "nerd_ck_mpvconf", {"n": 1, "scripts": 1})
-    assert "vo" in r.detail and "stats.lua" in r.detail
-
-
-def test_shader_files(tmp_path):
-    a = tmp_path / "a.glsl"
-    a.write_text("//")
-    assert ck.check_shaders(str(a)).params == {"n": 1}
-    r = ck.check_shaders(f"{a}\n{tmp_path / 'gone.glsl'}")
-    assert (r.state, r.key, r.params) == (ck.FAIL, "nerd_ck_shaders_missing", {"missing": 1, "total": 2})
-    assert "gone.glsl" in r.detail
-
-
 # -- mpv options on a real core ----------------------------------------------------
 
-def test_mpv_options_are_tried_on_a_real_mpv():
-    pytest.importorskip("mpv")
+def test_options_are_tried_on_a_real_core():
     from dopeiptv.media.players import _libmpv, throwaway_mpv
     if _libmpv is None:
-        pytest.skip("libmpv not available")
-    r = ck.check_mpv_options("deband=yes\nvolume-max=150\nfoo-bar=1\ninterpolation=maybe\nvo=x11",
-                             extra=[("video-sync", "display-resample")], make_mpv=throwaway_mpv)
-    assert (r.state, r.key, r.params) == (ck.FAIL, "nerd_ck_mpv_refused", {"bad": 3, "n": 6})
-    assert "unknown option" in r.detail and "foo-bar=1" in r.detail
-    assert "value not accepted" in r.detail and "interpolation=maybe" in r.detail
-    assert "vo" in r.detail and "picture out of the app" in r.detail
-    good = ck.check_mpv_options("deband=yes\nscale=ewa_lanczossharp", make_mpv=throwaway_mpv)
+        pytest.skip("the player not available")
+    r = ck.check_options([("sharpen", "1"), ("foo-bar", "1"), ("interpolation", "maybe"),
+                          ("video-sync", "display-resample")], make_mpv=throwaway_mpv)
+    assert (r.state, r.key, r.params) == (ck.FAIL, "nerd_ck_mpv_refused", {"bad": 2, "n": 4})
+    assert "foo-bar=1" in r.detail and "interpolation=maybe" in r.detail
+    good = ck.check_options([("sharpen", "1"), ("tone-mapping", "hable")], make_mpv=throwaway_mpv)
     assert (good.state, good.key, good.params) == (ck.OK, "nerd_ck_mpv_ok", {"n": 2})
-    assert ck.check_mpv_options("").key == "nerd_ck_mpv_empty"
+    assert ck.check_options([]).key == "nerd_ck_mpv_empty"
 
 
 def test_no_libmpv_says_so_rather_than_guess():
-    r = ck.check_mpv_options("deband=yes", make_mpv=lambda: None)
+    r = ck.check_options([("sharpen", "1")], make_mpv=lambda: None)
     assert (r.state, r.key) == (ck.INFO, "nerd_ck_mpv_unavailable")

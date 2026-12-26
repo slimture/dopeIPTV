@@ -295,7 +295,7 @@ from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.providers.client import DemoClient
 from dopeiptv.ui import main_window as mw, profiles_ui
 i18n.set_language("en")
-mw.launch_player = lambda *a, **k: None
+mw.launch_window = lambda *a, **k: None
 played = []
 mw.MainWindow.play_live_channel = lambda self, it: played.append(it.get("stream_id"))
 
@@ -381,7 +381,7 @@ os._exit(0)
 
 
 def _run(case: str) -> dict:
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     p = subprocess.run([sys.executable, "-c", _CHILD, case], capture_output=True, text=True,
                        timeout=150, cwd=_REPO_ROOT, env=env)
     assert p.returncode == 0, p.stderr[-3000:]

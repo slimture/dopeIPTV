@@ -16,6 +16,7 @@ import pytest
 
 from dopeiptv.core import chapters as ch
 from dopeiptv.core import shortcut_keys
+from tests.own_player import playing_core, plays, until
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = [{"title": "Opening", "time": -0.023}, {"title": "Middle\x1b & more\n", "time": 120.0},
@@ -177,14 +178,7 @@ def test_a_real_files_chapters(tmp_path):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         pytest.skip("no ffmpeg here")
-    try:
-        import locale
-
-        import mpv
-        locale.setlocale(locale.LC_NUMERIC, "C")
-        m = mpv.MPV(vo="null", ao="null", terminal=False, idle=True)
-    except Exception as e:            # no libmpv on this machine
-        pytest.skip(f"libmpv not here: {e}")
+    m = playing_core()
     meta = tmp_path / "meta.txt"
     meta.write_text(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2000\ntitle=One\n"
                     "[CHAPTER]\nTIMEBASE=1/1000\nSTART=2000\nEND=4000\ntitle=Two\n",
@@ -192,19 +186,19 @@ def test_a_real_files_chapters(tmp_path):
     clip = tmp_path / "chap.mkv"
     made = subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-f", "lavfi", "-t", "4", "-i",
                            "testsrc=size=64x48:rate=10", "-i", str(meta),
-                           "-map", "0", "-map_metadata", "1", "-map_chapters", "1",
+                           "-map", "0", "-map_metadata", "1", "-map_chapters", "1", "-pix_fmt", "yuv420p",
                            "-t", "4", str(clip)], capture_output=True, timeout=120)
     if made.returncode != 0:
         m.terminate()
         pytest.skip("ffmpeg could not make the file")
     try:
         m.play(str(clip))
-        m.wait_until_playing(timeout=20)
+        assert plays(m)
         got = ch.parse(m.chapter_list, m.duration)
         assert [c.title for c in got] == ["One", "Two"] and got[1].start == pytest.approx(2.0, abs=0.1)
         target = ch.target(got, m.playback_time, 1)
         assert target is not None and target.place == 1
         m.chapter = target.place
-        assert m.chapter == 1
+        assert until(lambda: m.chapter == 1)
     finally:
         m.terminate()

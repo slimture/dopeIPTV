@@ -879,7 +879,7 @@ def until(done, secs=10.0):
     return done()
 
 
-mw.launch_player = external
+mw.launch_window = external
 hook, broker = Receiver(), FakeBroker()
 s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
 s.setValue("playlists", json.dumps([{"id": "a", "name": "Main", "kind": "m3u",

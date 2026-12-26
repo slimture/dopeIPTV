@@ -404,13 +404,13 @@ class _PodcastsMixin:
 
     # -- what a row does ------------------------------------------------------------------------
 
-    def _podcast_activate(self, it: dict, player=None, external: bool = False) -> None:
+    def _podcast_activate(self, it: dict, *, external: bool = False) -> None:
         if it.get("_kind") == "podcast":
             self._podcast_open_feed(it)
             return
-        self._podcast_play(it, player, external)
+        self._podcast_play(it, external=external)
 
-    def _podcast_play(self, it: dict, player=None, external: bool = False) -> bool:
+    def _podcast_play(self, it: dict, *, external: bool = False) -> bool:
         """An episode played - in the app's player from where it got to (the
         phone remote's too, mw_phone_browse). True only when it really
         started: not for a play the path turned back (a question answered
@@ -427,12 +427,12 @@ class _PodcastsMixin:
             return False
         title = collapse_repeats(" · ".join(x for x in (str(it.get("podcast") or ""),
                                                         str(it.get("name") or "")) if x)) or url
-        if external or player == "vlc":
-            from ..media.players import launch_player
+        if external:
+            from ..media.players import launch_window
             if not self._kids_may_play("podcast", it):
                 return False
-            launch_player(player or "mpv", url, title, self)
-            return True
+            return launch_window(url, title, self, outside=True, kind="podcast", key=key, item=it,
+                                 at=self._ow_ask("podcast", key, it)) is not None
         pos = self._podcasts().position(key)
         if pos > 0:
             # From where it got to, without the question: the playback
@@ -563,9 +563,7 @@ class _PodcastsMixin:
             m.addAction(tr("ctx_open"), partial(self._podcast_open_feed, it))
         else:
             m.addAction(tr("btn_play"), partial(self._podcast_play, it))
-            ext = m.addMenu(tr("ctx_open_externally"))
-            ext.addAction("mpv", partial(self._podcast_play, it, "mpv", True))
-            ext.addAction("VLC", partial(self._podcast_play, it, "vlc", True))
+            m.addAction(tr("own_window_open"), partial(self._podcast_play, it, external=True))
             played = store.played(str(it.get("_key") or ""))
             m.addAction(tr("podcast_mark_unplayed") if played else tr("podcast_mark_played"),
                         partial(self._podcast_mark, it, not played))

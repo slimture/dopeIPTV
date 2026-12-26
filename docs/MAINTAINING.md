@@ -186,9 +186,7 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   For a nightly, start a new run as above. What a run takes
   is set by its slowest job (about 6-8 minutes) and, at times, by GitHub's
   queue for a Mac: the Linux job checks its clean distros at once, each in
-  a container of its own; Windows builds the Vulkan loader on every core;
-  the Intel Mac takes zeroconf without its Cython speed-ups (it has a
-  wheel for Apple Silicon alone, and building them took 1.5 minutes). No
+  a container of its own; Windows builds the Vulkan loader on every core. No
   build keeps a cache - not even the Flatpak builder's - so nothing
   another job wrote can reach a release (`tests/test_ci_apt_cache.py`).
 
@@ -475,6 +473,21 @@ Nothing a build runs or ships is "whatever is newest that day":
   `core/whisper.py`'s `MODELS`, from Hugging Face's own record of each file
   (`huggingface.co/ggerganov/whisper.cpp/raw/main/<file>`: its "oid sha256"
   and "size"); a new model is a new line there, read from that page.
+- **The app's own player (dopeplayer)** comes built, never as source:
+  `python3 packaging/own_player.py fetch PLAYER FOLDER` puts its library and
+  `dopeplayer.py` in a folder - one per system and processor - and refuses a
+  Linux library that needs a newer glibc than Ubuntu 22.04's. Every package
+  takes them from there with `DOPEPLAYER_DIR=FOLDER` (the three specs,
+  `install.sh`). `DOPE_WITHOUT_MPV=1` beside it leaves mpv, FFmpeg and
+  python-mpv out; without it a package is made as before, though the app
+  starts neither unless `DOPE_WITHOUT_MPV=0` is set where it runs. The Flatpak has no variables:
+  `packaging/own_player.py flatpak FOLDER packaging/flatpak/NAME.yaml` writes
+  its manifest without them. The .deb, the AppImage, the Snap and the Docker
+  image hold the bundle `dopeiptv.spec` made, whichever it was; what still
+  builds mpv and FFmpeg first (`packaging/linux-media/`,
+  `packaging/macos_bundle_dylibs.py`, `libmpv-windows-*`) is not needed then.
+  `prov/paket.sh` builds the Linux one without them and plays in it with
+  mpv, FFmpeg and their libraries hidden.
 - **The Linux packages' mpv and FFmpeg** are built in the release job by
   `packaging/linux-media/build.sh`, from source every time (never a cache):
   FFmpeg and dav1d from tarballs `build-inputs.json` names by SHA-256,
@@ -988,7 +1001,7 @@ window, `dopeiptv/headless.py`).
   window the pool is the player's own: the player and a device watching
   one channel share its one connection, whoever was first (the player's
   `live_hook`, `DvrPool.adopt` / `acquire`). An HLS channel is copied
-  into TS by ffmpeg (one connection, ffmpeg's).
+  into TS by the app's own player (`core/own_stream.py`; one connection, its).
 - **Films and episodes** (`services/vod_serve.py`): `/vod/<source>/m/<id>.<ext>`
   and `/vod/<source>/e/<series>/<episode>.<ext>`, what the .strm files
   `core/strm_export.py` writes point at - under the files' own key

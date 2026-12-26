@@ -26,6 +26,12 @@ the demo folder's own part, on every system:
                  than in a file outside the demo's folder
   recordings     ``recordings``
 
+DOPEIPTV_HOME (an absolute path) keeps a second copy of the app apart from the
+one in use the same way: main settings, cache, logs and data in that folder's
+``config``, ``cache``, ``state`` and ``data``, on every system. spela-mac.sh
+sets it: the XDG variables spela.sh sets on Linux move neither a plist nor
+~/Library. A demo goes before it.
+
 The same layout a demo had on Linux before through the XDG variables
 (core/demo_folder.PARTS) - but the main settings, which are an INI file
 named ``dopeiptv.ini`` now: the demo is in no release, there is no file of
@@ -71,6 +77,31 @@ def demo() -> Any:
     return demo_folder.ACTIVE
 
 
+def home() -> str:
+    """The folder a second copy of the app keeps everything in
+    (DOPEIPTV_HOME), "" for none."""
+    path = os.environ.get("DOPEIPTV_HOME", "").strip()
+    return path if os.path.isabs(path) else ""
+
+
+def settings_at() -> tuple[Any, ...]:
+    """What QSettings is made with for the app's main settings: the app's name
+    alone, or an INI file of its own with ``home``."""
+    from .. import ORG
+    if home() and demo() is None:
+        from PyQt6.QtCore import QSettings
+        return os.path.join(home(), "config", ORG, ORG + ".ini"), QSettings.Format.IniFormat
+    return ORG, ORG
+
+
+def point_home() -> None:
+    """The settings files beside the main ones (resume, follow, cache) in
+    ``home`` too: before the first is opened."""
+    if home() and demo() is None:
+        from PyQt6.QtCore import QSettings
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, os.path.join(home(), "config"))
+
+
 def main_settings() -> Any:
     """The app's main settings: QSettings(ORG, ORG) (NativeFormat: a plist
     on macOS, the registry on Windows, an INI file elsewhere) - in a demo
@@ -80,7 +111,7 @@ def main_settings() -> Any:
     from .. import ORG
     if demo() is not None:
         return QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, ORG, ORG)
-    return QSettings(ORG, ORG)
+    return QSettings(*settings_at())
 
 
 def cache() -> str:
@@ -90,6 +121,9 @@ def cache() -> str:
     if d is not None:
         from .. import APP_NAME, ORG
         return os.path.join(d.part("cache"), ORG, APP_NAME)
+    if home():
+        from .. import APP_NAME, ORG
+        return os.path.join(home(), "cache", ORG, APP_NAME)
     from PyQt6.QtCore import QStandardPaths
     return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
 
@@ -102,6 +136,8 @@ def logs() -> str:
     d = demo()
     if d is not None:
         return os.path.join(d.part("state"), "dopeiptv", "logs")
+    if home():
+        return os.path.join(home(), "state", "dopeiptv", "logs")
     if sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
         return os.path.join(base, "dopeiptv", "logs")
@@ -118,6 +154,8 @@ def data() -> Path:
     d = demo()
     if d is not None:
         return Path(d.part("data")) / "dopeiptv"
+    if home():
+        return Path(home()) / "data" / "dopeiptv"
     if sys.platform == "win32":
         return Path(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")) / "dopeiptv"
     if sys.platform == "darwin":

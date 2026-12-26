@@ -93,9 +93,6 @@ class _CastMixin(_CastMomentMixin):
     def _open_cast_dialog(self, it, source_id: str | None = None) -> None:
         # source_id: the source *it* is from when not the one in use (what
         # plays, cast_playing) - the account the cast is counted on.
-        # No refusal here when pychromecast is missing: a DLNA TV needs
-        # nothing installed, and the panel says what is missing for a
-        # Chromecast when it finds nothing at all (CastDialog._scan).
         # Already casting this very title? Then this is not a new cast - it is
         # someone coming back to change the device or a track. Reopen the
         # panel on the running session: no question about resuming (that was
@@ -181,7 +178,7 @@ class _CastMixin(_CastMomentMixin):
         # Two addresses for the same channel. HLS is the one a Chromecast can
         # take directly; the plain stream is the one the player is watching -
         # and some channels are not served as HLS at all, which is a 4XX to
-        # everything that asks. The converter reads that one, since ffmpeg has
+        # everything that asks. The converter reads that one, since it has
         # no trouble with a transport stream and the receiver never sees it.
         source = url
         if live and sid is not None:
@@ -588,7 +585,7 @@ class _CastMixin(_CastMomentMixin):
     def _busy_elsewhere(self, it) -> bool:
         """Is the app holding a provider connection for something else?
 
-        Listing tracks with ffprobe opens the stream again, and one of these
+        Listing tracks with a look into it opens the stream again, and one of these
         accounts allows a single connection at a time. While the player has
         one for another title, that probe cannot succeed and asking anyway
         just spends the seconds the panel then keeps counting.
@@ -616,8 +613,8 @@ class _CastMixin(_CastMomentMixin):
         return True
 
     def _cast_decrypted(self, it) -> bool:
-        """Whether *it* plays here from the rewind buffer the app's own
-        ffmpeg decrypts an encrypted channel into - the one way such a
+        """Whether *it* plays here from the rewind buffer the app
+        decrypts an encrypted channel into - the one way such a
         channel reaches a TV."""
         session = self._playing_buffer(it)
         if session is None:
@@ -735,16 +732,17 @@ class _CastMixin(_CastMomentMixin):
             return 0.0
 
     def _local_tracks(self, it) -> dict:
-        """The tracks mpv can already see, in the shape ffprobe would give.
+        """The tracks the player can already see, in the shape a look into the
+        stream would give (cast_player.look).
 
-        Asking ffprobe means opening the stream a second time, and these
+        A look means opening the stream a second time, and these
         accounts are sold with one connection: the probe's session was still
         counted when the cast went for the same stream, and the panel answered
         the converter with a 4XX. mpv is playing the very thing being cast and
         has the whole track list in memory - free, instant, and correct.
 
         Only when it IS the same thing: this returns nothing for any other row
-        and ffprobe answers for those instead.
+        and a look answers for those instead.
         """
         if self._playing_key is None or self._item_key(it) != self._playing_key:
             return {}
@@ -752,8 +750,8 @@ class _CastMixin(_CastMomentMixin):
                     "mpv", None)
         if m is None:
             return {}
-        out: dict = {"audio": [], "subtitle": [], "duration": 0.0,
-                     "height": 0, "fps": 0.0}
+        from ..providers import cast_player
+        out = cast_player.empty()
         try:
             # How long the film is. mpv knows, and without it the cast strip
             # has nothing to measure a position against - so a film handed
@@ -780,8 +778,8 @@ class _CastMixin(_CastMomentMixin):
                         out["height"] = int(getattr(m, "height", 0) or 0)
                         out["fps"] = float(
                             getattr(m, "container_fps", 0) or 0.0)
-                if kind not in ("audio", "sub"):
-                    continue
+                if kind not in ("audio", "sub") or t.get("external"):
+                    continue            # one from a file of its own is not in the stream
                 key = "audio" if kind == "audio" else "subtitle"
                 out[key].append({
                     "index": len(out[key]),
@@ -791,7 +789,9 @@ class _CastMixin(_CastMomentMixin):
                     # address (a web page's sound holds the person's IP).
                     "title": shown_title(t).strip(),
                     "default": bool(t.get("default")),
+                    "described": bool(t.get("visual-impaired")),
                 })
+            cast_player.number_texts(out["subtitle"])
         except Exception as e:
             log.debug("cast: could not read the local tracks (%s)", e)
             return {}
@@ -801,7 +801,7 @@ class _CastMixin(_CastMomentMixin):
 
     def _local_audio_index(self) -> int:
         """Which audio track the app itself is playing, counted the way
-        ffmpeg counts them.
+        a look into the stream counts them.
 
         If you switched to the Swedish track here, that is the one you meant
         to send to the TV - the cast dialog opens on it rather than on
@@ -1280,7 +1280,8 @@ class _CastMixin(_CastMomentMixin):
                 self.cast.bridge.stop()
                 time.sleep(1.5)
                 settle = False
-            from ..providers.cast_bridge import probe_tracks
+            from ..providers import cast_picture
+            from ..providers.cast_bridge import BITMAP_SUBS, probe_tracks
             try:
                 found = probe_tracks(ctx.get("source") or ctx["url"]) or {}
             except Exception as e:
@@ -1290,12 +1291,18 @@ class _CastMixin(_CastMomentMixin):
             ctx["duration"] = duration
             ctx["tracks"] = {"audio": found.get("audio") or [],
                              "subtitle": found.get("subtitle") or []}
+            def listed(kind, track):
+                return next((t for t in found.get(kind) or []
+                             if t.get("index") == track.get("index")), None) if track else None
+
             if subs is not None:
-                hit = next((t for t in found.get("subtitle") or []
-                            if t.get("index") == subs.get("index")), None)
-                subs = dict(subs, codec=hit.get("codec") or "",
-                            lang=hit.get("lang") or "") if hit else None
+                subs = listed("subtitle", subs)
+                if subs is not None and subs.get("codec") in BITMAP_SUBS and not cast_picture.ready():
+                    # Remembered, not asked for now: no reason to refuse the film.
+                    log.info("cast: the remembered subtitle is a picture - left out")
+                    subs = None
                 ctx["subs"] = subs
+            audio = ctx["audio"] = listed("audio", audio) or audio
         if gen != self._cast_zap_gen:
             raise LocalizedError("cast_stopped")
         self.cast.cast(device, ctx["url"], ctx.get("title") or "dopeIPTV",
@@ -1387,7 +1394,7 @@ class _CastMixin(_CastMomentMixin):
                 ctx["archive_from"] = None
             self._cast_release_buffer(ctx)
         elif ctx.get("buffer") is not None and not self._cast_converts():
-            # No ffmpeg here: the buffer kept beside the cast cannot reach it.
+            # No converter here: the buffer kept beside the cast cannot reach it.
             self._cast_release_buffer(ctx)
         self._cast_key = ctx.get("key") if device else None
         self._cast_group = ctx.get("group") if device else None
@@ -1678,8 +1685,7 @@ class _CastMixin(_CastMomentMixin):
 
         Every subtitle in the stream is offered. There used to be a libass
         question here, because a text subtitle had to be drawn into the
-        picture; it now travels beside it as WebVTT, which any ffmpeg
-        writes.
+        picture; it now travels beside it as WebVTT.
         """
         ctx = self._cast_ctx or {}
         tracks = ctx.get("tracks") or {}

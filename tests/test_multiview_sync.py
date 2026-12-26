@@ -412,3 +412,28 @@ def test_auto_does_not_retry_a_partial_group_seek(app, monkeypatch):
     sync.tick(win)
     assert len(a.commands) == len(b.commands) == 1
     assert not c.commands and not d.commands
+
+
+def test_a_player_late_after_its_correction_is_no_reason_to_stop():
+    """The exact seek of a correction takes a busy computer a second."""
+    from dopeiptv.core.multiview_sync import Alignment, Position
+
+    def states(*ats):
+        return tuple(Position(at, 60, 5, False, None) for at in ats)
+
+    clock = Alignment(states(100, 100), 0, False)
+    now, ats = 0.0, [100.0, 100.0]
+    targets: tuple | None = ()
+    while not targets:
+        now += 1
+        ats = [ats[0] + 1, ats[1] + (.6 if now < 4 else 1)]
+        targets = clock.update(states(*ats), now)
+        assert targets is not None and now < 10
+    assert targets[0] is not None and targets[1] is None
+    ats = [targets[0] + 2 - 1.2, ats[1] + 2]        # 1.2 s behind once it plays again
+    now += 2
+    assert clock.update(states(*ats), now) == ()
+    ats = [a + 1 for a in ats]
+    assert clock.update(states(*ats), now + 1) == ()
+    ats = [ats[0] + .3, ats[1] + 1]                 # one that stalls later still ends it
+    assert clock.update(states(*ats), now + 2) is None

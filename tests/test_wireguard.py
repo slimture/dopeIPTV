@@ -27,6 +27,7 @@ from dopeiptv.core import wireguard as wg
 from dopeiptv.services import wg_keeper
 from dopeiptv.services.server_api import _Handler, _Listener
 from tests import test_server_api as base
+from tests import workflows
 
 served = base.served
 KEY = "YJpWJ6hNCSZ7sPrJSXQHkKtx1EIRpsvu+3Ifdq6EyGI="
@@ -295,14 +296,13 @@ def test_a_port_picked_just_now_that_is_taken_gives_way_and_a_kept_one_stays(ser
         held.close()
 
 
-def test_every_package_ships_the_program_the_release_builds():
+def test_the_release_builds_the_program_for_every_package():
     """release.yml's wireguard job builds dopeiptv-wg from packaging/
     wireguard for each platform with the Go build-inputs.json pins by SHA-256 -
     never a toolchain fetched by go.mod's line, the modules go.sum names - and
     each package job puts
     its own beside ffmpeg, where program() looks."""
-    root = Path(__file__).resolve().parent.parent
-    flow = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    flow = workflows.read("release.yml")
     job = flow[flow.index("\n  wireguard:\n"):flow.index("\n  python-dist:\n")]
     for want in ("tools/build_inputs.py fetch go-toolchain-linux-amd64",
                  "toolchain@v0.0.1-go1.27.5.linux-amd64", "GOTOOLCHAIN: local", "-mod=readonly",
@@ -311,11 +311,6 @@ def test_every_package_ships_the_program_the_release_builds():
         assert want in job, want
     # A failed wireguard job never stops a package: it is built without it.
     assert "golang-1.2" not in job and "apt-get" not in job
-    pins = json.loads((root / "packaging/build-inputs.json").read_text(encoding="utf-8"))
-    go = pins["inputs"]["go-toolchain-linux-amd64"]
-    assert go["sources"][0]["url"].startswith("https://proxy.golang.org/golang.org/toolchain/@v/")
-    assert "go1.27.5.linux-amd64.zip" in go["sources"][0]["url"]
-    assert len(go["sha256"]) == 64
     assert flow.count("this package offers no WireGuard") == 3
     for t in ("linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64",
               "windows/amd64", "windows/arm64"):
@@ -325,6 +320,15 @@ def test_every_package_ships_the_program_the_release_builds():
         part = flow[start:flow.index("\n  # ---", start + 5)]
         assert "needs: [ytdlp-pin, wireguard]" in part, name
         assert "name: dopeiptv-wg" in part and "DOPEIPTV_WG_BIN=" in part, name
+
+
+def test_every_package_takes_the_program_and_go_is_pinned():
+    root = Path(__file__).resolve().parent.parent
+    pins = json.loads((root / "packaging/build-inputs.json").read_text(encoding="utf-8"))
+    go = pins["inputs"]["go-toolchain-linux-amd64"]
+    assert go["sources"][0]["url"].startswith("https://proxy.golang.org/golang.org/toolchain/@v/")
+    assert "go1.27.5.linux-amd64.zip" in go["sources"][0]["url"]
+    assert len(go["sha256"]) == 64
     for spec, exe in (("dopeiptv.spec", "dopeiptv-wg"), ("dopeiptv-mac.spec", "dopeiptv-wg"),
                       ("dopeiptv-win.spec", "dopeiptv-wg.exe")):
         text = (root / spec).read_text(encoding="utf-8")

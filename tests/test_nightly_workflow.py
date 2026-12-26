@@ -13,8 +13,10 @@ from pathlib import Path
 import pytest
 
 from dopeiptv.core.updates import NIGHTLY_PREFIX
+from tests import workflows
 
 ROOT = Path(__file__).resolve().parent.parent
+workflows.need(module=True)
 RELEASE = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 NIGHTLY = (ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8")
 

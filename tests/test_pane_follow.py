@@ -38,7 +38,7 @@ open(film_file, "wb").write(b"\0" * 64)
 settings = QSettings(os.path.join(_tmp, "s.ini"), QSettings.Format.IniFormat)
 settings.setValue("home_enabled", "false")
 settings.setValue("local_dirs", json.dumps([films_dir]))
-mw_mod.launch_player = lambda *a, **k: None                    # never a real mpv window
+mw_mod.launch_window = lambda *a, **k: None                    # never a real mpv window
 w = MainWindow(DemoClient(), settings)
 w.cover.resolver = None
 w._choice_dialog = lambda *a, **k: 0

@@ -208,23 +208,21 @@ def test_a_file_cannot_set_what_stays_out(tmp_path):
 
 
 def test_folders_this_computer_lacks_are_left_out(tmp_path):
-    here = {"/mine/a", "/s1.glsl"}
+    here = {"/mine/a"}
     src = _stores(tmp_path, "src")
     src["main"].setValue("recordings_dir", "/nope/recordings")
     src["main"].setValue("local_dirs", json.dumps(["/mine/a", "/nope/b"]))
-    src["main"].setValue("nerd_shaders", "/s1.glsl\n/nope.glsl")
     src["main"].setValue("nerd_picon_dir", "")           # empty: the default, taken
     b = backup.parse(backup.collect(src, "1.5.0"))
     assert backup.missing_paths(b, here.__contains__) == [
-        "recordings_dir", "local_dirs", "nerd_shaders"]
+        "recordings_dir", "local_dirs"]
     dst = _stores(tmp_path, "dst")
     dst["main"].setValue("recordings_dir", "/mine/recordings")
     left = backup.restore(b, dst, here.__contains__)
-    assert left == ["recordings_dir", "local_dirs", "nerd_shaders"]
+    assert left == ["recordings_dir", "local_dirs"]
     after = _on_disk(dst)["main"]
     assert after["recordings_dir"] == "/mine/recordings"   # this computer's own
     assert json.loads(after["local_dirs"]) == ["/mine/a"]
-    assert after["nerd_shaders"] == "/s1.glsl"
     assert after["nerd_picon_dir"] == ""
 
 
@@ -244,7 +242,7 @@ def test_settings_that_run_something_are_named(tmp_path):
     src = _stores(tmp_path, "src")
     src["main"].setValue("nerd_rec_post", "  /usr/bin/notify {file} ")
     src["main"].setValue("nerd_proxy", "http://proxy.invalid:8080")
-    src["main"].setValue("nerd_mpv_options", "")
+    src["main"].setValue("nerd_headers", "")
     b = backup.parse(backup.collect(src, "1.5.0"))
     assert backup.risky(b) == [("nerd_rec_post", "/usr/bin/notify {file}"),
                                ("nerd_proxy", "http://proxy.invalid:8080")]
@@ -284,8 +282,8 @@ def test_every_setting_that_sends_something_elsewhere_is_named(tmp_path):
     assert backup.new_token_here(b)
 
 
-def test_shaders_other_networks_a_log_file_and_sign_ins_are_named(tmp_path):
-    """Shaders run on the graphics card, the other networks let more of
+def test_a_command_other_networks_a_log_file_and_sign_ins_are_named(tmp_path):
+    """A command runs here, the other networks let more of
     the network reach server mode's tuner (no token), a log file names
     what plays, and a Trakt or Simkl sign-in - another person's, in a file
     of theirs - marks what plays here on their account. Each is named
@@ -294,7 +292,7 @@ def test_shaders_other_networks_a_log_file_and_sign_ins_are_named(tmp_path):
     from dopeiptv.ui.dialogs import RestoreBackupDialog
     src = _stores(tmp_path, "src")
     m = src["main"]
-    for key, value in (("nerd_shaders", "/home/them/evil.glsl"),
+    for key, value in (("nerd_rec_post", "/home/them/evil.sh"),
                        ("nerd_other_networks", "10.0.20.0/24\n10.0.30.0/24"),
                        ("nerd_log_file", "true"),
                        ("profiles/kid/trakt_access_token", "trakt-t0ken"),
@@ -302,7 +300,7 @@ def test_shaders_other_networks_a_log_file_and_sign_ins_are_named(tmp_path):
         m.setValue(key, value)
     b = backup.parse(backup.collect(src, "1.5.0"))
     risky = backup.risky(b)
-    assert dict(risky) == {"nerd_shaders": "/home/them/evil.glsl",
+    assert dict(risky) == {"nerd_rec_post": "/home/them/evil.sh",
                            "nerd_other_networks": "10.0.20.0/24 10.0.30.0/24",
                            "nerd_log_file": "", "trakt_access_token": "", "simkl_access_token": ""}
     shown = json.dumps(risky) + json.dumps(RestoreBackupDialog.risky_lines(risky, []))
@@ -312,7 +310,7 @@ def test_shaders_other_networks_a_log_file_and_sign_ins_are_named(tmp_path):
     assert tr("restore_signed_in", service="Simkl") in lines
     assert tr("nerd_log_file") in lines
     assert any(line.startswith(tr("nerd_card_lan")) for line in lines)
-    assert any("/home/them/evil.glsl" in line for line in lines)
+    assert any("/home/them/evil.sh" in line for line in lines)
     # Nothing of these: nothing said.
     plain = _stores(tmp_path, "plain")
     plain["main"].setValue("nerd_log_file", "false")

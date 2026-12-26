@@ -53,12 +53,6 @@ SPDIF_CODECS = ("ac3", "eac3", "dts", "dts-hd", "truehd")
 #: interpolation time frames to (Nerd.display_fps_wanted, ui/mw_display_fps.py).
 DISPLAY_FPS = ("display-fps-override", "override-display-fps")
 
-# mpv options that would take the picture out of the window (or the window
-# out of the app): never applied from the raw options or an mpv.conf.
-REFUSED = frozenset({"vo", "wid", "force-window", "gpu-context", "terminal",
-                     "input-ipc-server", "idle", "config", "config-dir",
-                     "include", "profile", "player-operation-mode"})
-
 # Interfaces a VPN shows up as, where none is named.
 VPN_PATTERNS = re.compile(r"^(wg|tun|tap|ppp|ipsec|tailscale|nordlynx|proton|mullvad|utun|zt)",
                           re.I)
@@ -79,38 +73,6 @@ def _is_loopback(url: str) -> bool:
 
 class Settings(Protocol):
     def value(self, key: str, default: Any = None) -> Any: ...
-
-
-def parse_mpv_options(text: str) -> list[tuple[str, str]]:
-    """key=value lines (mpv.conf's own form; a leading -- is fine, a bare
-    key means yes, # starts a comment). A [profile] section is skipped:
-    only the options outside any profile apply. Refused keys are left out."""
-    out: list[tuple[str, str]] = []
-    in_profile = False
-    for raw in (text or "").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("["):
-            in_profile = line.lower() not in ("[default]",)
-            continue
-        if in_profile:
-            continue
-        if " #" in line:
-            line = line.split(" #", 1)[0].rstrip()
-        line = line.lstrip("-")
-        key, sep, value = line.partition("=")
-        key = key.strip().lower()
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        if not key or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", key):
-            continue
-        if key.replace("_", "-") in REFUSED:
-            log.info("nerd: mpv option %r is not allowed here", key)
-            continue
-        out.append((key.replace("_", "-"), value if sep else "yes"))
-    return out
 
 
 def parse_headers(text: str) -> dict[str, str]:
@@ -456,22 +418,12 @@ class Nerd:
     # -- the player -----------------------------------------------------------
 
     def core_options(self, picker: bool = True) -> list[tuple[str, str]]:
-        """Options for a new mpv core, after the app's own: an mpv.conf of
-        the user's, the typed raw options, then the Nerd page's own (which
-        win). *picker*: the core switches an adaptive stream's variant
+        """The Nerd page's options for a new core, after the app's own.
+        *picker*: the core switches an adaptive stream's variant
         itself (hls_cap.mpv_options)."""
         if not self.on:
             return []
         out: list[tuple[str, str]] = []
-        conf = self.get("nerd_mpv_config_dir").strip()
-        if conf:
-            path = os.path.join(os.path.expanduser(conf), "mpv.conf")
-            try:
-                with open(path, encoding="utf-8", errors="replace") as fh:
-                    out += parse_mpv_options(fh.read())
-            except OSError as e:
-                log.info("nerd: no mpv.conf at %s (%s)", path, e)
-        out += parse_mpv_options(self.get("nerd_mpv_options"))
         timeout = self.num("nerd_net_timeout", 0)
         if timeout > 0:
             out.append(("network-timeout", str(timeout)))
@@ -482,9 +434,6 @@ class Nerd:
         spdif = [c for c in self.get("nerd_spdif").split(",") if c.strip() in SPDIF_CODECS]
         if spdif:
             out.append(("audio-spdif", ",".join(c.strip() for c in spdif)))
-        shaders = [p.strip() for p in re.split(r"[\n;]", self.get("nerd_shaders")) if p.strip()]
-        if shaders:
-            out.append(("glsl-shaders", os.pathsep.join(os.path.expanduser(p) for p in shaders)))
         sync = self.get("nerd_video_sync").strip()
         if sync:
             out.append(("video-sync", sync))
@@ -500,7 +449,11 @@ class Nerd:
         elif start == "instant":
             out += [("demuxer-lavf-analyzeduration", "0.5"), ("demuxer-lavf-probesize", "500000")]
         out += _hls.mpv_options(self.hls_cap(), picker)
-        if self.strict_tls() and not any(k == "tls-verify" for k, _v in out):
+        from . import player_exec
+        own = player_exec.own_core
+        if not picker and self.hls_cap().picks and own is not None and getattr(own(), "takes_height", False):
+            out.append(("max-height", str(self.hls_cap().height)))
+        if self.strict_tls():
             out += strict_tls_mpv()
         return out
 
@@ -511,41 +464,17 @@ class Nerd:
         providers' certificates do not check out. Only while Nerd is on."""
         return self.on and self.flag(STRICT_TLS)
 
-    def typed_keys(self) -> set[str]:
-        """The options the person's own mpv options or mpv.conf set (Nerd
-        on): theirs, left alone."""
-        if not self.on:
-            return set()
-        typed = parse_mpv_options(self.get("nerd_mpv_options"))
-        conf = self.get("nerd_mpv_config_dir").strip()
-        if conf:
-            try:
-                with open(os.path.join(os.path.expanduser(conf), "mpv.conf"),
-                          encoding="utf-8", errors="replace") as fh:
-                    typed += parse_mpv_options(fh.read())
-            except OSError:
-                pass
-        return {k for k, _v in typed}
-
-    def typed_tls(self) -> bool:
-        """Whether the person's own mpv options or mpv.conf set tls-verify:
-        theirs, left alone - Nerd's strict check and a pinned stream's alike."""
-        return "tls-verify" in self.typed_keys()
-
     def display_fps_wanted(self) -> bool:
         """Whether the player is told the refresh rate of the screen the
         picture is on (mpv's display-fps-override, ui/mw_display_fps.py):
         Nerd on with Player's Display sync - a display-* video sync - or its
-        motion interpolation, and the rate not set by the person's own mpv
-        options or mpv.conf (theirs). The render API's output tells mpv no
+        motion interpolation. The render API's output tells mpv no
         rate: without it mpv falls back to audio sync, and interpolation,
         which needs display sync, never engages."""
         if not self.on:
             return False
         sync = self.get("nerd_video_sync").strip().lower()
-        if not (sync.startswith("display-") or self.flag("nerd_interpolation")):
-            return False
-        return not (self.typed_keys() & set(DISPLAY_FPS))
+        return sync.startswith("display-") or self.flag("nerd_interpolation")
 
     def hls_cap(self) -> _hls.Cap:
         """The highest quality adaptive streams play at (core/hls_cap.py):
@@ -553,18 +482,6 @@ class Nerd:
         if not self.on:
             return _hls.Cap()
         return _hls.cap_of(self.get("nerd_hls_quality"), self.num("nerd_hls_max_kbps", 0))
-
-    def scripts(self) -> list[str]:
-        """Lua/JS scripts from the user's mpv folder (scripts/)."""
-        conf = self.get("nerd_mpv_config_dir").strip() if self.on else ""
-        if not conf:
-            return []
-        d = os.path.join(os.path.expanduser(conf), "scripts")
-        try:
-            names = sorted(os.listdir(d))
-        except OSError:
-            return []
-        return [os.path.join(d, n) for n in names if n.endswith((".lua", ".js"))]
 
     def stream_options(self, source: dict | None = None, url: str = "",
                        opened: str = "", route: tuple[str, bool] | None = None,
@@ -612,8 +529,9 @@ class Nerd:
         # computer (its ingest takes the provider through it): mpv sent the
         # loopback address, token and all, to the proxy, which cannot
         # reach it.
-        px = (self.proxy(source, url)
-              if self.flag("nerd_proxy_player", True) and not _is_loopback(target) else "")
+        px = net_bridge.written_out(self.proxy(source, url) if self.flag("nerd_proxy_player", True) else "")
+        if _is_loopback(target) and not px.lower().startswith("socks"):
+            px = ""         # through a socks one the ingest cannot go either: refused by the player, and said
         if self.on or str((source or {}).get("_kind") or "") == "plex":
             if not px:
                 # The source's own DNS, IP version or pinned certificate - or
@@ -814,19 +732,13 @@ def remembered(mpv: Any) -> dict[str, Any]:
 
 
 def apply_core(mpv: Any, picker: bool = True) -> list[str]:
-    """The Nerd options and scripts for a newly made mpv core. *picker*:
+    """The Nerd options for a newly made core. *picker*:
     the core has the player's switch to an adaptive stream's variant
     (core/hls_cap.py) - a multiview cell has none."""
     n = current()
     pairs = n.core_options(picker)
     _remember(mpv, [k for k, _v in pairs])
     took = apply_options(mpv, pairs)
-    for path in n.scripts():
-        try:
-            mpv.command("load-script", path)
-            took.append(f"script:{os.path.basename(path)}")
-        except Exception as e:
-            log.info("nerd: script %s not loaded: %s", path, e)
     if took:
         log.info("nerd: %d option(s) on the player: %s", len(took), ", ".join(took))
     return took
@@ -836,7 +748,6 @@ def reapply_core(mpv: Any, picker: bool = True) -> dict[str, list[str]]:
     """Settings changed while *mpv* plays: an option no longer asked for goes
     back to what the core had, the rest are set anew - the picture ones at
     once, the stream ones (buffer, channel start) from the next stream.
-    Scripts load when a core is made, so a new one waits for the next start.
     *picker* as for apply_core: the caller arms its switch for the new cap
     too (EmbeddedPlayer.nerd_reapply), or a reconnect before the next start
     would stay on the smallest variant."""
@@ -901,6 +812,9 @@ def apply_stream(mpv: Any, source: dict | None, was_applied: bool, url: str = ""
             except Exception as e:
                 log.debug("nerd: %s not set: %s", key, e)
     _apply_proxy(mpv, px, n.on or was_applied)
+    if getattr(mpv, "follows_lists", False):
+        from . import net_bridge
+        mpv["follow-schemes"] = net_bridge.follow_schemes(source, opened or url, px)
     # The certificate, for everyone, whether Nerd is on or not.
     _apply_tls(mpv, source, opened or url, pinned, n)
     return n.on or theirs
@@ -1094,15 +1008,12 @@ def _apply_tls(mpv: Any, source: dict | None, address: str, pinned: bool, n: "Ne
     every other host it reaches (a segment, a redirect) through a tunnel
     whose TLS is its own, checked here; off for a source the person let
     play unchecked; else the core's own setting (0.37 checks nothing by
-    default, a newer mpv everything). A tls-verify typed in Nerd's mpv
-    options is the person's and left alone.
+    default, a newer mpv everything). 
 
     Where the certificate is to be checked, a core that does not take the
     check - tls-verify or tls-ca-file refused, or tls-verify not on after -
     raises CertificateUnchecked: the stream is not opened, never played
     unchecked (the player says so on the video)."""
-    if n.typed_tls():
-        return
     key = id(mpv)
     https = str(address).lower().startswith("https://")
     loose = https and tls_unchecked(source)
@@ -1143,3 +1054,13 @@ def _apply_tls(mpv: Any, source: dict | None, address: str, pinned: bool, n: "Ne
             return                  # set without a word: taken
         if str(took).strip().lower() not in ("true", "yes", "1"):
             raise CertificateUnchecked("tls-verify is not on after it was set")
+
+
+def sends_untouched(settings: Any) -> bool:
+    """Sound is sent to an amplifier as it is, where it can be: night mode, the
+    equaliser and even loudness are not heard on it."""
+    try:
+        return str(settings.value("nerd_enabled", "false")).lower() == "true" \
+            and any(c.strip() in SPDIF_CODECS for c in str(settings.value("nerd_spdif", "") or "").split(","))
+    except Exception:
+        return False

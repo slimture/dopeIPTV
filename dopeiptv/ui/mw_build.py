@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..i18n import tr
+from ..core import simulate
 from . import a11y
 from .app_menu import MENUS, lay_out, open_website
 from .channel_list import (
@@ -117,6 +118,9 @@ class _BuildMixin(_BuildDetailMixin):
         self._virtual_tools_changed()
         menus = lay_out(self.menuBar(), self._menu_actions)
         self._answers_menu = menus["help"]
+        if simulate.available():            # the test version's alone
+            from .mw_simulate import add_menu
+            add_menu(self)
         # Only while something is playing - there is nothing to send
         # otherwise, and a dead entry is worse than none.
         menus["view"].aboutToShow.connect(
@@ -988,6 +992,9 @@ class _BuildMixin(_BuildDetailMixin):
         # they can be resumed later even if the app is closed abruptly.
         self._resume_timer = QTimer(self)
         self._resume_timer.timeout.connect(self._save_resume_position)
+        # Where the windows of their own got to: those left by an app that
+        # closed before them too (mw_own_window).
+        self._resume_timer.timeout.connect(self._ow_tick)
         self._resume_timer.start(12_000)
         # High-water playback progress (percent) of the current title. Kept
         # up to date by the resume timer because mpv stops reporting a

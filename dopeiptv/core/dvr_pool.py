@@ -54,7 +54,8 @@ from typing import NamedTuple
 
 from .dvr_ingest import Ingest, NotAStream
 from .dvr_session import DvrSession, IngestFactory
-from .dvr_store import MEMORY_MIN_FREE, LowDisk, NotInMemory, SegmentStore, memory_budget
+from .dvr_store import (
+    MEMORY_MIN_FREE, Kept, LowDisk, NotInMemory, SegmentStore, held_by_others, memory_budget)
 from .log import log
 from .privacy import url_for_log
 
@@ -124,6 +125,9 @@ class DvrPool:
         #: opens it again, in memory or with none.
         self.on_private_disk: Callable[[DvrSession], None] | None = None
         self._told_disk: DvrSession | None = None     # told once a session
+        # What the app's other processes - its windows - keep in this folder:
+        # (how many, bytes), looked at each tick.
+        self._others = (0, 0)
 
     # -- the channel on screen -----------------------------------------------
 
@@ -219,6 +223,40 @@ class DvrPool:
         s.mark_private()
         log.info("DVR pool: a private channel's buffer kept in memory (%d MB)", budget >> 20)
         return s
+
+    def reads_by(self, factory: IngestFactory | None) -> None:
+        """Every connection from now on made by *factory* (None: as usual)."""
+        self._factory = factory
+
+    def bring(self, url: str, key: str, source: str, kept: Kept,
+              private: bool = False) -> DvrSession | None:
+        """A channel's history from another process of the app, in place as if
+        the channel had been watched here and left: open() goes on in it. A
+        *private* one only in memory, where it was - None, and its folder
+        gone, when it may not be there."""
+        with self._lock:
+            slot = _slot(key, source)
+            base = self.memory if private else self.base
+            budget = memory_budget(base, self.max_bytes) if private and base is not None else 0
+            if (slot in self._sessions or base is None or kept.root.parent != base
+                    or (private and not budget)):
+                shutil.rmtree(kept.root, ignore_errors=True)
+                return None
+            s = DvrSession(url, base, self.keep_seconds, budget or self.max_bytes, key=key,
+                           ingest_factory=self._factory, source=source,
+                           min_free=MEMORY_MIN_FREE if private else None, memory=private, kept=kept)
+            if private:
+                s.memory_cap = budget
+                s.mark_private()
+            s.on_recording_done = self._recording_done
+            self._sessions[slot] = s
+            return s
+
+    def drop(self, s: DvrSession) -> None:
+        """A channel's history let go at once: another process has it now."""
+        with self._lock:
+            if s is not self.active and not s.recording and not s.held:
+                self._drop(s, "handed to a window of its own")
 
     def on_disk_private(self) -> bool:
         """Whether the channel on screen is watched privately with a buffer
@@ -494,8 +532,18 @@ class DvrPool:
                 s.close()
                 log.info("DVR pool: a channel's history let go (set apart, and left)")
 
+    def _cap(self) -> int:
+        """What this process may keep: the setting's space is for them all,
+        so what the others keep is taken off - but each always has its even
+        share, which the others give way to."""
+        others, taken = self._others
+        if not others:
+            return self.max_bytes
+        return max(self.max_bytes // (others + 1), self.max_bytes - taken)
+
     def _enforce(self) -> None:
         self._settle_apart()
+        cap = self._cap()
         for s in list(self._sessions.values()):
             if s.closed:
                 self._sessions.pop(_slot(s.key, s.source), None)
@@ -515,13 +563,13 @@ class DvrPool:
         # trim. The frozen ones give way to them, oldest-watched first.
         live = [s for s in self._sessions.values() if s.streaming]
         for s in live:
-            share = self.max_bytes // max(1, len(live))
+            share = cap // max(1, len(live))
             s.store.max_bytes = min(share, s.memory_cap) if s.memory_cap else share
         total = sum(s.store.total_bytes() for s in self._sessions.values())
         for s in frozen:
-            if total <= self.max_bytes:
+            if total <= cap:
                 break
-            total -= s.store.trim(total - self.max_bytes)
+            total -= s.store.trim(total - cap)
             if s.span() is None:
                 self._drop(s, "space for the channel watched")
 
@@ -564,6 +612,7 @@ class DvrPool:
     def _tick(self) -> None:
         while not self._stop.wait(self.TICK):
             try:
+                self._others = held_by_others(self.base)
                 self.enforce()
             except Exception as e:
                 log.debug("DVR pool: %s", e)

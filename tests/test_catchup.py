@@ -535,21 +535,16 @@ assert url.startswith(want) and cu is True, (url, want)
 assert w._ts_catchup_program is False and w._ts_program_start is None   # the timeline
 calls.pop()
 
-# A real mpv plays it from the fake server.
-try:
-    import mpv
-    m = mpv.MPV(vo="null", ao="null", terminal=False, keep_open="yes")
-except Exception as e:
-    print("MPV_SKIPPED", e)
-    m = None
-if m is not None:
-    from tests.test_nerd import _plays
-    nerd.apply_stream(m, nerd.source(), False, url)
-    assert _plays(m, url), url
-    got = [r for r in srv.requests if r["path"].startswith("/archive/")][-1]
-    assert got["path"] == url[len(srv.base):] and got["headers"]["user-agent"].startswith("Kodi/"), got
-    m.terminate()
-    print("MPV_PLAYED")
+# The player plays it from the fake server.
+from tests.own_player import playing_core
+from tests.test_nerd import _plays
+m = playing_core(keep_open="yes")
+nerd.apply_stream(m, nerd.source(), False, url)
+assert _plays(m, url), url
+got = [r for r in srv.requests if r["path"].startswith("/archive/")][-1]
+assert got["path"] == url[len(srv.base):] and got["headers"]["user-agent"].startswith("Kodi/"), got
+m.terminate()
+print("PLAYED")
 
 # Live playback never changes.
 w.play_live_channel(it)
@@ -598,6 +593,4 @@ def test_the_window_plays_an_archive_programme_from_the_template():
     out = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
                          capture_output=True, text=True, timeout=180)
     assert "CATCHUP_OK" in out.stdout, out.stdout + out.stderr[-4000:]
-    if "MPV_SKIPPED" in out.stdout:
-        pytest.skip("libmpv not available: the archive was asked, not played")
-    assert "MPV_PLAYED" in out.stdout
+    assert "PLAYED" in out.stdout.splitlines()

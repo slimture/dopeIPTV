@@ -1,6 +1,6 @@
 """AirPlay to an Apple TV: the plan and the HLS bridge (providers/
-airplay_bridge.py), run here with a stand-in for ffmpeg and a real HTTP
-server, and the macOS side (services/airplay_macos.py) driven through
+airplay_bridge.py), run here with a stand-in for the app's player and a real
+HTTP server, and the macOS side (services/airplay_macos.py) driven through
 stand-ins for PyObjC's AVFoundation and AVKit, which the suite never has.
 """
 import importlib.machinery
@@ -15,7 +15,11 @@ from pathlib import Path
 
 import pytest
 
+from dopeiptv.i18n import LocalizedError
 from dopeiptv.providers import airplay_bridge as ab
+from tests.stand_in_player import fails, hls, stand_in
+
+player = pytest.fixture(stand_in)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _REPO = Path(__file__).resolve().parent.parent
@@ -51,19 +55,19 @@ def test_hls_and_mp4_the_apple_tv_decodes_go_as_they_are():
 def test_what_the_apple_tv_refuses_is_converted_and_only_that():
     p = ab.plan("http://p/1.m3u8", "http://p/1.ts", ["h264", "mp2"])
     assert not p.direct and p.url == "http://p/1.ts"
-    assert (p.video, p.audio) == ("copy", "aac") and not p.costs_cpu
+    assert (p.video, p.audio) == ("copy", "aac") and p.picture is None
     p = ab.plan("http://p/1.m3u8", "http://p/1.ts", ["mpeg2video", "ac3"])
-    assert (p.video, p.audio) == ("h264", "copy") and p.costs_cpu
+    assert (p.video, p.audio) == ("h264", "copy") and p.picture is not None
+    assert p.picture.codec == "mpeg2video"
     p = ab.plan("", "http://p/1.ts", ["hevc", "eac3"])
-    assert p.hevc and p.video == "copy"
+    assert p.picture is None and p.video == "copy"
     # HEVC in a provider's HLS is MPEG-TS, which an Apple TV plays with a
     # black picture: copied into fMP4 tagged hvc1 instead, nothing converted.
     for url in ("http://p/live/u/pw/1.m3u8", "http://p/movie/u/pw/7.mp4"):
         p = ab.plan(url, url, ["hevc", "aac"], live=True)
-        assert not p.direct and p.hevc and (p.video, p.audio) == ("copy", "copy")
-        assert not p.costs_cpu and "fMP4" in p.why
-        assert ab.ffmpeg_args("ffmpeg", p, read=url).count("hvc1") == 1
-    # mpv's names and aliases; a name that is neither is assumed fine.
+        assert not p.direct and (p.video, p.audio) == ("copy", "copy")
+        assert p.picture is None and "fMP4" in p.why
+    # Other players' names and aliases; a name that is neither is assumed fine.
     assert ab.split_codecs(["H264", "ac-3", "e-ac-3", "something"]) == (
         ["h264"], ["ac3", "eac3"])
 
@@ -82,106 +86,66 @@ def test_the_rewind_buffer_s_address_never_goes_to_the_tv():
         assert not ab.plan(url, url, ["h264", "aac"]).direct
 
 
-def test_what_ffmpeg_finds_refines_the_plan():
-    found = ab.parse_probe(
-        "Input #0, mpegts, from 'http://p/1.ts':\n"
-        "  Duration: N/A, start: 1.400000, bitrate: N/A\n"
-        "  Stream #0:0[0x100]: Video: mpeg2video (Main), yuv420p, 720x576\n"
-        "  Stream #0:1[0x101](swe): Audio: mp2, 48000 Hz, stereo, 192 kb/s\n"
-        "  Stream #0:2[0x102](eng): Audio: ac3, 48000 Hz, 5.1(side)\n"
-        "Input #1, x: Stream #1:0: Video: h264\n")
-    assert found == {"video": "mpeg2video", "audio": ["mp2", "ac3"],
-                     "duration": 0.0}
+def test_what_the_player_finds_refines_the_plan(player):
+    from types import SimpleNamespace as Row
+
+    def row(kind, codec):
+        return Row(kind=kind, codec=codec, language=b"", name=b"", text_number=-1, is_default=0, described=0,
+                   channels=2, width=0, height=576, rate=25.0)
+    player.rows = [row(0, b"Mpeg2Video"), row(1, b"MPEG"), row(1, b"AC-3")]
+    found = ab.probe("http://p/live/u/pw/1.ts", "TiviMate/5")
+    assert found == {"video": "mpeg2video", "audio": ["mp2", "ac3"], "channels": [2, 2], "duration": 0.0}
+    address, options = player.looked[0]
+    assert "u/pw" not in address and options["user-agent"] == "TiviMate/5"
     p = ab.plan("", "http://p/1.ts", [])
     assert (p.video, p.audio) == ("copy", "copy")
     p = ab.refine(p, found)
-    assert (p.video, p.audio) == ("h264", "aac")
+    assert (p.video, p.audio, p.codec) == ("h264", "aac", "mpeg2video")
     p = ab.refine(ab.plan("", "http://p/1.ts", [], audio_track=1), found)
     assert p.audio == "copy"                     # the second track is AC-3
-    film = ab.parse_probe("  Duration: 01:30:00.50, start: 0\n"
-                          "  Stream #0:0: Video: hevc (Main 10)\n"
-                          "  Stream #0:1: Video: mjpeg, (attached pic)\n")
-    assert film["duration"] == 5400.5 and film["video"] == "hevc"
+    p = ab.refine(ab.plan("", "http://p/1.mkv", []), {"video": "h264", "audio": ["dts"], "channels": [6]})
+    assert p.audio == "eac3"                     # all its channels kept
 
 
-# -- ffmpeg's command line -----------------------------------------------------
+# -- what the player is asked for ------------------------------------------------
 
-def test_a_seeks_pieces_come_in_shorter_segments():
-    """A moment gone back to (cast_feed's pieces): the Apple TV takes a
-    stream once LEAD segments are there - 2 s ones, so 6 s converted, not
-    18 - and a converted picture keys at the same step."""
-    p = ab.plan("", "http://p/live/u/pw/1.ts", ["h264", "aac"], live=True)
-    args = ab.ffmpeg_args("ffmpeg", p, feed=True)
-    assert args[args.index("-hls_time") + 1] == str(ab.FEED_SEGMENT_S) == "2"
-    assert args[args.index("-hls_list_size") + 1] == "0"          # every segment kept
-    p = ab.plan("", "http://p/live/u/pw/1.ts", ["mpeg2video", "mp2"], live=True)
-    args = ab.ffmpeg_args("ffmpeg", p, feed=True)
-    assert args[args.index("-force_key_frames") + 1] == "expr:gte(t,n_forced*2)"
-
-
-def test_ffmpeg_copies_into_fmp4_hls_relative_to_its_folder():
-    p = ab.plan("", "http://p/live/u/pw/1.ts", ["h264", "aac"], live=True)
-    args = ab.ffmpeg_args("ffmpeg", p, net=["-user_agent", "X"])
-    assert args[args.index("-c:v") + 1] == "copy"
-    assert args[args.index("-c:a") + 1] == "copy"
-    assert args[args.index("-hls_segment_type") + 1] == "fmp4"
-    assert args[args.index("-hls_time") + 1] == str(ab.SEGMENT_S)
-    assert args[args.index("-hls_list_size") + 1] == str(
-        ab.LIVE_WINDOW_S // ab.SEGMENT_S)
-    assert "delete_segments" in args[args.index("-hls_flags") + 1]
-    assert args[-1] == ab.PLAYLIST and not os.path.isabs(args[-1])
-
-    assert "-sn" in args and "-tag:v" not in args
-    assert args.index("-user_agent") < args.index("-i")
+def test_a_channel_rolls_a_film_keeps_and_a_seek_is_quick(player):
+    """A moment gone back to (cast_feed's pieces) comes in 2 s segments: the
+    Apple TV takes a stream once LEAD of them are there. A film keeps every
+    segment, starts where asked and says so to the TV."""
+    from dopeiptv.providers import cast_feed
+    player.make = [hls()]
+    b = ab.AirPlayBridge()
+    try:
+        b.start(ab.plan("", "http://p/live/u/pw/1.ts", ["h264", "aac"], live=True), agent="X")
+        o = player.runs[-1].options
+        assert (o["record-format"], o["record-audio"], o["user-agent"]) == ("hls", "fit", "X")
+        assert (o["record-segment"], o["record-window"]) == (ab.SEGMENT_S, ab.LIVE_WINDOW_S // ab.SEGMENT_S)
+        b.start(ab.plan("", "/films/Ocean's Eleven.mkv", ["hevc", "dts"]), start=1830.5)
+        run = player.runs[-1]
+        assert run.source == "/films/Ocean's Eleven.mkv" and run.start == 1830.5
+        assert (run.options["record-audio"], run.options["record-window"]) == ("aac", 0)
+        assert b.wait_ready(5)
+        assert b"#EXT-X-START:TIME-OFFSET=0" in Path(b.folder, "main.m3u8").read_bytes()
+        feed = cast_feed.Feed(lambda m: ("http://127.0.0.1:9/t/1.ts", 0.0, m), 100.0, clock=lambda: 0.0)
+        b.start(ab.plan("", "http://p/1.ts", live=True), feed=feed)
+        run = next(r for r in player.runs[2:] if r.options["record-format"] == "hls")
+        assert (run.options["record-segment"], run.options["record-window"]) == (ab.FEED_SEGMENT_S, 0) == (2, 0)
+        assert callable(run.source)
+    finally:
+        b.stop()
 
 
-def test_a_film_keeps_every_segment_and_starts_where_asked():
-    p = ab.plan("", "/films/Ocean's Eleven.mkv", ["hevc", "dts"])
-    args = ab.ffmpeg_args("ffmpeg", p, start=1830.5)
-    assert args[args.index("-hls_list_size") + 1] == "0"
-    assert args[args.index("-hls_playlist_type") + 1] == "event"
-    assert args[args.index("-tag:v") + 1] == "hvc1"
-    assert args[args.index("-c:a") + 1] == "aac"
-    assert args[args.index("-ss") + 1] == "1830.500"
-    assert args.index("-ss") < args.index("-i")
-    assert os.path.isabs(args[args.index("-i") + 1])
-
-
-def test_a_converted_picture_is_deinterlaced_with_a_keyframe_per_segment(
-        monkeypatch):
-    monkeypatch.setattr(ab, "video_encoder", lambda: "libx264")
-    p = ab.plan("", "http://p/1.ts", ["mpeg2video", "mp2"], live=True)
-    args = ab.ffmpeg_args("ffmpeg", p)
-    assert args[args.index("-c:v") + 1] == "libx264"
-    assert args[args.index("-vf") + 1] == "yadif=deint=1"
-    assert "-force_key_frames" in args and "yuv420p" in args
-
-
-def test_ffmpeg_reads_the_provider_as_the_source_plays():
-    """The user agent and the headers that open nothing in its arguments;
-    a token's header and Nerd's proxy are the app's bridge's to add - never
-    an argument (core/net_bridge.hand_over)."""
-    opts = ab.input_options("http://p/live/1.ts", "TiviMate/5",
-                            {"Referer": "http://p/", "X-Bad": "a\r\nb",
-                             "Authorization": "Bearer s3cret", "X-Token": "t0k"})
-    assert opts[opts.index("-user_agent") + 1] == "TiviMate/5"
-    assert opts[opts.index("-headers") + 1] == "Referer: http://p/\r\n"
-    assert "-http_proxy" not in opts
-    assert not any("s3cret" in a or "t0k" in a for a in opts)
-    assert "-reconnect" in opts
-    # No reconnect for an archive window; nothing at all for a file or UDP.
-    assert "-reconnect" not in ab.input_options(
-        "http://p/timeshift/u/pw/60/2026-11-15:20-00/1.ts", "X")
-    assert ab.input_options("/home/me/x.ts", "X") == []
-    assert ab.input_options("udp://@239.0.0.1:1234", "X") == []
-
-
-def test_a_finished_film_is_served_as_a_vod_playlist():
-    growing = b"#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXTINF:2,\ns00000.m4s\n"
-    assert ab.serve_playlist(growing) == growing
-    done = growing + b"#EXT-X-ENDLIST\n"
-    assert b"PLAYLIST-TYPE:VOD" in ab.serve_playlist(done)
-    assert ab.segments_in(done) == 1
+def test_a_player_without_an_encoder_refuses_before_anything_stops(player):
+    player.make, player.coder = [hls()], False
+    b = ab.AirPlayBridge()
+    try:
+        url = b.start(ab.plan("", "http://p/1.ts", ["h264"], live=True))
+        with pytest.raises(LocalizedError) as e:
+            b.start(ab.plan("", "http://p/2.ts", ["mpeg2video", "mp2"], live=True))
+        assert e.value.key == "cast_err_picture_codec" and b.url == url and len(player.runs) == 1
+    finally:
+        b.stop()
 
 
 def test_the_firewall_s_answers():
@@ -202,37 +166,11 @@ def test_the_firewall_s_answers():
 
 # -- the bridge, for real ----------------------------------------------------------
 
-_FAKE = r"""
-import os, sys, time
-open("init.mp4", "wb").write(b"INIT")
-n = int(sys.argv[1])
-end = sys.argv[2] == "end"
-for i in range(n):
-    open("s%05d.m4s" % i, "wb").write(b"SEG%d" % i)
-    body = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init.mp4\"\n"
-    body += "".join("#EXTINF:2,\ns%05d.m4s\n" % j for j in range(i + 1))
-    if end and i == n - 1:
-        body += "#EXT-X-ENDLIST\n"
-    open("index.m3u8.tmp", "w").write(body)
-    os.replace("index.m3u8.tmp", "index.m3u8")
-if sys.argv[2] == "fail":
-    sys.stderr.write("Unknown encoder 'h264_videotoolbox'\n")
-    sys.exit(1)
-if not end:
-    time.sleep(60)
-"""
-
-
 @pytest.fixture
-def fake_ffmpeg(monkeypatch):
-    seen = {}
-
+def stream(player):
     def use(segments=4, how="live"):
-        def args(exe, p, start=0.0, net=None, feed=False, read=""):
-            seen.update(plan=p, start=start, net=net, feed=feed, read=read)
-            return [sys.executable, "-c", _FAKE, str(segments), how]
-        monkeypatch.setattr(ab, "ffmpeg_args", args)
-        return seen
+        player.make = [hls(segments, end=how == "end", then=60 if how == "live" else 0)]
+        return player
     return use
 
 
@@ -242,16 +180,14 @@ def _get(url, method="GET"):
         return r.status, r.headers, r.read()
 
 
-def test_the_bridge_serves_the_playlist_under_its_token(fake_ffmpeg):
-    seen = fake_ffmpeg(4, "live")
+def test_the_bridge_serves_the_playlist_under_its_token(stream):
+    stream(4, "live")
     b = ab.AirPlayBridge()
-    b.exe = sys.executable
     p = ab.plan("", "http://p/live/u/pw/1.ts", ["h264", "mp2"], live=True)
-    url = b.start(p, net=["-user_agent", "X"])
+    url = b.start(p)
     folder = b.folder
     try:
-        assert seen["net"] == ["-user_agent", "X"]
-        assert url.startswith("http://") and url.endswith("/index.m3u8")
+        assert url.startswith("http://") and url.endswith("/master.m3u8")
         assert len(b.prefix) > 20                     # unguessable
         assert b.wait_ready(10) and b.hls
         code, headers, body = _get(url)
@@ -259,14 +195,14 @@ def test_the_bridge_serves_the_playlist_under_its_token(fake_ffmpeg):
         assert headers["Content-Type"] == "application/vnd.apple.mpegurl"
         assert headers["Cache-Control"] == "no-cache"
         base = url.rsplit("/", 1)[0]
-        code, headers, body = _get(base + "/s00001.m4s")
-        assert body == b"SEG1" and headers["Content-Type"] == "video/iso.segment"
-        assert _get(base + "/init.mp4", "HEAD")[0] == 200
+        code, headers, body = _get(base + "/main-00001.m4s")
+        assert body.startswith(b"moof") and headers["Content-Type"] == "video/iso.segment"
+        assert _get(base + "/main-init.mp4", "HEAD")[0] == 200
         # Only this computer asked: not the Apple TV, not yet.
         assert not b.remote_seen
         root = url.split(b.prefix)[0]
-        for bad in ("/index.m3u8", "/wrongtoken/index.m3u8",
-                    b.prefix + "../index.m3u8", b.prefix + "..%2Fx",
+        for bad in ("/master.m3u8", "/wrongtoken/master.m3u8",
+                    b.prefix + "../master.m3u8", b.prefix + "..%2Fx",
                     b.prefix + ".hidden", b.prefix + "nothere.m4s"):
             with pytest.raises(urllib.error.HTTPError) as e:
                 _get(root + bad)
@@ -281,14 +217,13 @@ def test_the_bridge_serves_the_playlist_under_its_token(fake_ffmpeg):
     b.stop()                                          # twice is fine
 
 
-def test_a_nearly_full_disk_stops_the_conversion_not_the_serving(fake_ffmpeg, monkeypatch):
-    fake_ffmpeg(4, "live")
+def test_a_nearly_full_disk_stops_the_conversion_not_the_serving(stream, monkeypatch):
+    stream(4, "live")
     free = [10 << 40]
     monkeypatch.setattr(ab.shutil, "disk_usage", lambda _p: types.SimpleNamespace(free=free[0]))
     monkeypatch.setattr(ab, "WATCH_EVERY", 0.05)
     b = ab.AirPlayBridge()
-    b.exe = sys.executable
-    url = b.start(ab.plan("", "http://p/movie/u/pw/1.mkv", ["mpeg2video"], live=False))
+    url = b.start(ab.plan("", "http://p/movie/u/pw/1.mkv", ["h264"], live=False))
     try:
         assert b.wait_ready(10)
         proc = b._proc
@@ -322,54 +257,75 @@ def test_only_the_receiver_that_asked_first_is_served(monkeypatch):
     assert "self._peer, self._refused_told" in start, "a new run asks again who its receiver is"
 
 
-def test_a_live_playlist_waits_for_three_segments(fake_ffmpeg):
-    fake_ffmpeg(2, "live")
+def test_a_live_playlist_waits_for_three_segments(stream):
+    stream(2, "live")
     b = ab.AirPlayBridge()
-    b.exe = sys.executable
     b.start(ab.plan("", "http://p/live/1.ts", [], live=True))
     try:
         assert not b.wait_ready(1.5)
         assert "no stream" in b.error
     finally:
         b.stop()
-    fake_ffmpeg(1, "end")                             # a short film
+    stream(1, "end")                             # a short film
     b.start(ab.plan("", "/films/short.mkv", []))
     try:
         assert b.wait_ready(10)
-        assert b"PLAYLIST-TYPE:VOD" in _get(b.url)[2]
+        assert b"PLAYLIST-TYPE:VOD" in _get(b.url.replace("master", "main"))[2]
     finally:
         b.stop()
 
 
-def test_a_moment_gone_back_to_waits_for_three_segments_too(monkeypatch):
-    """Pieces read here (the archive or the rewind buffer while casting):
-    handed the Apple TV at one segment, it played on where it was (1.6.4) -
-    a channel's three, as live."""
+def test_a_picture_the_apple_tv_does_not_take_is_made_h264(player):
+    player.make = [hls()]
     b = ab.AirPlayBridge()
-    b.plan = ab.plan("", "http://p/live/1.ts", [], live=True)
-    one = b"#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.000,\ns00000.m4s\n"
-    monkeypatch.setattr(b, "_playlist", lambda: one)
-    assert not b.ready()                              # live: three from the edge
-    b.feed = object()                                 # type: ignore[assignment]
-    assert not b.ready()
+    try:
+        b.start(ab.plan("", "http://p/2.ts", ["mpeg2video", "mp2"], live=True), audio={"index": 1, "lang": "swe"})
+        options = player.runs[0].options
+        assert options["record-video"] == "h264" and options["record-video-height"] == 1080
+        assert options["record-audio-track"] == 1 and options["record-audio"] == "aac"
+        b.start(ab.plan("", "http://p/3.ts", ["h264"], live=True, own_network=True))
+        assert player.runs[1].options["record-video"] == "copy"
+    finally:
+        b.stop()
 
 
-def test_ffmpeg_s_own_words_say_why_it_failed(fake_ffmpeg):
-    fake_ffmpeg(0, "fail")
+def test_a_picture_nobody_had_looked_into_is_begun_again_as_h264(player, monkeypatch):
+    monkeypatch.setattr(ab, "ANEW_S", 0.0)
+    player.make = [fails("Mpeg2Video kan inte sparas i HLS", reason=10), hls()]
     b = ab.AirPlayBridge()
-    b.exe = sys.executable
-    b.start(ab.plan("", "http://p/1.ts", ["mpeg2video"], live=True))
+    b.start(ab.plan("", "http://p/1.ts", [], live=True))
+    try:
+        assert b.wait_ready(10) and not b.error and not b.unfit
+        assert [r.options["record-video"] for r in player.runs] == ["copy", "h264"]
+        assert b.plan.video == "h264" and player.runs[0].closed, "a seek asks for the same"
+    finally:
+        b.stop()
+
+
+def test_a_reason_is_said_in_the_app_s_words(player):
+    player.make = [fails("kontot är fel", reason=2)]
+    b = ab.AirPlayBridge()
+    b.start(ab.plan("", "http://p/1.ts", [], live=True))
+    try:
+        assert not b.wait_ready(10) and b.why() == "own_why_login"
+    finally:
+        b.stop()
+
+
+def test_the_player_s_own_words_say_why_it_failed(player):
+    player.make, player.coder = [fails("Mpeg2Video kan inte sparas i HLS")], False
+    b = ab.AirPlayBridge()
+    b.start(ab.plan("", "http://p/1.ts", [], live=True))
     try:
         assert not b.wait_ready(10)
-        assert "Unknown encoder" in b.error
+        assert "Mpeg2Video" in b.error and b.unfit == "mpeg2video"
     finally:
         b.stop()
 
 
-def test_a_stopping_cast_does_not_wait_for_the_bridge(fake_ffmpeg):
-    fake_ffmpeg(0, "live")
+def test_a_stopping_cast_does_not_wait_for_the_bridge(stream):
+    stream(0, "live")
     b = ab.AirPlayBridge()
-    b.exe = sys.executable
     b.start(ab.plan("", "http://p/1.ts", [], live=True))
     began = time.monotonic()
     try:
@@ -816,14 +772,13 @@ def test_the_strip_s_calls_from_other_threads_run_on_the_gui_thread(qapp, macos)
     rx.stop()
 
 
-def test_a_transport_stream_goes_through_the_bridge(qapp, macos, fake_ffmpeg,
+def test_a_transport_stream_goes_through_the_bridge(qapp, macos, stream,
                                                     monkeypatch):
     am, _ = macos
-    fake_ffmpeg(4, "live")
+    stream(4, "live")
     monkeypatch.setattr(am.ab, "probe", lambda *a, **k: {
-        "video": "mpeg2video", "audio": ["mp2"], "duration": 0.0})
+        "video": "h264", "audio": ["mp2"], "duration": 0.0})
     rx = am.AirPlayReceiver()
-    rx.bridge.exe = sys.executable
     rx.context = lambda: {"kind": "live"}
     out = {}
 
@@ -838,7 +793,7 @@ def test_a_transport_stream_goes_through_the_bridge(qapp, macos, fake_ffmpeg,
     while t.is_alive():
         _pump(qapp, 0.02)
     assert out.get("name") == am.NAME, out
-    assert rx.bridged() and rx.plan.video == "h264" and rx.plan.audio == "aac"
+    assert rx.bridged() and rx.plan.video == "copy" and rx.plan.audio == "aac"
     p = _Player.made[-1]
     assert p.item.url == rx.bridge.url and rx.bridge.prefix in p.item.url
     assert "127.0.0.1" not in p.item.url or ab.lan_address() == "127.0.0.1"
@@ -849,15 +804,14 @@ def test_a_transport_stream_goes_through_the_bridge(qapp, macos, fake_ffmpeg,
 
 
 def test_a_direct_stream_the_tv_refuses_is_tried_once_through_the_bridge(
-        qapp, macos, fake_ffmpeg, monkeypatch, caplog):
+        qapp, macos, stream, monkeypatch, caplog):
     import logging
     caplog.set_level(logging.DEBUG, logger="dopeiptv")
     am, center = macos
-    fake_ffmpeg(4, "live")
+    stream(4, "live")
     monkeypatch.setattr(am.ab, "probe", lambda *a, **k: {
         "video": "h264", "audio": ["aac"], "duration": 0.0})
     rx = am.AirPlayReceiver()
-    rx.bridge.exe = sys.executable
     rx.context = lambda: {"kind": "live"}
     rx.cast(am.NAME, "http://p/live/u/pw/1.m3u8", "SVT1", ["h264", "aac"])
     p = _Player.made[-1]
@@ -980,7 +934,7 @@ def test_a_bridge_still_being_readied_is_not_unreached(qapp, macos):
 
 def test_a_seek_in_the_same_channel_does_not_ask_the_archive_twice(qapp, macos, monkeypatch):
     """The channel on the TV went through the bridge: a seek's pieces are
-    that channel, so its stream is planned as before - no ffprobe of the
+    that channel, so its stream is planned as before - no look into the
     archive, one more opening of it seconds before the stream."""
     am, _ = macos
     rx = am.AirPlayReceiver()
@@ -1017,7 +971,7 @@ def test_the_airplay_window_floats_over_the_app_only_while_it_is_in_front(qapp, 
 
 
 def test_a_zap_to_an_unknown_stream_looks_into_it_once_the_tv_let_go(
-        qapp, macos, fake_ffmpeg, monkeypatch):
+        qapp, macos, stream, monkeypatch):
     """A zap knows nothing of the next channel. HEVC in a provider's HLS
     plays on an Apple TV with a black picture, so the stream is looked
     into first - after the TV has paused the last one and the provider had
@@ -1026,7 +980,7 @@ def test_a_zap_to_an_unknown_stream_looks_into_it_once_the_tv_let_go(
     again; one watched privately is not remembered."""
     from dopeiptv.core import privacy
     am, _ = macos
-    seen = fake_ffmpeg(4, "live")
+    stream(4, "live")
     monkeypatch.setattr(am, "SETTLE_S", 0.001)
     order, probed = [], []
     real_sleep = time.sleep
@@ -1042,14 +996,13 @@ def test_a_zap_to_an_unknown_stream_looks_into_it_once_the_tv_let_go(
             "http://p/live/u/pw/3.m3u8": "h264"}
 
     def probe(url, *a, **k):
-        assert k.get("quick") is True                    # the program map, no more
+        assert k.get("timeout", 99) <= 8                 # a zap waits for it
         probed.append(url)
         order.append(("probe", _plays(_Player.made[-1])[-1:] if _Player.made else []))
         return {"video": what[url], "audio": ["aac"], "duration": 0.0}
 
     monkeypatch.setattr(am.ab, "probe", probe)
     rx = am.AirPlayReceiver()
-    rx.bridge.exe = sys.executable
     rx.context = lambda: {"kind": "live"}
     out = {}
 
@@ -1078,16 +1031,16 @@ def test_a_zap_to_an_unknown_stream_looks_into_it_once_the_tv_let_go(
     cast("http://p/live/u/pw/2.m3u8", settle=True)       # a zap to HEVC
     # The TV let go first - paused, no wait: as quick as its own swap.
     assert order[0] == ("probe", ["pause"]), order
-    assert rx.bridged() and rx.plan.hevc and rx.plan.video == "copy"
-    assert seen["plan"].hevc and p.item.url == rx.bridge.url
+    assert rx.bridged() and rx.plan.video == "copy"
+    assert p.item.url == rx.bridge.url
     assert len(_Player.made) == 1 and len(_NSPanel.made) == 1
     cast("http://p/live/u/pw/1.m3u8", settle=True)       # back: known, not looked into
     assert probed == ["http://p/live/u/pw/1.m3u8", "http://p/live/u/pw/2.m3u8"]
     assert not rx.bridged() and p.item.url == "http://p/live/u/pw/1.m3u8"
     cast("http://p/live/u/pw/2.m3u8", settle=True)       # HEVC known: the bridge
-    assert len(probed) == 2 and rx.bridged() and rx.plan.hevc
+    assert len(probed) == 2 and rx.bridged()
     # Watched privately: looked into, never remembered. From the bridge,
-    # ffmpeg goes first and the provider has its moment before the look.
+    # the converter goes first and the provider has its moment before the look.
     monkeypatch.setattr(privacy, "playing_private", lambda: True)
     order.clear()
     cast("http://p/live/u/pw/3.m3u8", settle=True)
@@ -1098,15 +1051,14 @@ def test_a_zap_to_an_unknown_stream_looks_into_it_once_the_tv_let_go(
     rx.stop()
 
 
-def test_a_zap_through_the_bridge_stops_the_old_ffmpeg_first(
-        qapp, macos, fake_ffmpeg, monkeypatch):
+def test_a_zap_through_the_bridge_stops_the_old_converter_first(
+        qapp, macos, stream, monkeypatch):
     am, _ = macos
-    fake_ffmpeg(4, "live")
+    stream(4, "live")
     monkeypatch.setattr(am, "SETTLE_S", 0.0)
     monkeypatch.setattr(am.ab, "probe", lambda *a, **k: {
         "video": "h264", "audio": ["mp2"], "duration": 0.0})
     rx = am.AirPlayReceiver()
-    rx.bridge.exe = sys.executable
     rx.context = lambda: {"kind": "live"}
     out = {}
 
@@ -1134,7 +1086,7 @@ def test_a_zap_through_the_bridge_stops_the_old_ffmpeg_first(
     monkeypatch.setattr(rx.bridge, "stop", lambda: (stopped.append(
         rx.bridge._proc is old_proc), real_stop()))
     cast("http://p/live/u/pw/2.ts", settle=True)
-    # The old ffmpeg went before the new one asked the provider; the new
+    # The old converter went before the new one asked the provider; the new
     # one serves under a new token, in the same player and window.
     assert stopped and stopped[0] is True and old_proc.poll() is not None
     assert not os.path.exists(first) and rx.bridge.running()
@@ -1426,8 +1378,6 @@ class _Mgr:
 
 def test_the_hub_routes_an_added_receiver_and_keeps_one_cast(monkeypatch):
     from dopeiptv.providers import casting
-    monkeypatch.setattr(casting.ChromecastManager, "available",
-                        staticmethod(lambda: True))
     cc, tv = _Mgr(["Kitchen"]), _Mgr(["TV (DLNA)"])
     tv.knows = lambda n: n.endswith("(DLNA)")
     hub = casting.CastHub(cc, tv)
@@ -1541,14 +1491,6 @@ def test_the_mac_build_bundles_and_checks_airplay():
     assert "airplay_macos import bundle_problem" in app
 
 
-def test_copied_aac_from_a_ts_is_made_mp4_ready():
-    from dopeiptv.providers import airplay_bridge as b
-    p = b.refine(b.Plan(False, "http://x/1.ts"), {"video": "h264", "audio": ["aac", "aac"]})
-    assert p.adts and "aac_adtstoasc" in b.ffmpeg_args("ffmpeg", p)
-    p = b.refine(b.Plan(False, "http://x/1.ts"), {"video": "h264", "audio": ["ac3"]})
-    assert not p.adts and "aac_adtstoasc" not in b.ffmpeg_args("ffmpeg", p)
-
-
 def test_the_mac_app_may_load_http_media_for_airplay():
     spec = open("dopeiptv-mac.spec", encoding="utf-8").read()
     assert "NSAllowsArbitraryLoadsForMedia" in spec
@@ -1563,33 +1505,31 @@ def test_the_mac_app_declares_airplay_s_bonjour_services():
 
 
 def test_a_cast_from_the_rewind_buffer_gives_the_apple_tv_the_bridge(
-        qapp, macos, fake_ffmpeg, monkeypatch):
-    """The buffer's pieces come from its loopback server: ffmpeg reads them
+        qapp, macos, stream, monkeypatch):
+    """The buffer's pieces come from its loopback server: the player reads them
     here, and the Apple TV is handed the bridge's playlist on the LAN -
     never the loopback address, whatever the plan would say of it."""
     from dopeiptv.providers import cast_feed
     am, _center = macos
-    seen = fake_ffmpeg(4, "live")
+    stream(4, "live")
     attached = []
-    monkeypatch.setattr(cast_feed.Feed, "attach",
-                        lambda self, sink, exe, net_for=None, audio=0, headers=None:
-                        attached.append((self, net_for)))
+    monkeypatch.setattr(cast_feed.Feed, "attach", lambda self, agent="", headers=None: (
+        attached.append((self, agent)), cast_feed.Pipe())[1])
     loop = "http://127.0.0.1:4321/tok/s/7.ts"
     feed = cast_feed.Feed(lambda m: (loop, 0.0, m - 2.0), 1000.0,
                           kind="rewind buffer")
     rx = am.AirPlayReceiver()
-    rx.bridge.exe = sys.executable
     rx.context = lambda: {"kind": "live"}
     rx.cast(am.NAME, "http://p/live/u/pw/1.m3u8", "SVT1", ["h264", "aac"],
             feed=feed)
     p = _Player.made[-1]
     try:
-        assert seen["feed"] is True and attached and attached[0][0] is feed
+        assert attached and attached[0][0] is feed
         assert rx.bridged() and rx.bridge.feed is feed
         assert p.item.url == rx.bridge.url and not ab.is_loopback(p.item.url)
         assert rx.position() == 0.0 and rx.duration == 0.0
-        # Each piece read with the source's own network options.
-        assert callable(attached[0][1])
+        # Each piece read with the source's own user agent.
+        assert attached[0][1]
     finally:
         rx.stop()
     assert feed.closed

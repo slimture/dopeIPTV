@@ -71,7 +71,7 @@ from ..core.stores import (
 )
 from ..core.workers import run_async
 from ..i18n import tr
-from ..media.players import launch_player
+from ..media.players import launch_window
 from .media_cards import Card, ChannelRow, NowNext
 from .mitt_page import FolderItemsView, FolderTileView, Heading, MittPage
 from .mw_pane_follow import from_pane
@@ -2078,32 +2078,39 @@ class _MittMixin:
         m.deleteLater()
         self._mitt_refresh_soon()
 
-    def _mitt_external(self, e: mitt.Entry, player: str) -> None:
-        """Open in mpv or VLC, as the list's Open externally does."""
+    def _mitt_external(self, e: mitt.Entry) -> None:
+        """In a window of its own, as the list's menu does."""
         if e.kind == mitt.CHANNEL:
             fmt = self.settings.value("stream_format", "ts")
             sid = e.row.get("stream_id")
             if self._links_later(lambda: self.client.live_url(sid, fmt),
-                                 partial(self._mitt_external, e, player)):
+                                 partial(self._mitt_external, e)):
                 return
             url, kind = self._live_stream_address(sid, fmt), "live"
         elif e.kind == mitt.LOCAL:
             url, kind = str(e.row.get("_url") or e.ident), "local"
         else:
             if self._links_later(partial(self._mitt_title_url, e.row, e.kind),
-                                 partial(self._mitt_external, e, player)):
+                                 partial(self._mitt_external, e)):
                 return
             url = self._mitt_title_url(e.row, e.kind)
             kind = "episode" if e.kind == mitt.EPISODE else "movie"
         # Past the playback path's door: a kids profile asked here.
-        if not url or not self._kids_may_play(kind, e.row) \
-                or not self._confirm_external_while_playing():
+        if not url or not self._kids_may_play(kind, e.row):
+            return
+        if kind == "live" and self._extras_gate(
+                url, e.title or "dopeIPTV", partial(self._mitt_external, e), look=False):
+            return
+        at = self._ow_ask(kind, url if kind == "local" else self._item_key(e.row), e.row)
+        if at is None:
             return
         if kind not in ("local",) and self._vpn_guard_blocks(url):
             return
         if not self._hsw_external(url, e.title or "dopeIPTV", kind, self._item_key(e.row), e.row):
             return
-        launch_player(player, url, e.title or "dopeIPTV", self)
+        launch_window(url, e.title or "dopeIPTV", self, live=kind == "live", kind=kind,
+                      key=url if kind == "local" else self._item_key(e.row), item=e.row, at=at,
+                      ctx=e.row.get("_series_ctx"))
         saved = self.series_ctx
         self.series_ctx = e.row.get("_series_ctx") if kind == "episode" else saved
         try:
@@ -2139,9 +2146,7 @@ class _MittMixin:
             m.addAction(tr("local_missing_remove"), partial(self._mitt_history_remove, item, e))
 
     def _mitt_external_menu(self, m: QMenu, e: mitt.Entry) -> None:
-        ext = m.addMenu(tr("ctx_open_externally"))
-        ext.addAction("mpv", partial(self._mitt_external, e, "mpv"))
-        ext.addAction("VLC", partial(self._mitt_external, e, "vlc"))
+        m.addAction(tr("own_window_open"), partial(self._mitt_external, e))
 
     def _mitt_channel_menu(self, m: QMenu, e: mitt.Entry, section: str,
                            item: Any = None) -> None:

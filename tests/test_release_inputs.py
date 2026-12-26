@@ -10,11 +10,13 @@ import re
 import subprocess
 from pathlib import Path
 
+from tests import workflows
 import pytest
 
 from tools import build_inputs
 
 ROOT = Path(__file__).resolve().parent.parent
+workflows.need(module=True)
 RELEASE = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 INPUTS = json.loads((ROOT / "packaging/build-inputs.json").read_text(encoding="utf-8"))
 

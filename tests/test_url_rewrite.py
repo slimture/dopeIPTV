@@ -683,21 +683,16 @@ prog = {"start_timestamp": start, "stop_timestamp": start + 1800, "title": "Rapp
 w.play_live_channel(it)
 assert wait(1) and calls[-1] == (new, "live", False), calls[-1]
 
-# A real mpv plays it: the provider is asked at the rewritten address only.
-try:
-    import mpv
-    m = mpv.MPV(vo="null", ao="null", terminal=False, keep_open="yes")
-except Exception as e:
-    print("MPV_SKIPPED", e)
-    m = None
-if m is not None:
-    from tests.test_nerd import _plays
-    before = len(srv.requests)
-    nerd.apply_stream(m, nerd.source(), False, new)
-    assert _plays(m, new), new
-    assert asked("/live2/svt1.ts?token=new", before) and not asked("/live/", before), srv.requests[before:]
-    m.terminate()
-    print("MPV_PLAYED")
+# The player plays it: the provider is asked at the rewritten address only.
+from tests.own_player import playing_core
+from tests.test_nerd import _plays
+m = playing_core(keep_open="yes")
+before = len(srv.requests)
+nerd.apply_stream(m, nerd.source(), False, new)
+assert _plays(m, new), new
+assert asked("/live2/svt1.ts?token=new", before) and not asked("/live/", before), srv.requests[before:]
+m.terminate()
+print("PLAYED")
 
 # Recording: the recorder is handed the rewritten address, and it streams.
 w._record_now(it, 30)
@@ -758,6 +753,4 @@ def test_the_window_plays_records_and_asks_the_archive_at_the_rewritten_address(
     out = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
                          capture_output=True, text=True, timeout=240)
     assert "REWRITE_OK" in out.stdout, out.stdout + out.stderr[-4000:]
-    if "MPV_SKIPPED" in out.stdout:
-        pytest.skip("libmpv not available: the addresses were checked, not played")
-    assert "MPV_PLAYED" in out.stdout
+    assert "PLAYED" in out.stdout.splitlines()

@@ -13,6 +13,7 @@ import time
 import pytest
 
 from dopeiptv.core.gcguard import collect_due
+from dopeiptv.core.host_libs import own_library
 from tests import no_internet, shard
 
 _state = {"last_full": time.monotonic()}
@@ -32,6 +33,12 @@ os.environ["PYTHONUNBUFFERED"] = "1"
 # And a child that dies in Qt or mpv says where, instead of exiting with
 # nothing but a Qt warning on stderr (as on a Windows run).
 os.environ["PYTHONFAULTHANDLER"] = "1"
+# The app's own player, built in player/, here and in every child: a child
+# imports the app's modules without its start, which names the player.
+if own_library():
+    os.environ["PYTHONPATH"] = os.pathsep.join(
+        p for p in (os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "player", "python"),
+                    os.environ.get("PYTHONPATH", "")) if p)
 # Offline mode by itself follows the system's word on the network
 # (core/offline.py): never this machine's in a test - a laptop on a train
 # would see every window offline. A test that wants it says a word of its

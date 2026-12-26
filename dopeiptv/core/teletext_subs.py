@@ -115,6 +115,9 @@ def choices(track: dict, streams: dict[int, Stream] | None = None) -> list[Choic
         if out:
             return out
     langs = track_langs(track) or [""]
+    if track.get("teletext-page"):      # the app's own player: a track for each page
+        return [Choice(tid, TELETEXT, langs[0], page_from_text(str(track["teletext-page"])),
+                       bool(track.get("hearing-impaired")), pid)]
     return [Choice(tid, TELETEXT, code, None, False, pid) for code in langs]
 
 

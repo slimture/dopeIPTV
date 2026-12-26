@@ -128,7 +128,6 @@ app = QApplication(sys.argv[:1])
 from dopeiptv import i18n  # noqa: E402
 from dopeiptv.core.log import configure_logging  # noqa: E402
 from dopeiptv.core.stores import PlaylistStore  # noqa: E402
-from dopeiptv.media.players import numeric_c  # noqa: E402
 from dopeiptv.providers.client import make_client  # noqa: E402
 from dopeiptv.ui import main_window as mw  # noqa: E402
 from dopeiptv.ui.theme import apply_theme, build_style  # noqa: E402
@@ -144,7 +143,6 @@ def spin(secs: float, until=None) -> bool:
     return False
 
 
-numeric_c()
 configure_logging()
 s = QSettings(f"{tmp}/s.ini", QSettings.Format.IniFormat)
 for key, value in (("theme", args.theme), ("language", args.lang), ("check_updates", "false"),

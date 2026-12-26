@@ -236,6 +236,11 @@ def _lock_soon(fd: int, shared: bool = False, wait: float = _TRY_S) -> bool:
         time.sleep(0.01)
 
 
+#: The same for others that keep a file locked while they run
+#: (core/run_folder.py).
+lock_soon = _lock_soon
+
+
 def _unlock(fd: int) -> None:
     try:
         if os.name == "nt":

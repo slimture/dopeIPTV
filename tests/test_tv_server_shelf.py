@@ -229,7 +229,7 @@ os._exit(0)
 def test_the_shelf_in_tv_mode_on_a_real_window():
     from tests.test_tv_mode import _CHILD as TV
     code = TV.split("# -- every element reached")[0] + _CHILD
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=_REPO_ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     out = subprocess.run([sys.executable, "-c", code], cwd=_REPO_ROOT, env=env,
                          capture_output=True, text=True, timeout=240)
     text = out.stdout + out.stderr

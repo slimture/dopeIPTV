@@ -23,6 +23,7 @@ import pytest
 from dopeiptv.core import dest_guard, manifest_pick, net_bridge
 from dopeiptv.core.hls_cap import Cap
 from dopeiptv.core.net_route import Route
+from tests.own_player import needs_player
 
 MASTER = b"""#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360
@@ -207,11 +208,11 @@ def test_a_recording_of_an_hls_channel_fetches_the_best_variant_alone(hls, tmp_p
 
 
 @_REAL
+@needs_player
 def test_server_modes_copy_of_an_hls_channel_is_the_best_variant_alone(hls, tmp_path):
     from dopeiptv.core import restream
-    from dopeiptv.core.recording import RecordingManager
     url, asked = hls
-    resp = restream.ffmpeg_opener(RecordingManager.ffmpeg(), None)(url)
+    resp = restream.own_opener(None)(url)
     copy = tmp_path / "copy.ts"
     try:
         with open(copy, "wb") as f:

@@ -45,8 +45,7 @@ quick = NS(sleep=lambda n: time.sleep(n / 50), monotonic=time.monotonic, time=ti
 cc_mod.time = quick
 world = World()
 tvs = {n: Chromecast(world, n) for n in ("Kitchen", "Living room")}
-cc_mod._pc = lambda: NS(get_chromecasts=lambda timeout=None: (
-    [], NS(stop_discovery=lambda: None)))
+cc_mod._discover = lambda: []
 cc_mod._resolve_redirects = lambda url: (url, "video/mp4")
 cc_mod._probe_codecs = lambda url: []
 cc_mod.CastBridge.available = staticmethod(lambda: False)
@@ -375,7 +374,7 @@ assert w._simkl_progress() == 12.0
 def test_window(case, tmp_path):
     env = dict(os.environ, HOME=str(tmp_path), XDG_CONFIG_HOME=str(tmp_path / "c"),
                XDG_CACHE_HOME=str(tmp_path / "k"), QT_QPA_PLATFORM="offscreen", DOPEIPTV_LOG="info",
-               PYTHONPATH=ROOT)
+               PYTHONPATH=os.pathsep.join([ROOT, os.environ.get("PYTHONPATH", "")]))
     code = _START + _CASES[case] + "\nprint('CASE_OK', flush=True)\nos._exit(0)\n"
     r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
                        capture_output=True, text=True, timeout=120)

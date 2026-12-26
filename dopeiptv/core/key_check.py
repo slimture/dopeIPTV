@@ -32,6 +32,14 @@ DECODERS = frozenset({"ffmpeg/video", "ffmpeg/audio"})
 #: mpv's levels that count.
 LEVELS = frozenset({"error", "fatal"})
 
+#: The app's own player checks the keys itself, and says so in these words.
+OWN, OWN_WORDS = "dopeplayer", "nyckeln passar inte"
+
+
+def said_outright(prefix: str, text: str) -> bool:
+    """The player's own word that the key does not fit: nothing to count."""
+    return prefix == OWN and OWN_WORDS in text
+
 
 class Watch:
     """One stream's first seconds (*gen*: which play() it is). ``begin`` once

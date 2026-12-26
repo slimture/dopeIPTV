@@ -10,6 +10,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import make_ico  # noqa: E402
 
+from tests import workflows  # noqa: E402
+
 
 def _source() -> bytes:
     with open(os.path.join(REPO, "packaging", "icons", "windows-256.png"), "rb") as f:
@@ -48,6 +50,6 @@ def test_no_imaging_library_goes_into_a_package():
     """python-mpv names Pillow, so PyInstaller took it along wherever the
     build had it - unused, and with its vulnerabilities."""
     for name in ("packaging/requirements-release.in", "packaging/requirements-release.txt",
-                 "requirements.txt", ".github/workflows/release.yml"):
+                 "requirements.txt", *([".github/workflows/release.yml"] if workflows.here() else [])):
         with open(os.path.join(REPO, name), encoding="utf-8") as f:
             assert not re.search(r"\bpillow\b|\bfrom PIL\b", f.read(), re.I), name

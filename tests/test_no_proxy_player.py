@@ -1,11 +1,11 @@
-"""The environment's no_proxy is kept from the in-app player
-(core/net_bridge.keep_no_proxy_from_player): FFmpeg in libmpv reads it for
-every connection even with the player's http-proxy set, so every host it
-named - localhost, 127.0.0.1, a home name - was connected to past the
-bridge, and an internet source's HLS segment there was never judged (an
-outside review of 1.7.3). Only the C environment changes: the app's own
-requests and system_proxy read exactly what they did. Each case runs in a
-process of its own - the change is to a process's environment."""
+"""The environment's no_proxy never opens a way past the bridge for the
+in-app player. FFmpeg in libmpv read it for every connection even with the
+player's http-proxy set, so every host it named - localhost, 127.0.0.1, a
+home name - was connected to directly, and an internet source's HLS segment
+there was never judged (an outside review of 1.7.3). The app's own player
+reads no such name: every address goes through the proxy it is given. So the
+environment is left as it is, for the app's own requests and for the programs
+it starts. Each case runs in a process of its own."""
 from __future__ import annotations
 
 import json
@@ -15,6 +15,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from tests.own_player import needs_player
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -32,7 +34,7 @@ before = {
     "system": net_bridge.system_proxy("http://nas.lan/x"),
     "system_other": net_bridge.system_proxy("http://provider.example/x"),
 }
-import dopeiptv.media.players  # noqa: F401  - what loads libmpv
+import dopeiptv.media.players  # noqa: F401  - what loads the player
 libc = ctypes.CDLL(None)
 libc.getenv.restype = ctypes.c_char_p
 after = {
@@ -66,27 +68,15 @@ def _run(env_extra: dict[str, str]) -> dict:
     return json.loads(line[6:])
 
 
-def test_libmpv_never_sees_it_and_the_apps_own_requests_read_it_as_before():
+def test_the_environment_is_left_as_it_is():
     got = _run({"no_proxy": "localhost,127.0.0.1,nas.lan", "NO_PROXY": "something.else"})
-    assert got["c_lower"] == ""                               # what FFmpeg reads: gone
     assert got["after"] == got["before"]                      # requests, system_proxy: the same
     assert got["before"]["bypass"] and got["before"]["bypass_name"]
     assert not got["before"]["other"]
     assert got["before"]["system"] == "" and got["before"]["system_other"] == "http://10.9.9.9:3128"
-    assert got["py_lower"] == "localhost,127.0.0.1,nas.lan"   # Python's own copy untouched
-    assert got["py_upper"] == "something.else"
-    # A program started with no environment of the app's gets the value
-    # every reader but FFmpeg took, under the other name; one with the app's
-    # own environment gets it as it was.
-    assert got["c_upper"] == "localhost,127.0.0.1,nas.lan"
-    assert got["child"] == "unset|localhost,127.0.0.1,nas.lan"
-    assert got["made"] == "localhost,127.0.0.1,nas.lan"
-
-
-def test_nothing_changes_without_it():
-    got = _run({"NO_PROXY": "only.upper"})
-    assert got["c_lower"] == "" and got["c_upper"] == "only.upper"
-    assert got["after"] == got["before"] and got["child"] == "unset|only.upper"
+    assert got["py_lower"] == got["c_lower"] == got["made"] == "localhost,127.0.0.1,nas.lan"
+    assert got["py_upper"] == got["c_upper"] == "something.else"
+    assert got["child"] == "localhost,127.0.0.1,nas.lan|something.else"
 
 
 _PLAYER = r"""
@@ -113,35 +103,31 @@ class Proxy(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 srv = http.server.HTTPServer(("127.0.0.1", 0), Proxy)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-import locale
-from dopeiptv.media import video_surface
-if video_surface._libmpv is None:
-    print("SKIP"); sys.exit(0)
-locale.setlocale(locale.LC_NUMERIC, "C")
-core = video_surface._create_core()
+from dopeiptv.media.players import throwaway_mpv
+core = throwaway_mpv(sound=True)
 core["ao"] = "null"
 core["http-proxy"] = f"http://127.0.0.1:{srv.server_port}/"
-core.loadfile("http://provider.example/live/u/p/1.m3u8")
-time.sleep(4)
+core.play("http://provider.example/live/u/p/1.m3u8")
+end = time.monotonic() + 15
+while not got and not any("127.0.0.1" in a for a in asked) and time.monotonic() < end:
+    time.sleep(0.05)
+time.sleep(1)
 print("RESULT", len(got), any("127.0.0.1" in a for a in asked))
 core.terminate()
 """
 
 
+@needs_player
 @pytest.mark.parametrize("name", ["no_proxy", "NO_PROXY"])
 def test_an_hls_segment_it_names_goes_through_the_players_proxy(name):
     """The review's own case: a list's segment on 127.0.0.1, no_proxy
     naming it - asked of the player's proxy (the bridge, which refuses it),
-    never connected to directly. Under either name: libmpv 0.42's curl
-    reader takes the upper-case one, which FFmpeg never did."""
-    pytest.importorskip("PyQt6.QtWidgets")
+    never connected to directly. Under either name."""
     env = {k: v for k, v in os.environ.items()
            if k.lower() not in ("no_proxy", "http_proxy", "https_proxy", "all_proxy")}
     env.update({name: "localhost,127.0.0.1"}, QT_QPA_PLATFORM="offscreen")
     out = subprocess.run([sys.executable, "-c", _PLAYER], cwd=str(ROOT), env=env,
                          capture_output=True, text=True, timeout=120)
-    if "SKIP" in out.stdout:
-        pytest.skip("libmpv not available")
     line = next((ln for ln in out.stdout.splitlines() if ln.startswith("RESULT")), None)
     assert line, out.stdout[-2000:] + out.stderr[-3000:]
     _r, direct, proxied = line.split()

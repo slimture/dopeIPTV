@@ -127,7 +127,7 @@ from dopeiptv.ui import main_window as mw
 from dopeiptv.ui import theme
 
 i18n.set_language("en")
-mw.launch_player = lambda *a, **k: None
+mw.launch_window = lambda *a, **k: None
 # Radio as the start place asks radio-browser.info on the pool. A window
 # closed while that still waits on the network ends this process at once
 # (os._exit, as the app does on stuck workers), before it says it is done.

@@ -30,10 +30,12 @@ from dopeiptv.core import home_gate, phone_remote, web_page
 from dopeiptv.core import server_devices as sd
 from dopeiptv.core import server_pair as sp
 from dopeiptv.services import home_server as hs
+from dopeiptv.core import own_convert
 from dopeiptv.services import server_transcode as st
 from dopeiptv.services import web_play, web_player
 from tests import test_server_api as base
 from tests import test_server_library as lib
+from tests.own_player import needs_player
 from tests.test_server_api import KIDS_ID, OPENER, FakeSettings
 
 served = base.served
@@ -373,7 +375,7 @@ def _clip(path, vcodec="libx264", acodec="aac", seconds=6, fmt=None):
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
            "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25",
            "-f", "lavfi", "-i", "sine=frequency=440", "-t", str(seconds),
-           "-c:v", vcodec, "-c:a", acodec]
+           "-pix_fmt", "yuv420p", "-c:v", vcodec, "-c:a", acodec]
     subprocess.run(cmd + (["-f", fmt] if fmt else []) + [str(path)], check=True, timeout=120)
 
 
@@ -384,11 +386,12 @@ def films(served, tmp_path):
     folder = tmp_path / "films"
     folder.mkdir()
     _clip(folder / "Web.2021.mp4")
-    _clip(folder / "Old.1999.mkv", vcodec="mpeg2video", acodec="mp2")
+    _clip(folder / "Old.1999.mkv", vcodec="libx264", acodec="ac3")
+    _clip(folder / "Odd.1989.mkv", vcodec="mpeg2video", acodec="mp2")
     lib._share(settings, (folder, False))
-    lib._walked(api, lambda snap: len(snap.films) == 2)
+    lib._walked(api, lambda snap: len(snap.films) == 3)
     work = tmp_path / "cache"
-    api.library_plays = st.Plays(api, base=str(work), ffmpeg=lambda: shutil.which("ffmpeg"))
+    api.library_plays = st.Plays(api, base=str(work))
     return home, api, work
 
 
@@ -398,6 +401,7 @@ def _film_id(home, did, key, name):
 
 
 @needs_ffmpeg
+@needs_player
 def test_a_file_plays_by_its_play_s_key_and_no_key_is_logged(films, caplog):
     home, api, _work = films
     caplog.set_level(logging.DEBUG)
@@ -424,6 +428,7 @@ def test_a_file_plays_by_its_play_s_key_and_no_key_is_logged(films, caplog):
 
 
 @needs_ffmpeg
+@needs_player
 def test_a_file_a_browser_cannot_play_becomes_hls_and_a_removed_browser_ends_it(films):
     home, api, _work = films
     did, key = _pair(home, api)
@@ -433,26 +438,71 @@ def test_a_file_a_browser_cannot_play_becomes_hls_and_a_removed_browser_ends_it(
     status, h, text = _call(home, "GET", play["url"])
     assert status == 200 and h["Content-Type"] == "application/vnd.apple.mpegurl"
     assert b"#EXT-X-MAP:URI=\"init.mp4\"" in text
+    status, _h, master = _call(home, "GET", play["master"])
+    assert status == 200 and re.search(rb'CODECS="avc1\.[0-9a-f]{6},mp4a\.40\.2"', master), master
+    odd = _film_id(home, did, key, "Odd")
+    status, _h, said = _signed(home, did, key, "POST", "/web/api/play", {"what": "file", "id": odd})
+    if own_convert.makes_pictures():
+        assert status == 200 and said["work"] == "convert", said
+        assert st.wait_for(api.library_plays.get(said["play"]), "master.m3u8", wait=60)
+        _s, _h, master = _call(home, "GET", said["master"])
+        assert re.search(rb'CODECS="avc1\.[0-9a-fA-F]{6},mp4a\.40\.2"', master), "MPEG-2 made H.264"
+        play = said
+    else:
+        assert status == 501, "a player from before the encoder: refused, in words"
     api.revoke(did, api.store.get(did))
     assert _call(home, "GET", play["url"])[0] == 404, "its play ended with it"
 
 
-# -- ffmpeg reads the stream on its input ------------------------------------------------------
-
-def test_the_live_hls_arguments_never_hold_the_provider_s_address():
-    for p in (st.Plan(st.REMUX, "copy", "aac"), st.Plan(st.CONVERT, "h264", "aac")):
-        for live in (True, False):
-            argv = st.fed_args("ffmpeg", "/tmp/x", p, live)
-            assert argv[argv.index("-i") + 1] == "pipe:0"
-            assert argv[argv.index("-protocol_whitelist") + 1] == "pipe"
-            assert not any("://" in a or "provider" in a for a in argv)
-            assert "master.m3u8" in argv and ("-hls_segment_type", "fmp4") == tuple(
-                argv[argv.index("-hls_segment_type"):argv.index("-hls_segment_type") + 2])
-            if live:
-                assert argv[argv.index("-hls_list_size") + 1] == str(st.LIVE_LIST)
+@needs_ffmpeg
+@needs_player
+@pytest.mark.skipif(not own_convert.makes_pictures(), reason="a player from before the encoder")
+def test_the_quality_picked_is_what_comes(films, tmp_path):
+    home, api, _work = films
+    did, key = _pair(home, api)
+    fid = _film_id(home, did, key, "Web")
+    ask = {"what": "file", "id": fid, "max_height": 144, "max_bitrate": 400_000}
+    status, _h, play = _signed(home, did, key, "POST", "/web/api/play", ask)
+    assert status == 200 and (play["work"], play["max_height"], play["fixed"]) == ("convert", 144, False), play
+    seg = st.wait_for(api.library_plays.get(play["play"]), "index.m3u8", wait=60)
+    assert seg
+    whole = tmp_path / "made.mp4"
+    whole.write_bytes(_call(home, "GET", play["url"].replace("index.m3u8", "init.mp4"))[2]
+                      + _call(home, "GET", play["url"].replace("index.m3u8", "seg00000.m4s"))[2])
+    said = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                           "stream=codec_name,height", "-of", "csv=p=0", str(whole)],
+                          capture_output=True, text=True, check=True, timeout=60).stdout
+    assert said.split()[0].strip(",") == "h264,144"
+    status, _h, said = _signed(home, did, key, "POST", "/web/api/play", {**ask, "max_height": "144"})
+    assert status == 422
 
 
 @needs_ffmpeg
+@needs_player
+def test_what_the_browser_says_it_plays_is_copied_to_it(films):
+    home, api, _work = films
+    did, key = _pair(home, api)
+    fid = _film_id(home, did, key, "Old")
+    status, _h, play = _signed(home, did, key, "POST", "/web/api/play",
+                               {"what": "file", "id": fid, "can": ["ac3", "dts", 7]})
+    assert status == 200 and st.wait_for(api.library_plays.get(play["play"]), "master.m3u8", wait=30)
+    _s, _h, master = _call(home, "GET", play["master"])
+    assert b"ac-3" in master, "its AC-3 as it is"
+    assert web_play.can_of({"can": ["ac3", "hevc", "mkv", "dts"]}) == web_play.CAN | {"ac3", "hevc"}
+    assert web_play.can_of({"can": "ac3"}) == web_play.can_of({}) == web_play.CAN
+
+
+# -- a stream handed over in pieces ------------------------------------------------------------
+
+def test_a_live_hls_slides_and_a_films_keeps_all_of_it():
+    p = st.Plan(st.REMUX, "copy", "aac")
+    live, film = st.options_of(p, live=True), st.options_of(p)
+    assert (live["record-window"], live["record-segment"]) == (st.LIVE_LIST, st.LIVE_SEGMENT_S)
+    assert (film["record-window"], film["record-segment"]) == (0, st.SEGMENT_S)
+
+
+@needs_ffmpeg
+@needs_player
 def test_a_channel_s_plan_is_its_pmt_s_word_not_the_packets_that_came_first(tmp_path):
     """A channel's first bytes may hold its picture's packets alone: the
     sound the PMT names is planned for all the same."""
@@ -472,23 +522,63 @@ def test_a_channel_s_plan_is_its_pmt_s_word_not_the_packets_that_came_first(tmp_
 
 
 @needs_ffmpeg
+def test_a_channel_in_half_pictures_or_larger_than_picked_is_made_over(tmp_path):
+    """The channel's own word (core/h264_head.py), not its codec's name."""
+    def clip(name, *more):
+        src = tmp_path / name
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                        "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=25", "-t", "1",
+                        "-c:v", "libx264", "-preset", "ultrafast", *more, "-f", "mpegts", str(src)],
+                       check=True, timeout=120)
+        return src.read_bytes()
+
+    def planned(data, *how):
+        look, plan = web_play._ts_plan(*how), None
+        for i in range(0, len(data), 65536):
+            plan = plan or look(data[i:i + 65536])
+        return plan
+    whole, half = clip("p.ts"), clip("i.ts", "-flags", "+ildct+ilme", "-x264opts", "tff=1")
+    assert planned(whole).video == "copy" and planned(half).video == "h264"
+    assert planned(half, web_play.CAN - {"progressive"}).video == "copy"
+    assert planned(whole, web_play.CAN, st.Wish(height=1080)).video == "copy"
+    small = planned(whole, web_play.CAN, st.Wish(height=720))
+    assert (small.how, small.height) == (st.CONVERT, 720)
+    assert planned(whole, web_play.CAN, st.Wish(bitrate=3_500_000)).height == 720
+
+
+def test_a_play_that_could_not_be_made_says_why(web, tmp_path):
+    from tests.own_player import Job
+    home, api, _host, _s = web
+    did, key = _pair(home, api)
+    job = Job()
+    play = st.Play("p_" + "a" * 20, b"", did, "live:p1:1", "", st.CONVERT, time.monotonic(), job=job,
+                   folder=str(tmp_path), live=True)
+    api.library_plays = plays = st.Plays(api, base=str(tmp_path))
+    plays._by_id[play.id] = play
+    assert _signed(home, did, key, "POST", "/web/api/keep", {"play": play.id})[2] == {"kept": False}
+    job.code, job.reason = 1, 1
+    _s, _h, said = _signed(home, did, key, "POST", "/web/api/keep", {"play": play.id})
+    assert said == {"kept": False, "failed": "convert_failed", "why": "own_why_full"}
+    assert said["why"] in web_page.WORDS, "the page has the words"
+
+
+@needs_ffmpeg
+@needs_player
 def test_a_fed_live_stream_becomes_hls_with_its_codecs_said(tmp_path):
     """The measurement the web player rests on: a generated MPEG-TS channel
-    (H.264 copied; MPEG-2 converted) handed to ffmpeg on its input, a live
-    fMP4 playlist and a master that names the codecs a browser's Media
+    (H.264 copied) handed over in pieces, a live fMP4 playlist and a master that names the codecs a browser's Media
     Source Extensions ask about."""
-    for vcodec, want in (("libx264", "copy"), ("mpeg2video", "h264")):
-        src = tmp_path / f"in-{vcodec}.ts"
-        _clip(src, vcodec=vcodec, acodec="mp2", seconds=12, fmt="mpegts")
+    for acodec, want in (("mp2", "aac"), ("aac", "copy"), ("ac3", "aac")):
+        src = tmp_path / f"in-{acodec}.ts"
+        _clip(src, vcodec="libx264", acodec=acodec, seconds=12, fmt="mpegts")
         data = src.read_bytes()
         look = web_play._ts_plan()
         plan = None
         for i in range(0, len(data), 65536):
             plan = plan or look(data[i:i + 65536])
-        assert plan is not None and plan.video == want and plan.audio == "aac", plan
+        assert plan is not None and plan.video == "copy" and plan.audio == want, plan
         api = types.SimpleNamespace(store=None)
-        plays = st.Plays(api, base=str(tmp_path / f"work-{vcodec}"),
-                         ffmpeg=lambda: shutil.which("ffmpeg"))
+        plays = st.Plays(api, base=str(tmp_path / f"work-{acodec}"))
         dev = types.SimpleNamespace(id="d_" + "1" * 16)
         tap = web_play._Tap(lambda _b: True, lambda: None)
         tap.write(data)
@@ -506,7 +596,7 @@ def test_a_fed_live_stream_becomes_hls_with_its_codecs_said(tmp_path):
             assert "#EXT-X-PLAYLIST-TYPE" not in open(index, encoding="utf-8").read()
         finally:
             plays.end(play)
-        assert not os.path.exists(os.path.join(str(tmp_path / f"work-{vcodec}"), play.id))
+        assert not os.path.exists(os.path.join(str(tmp_path / f"work-{acodec}"), play.id))
 
 
 # -- the page -------------------------------------------------------------------------------------
@@ -596,13 +686,13 @@ def test_the_page_s_keys_proofs_and_key_are_the_server_s(tmp_path):
 
 
 @needs_ffmpeg
-def test_the_page_reads_the_codecs_ffmpeg_writes(tmp_path):
+@needs_player
+def test_the_page_reads_the_codecs_the_server_writes(tmp_path):
     """What the page's own Media Source player asks the browser about: the
     master's CODECS, else the init segment's sample entries."""
     src = tmp_path / "in.ts"
     _clip(src, vcodec="libx264", acodec="mp2", seconds=8, fmt="mpegts")
-    plays = st.Plays(types.SimpleNamespace(store=None), base=str(tmp_path / "work"),
-                     ffmpeg=lambda: shutil.which("ffmpeg"))
+    plays = st.Plays(types.SimpleNamespace(store=None), base=str(tmp_path / "work"))
     tap = web_play._Tap(lambda _b: True, lambda: None)
     tap.write(src.read_bytes())
     tap.finish()

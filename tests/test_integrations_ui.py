@@ -351,7 +351,6 @@ def test_the_cast_panel_offers_kodi(app, monkeypatch):
     from dopeiptv.i18n import tr
     from dopeiptv.providers import casting
     from dopeiptv.ui import cast_dialog
-    monkeypatch.setattr(casting.ChromecastManager, "available", staticmethod(lambda: True))
     kodis = _Mgr(["Den (Kodi)"], " (Kodi)")
     kodis.devices = {"Den (Kodi)": object()}
     hub = casting.CastHub(_Mgr(["Kitchen"]), _Mgr([], " (DLNA)"), kodis)

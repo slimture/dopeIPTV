@@ -38,8 +38,8 @@ videos, tunes, rec, dldir, mode = sys.argv[1:6]
 paired_on = mode == "paired"
 _tmp = tempfile.mkdtemp()
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, _tmp)
-import dopeiptv.providers.cast_bridge as cb
-cb.ffmpeg_path = lambda: None
+import dopeiptv.core.own_convert as oc
+oc.available = lambda: False
 from dopeiptv.core._lazy_requests import requests as rq
 def offline(*_a, **_k):
     raise OSError("offline in the test")
@@ -88,7 +88,7 @@ FEED = pc.Feed("https://feeds.example/show.xml", "The Show", episodes=tuple(
     pc.Episode("podcast:ep%d" % i, "Episode %d" % i, "https://cdn.example/e%d.mp3" % i)
     for i in range(1, 6)))
 pc.fetch_feed = lambda url, home_ok=False: FEED
-mw_mod.launch_player = lambda *a, **k: None
+mw_mod.launch_window = lambda *a, **k: None
 w = MainWindow(client, settings, store)
 w.cover.resolver = None
 w.resize(1440, 900)

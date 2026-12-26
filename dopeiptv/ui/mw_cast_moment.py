@@ -141,7 +141,7 @@ class _CastMomentMixin:
         return session
 
     def _cast_converts(self) -> bool:
-        """The running cast's receiver has a converter here (ffmpeg found),
+        """The running cast's receiver has a converter here (the app's own player),
         the only way the rewind buffer's pieces reach a TV."""
         bridge = getattr(getattr(self, "cast", None), "bridge", None)
         available = getattr(bridge, "available", None)
@@ -586,10 +586,10 @@ class _CastMomentMixin:
         #
         # The .ts is one stream, not a segment list, so no window arithmetic
         # is needed: ask from the paused minute with generous room ahead,
-        # the panel serves what exists and closes at the write head, ffmpeg
-        # ends cleanly, and the continuation asks for the next stretch from
+        # the panel serves what exists and closes at the write head, the
+        # converter ends cleanly, and the continuation asks for the next stretch from
         # the exact moment the picture stopped. What ruined this path before
-        # is fixed elsewhere: the retry no longer spawns a second ffmpeg,
+        # is fixed elsewhere: the retry no longer spawns a second converter,
         # the bridge no longer holds half a megabyte back, and the reconnect
         # flags - which re-request a closed window from its START on panels
         # that ignore Range, replaying television at random - are off for
@@ -607,7 +607,7 @@ class _CastMomentMixin:
                                      ).total_seconds() // 60)))
                 self._cast_send_feed(feed)
                 return
-        # Addressed by the minute; the seconds ride along as ffmpeg's own
+        # Addressed by the minute; the seconds ride along as the converter's own
         # starting offset, so nothing already watched is replayed.
         minute = paused_at.replace(second=0, microsecond=0)
         offset = (paused_at - minute).total_seconds()

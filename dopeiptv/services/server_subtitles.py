@@ -7,8 +7,8 @@ named as it is, then words - its language and kind, ``words_of`` - then one
 of ``SUB_EXTS``; in a folder of that one video a ``Subs`` or ``Subtitles``
 folder's, for an episode ``Subs/<its name>/``), each a plain file, never
 through a link, at most ``FILE_MAX``; and in HLS the text tracks inside it
-(``inside_of``: those ffmpeg names ``TEXT_CODECS`` - picture subtitles are
-not carried). At most ``TRACKS_MAX`` a play, those beside it first
+(``inside_of``: those the player makes text of - picture subtitles are not
+carried). At most ``TRACKS_MAX`` a play, those beside it first
 (``tracks_for``).
 
 **Read as from outside** (``parse``): SRT, WebVTT, ASS and SSA - each cue's
@@ -23,14 +23,10 @@ whole time, its time 0 where the play begins (``X-TIMESTAMP-MAP``) - and
 the playlists that name them (``master``, ``track_playlist``: one segment
 for each of the picture's own playlist, ``segments_of``).
 
-**A track inside** is read by an ffmpeg of its own (``extract_args``) from
-where the play begins into the play's folder, its progress read back
-(``progress_of``), beside the ffmpeg making HLS - never in it, so nothing of
-it can stop the picture.
-
-**Where a play begins** (``keyframe_args``, ``parse_keyframe``): with the
-picture copied, ffmpeg begins at the key frame at or before the moment
-asked; the same seek with one packet read says where.
+**A track inside** comes out of the same copy as the picture, segment by
+segment (services/server_transcode._Hls), its times from where the play
+begins; ``Growing`` puts it together - a cue that shows over several
+segments once.
 """
 from __future__ import annotations
 
@@ -39,6 +35,7 @@ import math
 import os
 import re
 import stat
+import threading
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -54,18 +51,11 @@ TEXT_MAX = 500
 LISTING_MAX = 5000
 #: The latest a cue may be, in seconds (a file's own time).
 TIME_MAX = 100 * 3600.0
-#: What ffmpeg names the text subtitle tracks it turns into WebVTT.
-TEXT_CODECS = ("subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text")
 SUBS_FOLDERS = ("subs", "subtitles")
 BESIDE, INSIDE = "beside", "inside"
-#: What a track inside may write, and is read of it.
-INSIDE_MAX = 16 * 1024 * 1024
-#: A segment of a track inside waits for its ffmpeg this long at most.
-INSIDE_WAIT_S = 10.0
-#: Read past a segment's end by this much before it goes.
-INSIDE_MARGIN_S = 1.0
-PROGRESS = "subs-progress.txt"
-TIMESTAMP_MAP = "X-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000"
+#: The play's time 0 is the player's second 1 (dopeplayer's HLS begins there,
+#: so that a picture decoded before the first one shown has a time too).
+TIMESTAMP_MAP = "X-TIMESTAMP-MAP=MPEGTS:90000,LOCAL:00:00:00.000"
 GROUP = "subs"
 #: Apple's characteristics of a track for the deaf and hard of hearing.
 SDH_CHARACTERISTICS = ("public.accessibility.transcribes-spoken-dialog,"
@@ -221,9 +211,8 @@ def words_of(words: list[str]) -> Words:
 
 @dataclass(frozen=True)
 class Inside:
-    """A text subtitle track inside a file, as ffmpeg named it: its place
-    among the file's subtitle tracks (``0:s:<index>``), codec, language,
-    title and dispositions."""
+    """A text subtitle track inside a file, as the player named it: its
+    place among the file's text tracks, codec, language, title and kind."""
     index: int
     codec: str
     lang: str = ""
@@ -249,7 +238,6 @@ class Track:
     kind: str = ""
     index: int = -1
     cues: tuple[Cue, ...] | None = field(default=None, repr=False)
-    stamp: int = -1
 
 
 def view(t: Track, url: str | None = None) -> dict[str, Any]:
@@ -261,46 +249,34 @@ def view(t: Track, url: str | None = None) -> dict[str, Any]:
     return out
 
 
-_STREAM_SUB = re.compile(r"^[ \t]*Stream #0:\d{1,3}(?:\[0x[0-9a-fA-F]{1,8}\])?(?:\(([A-Za-z]{2,3})\))?"
-                         r"(?:\[0x[0-9a-fA-F]{1,8}\])?: Subtitle: ([0-9a-z_]{1,40})([^\n]{0,400})$")
-_STREAM_ANY = re.compile(r"^[ \t]*(?:Stream|Chapter|Input|Output) #\d{1,3}")
-_TITLE = re.compile(r"^[ \t]{2,40}title[ \t]{0,40}: ([^\n]{1,300})$")
-
-
-def inside_of(text: str) -> tuple[Inside, ...]:
-    """The text subtitle tracks ffmpeg's words of a file (``ffmpeg -i``'s
-    stderr) name, each with its place among all the file's subtitle tracks -
-    picture ones counted, never kept."""
+def inside_of(tracks: list[Any]) -> tuple[Inside, ...]:
+    """The text subtitle tracks among what the player found in a file
+    (dopeplayer.Content), each with its place among them - picture ones
+    never kept. Their words are a file's: read as from outside."""
     out: list[Inside] = []
-    n = -1
-    current: dict[str, Any] | None = None
-    for line in (text or "").splitlines()[:4000]:
-        if len(line) > 600:
+    for t in tracks:
+        if t.kind != 2 or t.text_number < 0 or len(out) >= TRACKS_MAX:
             continue
-        m = _STREAM_SUB.match(line)
-        if m is not None:
-            n += 1
-            current = None
-            codec = m.group(2)
-            if codec in TEXT_CODECS and len(out) < TRACKS_MAX:
-                rest = m.group(3).lower()
-                lang = (m.group(1) or "").lower()
-                current = {"index": n, "codec": codec,
-                           "lang": "" if lang in ("und", "zxx", "mis") else lang_of(lang) or lang,
-                           "default": "(default)" in rest, "forced": "(forced)" in rest,
-                           "sdh": "(hearing impaired)" in rest}
-                out.append(Inside(**current))
+        lang = _one_line(t.language.decode("utf-8", "replace")).lower()
+        if lang in ("und", "zxx", "mis") or not re.fullmatch(r"[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2}", lang):
+            lang = ""
+        out.append(Inside(int(t.text_number), t.codec.decode("utf-8", "replace"),
+                          lang_of(lang) or lang, _one_line(t.name.decode("utf-8", "replace"))[:NAME_MAX],
+                          bool(t.is_default), bool(t.forced), bool(t.hearing_impaired)))
+    return tuple(out)
+
+
+def drawn_of(tracks: list[Any]) -> tuple[Inside, ...]:
+    """The subtitle tracks that are pictures, ``index`` their place among
+    all subtitles: what the player draws into a video it makes."""
+    out: list[Inside] = []
+    for i, t in enumerate(t for t in tracks if t.kind == 2):
+        if t.text_number >= 0 or len(out) >= TRACKS_MAX:
             continue
-        if _STREAM_ANY.match(line):
-            current = None
-            continue
-        if current is not None:
-            t = _TITLE.match(line)
-            if t is not None and out and out[-1].index == current["index"] and not out[-1].title:
-                title = _one_line(t.group(1))[:NAME_MAX]
-                last = out[-1]
-                out[-1] = Inside(last.index, last.codec, last.lang, title, last.default,
-                                 last.forced, last.sdh)
+        lang = lang_of(_one_line(t.language.decode("utf-8", "replace")).lower())
+        out.append(Inside(i, t.codec.decode("utf-8", "replace"), lang,
+                          _one_line(t.name.decode("utf-8", "replace"))[:NAME_MAX],
+                          bool(t.is_default), bool(t.forced), bool(t.hearing_impaired)))
     return tuple(out)
 
 
@@ -749,6 +725,38 @@ def _cue_text(c: Cue, shift: float) -> str:
     return f"{_clock(c.start - shift)} --> {_clock(c.end - shift)}\n{_escaped(c.text)}\n"
 
 
+class Growing:
+    """The cues of a track inside a file as its copy hands them over: a
+    WebVTT for each of the picture's segments, a cue that shows over several
+    in each of them - kept once, one cut in two put together again. ``add``
+    on the player's thread, ``cues`` from any."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._cues: list[Cue] = []
+        self._last: dict[str, int] = {}
+
+    def add(self, text: str) -> None:
+        got = parse(text, "vtt")
+        with self._lock:
+            for c in got:
+                at = self._last.get(c.text)
+                if at is not None and c.start <= self._cues[at].end + 0.002:
+                    old = self._cues[at]
+                    if c.start >= old.start and c.end > old.end:
+                        self._cues[at] = Cue(old.start, c.end, old.text)
+                    if c.start >= old.start:
+                        continue
+                if len(self._cues) >= CUES_MAX:
+                    return
+                self._last[c.text] = len(self._cues)
+                self._cues.append(c)
+
+    def cues(self) -> tuple[Cue, ...]:
+        with self._lock:
+            return tuple(sorted(self._cues, key=lambda c: (c.start, c.end)))
+
+
 def whole(cues: tuple[Cue, ...]) -> str:
     """A whole file's *cues* as WebVTT, at their own times."""
     return "WEBVTT\n\n" + "\n".join(_cue_text(c, 0.0) for c in cues)
@@ -803,10 +811,16 @@ def bandwidth(how: str, size: int, duration: float | None) -> int:
     return max(300_000, min(rate, 150_000_000))
 
 
-def master(tracks: list[Track], rate: int) -> str:
-    """The master playlist of a play with *tracks*: one EXT-X-MEDIA each,
-    the play's own index.m3u8 its one variant."""
-    out = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS"]
+_RATE = re.compile(r"(?<![A-Z-])BANDWIDTH=(\d{1,12})")
+_NO_TEXT = re.compile(r',SUBTITLES="[^"\n]{0,40}"')
+
+
+def master(own: str, tracks: list[Track], rate: int) -> str:
+    """The master playlist of a play with *tracks*: the player's *own* - the
+    picture's codecs, its sounds - with one EXT-X-MEDIA for each of them in
+    place of the player's text tracks, and the play's *rate* where the
+    player, which has only begun, says less."""
+    media: list[str] = []
     for t in tracks:
         attrs = [f'TYPE=SUBTITLES,GROUP-ID="{GROUP}",NAME="{_clean_name(t.name) or t.id}"']
         if t.lang:
@@ -816,9 +830,19 @@ def master(tracks: list[Track], rate: int) -> str:
         if t.sdh:
             attrs.append(f'CHARACTERISTICS="{SDH_CHARACTERISTICS}"')
         attrs.append(f'URI="{t.id}.m3u8"')
-        out.append("#EXT-X-MEDIA:" + ",".join(attrs))
-    out.append(f'#EXT-X-STREAM-INF:BANDWIDTH={int(rate)},SUBTITLES="{GROUP}"')
-    out.append("index.m3u8")
+        media.append("#EXT-X-MEDIA:" + ",".join(attrs))
+    out: list[str] = []
+    for line in own.splitlines():
+        if line.startswith("#EXT-X-MEDIA:TYPE=SUBTITLES"):
+            continue
+        if line.startswith("#EXT-X-STREAM-INF:"):
+            line = _NO_TEXT.sub("", line)
+            line = _RATE.sub(lambda m: f"BANDWIDTH={max(int(m.group(1)), int(rate))}", line, count=1)
+            if media:
+                line += f',SUBTITLES="{GROUP}"'
+                if media[0] not in out:         # sounds of two formats: a line for each
+                    out += media
+        out.append(line)
     return "\n".join(out) + "\n"
 
 
@@ -844,7 +868,7 @@ _EXTINF = re.compile(r"#EXTINF:(\d{1,7}(?:\.\d{1,9})?)")
 
 
 def segments_of(text: str) -> Segments:
-    """The picture's ``index.m3u8`` (ffmpeg's EVENT playlist) read."""
+    """The picture's ``index.m3u8`` (an EVENT playlist) read."""
     target, lengths, ended = 0, [], False
     for line in (text or "").splitlines()[:200_000]:
         line = line.strip()
@@ -872,80 +896,3 @@ def track_playlist(t: Track, picture: Segments) -> str:
     if picture.ended:
         out.append("#EXT-X-ENDLIST")
     return "\n".join(out) + "\n"
-
-
-# -- ffmpeg ------------------------------------------------------------------------------------
-
-def _seek(start: float) -> list[str]:
-    """The seek both ffmpegs of a play take - the very words, so they land
-    on the same key frame."""
-    return ["-ss", f"{start:.3f}"] if start > 0 else []
-
-
-def keyframe_args(ffmpeg: str, path: str, start: float) -> list[str]:
-    """ffmpeg asked where a play of *path* seeking to *start* with its
-    picture copied begins: the first packet it would copy, its time."""
-    return [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file",
-            *_seek(start), "-i", "file:" + path, "-map", "0:V:0", "-c", "copy",
-            "-frames:v", "1", "-f", "framecrc", "-"]
-
-
-_TB = re.compile(r"^#tb 0: (\d{1,10})/(\d{1,10})$", re.M)
-_PACKET = re.compile(r"^0,\s{0,20}(-?\d{1,20}),\s{0,20}(-?\d{1,20}),", re.M)
-
-
-def parse_keyframe(text: str, start: float) -> float:
-    """Where a play seeking to *start* begins in the file, from
-    keyframe_args' words; *start* when they say nothing of it. Never later
-    than *start*, never more than a minute before."""
-    tb = _TB.search(text or "")
-    pk = _PACKET.search(text or "")
-    if tb is None or pk is None or int(tb.group(2)) == 0:
-        return start
-    pts = int(pk.group(2)) * int(tb.group(1)) / int(tb.group(2))
-    if not -60.0 <= pts <= 0.0:
-        return start
-    return round(max(0.0, start + pts), 3)
-
-
-def extract_args(ffmpeg: str, path: str, folder: str, start: float, tracks: list[Track],
-                 picture: bool) -> list[str]:
-    """ffmpeg's command reading the tracks inside *path* from *start* (the
-    seek its HLS takes) into *folder* as WebVTT, ``e<index>.vtt`` each, its
-    progress in PROGRESS - the picture copied to nothing to say how far it
-    read. The file alone read, ``file:`` before every name."""
-    cmd = [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
-           "-progress", "file:" + os.path.join(folder, PROGRESS),
-           "-protocol_whitelist", "file", *_seek(start), "-i", "file:" + path]
-    if picture:
-        cmd += ["-map", "0:V:0", "-c", "copy", "-f", "null", "-"]
-    for t in tracks:
-        if t.source != INSIDE or t.index < 0:
-            continue
-        cmd += ["-map", f"0:s:{t.index}", "-c:s", "webvtt", "-flush_packets", "1",
-                "-fs", str(INSIDE_MAX), "-f", "webvtt", "file:" + os.path.join(folder, inside_name(t))]
-    return cmd
-
-
-def inside_name(t: Track) -> str:
-    return f"e{t.index}.vtt"
-
-
-_OUT_TIME = re.compile(r"out_time_us=(-?\d{1,15})")
-
-
-def progress_of(folder: str) -> tuple[float | None, bool]:
-    """How far the tracks' ffmpeg read (seconds after its seek) and whether
-    it says it ended, from the end of its progress file."""
-    path = os.path.join(folder, PROGRESS)
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(max(0, size - 4096))
-            tail = f.read(4096).decode("ascii", "replace")
-    except OSError:
-        return None, False
-    times = _OUT_TIME.findall(tail)
-    done = "progress=end" in tail
-    return (int(times[-1]) / 1_000_000 if times else None), done

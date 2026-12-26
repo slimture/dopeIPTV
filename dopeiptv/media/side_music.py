@@ -26,7 +26,6 @@ end and the core went idle; a song replaced by the next says nothing.
 
 from __future__ import annotations
 
-import sys
 from typing import Any
 
 from PyQt6.QtCore import QObject, pyqtSignal
@@ -36,11 +35,20 @@ from ..core.log import log
 
 #: mpv's own scripts this core never needs (an older libmpv that lacks some
 #: of these options is tried with fewer, then none).
-_UNUSED: tuple[dict[str, str], ...] = (
-    {"load_scripts": "no", "ytdl": "no", "load_stats_overlay": "no", "load_osd_console": "no"},
-    {"load_scripts": "no", "ytdl": "no"},
-    {},
-)
+
+
+#: Night mode, after the equaliser's numbers, in what our own player is given.
+NIGHT = "|night"
+
+
+def shape(core: Any, af: Any) -> tuple[tuple[str, Any], ...]:
+    """What *af* sets on *core*: mpv's filters, or our own player's
+    equaliser and night mode (it takes no filters)."""
+    if getattr(type(core), "shapes_sound", False) is not True:
+        return (("af", af),)
+    text = str(af or "")
+    return (("equalizer", text.removesuffix(NIGHT)),
+            ("night-mode", "yes" if text.endswith(NIGHT) else "no"))
 
 
 class SideMusic(QObject):
@@ -73,37 +81,16 @@ class SideMusic(QObject):
                 log.debug("side music: %s not set (%s)", name, e)
 
     def _make(self) -> Any:
-        from . import open_guard
         from .players import _libmpv, throwaway_mpv
         if _libmpv is None:
             return None
-        last: Exception | None = None
-        for extra in _UNUSED:
-            try:
-                core = throwaway_mpv(sound=True, vid="no", keep_open="no",
-                                     force_window="no", **extra)
-                break
-            except Exception as e:      # an option this libmpv does not have
-                last = e
-        else:
-            log.warning("side music: no core (%s)", last)
-            return None
+        core = throwaway_mpv(sound=True, keep_open="no")
         if core is None:
             return None
-        outputs = ""
-        if sys.platform == "darwin":
-            from ..core.platform_macos import extra_mpv_opts
-            outputs = str(extra_mpv_opts().get("ao") or "")
-        elif sys.platform.startswith("linux"):
-            from .video_surface import _linux_audio_outputs
-            outputs = _linux_audio_outputs(core)
-        if outputs:
-            try:
-                core["ao"] = outputs
-            except Exception as e:
-                log.debug("side music: sound outputs not set (%s)", e)
-        open_guard.install(core)
-
+        try:
+            core["vid"] = "no"
+        except Exception as e:          # it decodes a picture nobody sees
+            log.debug("side music: vid=no not set (%s)", e)
         @core.event_callback("end-file")
         def _on_end(evt: Any) -> None:
             try:
@@ -127,7 +114,7 @@ class SideMusic(QObject):
 
     # -- playing -------------------------------------------------------------------------
     def play(self, url: str, start: float = 0.0, volume: float | None = None,
-             device: str = sound_output.AUTO, replaygain: str = "no", af: str = "",
+             device: str = sound_output.AUTO, replaygain: str = "no", af: Any = "",
              station: bool = False) -> bool:
         """*url* from *start* seconds, at *volume*, on *device*, with mpv's
         *replaygain* and the audio filter *af* ("" none: the equaliser's, as
@@ -162,7 +149,7 @@ class SideMusic(QObject):
             if volume is not None:
                 core["volume"] = max(0.0, min(130.0, float(volume)))
             core["start"] = f"{float(start):.3f}" if start > 0 else "none"
-            for name, value in (("replaygain", replaygain), ("af", af)):
+            for name, value in (("replaygain", replaygain), *shape(core, af)):
                 try:
                     core[name] = value
                 except Exception as e:
@@ -191,7 +178,8 @@ class SideMusic(QObject):
         old, self._sound = self._sound, (device, af)
         try:
             if af != old[1]:
-                core["af"] = af
+                for name, value in shape(core, af):
+                    core[name] = value
             if device != old[0]:
                 if device != sound_output.AUTO and not sound_output.present(
                         device, core.audio_device_list):

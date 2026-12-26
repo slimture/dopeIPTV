@@ -2,9 +2,10 @@
 (tests/fuzz_util.py; services/server_subtitles.py): a subtitle file - SRT,
 WebVTT, ASS - beside a video (``parse``, ``decode``) and what it writes of
 it (``whole``, ``segment``), the words of its name (``words_of``,
-``lang_of``), ffmpeg's words of the tracks inside a file (``inside_of``),
-the picture's playlist the subtitles follow (``segments_of``) and where a
-copied picture begins (``parse_keyframe``). Each gives values of its type
+``lang_of``), what the player says of the tracks inside a file
+(``inside_of``) and hands over of them (``Growing``), the picture's playlist
+the subtitles follow (``segments_of``) and the player's master playlist
+(``master``). Each gives values of its type
 and in range - cues in order, in time, their words plain and nested, no
 cue's words ending it early -, never another exception, a hang or time that
 grows faster than its input."""
@@ -16,6 +17,7 @@ import unicodedata
 
 from dopeiptv.services import server_subtitles as ss
 from tests import fuzz_util as fz
+from tests.own_player import track
 
 SRT = ("1\n00:00:01,000 --> 00:00:03,000\nHello <i>there</i>\n\n"
        "2\n00:00:20,000 --> 00:00:22,500\n<font color=\"#ff0\">Second</font> & {\\an8}line\n\n")
@@ -27,16 +29,9 @@ ASS = ("[Script Info]\nTitle: x\n\n[V4+ Styles]\nFormat: Name, Fontname\nStyle: 
        "Dialogue: 0,0:00:05.10,0:00:07.00,Default,,0,0,0,,{\\an8}{\\i1}Top{\\i0}, line\\Nnext\n"
        "Comment: 0,0:00:06.00,0:00:07.00,Default,,0,0,0,,no\n"
        "Dialogue: 0,0:00:08.00,0:00:09.00,Default,,0,0,0,,{\\p1}m 0 0 l 100 0{\\p0}\n")
-PROBE = """Input #0, matroska,webm, from 'file:/x/in.mkv':
-  Duration: 02:10:00.00, start: 0.000000, bitrate: 20000 kb/s
-  Stream #0:0: Video: hevc (Main 10), yuv420p10le(tv), 3840x2160, 23.98 fps (default)
-  Stream #0:1(eng): Audio: dts (DTS-HD MA), 48000 Hz, 5.1(side), s32p (24 bit) (default)
-  Stream #0:2[0x1200](eng): Subtitle: hdmv_pgs_subtitle ([144][0][0][0] / 0x0090), 1920x1080
-  Stream #0:3(swe): Subtitle: subrip (default)
-      Metadata:
-        title           : Svenska
-  Stream #0:4(und): Subtitle: ass (forced) (hearing impaired)
-"""
+NAMES = "Svenska\nund\nswe\npt-BR\nforced \"x\"\n<i>\x00\ue000\n#EXT-X-ENDLIST\n"
+MASTER = ('#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="text",NAME="x",URI="text1.m3u8"\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=300,CODECS="avc1.4d401e",SUBTITLES="text"\nindex.m3u8\n')
 INDEX = ("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n"
          "#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:6.000000,\nseg00000.m4s\n"
          "#EXTINF:4.500000,\nseg00001.m4s\n#EXT-X-ENDLIST\n")
@@ -44,7 +39,8 @@ TOKENS = ("-->", " --> ", "00:00:01,000", "00:01.500", "1:02:03:50", "99:99:99,9
           "<i>", "</i>", "<b>", "</u>", "<", ">", "&", "&amp;", "&lt;", "{\\i1}", "{\\p1}", "\\N",
           "[Events]", "Format:", "Dialogue:", ",", "WEBVTT", "\ue000", "\ue003", "\u2028", "\x00",
           "\r", "\r\n", "\ufeff")
-_LANG = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})?")
+#: A language, and at most a script and a region after it (zh-hant-tw).
+_LANG = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}")
 _MARKS = "\ue000\ue001\ue002\ue003\ue004\ue005"
 
 
@@ -117,7 +113,7 @@ def test_fuzz_a_subtitle_file_s_name():
             ss.Inside(i, "subrip", got.lang, got.title) for i in range(40)))
         assert len(tracks) <= ss.TRACKS_MAX
         assert len({t.name.lower() for t in tracks}) == len(tracks)
-        master = ss.master(tracks, 1)
+        master = ss.master(MASTER, tracks, 1)
         assert all(line.count('"') % 2 == 0 for line in master.splitlines())
         return got
 
@@ -128,35 +124,52 @@ def test_fuzz_a_subtitle_file_s_name():
     fz.fuzz("server-subtitles-name", target, make, seeds=[["hi"], ["en", "hi"], ['"'], [""]])
 
 
-def test_fuzz_ffmpeg_s_words_of_the_tracks_inside():
+def test_fuzz_the_tracks_inside_as_the_player_says_them():
     def target(text: str) -> object:
-        got = ss.inside_of(text)
+        words = text.split("\n")[:60]
+        got = ss.inside_of([track("text", "SRT", text_number=i, language=w[:20], name=w[:128])
+                            for i, w in enumerate(words)])
         assert len(got) <= ss.TRACKS_MAX
-        places = [t.index for t in got]
-        assert places == sorted(set(places))
+        assert [t.index for t in got] == list(range(len(got)))
         for t in got:
-            assert t.codec in ss.TEXT_CODECS
             assert len(t.title) <= ss.NAME_MAX and "\n" not in t.title
+            assert t.lang == "" or _LANG.fullmatch(t.lang), t.lang
+        own = ss.master(MASTER, ss.tracks_for("/nowhere/x.mkv", got), 1)
+        assert own.count("\n") == 3 + len(got) and own.endswith("\nindex.m3u8\n")
         return got
 
     def make(rng: random.Random) -> str:
-        return fz.mutate_text(rng, PROBE)
-    fz.fuzz("server-subtitles-inside", target, make, seeds=[PROBE, ""])
-    fz.linear(ss.inside_of, lambda n: "  Stream #0:1(swe): Subtitle: subrip\n" * n, 2000)
+        return fz.mutate_text(rng, NAMES)
+    fz.fuzz("server-subtitles-inside", target, make, seeds=[NAMES, ""])
 
 
-def test_fuzz_the_picture_s_playlist_and_where_it_begins():
+def test_fuzz_a_track_inside_as_it_is_handed_over():
+    def target(text: str) -> object:
+        g = ss.Growing()
+        for part in text.split("\n\n\n")[:20]:
+            g.add(part)
+            g.add(part)
+        got = g.cues()
+        assert len(got) <= ss.CUES_MAX and all(c.end > c.start >= 0 for c in got)
+        assert [c.start for c in got] == sorted(c.start for c in got)
+        ss.master(text, [], 5)
+        return got
+
+    def make(rng: random.Random) -> str:
+        return fz.mutate_text(rng, rng.choice((VTT, MASTER)))
+    fz.fuzz("server-subtitles-growing", target, make, seeds=[VTT, MASTER, ""])
+
+
+def test_fuzz_the_picture_s_playlist():
     def target(text: str) -> object:
         got = ss.segments_of(text)
         assert got.target >= 1 and all(0 <= x <= 3600 for x in got.lengths)
         for k in range(min(len(got.lengths), 5)):
             w = got.window(k)
             assert w is not None and w[0] <= w[1]
-        start = ss.parse_keyframe(text, 13.0)
-        assert 0.0 <= start <= 13.0
         return got
 
     def make(rng: random.Random) -> str:
-        return fz.mutate_text(rng, rng.choice((INDEX, "#tb 0: 1/1000\n0,  -1057,  -977,  40,  3329, 0xa9\n")))
+        return fz.mutate_text(rng, INDEX)
     fz.fuzz("server-subtitles-index", target, make, seeds=[INDEX, ""])
     fz.linear(ss.segments_of, lambda n: "#EXTINF:6.0,\nseg.m4s\n" * n, 5000)
