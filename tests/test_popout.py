@@ -400,3 +400,82 @@ def test_a_popout_saved_on_an_unplugged_monitor_opens_on_this_one():
     assert avail.contains(g.center())
     assert (g.width(), g.height()) == (min(640, avail.width()),
                                        min(360, avail.height()))
+
+
+_COVER_CHILD = _CHILD[:_CHILD.index("h = Host()")] + r"""
+from PyQt6.QtCore import Qt
+
+def spin():
+    for _ in range(10):
+        app.processEvents()
+
+from dopeiptv.core import platform_macos as mac
+from dopeiptv.ui import mw_popout
+w = Host()
+if w.player is None:
+    print("SKIP_NO_PLAYER")
+    raise SystemExit(0)
+w.resize(500, 400)
+w.show()
+spin()
+asked, seen = [], []
+setattr(mac, "screen_to_itself", lambda on: asked.append(on))
+setattr(mac, "appears_at_once", lambda view: asked.append("at once"))
+setattr(mac, "notch_height", lambda name: 32)
+setattr(mw_popout._PopoutWindow, "showEvent", lambda win, e: seen.append((win.geometry(), list(asked))))
+setattr(mw_popout._PopoutWindow, "showFullScreen", lambda win: asked.append("macOS's own"))
+w.settings.setValue("popout_on_top", "true")
+w.settings.setValue("popout_geometry", "10,20,400,300")
+w._fs_via_popout = True
+w._popout_macos(cover=True)
+spin()
+win, whole = w._popout_win, w.screen().geometry()
+assert seen[0] == (whole, ["at once", True]), "it showed before it was the whole screen"
+assert win.isFullScreen() and win.geometry() == whole
+# Another app's window may still come over it, and it has no frame.
+assert not win.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
+assert win.windowFlags() & Qt.WindowType.FramelessWindowHint
+# The notch is outside the picture, and the edges are no resize handles.
+assert w._popout_mirror.geometry().top() == 32
+assert not w._popout_resize_edges(whole.topLeft())
+# Its menu's choices are for the pop-out, not for this.
+w._set_popout_frameless(False)
+assert win.windowFlags() & Qt.WindowType.FramelessWindowHint and win.isVisible()
+win.resize(300, 200)                        # the screen changed under it
+win._fit_screen()
+assert win.geometry() == whole
+w._exit_popout()
+spin()
+assert asked == ["at once", True, False], "the Dock and the menu bar did not come back"
+assert w.settings.value("popout_geometry") == "10,20,400,300"
+print("COVER_OK", flush=True)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows moves the player itself")
+def test_the_mini_player_s_maximize_on_a_mac_is_the_whole_screen_at_once():
+    """No window of its own first, and none of macOS's full screen, whose
+    animation drew the picture out of shape."""
+    proc = subprocess.run(
+        [sys.executable, "-c", _COVER_CHILD], capture_output=True, text=True,
+        env=dict(os.environ, QT_QPA_PLATFORM="offscreen"), cwd=_REPO_ROOT, timeout=180)
+    if "SKIP_NO_PLAYER" in proc.stdout:
+        pytest.skip("embedded player unavailable")
+    assert "COVER_OK" in proc.stdout, f"{proc.stdout!r}\n{proc.stderr[-2000:]}"
+
+
+def test_the_dock_and_the_menu_bar_come_back_as_they_were(monkeypatch):
+    from types import SimpleNamespace
+
+    from dopeiptv.core import platform_macos as mac
+    monkeypatch.setattr(mac, "_shown_before", None)
+    now = [2]
+    app = SimpleNamespace(presentationOptions=lambda: now[-1], setPresentationOptions_=now.append)
+    notched = SimpleNamespace(localizedName=lambda: "Built-in",
+                              safeAreaInsets=lambda: SimpleNamespace(top=32.0))
+    kit = SimpleNamespace(NSApplication=SimpleNamespace(sharedApplication=lambda: app),
+                          NSScreen=SimpleNamespace(screens=lambda: [notched]))
+    assert mac.screen_to_itself(True, kit) and mac.screen_to_itself(True, kit)
+    assert mac.screen_to_itself(False, kit) and mac.screen_to_itself(False, kit)
+    assert now == [2, 1 | 4, 2]
+    assert mac.notch_height("Built-in", kit) == 32 and mac.notch_height("Other", kit) == 0

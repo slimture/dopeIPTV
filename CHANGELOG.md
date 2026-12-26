@@ -36,6 +36,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 - Mac: the picture stood still for about half a second on its way into full
   screen. macOS calls the window unseen meanwhile, and the app stopped drawing.
+- Mac: maximizing the mini player goes straight to full screen. It opened a
+  small window first, which macOS then stretched over the screen.
 - The cast window: an error when it was reached with the keyboard. On a Mac it
   opens before Apple's AirPlay parts are loaded, not after.
 

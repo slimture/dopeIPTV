@@ -1071,13 +1071,17 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if self._player_fs:
             self._exit_player_fullscreen()
             return
-        # macOS: reuse the smooth mirror pop-out for maximize - a frameless
-        # window covers the screen at once, skipping the slow native
-        # fullscreen transition the decorated main window would trigger.
+        # macOS: maximize is a pop-out that is the whole screen as it appears,
+        # without macOS's own full screen and its animation, which drew the
+        # picture out of shape. From a main window that is in a space of its
+        # own already, macOS's is the only way over it.
         if sys.platform == "darwin":
+            cover = not self.isFullScreen()
             self._fs_via_popout = True
-            self._popout_macos()
-            self._toggle_popout_fullscreen()
+            self._popout_macos(cover=cover)
+            if not cover:
+                self._toggle_popout_fullscreen()
+            self._refresh_soon()           # Nerd: the screen's rate may follow
             return
         self._enter_docked_fullscreen()
 

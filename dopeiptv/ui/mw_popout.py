@@ -73,6 +73,7 @@ class _PopoutWindow(WindowChanges, QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
+        self._covers = False
         self._resize_state = None
         self._edge_drag_active = False
         self._edge_cursor_widget = None
@@ -80,6 +81,44 @@ class _PopoutWindow(WindowChanges, QWidget):
         # Windows reparents the player, bypassing the mirror's edge handlers.
         if not _use_mirror_popout():
             QApplication.instance().installEventFilter(self)
+
+    # -- the whole screen at once (macOS) ------------------------------------
+
+    def cover_screen(self, screen) -> None:
+        """The whole of *screen* from the first moment, still hidden: no
+        window of its own first, and none of macOS's animation, which draws
+        the picture out of shape on its way to a space of its own. The Dock
+        and the menu bar step aside while it is up; a notch stays outside
+        the picture."""
+        from ..core import platform_macos as mac
+        self._covers = True
+        self.setGeometry(screen.geometry())
+        mac.appears_at_once(int(self.winId()))
+        self._fit_screen()
+        self.windowHandle().screenChanged.connect(lambda _s: self._fit_screen())
+        for changed in (screen.geometryChanged, screen.availableGeometryChanged):
+            changed.connect(self._fit_screen)
+        mac.screen_to_itself(True)
+
+    def _fit_screen(self, *_rect) -> None:
+        """On its screen whole, also when the screen changed its size or was
+        unplugged."""
+        screen = self.screen()
+        if not self._covers or screen is None:
+            return
+        from ..core.platform_macos import notch_height
+        self.layout().setContentsMargins(0, notch_height(screen.name()), 0, 0)
+        if self.geometry() != screen.geometry():
+            self.setGeometry(screen.geometry())
+
+    def uncover(self) -> None:
+        if self._covers:
+            from ..core.platform_macos import screen_to_itself
+            self._covers = False
+            screen_to_itself(False)
+
+    def isFullScreen(self) -> bool:         # noqa: N802 - Qt's
+        return self._covers or super().isFullScreen()
 
     def _clear_edge_cursor(self) -> None:
         widget = self._edge_cursor_widget
@@ -283,16 +322,20 @@ class _PopoutMixin:
         win.show()
         win.raise_()
 
-    def _popout_macos(self) -> None:
+    def _popout_macos(self, cover: bool = False) -> None:
         """macOS pop-out via a mirror surface (no reparent). The pop-out window
         hosts a second GL surface that renders the same live mpv stream; the
         real player stays docked, its video covered by a placeholder. Controls
         come from the video itself: click = pause, double-click = fullscreen,
-        drag = move the window, right-click = the full options menu."""
+        drag = move the window, right-click = the full options menu.
+
+        *cover*: the mini player's maximize - the window is the whole screen
+        as it appears."""
         win = _PopoutWindow(self)
         win.setWindowTitle(tr("popout_title"))
         self._popout_win = win
-        win.setWindowFlags(self._popout_flags())
+        win.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+                           if cover else self._popout_flags())
         mirror = self.player.start_mirror(win)
         self._popout_mirror = mirror
         win.layout().addWidget(mirror, 1)
@@ -355,9 +398,17 @@ class _PopoutMixin:
         self._popout_cursor_timer.setSingleShot(True)
         self._popout_cursor_timer.setInterval(2000)
         self._popout_cursor_timer.timeout.connect(self._hide_popout_cursor)
-        win.setGeometry(self._saved_popout_geometry())
+        if cover:
+            # What a real pop-out opens at is kept as it was.
+            self._popout_fs_geo = self._saved_popout_geometry()
+            self._popout_fs_toggled_at = time.time()
+            win.cover_screen(self.screen())
+        else:
+            win.setGeometry(self._saved_popout_geometry())
         win.show()
         win.raise_()
+        if cover:
+            win.activateWindow()        # its keys: Escape, the channel numbers
         mirror.show()
         self._reveal_popout_center()
         self._popout_cursor_timer.start()
@@ -515,6 +566,8 @@ class _PopoutMixin:
             if (event.position().toPoint() - frm).manhattanLength() > 6:
                 self._mirror_press_pos = None   # became a drag, not a click
                 win = self._popout_win
+                if getattr(win, "_covers", False):
+                    return              # the whole screen: nowhere to go
                 handle = win.windowHandle() if win is not None else None
                 if handle is not None:
                     handle.startSystemMove()
@@ -571,6 +624,8 @@ class _PopoutMixin:
         win = self._popout_win
         if win is None:
             return
+        if getattr(win, "_covers", False):
+            return                      # kept for the next pop-out
         geo = win.geometry()
         win.setWindowFlags(self._popout_flags())
         win.setGeometry(geo)       # setWindowFlags can drop the geometry
@@ -638,6 +693,7 @@ class _PopoutMixin:
             self.player.bar.show()
             self.player.stop_mirror()
             self._popout_mirror = None
+            win.uncover()
             win.deleteLater()
             return
 

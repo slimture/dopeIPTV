@@ -100,11 +100,10 @@ up("fullscreen", p._ov_surface)
 fullscreen()
 up("after fullscreen", p.video)
 
-# macOS's fullscreen, run here as it runs there: the mirror pop-out, then its
-# window to fullscreen.
+# macOS's fullscreen, run here as it runs there: the mirror pop-out, the
+# whole screen as it appears.
 w._fs_via_popout = True
-w._popout_macos()
-popout_fullscreen()
+w._popout_macos(cover=True)
 assert p._ov_surface is w._popout_mirror and w._popout_win.isFullScreen()
 up("macOS fullscreen", w._popout_mirror)
 # The I key there, with the search box the main window's last focus: off, on.

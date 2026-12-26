@@ -258,3 +258,67 @@ def thread_first(lib: Any = None) -> bool:
         return ask(QOS_USER_INTERACTIVE, 0) == 0
     except (AttributeError, OSError):
         return False
+
+
+# NSApplicationPresentationOptions: the Dock and the menu bar step aside and
+# come at the screen's edge, as in macOS's own full screen.
+_AUTO_HIDE_DOCK, _AUTO_HIDE_MENU_BAR = 1, 4
+#: What the app showed before a window took the screen; None while none has it.
+_shown_before: int | None = None
+
+
+def screen_to_itself(on: bool, kit: Any = None) -> bool:
+    """The Dock and the menu bar out of the way of a window that fills the
+    screen (*on*), and back as they were. AppKit keeps it to the times the app
+    is the active one. Whether it took."""
+    global _shown_before
+    if on == (_shown_before is not None):
+        return True
+    try:
+        if kit is None:
+            import AppKit
+            kit = AppKit
+        app = kit.NSApplication.sharedApplication()
+        if on:
+            before = int(app.presentationOptions())
+            app.setPresentationOptions_(_AUTO_HIDE_DOCK | _AUTO_HIDE_MENU_BAR)
+            _shown_before = before
+        else:
+            back, _shown_before = _shown_before or 0, None
+            app.setPresentationOptions_(back)
+        return True
+    except Exception as e:
+        from .log import log
+        log.info("macOS: the Dock and the menu bar as they were: %s", e)
+        return False
+
+
+def notch_height(screen_name: str, kit: Any = None) -> int:
+    """How much of the top of the screen of that name the camera's notch takes,
+    in points: macOS's own full screen leaves it out too. 0 for none."""
+    try:
+        if kit is None:
+            import AppKit
+            kit = AppKit
+        for screen in kit.NSScreen.screens():
+            if str(screen.localizedName()) == screen_name:
+                return max(0, round(float(screen.safeAreaInsets().top)))
+    except Exception as e:      # before macOS 12 no screen has one
+        from .log import log
+        log.debug("macOS: the notch not asked about: %s", e)
+    return 0
+
+
+def appears_at_once(view: int, kit: Any = None, bridge: Any = None) -> None:
+    """The window of the NSView *view* comes and goes without AppKit's
+    animation."""
+    try:
+        if kit is None or bridge is None:
+            import AppKit
+            import objc
+            kit, bridge = AppKit, objc
+        window = bridge.objc_object(c_void_p=view).window()
+        window.setAnimationBehavior_(kit.NSWindowAnimationBehaviorNone)
+    except Exception as e:
+        from .log import log
+        log.debug("macOS: the window keeps its animation: %s", e)
