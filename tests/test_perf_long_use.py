@@ -48,6 +48,13 @@ GROWTH = {"children": 3, "widgets": 3, "toplevel": 0, "gc": 200, "py_kb": 128}
 #: what each took - a zap 25 ms, a place 30 ms, Settings with every page
 #: built 555 ms, the cast window 25 ms, a series' page 47 ms.
 MS_PER = {"zap": 75, "places": 90, "settings": 1700, "cast": 75, "series": 150}
+#: What a fixed piece of work (``pace``) takes on a computer the budgets are
+#: meant for, in milliseconds, and how much slower a computer may be and have
+#: its budgets stretched as much: CI's are at times half as fast, for a whole
+#: run, and that is not the window's doing. A slower window alone never
+#: changes the pace, so it still fails.
+PACE_MS = 95.0
+PACE_MOST = 2.0
 
 _CHILD = r"""
 import collections, gc, tracemalloc
@@ -136,6 +143,16 @@ def series_page(i):
     pump(2)
 
 
+def pace():
+    # Fixed work the window has no part in: how fast this computer is now.
+    t0 = time.perf_counter()
+    kept = {}
+    for i in range(60_000):
+        kept[str(i)] = [i, i + 1]
+    sum(len(k) + v[1] for k, v in kept.items())
+    return (time.perf_counter() - t0) * 1000
+
+
 DO = {"zap": zap, "places": place, "settings": settings, "cast": cast, "series": series_page}
 
 
@@ -190,16 +207,18 @@ for kind, (warm, per, rounds) in PLAN.items():
     base_types = base.pop("types")
     # What this count of types takes is there in every round too.
     base["py_kb"] = tracemalloc.get_traced_memory()[0] // 1024
-    seen, took = [], []
+    seen, took, paces = [], [], []
     for r in range(rounds):
+        paces += [pace(), pace()]
         t0 = time.perf_counter()
         for i in range(per):
             fn(i)
         took.append((time.perf_counter() - t0) / per * 1000)
+        paces.append(pace())
         seen.append(alive(types=r == rounds - 1))
     grew = seen[-1].pop("types") - base_types
     # The quickest round: a busy moment of the machine's is not the window's.
-    result[kind] = {"base": base, "rounds": seen, "ms": min(took), "ms_rounds": took,
+    result[kind] = {"base": base, "rounds": seen, "ms": min(took), "ms_rounds": took, "pace": sum(paces) / len(paces),
                     "grew": grew.most_common(8), "made": len(made)}
 result["tried"] = sorted(set(tried))
 done(result)
@@ -229,4 +248,5 @@ def test_nothing_stays_behind(seen, kind):
 
 @pytest.mark.parametrize("kind", sorted(PLAN))
 def test_each_within_its_time(seen, kind):
-    assert seen[kind]["ms"] <= MS_PER[kind], (kind, round(seen[kind]["ms"], 1))
+    slower = min(PACE_MOST, max(1.0, seen[kind]["pace"] / PACE_MS))
+    assert seen[kind]["ms"] <= MS_PER[kind] * slower, (kind, round(seen[kind]["ms"], 1), slower)
