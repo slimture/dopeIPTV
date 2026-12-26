@@ -938,6 +938,50 @@ w._start_playback(w.client.vod_url(902), "Film 2", None, 902,
                   "movie", item={"stream_id": 902, "name": "Film 2", "_kind": "movie"})
 assert spin(lambda: ap.casts and ap.casts[-1][2] == "Film 2"), ap.casts
 assert len(looked) == n and casts[-1][3][2] is None
+
+# A subtitle remembered goes along too: its number, which the receiver looks
+# up in the stream itself - and what it found there is the strip's menu.
+held = {"audio": [{"index": 0, "codec": "aac"}],
+        "subtitle": [{"index": 0, "codec": "subrip", "lang": "swe"}, {"index": 1, "codec": "ass", "lang": "eng"}]}
+ap.carried = lambda: {"tracks": held, "subs": held["subtitle"][1]}
+w.settings.setValue("track_prefs", json.dumps({"movie:903": {"sid": 2}}))
+w._start_playback(w.client.vod_url(903), "Film 3", None, 903,
+                  "movie", item={"stream_id": 903, "name": "Film 3", "_kind": "movie"})
+assert spin(lambda: casts[-1][2] == "Film 3"), casts
+assert len(looked) == n and casts[-1][3][2] == {"index": 1}, casts[-1]
+assert spin(lambda: w._cast_ctx.get("subs") == held["subtitle"][1])
+assert spin(lambda: not w.cast_bar.tracks.isHidden())
+subs_added, checked = [], []
+def add_menu(self, label):
+    sub = Menu()
+    if label == tr("cast_subtitles"):
+        subs_added.append(sub)
+    return sub
+Menu.addMenu = add_menu
+class Act:
+    def __init__(self, label): self.label = label; self.triggered = self
+    def setEnabled(self, on): pass
+    def setCheckable(self, on): pass
+    def setChecked(self, on): checked.append(self.label) if on else None
+    def connect(self, f): self.f = f
+def add_action(self, label, slot=None):
+    act = Act(label)
+    self.acts.append((label, slot or act))
+    return act
+Menu.addAction = add_action
+acts = strip_menu()
+assert tr("airplay_show_window") in acts and tr("cast_older_device", name="AirPlay (Apple TV)") not in acts, acts
+subs = dict(subs_added[-1].acts)
+assert list(subs) == [tr("cast_subs_off"), "swe · subrip", "eng · ass"], subs
+assert "eng · ass" in checked, checked
+ap.casts.clear()
+subs["swe · subrip"].f()                    # another one, while it plays
+assert spin(lambda: ap.casts) and casts[-1][3][2] == held["subtitle"][0], casts[-1]
+assert w._cast_ctx["subs"] == held["subtitle"][0]
+ap.casts.clear()
+strip_menu()
+dict(subs_added[-1].acts)[tr("cast_subs_off")].f()
+assert spin(lambda: ap.casts) and casts[-1][3][2] is None and w._cast_ctx["subs"] is None
 print("CAST_TITLE_OK")
 """
 
