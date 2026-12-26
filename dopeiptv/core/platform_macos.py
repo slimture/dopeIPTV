@@ -6,6 +6,8 @@ import ctypes
 import ctypes.util
 import os
 import subprocess
+import sys
+from typing import Any
 
 
 def setup_opengl() -> None:
@@ -235,3 +237,24 @@ class WakeLockMacOS:
             except Exception:
                 pass
             self._proc = None
+
+
+#: sys/qos.h's QOS_CLASS_USER_INTERACTIVE, as the player's sound thread has it.
+QOS_USER_INTERACTIVE = 0x21
+
+
+def thread_first(lib: Any = None) -> bool:
+    """The thread this is asked on goes before the others: one that shows the
+    picture. Without it macOS lets it queue behind the decoders, which use
+    every core, and a frame in fifty came late. Whether it took; nothing
+    elsewhere."""
+    if lib is None:
+        if sys.platform != "darwin":
+            return False
+        lib = ctypes.CDLL(None)
+    try:
+        ask = lib.pthread_set_qos_class_self_np
+        ask.argtypes, ask.restype = [ctypes.c_uint, ctypes.c_int], ctypes.c_int
+        return ask(QOS_USER_INTERACTIVE, 0) == 0
+    except (AttributeError, OSError):
+        return False

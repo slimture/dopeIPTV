@@ -66,3 +66,18 @@ def test_the_same_frame_again_is_no_new_one(said):
         p.frame(idle=0.006)
         p.frame(idle=0.0, new=False)
     assert said() == []
+
+
+def test_the_threads_that_show_the_picture_go_first():
+    from types import SimpleNamespace
+
+    from dopeiptv.core.platform_macos import thread_first
+    asked = []
+
+    class Ask:
+        def __call__(self, *a):
+            asked.append(a)
+            return 0
+    assert thread_first(SimpleNamespace(pthread_set_qos_class_self_np=Ask()))
+    assert asked == [(0x21, 0)]
+    assert not thread_first(SimpleNamespace())       # a system without it: as before

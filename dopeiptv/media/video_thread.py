@@ -67,6 +67,7 @@ from PyQt6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from ..core import video_mode
 from ..core.log import log
+from ..core.platform_macos import thread_first
 from .frame_pace import FramePace
 from .players import _libmpv, _register_error_callback
 from .video_surface import (
@@ -1014,6 +1015,8 @@ class _Renderer(QThread):
         return ctypes.CFUNCTYPE(restype, *argtypes)(addr)
 
     def run(self) -> None:
+        if thread_first():
+            log.info("video thread: goes before the other threads (%s)", self.objectName())
         gl = self._gl
         error = gl.create()
         if error:

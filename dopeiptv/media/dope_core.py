@@ -30,6 +30,7 @@ import dopeplayer
 
 from ..core import key_check, privacy, simulate
 from ..core.log import log
+from ..core.platform_macos import thread_first
 from ..core.own_convert import why_key
 from ..i18n import tr
 from .channel_memory import ChannelMemory
@@ -827,6 +828,7 @@ class MPV:
     # -- the picture thread -------------------------------------------------------
 
     def _pictures(self) -> None:
+        thread_first()
         shown = -1
         while not self._closed:
             if not self._waiter_go.is_set():
