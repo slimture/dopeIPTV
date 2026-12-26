@@ -61,10 +61,10 @@ TV** has the rewind limits and storage location.
   Download / Update now (`ytdlp_checked`: the last look for a newer one)
 - Rewind live TV: `live_rewind_minutes`, `live_rewind_space_gb`; where the
   buffer is (Open folder) - dopeIPTV's own buffer on disk is everyone's (its
-  switch `live_rewind_kept` and mpv's disk cache `live_rewind_disk` were here
+  switch `live_rewind_kept` and the player's disk cache `live_rewind_disk` were here
   up to 1.7.1); the space and the folder hidden while Nerd › Player keeps
   live channels in the player's memory
-- (only without the embedded player) why playback opens in mpv
+- (only without the embedded player) why it is not there
 
 **Picture & sound** (`audio`)
 
@@ -101,17 +101,17 @@ The tabs are **Subtitles** (languages, appearance and transcription),
   (core/sound_output.py; this computer's, never synced or backed up)
 - Decoding (before Video): `hwdec_mode` - Off (the processor), On - safe,
   On - direct; under it what decodes the picture now (the processor, the
-  graphics card copying back, or directly, with mpv's name; no row of its
+  graphics card copying back, or directly, with its way named; no row of its
   own). `hwdec_suggested` (no row): the one-time suggestion to turn it on
   where the processor did not keep up was made (ui/mw_hwdec_hint.py; this
   computer's, never synced or backed up)
-- Video: `aspect_mode`, `video_deinterlace` (Deinterlace: Off - the default -,
-  Automatic, Always; written "false", "auto", "true" - the old switch's
+- Video: `aspect_mode`, `video_deinterlace` (Deinterlace: Automatic - the
+  default -, Always, Off; written "auto", "true", "false" - the old switch's
   "true" reads as Always, "false" as Off; also in the player's Video menu,
   and a channel's own in Nerd's Channel settings), `video_sharpen`,
   `video_tonemapping`;
   link → Nerd › Player (passthrough, video sync, interpolation, audio delay
-  per channel, the picture on its own thread, mpv)
+  per channel, the picture on its own thread)
 
 **Guide** (`guide`)
 - (untitled): `epg_upcoming_count`, `guide_now_line`, `guide_genre_colours` (the guide's
