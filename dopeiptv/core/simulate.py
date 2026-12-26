@@ -24,10 +24,10 @@ except ImportError:         # not beside our own player
 
 NETWORKS = ("train", "wifi", "hotel", "server")
 COMPUTERS = ("laptop", "box")     # slow_computer.KINDS; that file is read when one is chosen
-_NAMES = {"train": "4G på tåg", "wifi": "svagt wifi", "hotel": "trångt hotellnät", "server": "dålig server",
-          "laptop": "gammal bärbar", "box": "billig tv-dosa"}
+_NAMES = {"train": "4G on a train", "wifi": "weak Wi-Fi", "hotel": "crowded hotel network", "server": "bad server",
+          "laptop": "old laptop", "box": "cheap TV box"}
 #: What the log calls a part of the journey in which nothing comes.
-_WHAT = {"tunnel": "tunnel", "down": "avbrott", "mast": "mastbyte"}
+_WHAT = {"tunnel": "tunnel", "down": "no connection", "mast": "change of mast"}
 
 _lock = threading.Lock()
 _link: Any = None
@@ -55,11 +55,11 @@ def _say(text: str) -> None:
 def words() -> str:
     """What is on, for the log."""
     with _lock:
-        parts = [f"nätet {_NAMES[_network]}, resa {_seed}"] if _network else []
+        parts = [f"network {_NAMES[_network]}, journey {_seed}"] if _network else []
     if computer():
-        parts.append(f"datorn {_NAMES[computer()]}")
+        parts.append(f"computer {_NAMES[computer()]}")
     if _no_card:
-        parts.append("inget grafikkort")
+        parts.append("no graphics card")
     return ", ".join(parts)
 
 
@@ -70,7 +70,7 @@ def use_network(name: str, seed: int = 1) -> None:
     with _lock:
         _link, _network, _seed, _told, _open_tunnel = link, name if link else "", seed, 0.0, None
         _number += 1
-    _say(f"läge: {words() or 'inget'}")
+    _say(f"on: {words() or 'nothing'}")
 
 
 def use_computer(name: str) -> None:
@@ -78,14 +78,14 @@ def use_computer(name: str) -> None:
     from . import slow_computer
     _slowed = True
     slow_computer.use(name)
-    _say(f"läge: {words() or 'inget'}")
+    _say(f"on: {words() or 'nothing'}")
 
 
 def use_no_card(on: bool) -> None:
     """The processor decodes, whatever is chosen: from the next channel."""
     global _no_card
     _no_card = on
-    _say(f"läge: {words() or 'inget'}")
+    _say(f"on: {words() or 'nothing'}")
 
 
 def network() -> tuple[str, int]:
@@ -136,12 +136,12 @@ def news() -> list[str]:
         now = _link.now()
         for at, part in _link.journey.changes(_told, now):
             if _open_tunnel is not None:
-                out.append(f"{_open_tunnel[1]} slutar efter {at - _open_tunnel[0]:.1f} s")
+                out.append(f"{_open_tunnel[1]} ends after {at - _open_tunnel[0]:.1f} s")
                 _open_tunnel = None
             if part.what in _WHAT:
                 _open_tunnel = (at, _WHAT[part.what])
-                how = {"k": "förbindelsen överlever", "d": "förbindelsen dör tyst", "b": "förbindelsen bryts"}[part.old]
-                out.append(f"{_WHAT[part.what]} börjar, {part.seconds:.1f} s, {how}")
+                how = {"k": "the connection survives", "d": "the connection dies silently", "b": "the connection is cut"}[part.old]
+                out.append(f"{_WHAT[part.what]} begins, {part.seconds:.1f} s, {how}")
         _told = now
     return out
 

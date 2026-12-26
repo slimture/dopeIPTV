@@ -132,7 +132,7 @@ _CONTAINERS = {"MPEG-TS": "mpegts", "Matroska": "matroska,webm", "MP4": "mov,mp4
                "E-AC-3": "eac3", "FLAC": "flac"}
 
 #: Whose fault it is, as the player says it (DOPE_FAULT in dopeplayer.h).
-_FAULTS = {1: "uppkopplingen", 2: "servern", 3: "strömmen", 4: "för långsamt", 5: "kontot"}
+_FAULTS = {1: "the connection", 2: "the server", 3: "the stream", 4: "too slow", 5: "the account"}
 
 _said: set[str] = set()
 _memory = ChannelMemory()
@@ -909,7 +909,7 @@ class MPV:
         fault = getattr(player, "fault", 0)
         if fault != self._fault:
             self._fault = fault
-            self._diary.say(f"felet: {_FAULTS.get(fault, 'okänt')}, orsak {player.reason}" if fault else "felet är över", own=True)
+            self._diary.say(f"trouble: {_FAULTS.get(fault, 'unknown')}, reason {player.reason}" if fault else "the trouble is over", own=True)
 
     def _given_up(self, player: dopeplayer.Player, media: dopeplayer.Media) -> None:
         """The buffer gave its provider up: once what it held has been played,
@@ -926,7 +926,7 @@ class MPV:
         if now - self._dry < 0.5:
             return
         self._dry = None
-        self._diary.say("bufferten har gett upp: strömmen är slut")
+        self._diary.say("the buffer has given up: the stream is over")
         if not self._loaded:
             why, reason = player.error or "the stream could not be opened", player.reason
             player.stop()
@@ -953,7 +953,7 @@ class MPV:
         except ValueError:
             self._player.set("memory", "")
         if known:
-            self._diary.say(f"minns kanalen: {known}")
+            self._diary.say(f"remembers the channel: {known}")
 
     def _open(self, entry: int, url: str, options: dict[str, Any]) -> None:
         if entry != self._entry:
@@ -970,7 +970,7 @@ class MPV:
         self._start = max(0.0, _number(options.get("start")))
         if self._player is not None:
             self._listen(self._player)      # the last of the channel before, under its own number
-            self._diary.say("byter")
+            self._diary.say("changes")
         self._diary.opened(url)
         self._tell("start-file", playlist_entry_id=entry)
         try:
@@ -997,7 +997,7 @@ class MPV:
             self._recall(url)
             self._simulate(self._player)
             if simulate.words():
-                self._diary.say(f"simulerar: läge: {simulate.words()}", own=True)
+                self._diary.say(f"simulating: on: {simulate.words()}", own=True)
             self._blamed = self._fault = 0
             base = self._behind[0]
             try:
@@ -1083,7 +1083,7 @@ class MPV:
         if reason == _KEY and self._locked and not self._misfit:
             self._no_fit()
         self._error = why
-        self._diary.say(f"FEL: {why}")
+        self._diary.say(f"ERROR: {why}")
         if self._loud:
             self._tell("log-message", level="error", prefix="dopeplayer", text=why + "\n")
         self._end(MpvEventEndFile.ERROR, words or tr(why_key(reason) or "webp_failed"))
@@ -1202,7 +1202,7 @@ class MPV:
                 _once("this player has no simulated network")
             self._simulated = number
         for line in simulate.news():
-            self._diary.say(f"simulerar: {line}", own=True)
+            self._diary.say(f"simulating: {line}", own=True)
         if self._badge is None:
             from .simulate_badge import Badge
             self._badge = Badge()
@@ -1321,7 +1321,7 @@ class MPV:
             self._diary.look(state, media, self._paused)
             if media.failed and not self._broken_off(state):
                 why, reason = player.error or "playback failed", player.reason
-                self._diary.say(f"orsak {reason}")
+                self._diary.say(f"reason {reason}")
                 player.stop()
                 self._fail(why, reason)
             else:
@@ -1350,7 +1350,7 @@ class MPV:
                 or self._player is None or self._player.reason == _FORMAT
                 or str(self._file.get("keep-open", "no")) not in ("yes", "always", "True")):
             return False
-        self._diary.say("strömmen bröts mitt i: står kvar där")
+        self._diary.say("the stream was cut short: stays where it is")
         self._eof = self._paused = True
         return True
 
@@ -1363,7 +1363,7 @@ class MPV:
 
     def _no_fit(self) -> None:
         self._misfit = True
-        self._diary.say("nyckeln passar inte: varje bild är trasig", own=True)
+        self._diary.say("the key does not fit: every picture is damaged", own=True)
         if self._loud:
             self._tell("log-message", level="error", prefix=key_check.OWN, text=key_check.OWN_WORDS + "\n")
 
@@ -1392,7 +1392,7 @@ class MPV:
             new = True
         if new:
             names = ", ".join(f"{t.codec.decode('utf-8', 'replace')}" for t in tracks)
-            self._diary.say(f"spår: {self._codec(media.video_codec) if media.has_video else 'INGEN BILD'} | {names or 'inget ljud'}")
+            self._diary.say(f"tracks: {self._codec(media.video_codec) if media.has_video else 'NO PICTURE'} | {names or 'no sound'}")
             self._apply_tracks()
         begun = state.first_frame_ms >= 0 if media.has_video else state.position >= 0
         if begun and self._zero is None and (self._in_memory() or not state.can_seek and state.duration <= 0 and player.window is None):

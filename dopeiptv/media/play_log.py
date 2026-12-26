@@ -33,8 +33,8 @@ _out: logging.Logger | None = None
 
 def clean(text: Any) -> str:
     """*text* on one line, without addresses."""
-    text = _ADDRESS.sub(r"\1://<adress>", " ".join(str(text).split()))
-    return redact(_HOST.sub("<adress>", _IP.sub("<adress>", text)))
+    text = _ADDRESS.sub(r"\1://<address>", " ".join(str(text).split()))
+    return redact(_HOST.sub("<address>", _IP.sub("<address>", text)))
 
 
 class _FromTheApp(logging.Handler):
@@ -46,7 +46,7 @@ class _FromTheApp(logging.Handler):
         try:
             text = record.getMessage()
             if _out is not None and text.startswith(self.ABOUT):
-                _out.info("appen: %s", clean(text))
+                _out.info("the app: %s", clean(text))
         except Exception:
             self.handleError(record)
 
@@ -90,9 +90,9 @@ def loaded() -> str:
             with open("/proc/self/maps", encoding="utf-8", errors="replace") as f:
                 lines = list(f)
     except (OSError, AttributeError):
-        return "okänt"
+        return "unknown"
     found = {m[0] for line in lines if (m := _PLAYERS.search(line))}
-    return ", ".join(sorted(found)) or "inget"
+    return ", ".join(sorted(found)) or "none"
 
 
 def window_does() -> str:
@@ -103,14 +103,14 @@ def window_does() -> str:
         code = frame.f_code
         names.append(f"{os.path.basename(code.co_filename)[:-3]}.{code.co_name}:{frame.f_lineno}")
         frame = frame.f_back
-    return " < ".join(names) or "okänt"
+    return " < ".join(names) or "unknown"
 
 
 class PlayLog:
     """One player's lines."""
 
     def __init__(self) -> None:
-        self._name = f"spelare {next(_cores)}"
+        self._name = f"player {next(_cores)}"
         self._channel = 0
         self._last: tuple[float, float, int] | None = None      # clock, processor, pictures
         self._drawn: tuple[float, tuple[int, int], int] | None = None       # when, size, channel
@@ -123,14 +123,14 @@ class PlayLog:
         """*own* is words made here, with no address to look for."""
         out = _file()
         if out is not None:
-            out.info("%s kanal %d: %s", self._name, self._channel, what if own else clean(what))
+            out.info("%s channel %d: %s", self._name, self._channel, what if own else clean(what))
 
     def opened(self, url: str) -> None:
         self._channel, self._last, self._edge = next(_channels), None, None
-        kind = url.split("://")[0] if "://" in url else "fil"
+        kind = url.split("://")[0] if "://" in url else "file"
         end = re.search(r"\.(ts|m3u8|mpd|mkv|mp4|m4v|mp3|aac|webm|mov)(?:$|\?)", url, re.I)
         buffer = re.match(r"http://127\.0\.0\.1:\d+/[\w-]{24}/(?:live|s/\d+)\.ts$", url)
-        self.say(f"öppnar {kind}{' ' + end[1].lower() if end else ''}{' ur appens buffert' if buffer else ''}")
+        self.say(f"opens {kind}{' ' + end[1].lower() if end else ''}{' from our own buffer' if buffer else ''}")
 
     def undrawn(self, told: float) -> None:
         """Another picture is ready and the one from *told* is still not drawn."""
@@ -141,22 +141,22 @@ class PlayLog:
         """A new picture is on its way to the screen: the player had it ready
         at *told*. Says when the picture stood still, and on whose account."""
         now, before = time.monotonic(), self._drawn
-        where = "fönstrets" if threading.current_thread() is threading.main_thread() else "en egen"
+        where = "the window's" if threading.current_thread() is threading.main_thread() else "its own"
         if where != self._where:
             self._where = where
-            self.say(f"bilden ritas på {where} tråd", own=True)
+            self.say(f"the picture is drawn on {where} thread", own=True)
         busy, self._busy = self._busy, ""
         self._drawn = None if still else (now, size, self._channel)
         if before is None or still or before[2] != self._channel or not HITCH <= now - before[0] < 5:
             return
         late = now - told
         window = late > (now - before[0]) / 2
-        slow = "bildens egen tråd fick vänta" if where == "en egen" else "fönstret ritade sent"
-        why = slow if window else "spelaren gav ingen bild"
-        self._hitch = (f"{'efter spolning: ' if now - self._moved < 2 else 'ryck: '}bilden stod stilla {(now - before[0]) * 1000:.0f} ms, {why} ({late * 1000:.0f} ms)"
-                       f"{', fönstret bytte storlek' if size != before[1] else ''}"
-                       f", {os.getloadavg()[0]:.0f} trådar vill köra"
-                       f"{f' | fönstret höll på med {busy}' if window and busy else ''}")
+        slow = "the picture's own thread had to wait" if where == "its own" else "the window drew late"
+        why = slow if window else "the player gave no picture"
+        self._hitch = (f"{'after a seek: ' if now - self._moved < 2 else 'hitch: '}the picture stood still {(now - before[0]) * 1000:.0f} ms, {why} ({late * 1000:.0f} ms)"
+                       f"{', the window changed size' if size != before[1] else ''}"
+                       f", {os.getloadavg()[0]:.0f} threads want to run"
+                       f"{f' | the window was busy with {busy}' if window and busy else ''}")
 
     def moved(self) -> None:
         """A seek or a pause: standing still is as it should be."""
@@ -164,7 +164,7 @@ class PlayLog:
 
     def _behind(self, now: float, state: Any) -> str:
         """How long after the soonest it could have been: what the stops, and going slower, have cost."""
-        return "" if self._edge is None else f" efter {now - self._edge - state.position:.1f} s"
+        return "" if self._edge is None else f" behind {now - self._edge - state.position:.1f} s"
 
     def look(self, state: Any, media: Any, paused: bool) -> None:
         """Every five seconds, how it goes, and each hitch at once."""
@@ -178,13 +178,13 @@ class PlayLog:
             return
         cpu, before, self._last = time.process_time(), self._last, (now, time.process_time(), state.shown)
         if before is None:
-            self.say(f"spelarbibliotek i minnet: {loaded()}", own=True)
+            self.say(f"player libraries in memory: {loaded()}", own=True)
             return
         gone = now - before[0]
         rate = media.rate_num / media.rate_den if media.rate_den else 0
         self.say(f"{media.video_codec.decode('utf-8', 'replace') or '-'} {media.width}x{media.height}"
-                 f"{' sammanflätad' if media.interlaced else ''} {(state.shown - before[2]) / gone:.1f}/{rate:.1f} bilder/s"
-                 f" | läge {state.position:.1f} förråd {media.buffered:.1f} s{self._behind(now, state)} | tappade {state.dropped} skadade {state.damaged}"
-                 f" stopp {state.stalls} omkopplingar {state.reconnects} | start {state.first_frame_ms} ms"
+                 f"{' interlaced' if media.interlaced else ''} {(state.shown - before[2]) / gone:.1f}/{rate:.1f} pictures/s"
+                 f" | at {state.position:.1f} ahead {media.buffered:.1f} s{self._behind(now, state)} | dropped {state.dropped} damaged {state.damaged}"
+                 f" stops {state.stalls} reconnects {state.reconnects} | start {state.first_frame_ms} ms"
                  f" | processor {(cpu - before[1]) / gone * 100:.0f} %"
-                 f"{' | PAUSAD' if paused else ''}{' | VÄNTAR PÅ DATA' if media.waiting else ''}")
+                 f"{' | PAUSED' if paused else ''}{' | WAITING FOR DATA' if media.waiting else ''}")
