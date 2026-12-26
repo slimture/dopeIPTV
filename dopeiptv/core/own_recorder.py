@@ -1,10 +1,9 @@
 """Recording, downloading and repacking with the app's own player
-(dopeplayer), where ffmpeg did it: a connection of its own, or a file on
-this computer, written as MPEG-TS or MP4 without being re-encoded. No Qt.
+(dopeplayer): a connection of its own, or a file on this computer, written
+as MPEG-TS or MP4 without being re-encoded. No Qt.
 
-``OwnRecorder`` answers what the recordings ask of the ffmpeg process they
-start (``poll``, ``wait``, ``terminate``, ``kill``), so that both can stand
-in the same place. A stream is reached the way the player reaches it: the
+``OwnRecorder`` answers what the recordings ask of it as a process does
+(``poll``, ``wait``, ``terminate``, ``kill``). A stream is reached the way the player reaches it: the
 app's bridge, the source's own headers and its certificate's check
 (core/nerd.apply_stream), or it is not opened.
 """

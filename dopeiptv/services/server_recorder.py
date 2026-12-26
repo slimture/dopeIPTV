@@ -31,8 +31,7 @@ streams to a device already is recorded from that buffer session
 itself - an http(s) channel - it reads into a session of the same pool
 (``SharedRecording``), so a device that tunes to it then shares that one
 connection (the restream's ``app_session``); any other address the
-recorder reads itself as the window's does (``Feed``, the bridge, a private
-file - never an address in its arguments).
+recorder reads itself as the window's does (core/own_recorder.py).
 
 **Series.** Every twenty minutes, while no window runs, each source's
 recording rules are looked through its guide on disk (``load_cached``: no

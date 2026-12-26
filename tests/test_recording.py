@@ -3,6 +3,7 @@
 import json
 
 from dopeiptv.core.recording import format_size, safe_filename
+from tests.own_player import fake_recorders, given_cores, no_program
 
 
 def test_safe_filename_strips_unsafe():
@@ -105,124 +106,44 @@ def test_total_recordings_cap(tmp_path):
     assert rm.total_cap_bytes() == 10**12 and not rm.total_cap_exceeded()
 
 
-def test_ffmpeg_records_with_the_players_user_agent(tmp_path, monkeypatch):
-    """ffmpeg sent its own "Lavf" User-Agent, which panels that accept the
-    player refuse, so a recording failed at once; and one dropped connection
-    ended it. A live URL gets the player's UA and reconnects, an archive
-    window only the UA (a reconnect there restarts it), a local file none."""
+def test_a_recording_has_the_players_user_agent(tmp_path, monkeypatch):
+    """A panel that accepts the player refuses another User-Agent, and a
+    recording failed at once."""
     from PyQt6.QtCore import QSettings
-    from dopeiptv.core import recording
     from dopeiptv.core.recording import RECORD_UA, RecordingManager
 
     s = QSettings("dopeIPTV-test", "recua")
     s.clear()
     s.setValue("recordings_dir", str(tmp_path))
     rm = RecordingManager(s)
-    seen = []
-
-    class FakeProc:
-        def __init__(self, cmd, **_kw):
-            seen.append(cmd)
-
-        def poll(self):
-            return None
-
-    monkeypatch.setattr(recording.subprocess, "Popen", FakeProc)
-    monkeypatch.setattr(RecordingManager, "recorder",
-                        staticmethod(lambda: ("ffmpeg", "/usr/bin/ffmpeg")))
-    live = "http://h.tv:8080/live/u/p/1.ts"
-    arch = "http://h.tv:8080/timeshift/u/p/60/2026-09-27:20-00/1.ts"
-    # The way the recorder reads an address itself: an HLS playlist, or an
-    # address the app could not read (core/recording.Feed's classic).
-    for url in (live, arch):
-        rm._spawn({"url": url, "title": "T", "stop": None, "_classic": True})
-    cmd_live, cmd_arch = seen
-    i = cmd_live.index("-i")
-    # Read through the app's bridge under an alias (core/net_bridge.py); the
-    # options are still the address's own.
-    assert cmd_live[i + 1].endswith("/~/~/~/~.ts") and ".stream.invalid/" in cmd_live[i + 1]
-    assert live not in cmd_live
-    before = cmd_live[:i]
-    assert before[before.index("-user_agent") + 1] == RECORD_UA
-    assert "-reconnect_streamed" in before
-    j = cmd_arch.index("-i")
-    assert "-user_agent" in cmd_arch[:j]
-    assert "-reconnect" not in cmd_arch
-    assert RecordingManager._input_options("/tmp/x.ts") == []
-
-    seen.clear()
-    monkeypatch.setattr(RecordingManager, "recorder",
-                        staticmethod(lambda: ("mpv", "/usr/bin/mpv")))
-    rm._spawn({"url": live, "title": "T", "stop": None, "_classic": True})
-    assert f"--user-agent={RECORD_UA}" in seen[0]
+    cores = given_cores(monkeypatch)
+    for url in ("http://h.tv:8080/live/u/p/1.ts", "http://h.tv:8080/live/u/p/1.m3u8",
+                "http://h.tv:8080/timeshift/u/p/60/2026-09-27:20-00/1.ts"):
+        rm._spawn({"url": url, "title": "T", "stop": None})
+        assert cores[-1]["user-agent"] == RECORD_UA and cores[-1].opened[0] == url
 
 
-def test_a_recordings_address_is_never_in_its_command_line(tmp_path, monkeypatch):
+def test_a_recording_starts_no_program(tmp_path, monkeypatch):
     """Every account on a Linux computer can read a process's command line
-    (/proc/<pid>/cmdline): an Xtream address there was its login. The app
-    reads the stream and hands it over on the recorder's input; ffmpeg then
-    may open no network protocol at all."""
+    (/proc/<pid>/cmdline): an Xtream address there was its login."""
     from PyQt6.QtCore import QSettings
     from dopeiptv.core import recording
-    from dopeiptv.core.recording import RecordingManager
 
     s = QSettings("dopeIPTV-test", "recpipe")
     s.clear()
     s.setValue("recordings_dir", str(tmp_path))
-    rm = RecordingManager(s)
-    seen, fed = [], []
-
-    class FakeProc:
-        stdin = None
-
-        def __init__(self, cmd, **kw):
-            seen.append((cmd, kw))
-
-        def poll(self):
-            return None
-
-    class FakeFeed:
-        def __init__(self, proc, url, src, live=True, strict=False, **_kw):
-            fed.append((url, live))
-
-        def start(self):
-            pass
-
-    monkeypatch.setattr("dopeiptv.core.ffmpeg_eof.program_version", lambda _exe: "9.0.3")
-    monkeypatch.setattr(recording.subprocess, "Popen", FakeProc)
-    monkeypatch.setattr(recording, "Feed", FakeFeed)
+    rm = recording.RecordingManager(s)
+    started = no_program(monkeypatch)
+    begun = fake_recorders(monkeypatch)
     live = "http://h.tv:8080/live/user/secretpass/1.ts"
     arch = "https://h.tv/timeshift/user/secretpass/60/2026-09-27:20-00/1.ts"
-    for kind, exe in (("ffmpeg", "/usr/bin/ffmpeg"), ("mpv", "/usr/bin/mpv")):
-        monkeypatch.setattr(RecordingManager, "recorder",
-                            staticmethod(lambda k=kind, e=exe: (k, e)))
-        for url in (live, arch):
-            seen.clear()
-            rm._spawn({"url": url, "title": "T", "stop": None})
-            cmd, kw = seen[0]
-            assert not any("secretpass" in a for a in cmd), cmd
-            assert kw["stdin"] == recording.subprocess.PIPE
-            if kind == "ffmpeg":
-                assert cmd[cmd.index("-i") + 1] == "pipe:0"
-                assert cmd[cmd.index("-protocol_whitelist") + 1] == "pipe"
-            else:
-                assert cmd[-2:] == ["--", "-"]
-    assert fed == [(live, True), (arch, False)] * 2      # an archive's stretch: one connection
-    # What the recorder must fetch itself: an HLS playlist through the
-    # bridge under an alias, the rest as it is (none holds a login).
-    for url in ("http://h.tv/live/u/p/1.m3u8", "rtsp://192.168.1.5/?src=1", "/tmp/x.ts"):
-        assert not recording.piped(url)
+    others = ("http://h.tv/live/u/p/1.m3u8", "rtsp://192.168.1.5/?src=1", "/tmp/x.ts")
+    for url in (live, arch, *others):
+        rm._spawn({"url": url, "title": "T", "stop": None})
+    assert [r.url for r in begun] == [live, arch, *others] and started == []
+    # What server mode records from a channel's buffer.
     assert recording.piped(live) and recording.piped(arch)
-    monkeypatch.setattr(RecordingManager, "recorder",
-                        staticmethod(lambda: ("ffmpeg", "/usr/bin/ffmpeg")))
-    seen.clear()
-    rm._spawn({"url": "https://h.tv/live/user/secretpass/1.m3u8?token=t0ken", "title": "T",
-               "stop": None})
-    cmd, kw = seen[0]
-    assert not any("secretpass" in a or "t0ken" in a or "h.tv" in a for a in cmd), cmd
-    assert kw["stdin"] == recording.subprocess.DEVNULL
-    assert kw["env"]["http_proxy"].startswith("http://dopeiptv:")
-    assert not any(kw["env"]["http_proxy"] in a for a in cmd)         # the key: its environment alone
+    assert not any(recording.piped(url) for url in others)
 
 
 def test_a_rename_or_move_never_replaces_another_recording(tmp_path):

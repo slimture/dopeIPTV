@@ -26,8 +26,8 @@ entry and its key, only while the app's rewind buffer holds them. Copied
 out of the buffer off the window's thread (core/dvr_clip.py: no connection
 of its own), named as a recording (RecordingManager.build_path) in the
 recordings folder with its sidecar, then made an MP4 through the
-recordings' own remux (core/rec_mp4.remux; with no ffmpeg, or one that
-fails, the .ts stays). Said in the picture's corner and in a message with
+recordings' own remux (core/rec_mp4.remux; where that fails, the .ts
+stays). Said in the picture's corner and in a message with
 Open folder. While what plays is private it is asked first, as a picture
 is, and then named without its title or channel: no sidecar at all.
 
@@ -262,7 +262,6 @@ class _PlayerToolsMixin:
             log.warning("clip: no file in the recordings folder: %s", e)
             self._clip_failed()
             return
-        ff = self.rec.ffmpeg() or ""
         rec = self.rec
 
         def job() -> str:
@@ -273,9 +272,9 @@ class _PlayerToolsMixin:
                 rec.write_info(path, name, "", icon=icon, channel=channel,
                                start=until - dvr_clip.CLIP_S)
             from ..core.player_exec import own_records
-            if not ff and not own_records():
+            if not own_records():
                 return path
-            return rec_mp4.remux(path, ff).path
+            return rec_mp4.remux(path).path
 
         def failed(err) -> None:
             log.warning("clip: not saved: %s", err)

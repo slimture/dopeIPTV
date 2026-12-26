@@ -25,9 +25,7 @@ from .connections import StreamReader
 from .disk_look import DiskLook
 from .log import log
 from .num import number
-from .player_exec import (FFMPEG_PROTOCOLS, NO_WINDOW, address_scheme, bundled_or_system,
-                          carries_login, concat_list, drop_file, fetchable, ffmpeg_protocols,
-                          find_player_executable, handed_privately, private_file, without_mpv)
+from .player_exec import address_scheme, carries_login, fetchable
 from .privacy import for_log
 
 #: What the player sends, so a panel that plays a channel also records it.
@@ -42,16 +40,10 @@ def is_tuner(url: Any) -> bool:
 
 
 def piped(url: str) -> bool:
-    """Whether a recording of *url* over its own connection is read by the
-    app and handed to the recorder on its standard input (``Feed``): an
-    http(s) address that names no HLS playlist. Its address - an Xtream
-    login in its path, a portal's token in its query - then never stands in
-    the recorder's command line, which every account on a Linux computer
-    can read (/proc/<pid>/cmdline), and the connection is the app's own,
-    under core/dest_guard.py and the source's route like the rewind
-    buffer's. An HLS playlist the recorder must fetch itself, segment by
-    segment, is read through the app's bridge under an alias that names
-    nothing of it (core/net_bridge.py, ``Bridge.alias``)."""
+    """Whether *url* is one stream the app can read over one connection: an
+    http(s) address that names no HLS playlist (server mode records such a
+    channel from its buffer, services/server_recorder.py), or a DVB
+    tuner's channel."""
     if is_tuner(url):
         return True     # a DVB tuner's channel: the app reads dvbv5-zap
     try:
@@ -91,27 +83,16 @@ class _Pipe:
 
 
 class Feed:
-    """A recording's own connection made by the app (core/dvr_ingest.Ingest:
-    the source's route, user agent and login as the player has them,
-    reconnects that carry on where they left off, a page or a message told
-    from a stream) and handed to the recorder on its standard input.
+    """What the app reads itself for a recording - a DVB tuner's channel -
+    (core/dvr_ingest.Ingest: reconnects that carry on where they left off, a
+    page or a message told from a stream), written to the recorder's
+    ``stdin`` (own_recorder.Inlet)."""
 
-    ``classic`` says why the recorder is to be started again reading the
-    address itself - through the bridge, under an alias (core/net_bridge.py):
-    the address is an HLS playlist after all, or its certificate is one the
-    app cannot check while the player would play it unchecked (a server at
-    home, or a source the person let play unchecked; the bridge then does
-    not check it either) - never for a stream whose certificate the player
-    checks (core/nerd.checks_certificate, *strict*)."""
-
-    def __init__(self, proc: subprocess.Popen, url: str, src: dict | None,
-                 live: bool = True, opener: Callable[..., Any] | None = None,
-                 strict: bool = False) -> None:
+    def __init__(self, proc: Any, url: str, src: dict | None,
+                 live: bool = True, opener: Callable[..., Any] | None = None) -> None:
         from .dvr_ingest import Ingest, opener_for
         self.proc = proc
         self.written = 0
-        self.classic = ""
-        self._strict = strict
         self.ingest = Ingest(url, _Pipe(self), opener=opener or opener_for(src),  # type: ignore[arg-type]
                              reconnects=live)
         self._thread = StreamReader(target=self._run, name="rec-feed", daemon=True)
@@ -132,28 +113,10 @@ class Feed:
             self.ingest.stop()
             raise
 
-    def _tls_refused(self) -> bool:
-        # Nothing went wrong yet: nothing to look at. Imported all the same,
-        # requests was loaded here and on the connection's own thread at
-        # once when a recording was the first to use it, and Python gave the
-        # connection's up as a deadlock.
-        if self._strict or self.written or self.ingest.last_error is None:
-            return False
-        try:
-            from requests.exceptions import SSLError
-        except ImportError:
-            return False
-        return isinstance(self.ingest.last_error, SSLError)
-
     def _run(self) -> None:
         self.ingest.start()
-        while self.ingest.alive and not self._tls_refused():
+        while self.ingest.alive:
             self.ingest.join(0.25)
-        if self._tls_refused():
-            self.classic = "a certificate the app cannot check"
-            self.ingest.stop()
-        elif not self.written and self.ingest.refused == "a playlist":
-            self.classic = "an HLS playlist"
         stdin = getattr(self.proc, "stdin", None)
         if stdin is not None:
             try:
@@ -172,15 +135,6 @@ class Feed:
 #: Why a recording was not started for an address that is no stream's
 #: (player_exec.fetchable): the recorder is never handed one.
 NOT_A_STREAM = "its address is not a stream's"
-#: Why one was not started when the app's bridge, which hands the recorder
-#: an alias of its address (core/net_bridge.py), could not start: never the
-#: address itself in its command line instead.
-NO_BRIDGE = "the app could not hand the recorder its address privately"
-#: Why one was not started behind a proxy no stream can go through: never past it instead.
-NO_PROXY = "the proxy is not an http one"
-#: Why one was not started whose address (not http) holds a login and no
-#: private file to hand it over in could be made.
-NO_PRIVATE_FILE = "its address may hold a login and no private file for it could be made"
 #: Why one stopped while less than DISK_FLOOR was left where it is written:
 #: a stream with no end and no size cap never fills the disk.
 DISK_FULL = "the disk the recordings are saved on is nearly full"
@@ -193,15 +147,11 @@ PROTECTED = "its stream is protected by a DRM no open player can use"
 #: Why one was not started whose ClearKey stream's keys are not at hand
 #: (a key server the app has not asked since the channel last played).
 NO_KEY = "its stream is encrypted and its key is not at hand"
-#: Why one was not started whose keys only ffmpeg 5 or later takes - in a
-#: private list, never in its command line.
-KEYS_NEED_FFMPEG = "its stream's keys need ffmpeg 5 or later"
 #: Why none is while the app's own player is not there to record.
 NO_RECORDER = "dopeplayer is not there to record it"
 #: Before a DOPE_REASON's number: why the app's own player ended one.
 PLAYER_SAID = "the player ended it, reason "
 DISK_FLOOR = 1024 ** 3
-_LIST_PREFIX = "dopeiptv-rec-"
 #: The recordings' folder while none is set in the settings - the Docker
 #: image names its volume, /recordings (packaging/docker/Dockerfile).
 FOLDER_ENV = "DOPEIPTV_RECORDINGS"
@@ -211,27 +161,6 @@ def env_folder(environ: Any = None) -> str:
     """FOLDER_ENV's folder: an absolute path as it is written, else ""."""
     d = str((os.environ if environ is None else environ).get(FOLDER_ENV) or "")
     return d if os.path.isabs(d) and "\0" not in d else ""
-
-
-_ffmpeg_majors: dict[str, int | None] = {}
-
-
-def ffmpeg_major(exe: str) -> int | None:
-    """*exe*'s major version ("ffmpeg version 6.1.1-3ubuntu5": 6), asked
-    once; None for a build that does not say (a git build: new)."""
-    if exe in _ffmpeg_majors:
-        return _ffmpeg_majors[exe]
-    major: int | None = None
-    try:
-        out = subprocess.run([exe, "-hide_banner", "-version"], capture_output=True, text=True,
-                             timeout=10, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
-        word = (out.stdout.split() + ["", "", ""])[2].lstrip("nN")
-        head = word.split(".", 1)[0]
-        major = int(head) if head.isdecimal() else None
-    except (OSError, ValueError, subprocess.SubprocessError):
-        major = None
-    _ffmpeg_majors[exe] = major
-    return major
 
 
 def free_path(path: str, current: str | None = None) -> str:
@@ -508,8 +437,8 @@ SCRAMBLED = "the box cannot decrypt this channel"
 
 
 #: What a job keeps only while this process runs - never in the settings.
-_TRANSIENT = ("proc", "recorder", "_asking", "_ask_target", "_held", "_go_ahead", "_feed", "_classic", "_other",
-              "_alias", "_listed", "_reader", "_elsewhere", "_claim_state", "_claim_info", "_opening",
+_TRANSIENT = ("proc", "recorder", "_asking", "_ask_target", "_held", "_go_ahead", "_feed", "_classic",
+              "_elsewhere", "_claim_state", "_claim_info", "_opening",
               "_since", "_own", "_from_claim", "_after_ran", "_was_elsewhere", "_carry_noted",
               "_stopping", "_validating", "_ending",
               "_carrying", "_held_why", "_private", "_yielding", "_giving", "_gave_to",
@@ -548,8 +477,7 @@ def _clock(ts: float) -> str:
 class RecordingManager(QObject):
     """Records live streams to local files.
 
-    The app's own player records (stream copy, no re-encode); ffmpeg, or
-    mpv's --stream-record, only where asked for (player_exec.without_mpv).  Scheduled-but-not-yet-started jobs survive
+    The app's own player records (stream copy, no re-encode).  Scheduled-but-not-yet-started jobs survive
     an app restart (persisted via QSettings).
 
     With *claims* (core/rec_claims.py) it shares the scheduled jobs with
@@ -962,33 +890,11 @@ class RecordingManager(QObject):
     # -- recorder backend ---------------------------------------------------
 
     @staticmethod
-    def ffmpeg() -> str | None:
-        """The app's ffmpeg: the one a packaged build bundles (the Mac app's
-        in Contents/Frameworks), else the system's on the PATH - and on a
-        Mac Homebrew's or MacPorts' where the PATH has none, only one no
-        account but this user, root or the admin group may have put there
-        (player_exec.bundled_or_system: the same for whatever converts).
-        None in a copy that does without it (player_exec.without_mpv)."""
-        return None if without_mpv() else bundled_or_system("ffmpeg")
-
-    @staticmethod
     def recorder() -> tuple[str | None, str | None]:
-        """(kind, executable) of the available recorder, or (None, None):
-        the app's own player first, and what records where it does not."""
+        """(kind, name) of the recorder - the app's own player -, or
+        (None, None) where it is not there to record."""
         from .player_exec import own_records
-        if own_records():
-            return "dopeplayer", "dopeplayer"
-        return RecordingManager.other_recorder()
-
-    @staticmethod
-    def other_recorder() -> tuple[str | None, str | None]:
-        ff = RecordingManager.ffmpeg()
-        if ff:
-            return "ffmpeg", ff
-        mpv = find_player_executable("mpv")
-        if mpv:
-            return "mpv", mpv
-        return None, None
+        return ("dopeplayer", "dopeplayer") if own_records() else (None, None)
 
     # -- jobs ---------------------------------------------------------------
 
@@ -2450,8 +2356,7 @@ class RecordingManager(QObject):
         if not self._remux_ours(path):
             return
         from .player_exec import own_records
-        ff = self.ffmpeg() or ""
-        if not ff and not own_records():
+        if not own_records():
             self._remux_let_go(path)
             rec_mp4.Journal(self.settings).done(path)
             log.info("recording: kept as .ts - no player to save it as MP4")
@@ -2466,13 +2371,12 @@ class RecordingManager(QObject):
             self.jobs_changed.emit()
         recorder = j.get("recorder") if j is not None else None
         keep = rec_mp4.keep_subs(self.settings)
-        threading.Thread(target=self._remux_work, args=(path, ff, recorder, keep),
+        threading.Thread(target=self._remux_work, args=(path, recorder, keep),
                          name="rec-mp4", daemon=True).start()
 
     _WRITER_NOT_DONE = "recording did not finish writing"
 
-    def _remux_work(self, path: str, ff: str, recorder: Any = None,
-                    keep_subtitles: bool = False) -> None:
+    def _remux_work(self, path: str, recorder: Any = None, keep_subtitles: bool = False) -> None:
         """(a thread of its own) The remux, its outcome handed back. A
         recording from the rewind buffer has written its last bytes first."""
         try:
@@ -2481,7 +2385,7 @@ class RecordingManager(QObject):
             if getattr(recorder, "alive", False) or getattr(recorder, "error", ""):
                 res = rec_mp4.Result(False, path, self._WRITER_NOT_DONE)
             else:
-                res = rec_mp4.remux(path, ff, keep_subtitles=keep_subtitles)
+                res = rec_mp4.remux(path, keep_subtitles=keep_subtitles)
         except Exception as e:          # never lose the .ts over a bug here
             res = rec_mp4.Result(False, path, f"{type(e).__name__}: {e}")
         try:
@@ -2694,8 +2598,7 @@ class RecordingManager(QObject):
             return
         if not (fetchable(str(j.get("url") or "")) or is_tuner(str(j.get("url") or ""))):
             # A playlist's "address" that is no stream's (concat:, subfile:,
-            # gopher:...): the recorder would read this computer's files with
-            # it, or send what it says to a port. Never handed to one.
+            # gopher:...) is never handed to the recorder.
             j["status"] = "failed"
             j["error"] = NOT_A_STREAM
             log.warning("record: %s not started - %s (%s:)", for_log(j.get("title")),
@@ -2715,198 +2618,15 @@ class RecordingManager(QObject):
                          error="", background=True, _own=True)
                 self._info_at_start(path, j, time.time())
                 return
-        kind, exe = self.recorder()
-        url = str(j["url"])
-        src = self._source_of(j)
-        if kind == "dopeplayer":
-            from . import own_recorder
-            if not j.get("_other") and own_recorder.takes(url):
-                self._spawn_own(j, url, src)
-                return
-            # ffmpeg or mpv, where they were asked for by name (player_exec.without_mpv).
-            kind, exe = self.other_recorder()
-            if not exe:
-                self._not_started(j, f"{PLAYER_SAID}{own_recorder.DENIED}")
-                return
-            log.info("record: %s - %s records it, not dopeplayer (%s)", for_log(j.get("title")), kind,
-                     "it could not" if j.get("_other") else address_scheme(url)[:20])
-        if not kind or not exe:
+        if not self.recorder()[1]:
             self._not_started(j, NO_RECORDER)
             return
-        # What the playlist says of the channel (core/stream_extras.py): a
-        # DRM nothing here opens, a ClearKey stream's keys - decrypted by
-        # the app's own ffmpeg, 5 or later (core/decrypt_here.py) -, the
-        # headers its server wants.
-        from . import decrypt_here, stream_extras
-        extras = stream_extras.of(url, use=True)
-        keys = stream_extras.keys_for(url, extras)
-        decrypts = bool(keys) and decrypt_here.ready(url)
-        old = kind == "ffmpeg" and keys and (ffmpeg_major(exe) or 99) < 5   # None: a git build
-        why = (PROTECTED if extras is not None and extras.protected else
-               NO_KEY if extras is not None and extras.clearkey and not keys else
-               KEYS_NEED_FFMPEG if keys and not decrypts and (kind != "ffmpeg" or old) else "")
-        if why:
-            j["status"] = "failed"
-            j["error"] = why
-            log.info("record: %s not started - %s", for_log(j.get("title")), why)
+        from . import own_recorder
+        url = str(j["url"])
+        if not own_recorder.takes(url):
+            self._not_started(j, f"{PLAYER_SAID}{own_recorder.DENIED}")
             return
-        # How the recorder gets the address, which never stands in its
-        # command line (every account on a Linux computer reads that):
-        # - read by the app and handed over on its input (Feed);
-        # - an HLS playlist, and once more an address the app could not
-        #   read, through the app's bridge under an alias that names nothing
-        #   of it (core/net_bridge.py), the bridge in its environment - the
-        #   bridge also keeps its segments, keys and redirects off this
-        #   computer and the home network for a source on the internet;
-        # - every other network address but a multicast group's, and one
-        #   with a login in it (rtsp://user:pw@...), in a private file:
-        #   ffmpeg's concat list, mpv's playlist (_goes_privately);
-        # - a SAT>IP tuning, udp, a file - and an address an ffmpeg older
-        #   than 5 would lose its options for - as before.
-        # A DASH stream is never read by the app: the recorder reads its
-        # manifest and segments itself, through the bridge. An encrypted one
-        # the app decrypts comes over the feed - the app's own ffmpeg's
-        # MPEG-TS (core/decrypt_here.py) - but an HLS one, which the
-        # recorder reads itself through the same private list.
-        feed = piped(url) and not j.get("_classic") and not stream_extras.skips_buffer(url)
-        web = address_scheme(url) in ("http", "https")
-        read, listed = url, ""
-        env: dict[str, str] | None = None
-        reader = None
-        if web and not feed and keys:
-            # The keys in a private list with the alias it reads - options
-            # of the stream's own reader, never arguments -, one picture
-            # quality picked from the manifest (core/decrypt_here.reader).
-            if kind != "ffmpeg" or old:
-                self._not_started(j, KEYS_NEED_FFMPEG)
-                return
-            reader = decrypt_here.reader(src, url, exe)
-            if reader is None:
-                self._not_started(j, NO_PRIVATE_FILE)
-                return
-            j["_reader"] = reader
-            env = reader.env
-        elif web and not feed:
-            from . import manifest_pick, net_bridge
-            # The channel's own headers the bridge adds to what the recorder
-            # asks (never in its arguments), the person's own over them.
-            theirs = extras.header_dict() if extras is not None and extras.http else None
-            if theirs:
-                n = nerd.current()
-                theirs = stream_extras.merged(n.headers(src), theirs)
-                if n.own_user_agent(src):
-                    theirs["User-Agent"] = n.own_user_agent(src)
-            # ffmpeg checks no certificate of what it reaches itself through
-            # the bridge: a tunnel to a host that is to be checked refused
-            # (sealed); mpv checks it, as told (_certificate_options).
-            bridge = net_bridge.guard_for(src, url, proxy=self._proxy_for(src, url),
-                                          headers=theirs, sealed=kind == "ffmpeg")
-            try:
-                # One picture quality of an adaptive channel, the best (as
-                # ffmpeg picks one): the recorder fetched the others too.
-                read = (bridge.alias(url, src, pick=manifest_pick.picker())
-                        if bridge is not None else "")
-            except ValueError:
-                read = ""
-            if bridge is None or not read:
-                self._not_started(j, NO_PROXY if net_bridge.cannot_take(self._proxy_for(src, url)) else NO_BRIDGE)
-                return
-            j["_alias"] = (bridge, read)
-            env = {**os.environ, **net_bridge.child_env(bridge)}
-        elif not web and not feed and self._goes_privately(kind, exe, url, j):
-            listed = self._private_list(kind, exe, url, j)
-            if not listed:
-                self._not_started(j, NO_PRIVATE_FILE)
-                return
-            j["_listed"] = listed
-        if self.before_spawn is not None:
-            try:
-                self.before_spawn(j)
-            except Exception as e:
-                log.debug("record: before the connection: %s", e)
-        try:
-            path = self.reserve_path(str(j.get("title") or ""), str(j.get("folder") or ""),
-                                     str(j.get("channel") or ""))
-        except (OSError, ValueError) as e:
-            # ValueError: a name no file system takes (a NUL in the folder a
-            # damaged job names) - failed here, not raised out of the tick.
-            self._let_go(j)
-            j["status"] = "failed"
-            j["error"] = str(e)
-            return
-        secs = (max(1, int(j["stop"] - time.time()))
-                if j.get("stop") else None)
-        through = [] if feed else self._certificate_options(kind, url, src, bridged=read != url)
-        if not feed and not (listed and kind == "ffmpeg"):
-            # The RTSP transport a SAT>IP source asks for (ffmpeg's goes in
-            # its list with an address read from one).
-            through = [*self._rtsp_options(j, kind), *through]
-        if kind == "ffmpeg":
-            if feed:
-                # Its input only: no network protocol at all for ffmpeg.
-                way_in = ["-protocol_whitelist", "pipe", "-i", "pipe:0"]
-            elif reader is not None:
-                # An encrypted stream's list: the alias it names through the
-                # bridge, with the keys as its options.
-                way_in = list(reader.args)
-            elif listed:
-                # The list on this computer, what it names a stream's.
-                way_in = ["-f", "concat", "-safe", "0", "-protocol_whitelist",
-                          "file," + FFMPEG_PROTOCOLS, "-i", listed]
-            else:
-                # ffmpeg_protocols: what the address leads to (a redirect, a
-                # playlist's segments) stays a stream's too - through the
-                # bridge only what it needs.
-                way_in = [*self._input_options(url), *ffmpeg_protocols(read, bridged=read != url),
-                          *through, "-i", read]
-            cmd = [exe, "-y", "-loglevel", "error", *way_in, "-c", "copy"]
-            if secs:
-                cmd += ["-t", str(secs)]
-            cmd.append(path)
-        else:
-            # --demuxer=lavf: never mpv's own playlist reader - a stream that
-            # answers with a playlist would have it open its entries itself,
-            # over rtsp, rtmp, mmsh... past the bridge; FFmpeg's HLS reader
-            # takes only http(s) segments, through it. The app's own private
-            # list (--playlist=) is read all the same.
-            cmd = [exe, f"--stream-record={path}", "--vo=null",
-                   "--ao=null", "--no-terminal", "--ytdl=no", "--demuxer=lavf",
-                   f"--user-agent={agent_fallback.agent(url, RECORD_UA)}"]
-            cmd += through
-            if secs:
-                cmd.append(f"--length={secs}")
-            # The address last, after "--": a playlist's line that starts
-            # with a dash is a file that does not open, never an option of
-            # mpv's (media/players.player_command). "-": its input.
-            cmd += [f"--playlist={listed}"] if listed else ["--", "-" if feed else read]
-        try:
-            j["proc"] = subprocess.Popen(
-                cmd, stdin=subprocess.PIPE if feed else subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                start_new_session=True, creationflags=NO_WINDOW,
-                bufsize=0, env=env)
-            if feed:
-                from .nerd import checks_certificate
-                j["_feed"] = Feed(j["proc"], url, src, live=live_address(url),
-                                  strict=checks_certificate(src, url))
-                j["_feed"].start()
-                log.info("record: %s - read by the app, handed to %s on its input",
-                         for_log(j.get("title")), kind)
-            elif reader is not None:
-                log.info("record: %s - ffmpeg reads it through the app's bridge, its keys in "
-                         "a private list", for_log(j.get("title")))
-            elif read != url:
-                log.info("record: %s - %s reads it through the app's bridge, under an alias",
-                         for_log(j.get("title")), kind)
-            j["path"] = path
-            j["status"] = "recording"
-            j["_own"] = connections_network(url)
-            self._info_at_start(path, j, time.time())
-        except Exception as e:
-            self._stop_proc(j)
-            self._drop_empty(path)
-            j["status"] = "failed"
-            j["error"] = str(e)
+        self._spawn_own(j, url, self._source_of(j))
 
     def _spawn_own(self, j: dict, url: str, src: dict | None) -> None:
         """Recording *j* by the app's own player (own_recorder.py),
@@ -2932,17 +2652,12 @@ class RecordingManager(QObject):
             j["proc"] = OwnRecorder(url, path, src, max(1.0, j["stop"] - time.time()) if j.get("stop") else None,
                                     keys, agent_fallback.agent(url, RECORD_UA))
             if j["proc"].stdin is not None:         # a DVB tuner's channel: the app reads it
-                j["_feed"] = Feed(j["proc"], url, src, live=live_address(url), strict=True)
+                j["_feed"] = Feed(j["proc"], url, src, live=live_address(url))
                 j["_feed"].start()
         except Exception as e:
             j["proc"] = None
             if path:
                 self._drop_empty(path)
-            if path and self.other_recorder()[1]:
-                log.warning("record: dopeplayer did not begin (%s)", for_log(e))
-                j["_other"] = True
-                self._spawn(j)
-                return
             log.warning("record: dopeplayer did not begin (%s)", for_log(e))
             said = int(getattr(e, "reason", 0) or 0)
             j["status"] = "failed"
@@ -2952,110 +2667,11 @@ class RecordingManager(QObject):
         j.update(path=path, status="recording", error="", _own=connections_network(url))
         self._info_at_start(path, j, time.time())
 
-    def _own_gave_up(self, j: dict, rc: int) -> bool:
-        """Recording *j*, which the app's own player ended with *rc* and
-        nothing written: started again by the recorder from before."""
-        from .own_recorder import OwnRecorder
-        proc = j.get("proc")
-        if not isinstance(proc, OwnRecorder) or rc == 0 or self._has_data(j.get("path") or "") \
-                or not self.other_recorder()[1]:
-            return False
-        log.warning("record: %s - dopeplayer got nothing (%s)", for_log(j.get("title")), for_log(proc.error))
-        self._drop_empty(j.get("path"))
-        j.update(_other=True, proc=None)
-        self._spawn(j)
-        return True
-
-    @staticmethod
-    def _proxy_for(src: dict | None, url: str) -> str:
-        """Nerd's proxy for a stream the recorder reads through the bridge,
-        as the player and a recording's own connection take it (while
-        "streams through the proxy too" is on). The bridge goes through an
-        http proxy only: with another (socks) nothing is recorded, never past
-        it. With none of Nerd's, the environment's
-        http_proxy, which the recorder once read itself (net_bridge
-        .system_proxy) - its http_proxy is the bridge now."""
-        from . import nerd, net_bridge
-        n = nerd.current()
-        proxy = n.proxy(src, url) if n.on and n.flag("nerd_proxy_player", True) else ""
-        return net_bridge.effective_proxy(proxy, url)
-
     @staticmethod
     def _not_started(j: dict, why: str) -> None:
         j["status"] = "failed"
         j["error"] = why
         log.warning("record: %s not started - %s", for_log(j.get("title")), why)
-
-    @staticmethod
-    def _let_go(j: dict) -> None:
-        """What a recording held to hand its recorder the address: the
-        bridge's alias forgotten, the private list deleted."""
-        held = j.pop("_alias", None)
-        if held is not None:
-            held[0].forget(held[1])
-        reader = j.pop("_reader", None)
-        if reader is not None:
-            reader.close()
-        listed = j.pop("_listed", None)
-        if listed:
-            drop_file(listed)
-
-    def _goes_privately(self, kind: str, exe: str, url: str, j: dict) -> bool:
-        """Whether the recorder reads *url* (no http(s) one) from a private
-        file: an address with a login the app sees always, and every other
-        network address but a multicast group's (player_exec
-        .handed_privately) - a token may stand where carries_login cannot
-        see it. Two stay an argument, as before: a SAT>IP tuning address,
-        which holds the tuning and nothing else, and one an ffmpeg older
-        than 5 would read from a list without its own options."""
-        if carries_login(url):
-            return True
-        if not handed_privately(url):
-            return False
-        from . import rtsp
-        if j.get("source_kind") in rtsp.KINDS:
-            return False
-        if kind != "ffmpeg" or not [*self._input_options(url), *self._rtsp_options(j, kind)]:
-            return True
-        major = ffmpeg_major(exe)
-        return major is None or major >= 5
-
-    def _private_list(self, kind: str, exe: str, url: str, j: dict) -> str:
-        """A private file the recorder reads *url* from (player_exec
-        .private_file): ffmpeg's concat list with the input's own options -
-        an ffmpeg older than 5 knows no options there, and then reads it with
-        its own defaults (said in the log) - or mpv's one-entry playlist. ""
-        when none can be made."""
-        if any(c in url for c in "\r\n"):
-            return ""
-        if kind != "ffmpeg":
-            return private_file(f"#EXTM3U\n{url}\n", _LIST_PREFIX, ".m3u")
-        options = [*self._input_options(url), *self._rtsp_options(j, kind)]
-        major = ffmpeg_major(exe)
-        if options and major is not None and major < 5:
-            log.info("record: ffmpeg %d reads a list without its own options - %s left to "
-                     "its defaults", major, " ".join(options[0::2]))
-            options = []
-        return private_file(concat_list(url, options), _LIST_PREFIX, ".ffconcat")
-
-    def _certificate_options(self, kind: str, url: str, src: dict | None,
-                             bridged: bool) -> list[str]:
-        """The recorder's arguments for *url*'s certificate, as the player
-        checks it (core/nerd.strict_tls_recorder). Through the bridge
-        (*bridged*) ffmpeg reads the alias over plain http to the bridge,
-        which makes the TLS connection itself with the stream's own check
-        (core/net_bridge.Alias.trust: by the pin on that very connection
-        where the source pins the host) - and refuses a TLS option it has no
-        use for - so it takes none; mpv's apply to what else it opens (an
-        HLS segment on another https host, through a tunnel): checked as the
-        player checks it, and always on a stream to a pinned host
-        (net_bridge.checks_pin), whose other hosts nothing else checks."""
-        from . import net_bridge
-        from .nerd import strict_tls_recorder
-        if bridged and kind == "ffmpeg":
-            return []
-        return strict_tls_recorder(kind, url, src,
-                                   pinned=bridged and net_bridge.checks_pin(src, url))
 
     def _source_of(self, j: dict) -> dict | None:
         """The source a recording was made from, as core/nerd.set_source
@@ -3077,51 +2693,6 @@ class RecordingManager(QObject):
                             _server=str(pl.get("server") or ""))
         return nerd.source()
 
-    def _rtsp_options(self, j: dict, kind: str) -> list[str]:
-        """The RTSP transport a SAT>IP source asks for, for a recording of
-        one of its RTSP addresses (core/rtsp.py) - the source it was made
-        from read again, as it is now; none for anything else."""
-        from . import rtsp
-        url = str(j.get("url") or "")
-        if j.get("source_kind") not in rtsp.KINDS or not rtsp.is_rtsp(url):
-            return []
-        src: dict = {"_kind": j.get("source_kind")}
-        pid = str(j.get("source") or "")
-        if pid:
-            try:
-                from .stores import PlaylistStore
-                pl = PlaylistStore(self.settings).get(pid)
-            except Exception as e:
-                log.debug("record: no source %s for its transport: %s", pid, e)
-                pl = None
-            if pl:
-                src = dict(pl.get("options") or {}, _kind=pl.get("kind") or "xtream")
-        return rtsp.ffmpeg_options(src, url) if kind == "ffmpeg" else rtsp.mpv_args(src, url)
-
-    @staticmethod
-    def _input_options(url: str) -> list[str]:
-        """ffmpeg's HTTP input options for *url*.
-
-        The same User-Agent the player sends: panels that accept the player
-        refuse ffmpeg's own "Lavf", and a recording that started fine failed
-        at once. Reconnects keep a live recording going over the dropped
-        connections these panels hand out; not for an archive window, where
-        a reconnect restarts the stretch from its beginning. Only options
-        every ffmpeg in use knows - an unknown one fails the whole command.
-        A local file takes none of them. No reconnect for an HLS playlist
-        where this ffmpeg asks for a finished one for ever (ffmpeg_eof)."""
-        from . import ffmpeg_eof             # only where ffmpeg is asked for
-        if "://" not in url:
-            return []
-        opts = ["-user_agent", agent_fallback.agent(url, RECORD_UA)]
-        path = url.split("?", 1)[0].lower()
-        if url.lower().startswith("http") and not (
-                "/timeshift/" in path or "timeshift.php" in path) and (
-                ffmpeg_eof.program_reconnects(url, RecordingManager.ffmpeg())):
-            opts += ["-reconnect", "1", "-reconnect_streamed", "1",
-                     "-reconnect_delay_max", "5"]
-        return opts
-
     @staticmethod
     def _stop_proc(j: dict) -> None:
         feed = j.pop("_feed", None)
@@ -3134,7 +2705,6 @@ class RecordingManager(QObject):
                 p.wait(5)
             except subprocess.TimeoutExpired:
                 p.kill()
-        RecordingManager._let_go(j)
 
     #: How long the window's thread waits for a recorder told to stop: most
     #: end at once; one on a slow or sleeping disk ends by itself later.
@@ -3203,7 +2773,6 @@ class RecordingManager(QObject):
                 return
             j.pop("_stopping", None)
             j.pop("_feed", None)
-            self._let_go(j)
             if by_hand:
                 self._stopped(j)
                 self._claims_settle()
@@ -3421,10 +2990,9 @@ class RecordingManager(QObject):
                     changed = True
                 elif not rec.alive and bool(getattr(rec, "classic", "")) and not j.get("_classic"):
                     # What the server's buffer could not read (an HLS
-                    # playlist after all): the recorder reads it itself,
-                    # through the app's bridge under an alias.
-                    log.info("record: %s - %s; the recorder reads it itself, through the "
-                             "app's bridge", for_log(j.get("title")), rec.classic)
+                    # playlist after all): the recorder reads it itself.
+                    log.info("record: %s - %s; the recorder reads it itself",
+                             for_log(j.get("title")), rec.classic)
                     self._drop_empty(j.get("path"))
                     j.update(_classic=True, recorder=None)
                     j.pop("background", None)
@@ -3449,22 +3017,6 @@ class RecordingManager(QObject):
                         feed.stop()
                         continue        # its last word is still on its way
                     j.pop("_feed", None)
-                    self._let_go(j)
-                    if not ended and not why and self._own_gave_up(j, rc):
-                        changed = True
-                        continue
-                    if (not ended and not why and feed is not None and feed.classic
-                            and not j.get("_classic")):
-                        # An HLS playlist after all, or a certificate the
-                        # app cannot check: the recorder reads it itself,
-                        # through the bridge under an alias.
-                        log.info("record: %s - %s; the recorder reads it itself, through "
-                                 "the app's bridge", for_log(j.get("title")), feed.classic)
-                        self._drop_empty(j.get("path"))
-                        j["_classic"] = True
-                        self._spawn(j)
-                        changed = True
-                        continue
                     failed = getattr(getattr(feed, "ingest", None), "state", "") == "failed"
                     said = int(getattr(j.get("proc"), "reason", 0) or 0)
                     code = f"{PLAYER_SAID}{said}" if said else f"recorder exited early (code {rc})"
@@ -3591,7 +3143,7 @@ class RecordingManager(QObject):
             if path:
                 self._note(path, self._words("rec_priority_note", time=_clock(at)))
             for key in ("proc", "recorder", "inplayer", "background", "_feed", "_own",
-                        "_since", "_alias", "_listed", "_reader", "_classic", "_go_ahead",
+                        "_since", "_classic", "_go_ahead",
                         "_after_ran", "_carry_noted", "_opening"):
                 # _opening: the server counts a scheduled job that has it
                 # as a connection being opened - this one's just ended.
@@ -3656,7 +3208,6 @@ class RecordingManager(QObject):
             # A buffer's writer still at its last bytes: its own ending
             # (_finish_buffer) waits for them.
             writing = rec is not None and getattr(rec, "alive", False) is True
-            self._let_go(j)
             kept = writing or self._has_data(path)
             if kept:
                 part = dict(j)
@@ -3674,7 +3225,7 @@ class RecordingManager(QObject):
             else:
                 self._drop_empty(path)
             for key in ("proc", "recorder", "inplayer", "background", "_own", "_since",
-                        "_alias", "_listed", "_reader", "_classic", "_go_ahead", "_after_ran",
+                        "_classic", "_go_ahead", "_after_ran",
                         "_carry_noted", "_opening", "_win_now", "_began"):
                 j.pop(key, None)
             if "_way_made" not in j:
@@ -3714,14 +3265,11 @@ class RecordingManager(QObject):
         self._wake_at_close()
         self._ended_on_quit = [j for j in self.jobs
                                if j["status"] == "recording" or j.get("_ending")]
-        # MP4s being written are ended: each keeps its .ts and is done at
-        # the next start (rec_mp4's journal), as is any due from now on.
+        # An MP4 not finished yet is done at the next start (rec_mp4's
+        # journal), as is any due from now on.
         self._closing = True
         if self._comskip is not None:
             self._comskip.stop()        # what it looks through now is left without marks
-        stopped = rec_mp4.stop_all()
-        if stopped:
-            log.info("recording: %d MP4(s) left for the next start", stopped)
         self._carry_on({str(c) for c in (carry or ())})
         self.finish_all_inplayer("app closed")
         for j in self.jobs:
@@ -3764,7 +3312,7 @@ class RecordingManager(QObject):
     def _carry_on(self, ids: set[str]) -> None:
         """(shutdown) Each recording of *ids* ended here for the server to
         carry on: its connection - its recorder, the player's stream it
-        rides, its own ffmpeg or mpv - ends now; what it recorded is a
+        rides - ends now; what it recorded is a
         recording of its own, done, its info saying where the rest is; the
         job scheduled again with CARRY, its claim held. One that cannot be
         ended so is left to end as before."""
@@ -3800,7 +3348,7 @@ class RecordingManager(QObject):
         if path:
             self._note(path, self._words("rec_carried_note", time=_clock(at)))
         for key in ("proc", "recorder", "inplayer", "background", "_feed", "_own", "_since",
-                    "_alias", "_listed", "_reader", "_classic", "_go_ahead", "_held",
+                    "_classic", "_go_ahead", "_held",
                     "_after_ran"):
             j.pop(key, None)
         j.update(status="scheduled", path="", error="", proc=None, _carrying=True, edited=at)

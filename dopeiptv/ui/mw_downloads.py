@@ -111,9 +111,9 @@ WHY_KEYS = {dl.WHY_SOURCE: "dl_why_source", dl.WHY_ADDRESS: "dl_why_address",
             dl.WHY_SCHEME: "dl_why_address", dl.WHY_NOT_VIDEO: "dl_why_not_video",
             dl.WHY_STATUS: "dl_why_status", dl.WHY_DROPS: "dl_why_drops",
             dl.WHY_RESUME: "dl_why_drops", dl.WHY_CAP: "dl_why_cap", dl.WHY_DISK: "dl_why_disk",
-            dl.WHY_FOLDER: "dl_why_folder", dl.WHY_FFMPEG: "dl_why_ffmpeg",
-            dl.WHY_CONVERT: "dl_why_ffmpeg", dl.WHY_PRIVATE_WAY: "dl_why_ffmpeg",
-            dl.WHY_PLAYER: "dl_why_ffmpeg",
+            dl.WHY_FOLDER: "dl_why_folder", dl.WHY_PLAYER: "dl_why_ffmpeg",
+            # A failed job an older version left in the settings.
+            "ffmpeg": "dl_why_ffmpeg", "convert": "dl_why_ffmpeg", "private_way": "dl_why_ffmpeg",
             dl.WHY_CERT: "dl_why_certificate", dl.WHY_REFUSED: "dl_why_refused",
             dl.WHY_SERVER: "dl_why_server", dl.WHY_OTHER: "dl_why_other"}
 #: How a waiting job's hold is said.

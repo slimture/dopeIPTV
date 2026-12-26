@@ -12,6 +12,7 @@ import pytest
 from dopeiptv.core import playlist_extras as px
 from dopeiptv.core import stream_extras as se
 from dopeiptv.providers.client import M3UClient
+from tests.own_player import fake_recorders
 
 KID1 = "0123456789abcdef0123456789abcdef"
 KEY1 = "fedcba9876543210fedcba9876543210"
@@ -500,51 +501,11 @@ def test_server_mode_leaves_encrypted_channels_out():
 def recorder(tmp_path, monkeypatch):
     from PyQt6.QtCore import QSettings
 
-    from dopeiptv.core import net_bridge, own_convert, recording
-    monkeypatch.setattr(own_convert, "available", lambda: True)
+    from dopeiptv.core import recording
     s = QSettings("dopeIPTV-test", "recextras")
     s.clear()
     s.setValue("recordings_dir", str(tmp_path))
-    rm = recording.RecordingManager(s)
-    seen: list = []
-    lists: dict = {}
-
-    class FakeProc:
-        stdin = None
-
-        def __init__(self, cmd, **_kw):
-            seen.append(cmd)
-
-        def poll(self):
-            return None
-
-        def terminate(self):
-            pass
-
-        def wait(self, timeout=None):
-            return 0
-
-        def kill(self):
-            pass
-
-    def private(text, prefix, suffix):
-        path = str(tmp_path / f"{prefix}{len(lists)}{suffix}")
-        lists[path] = text
-        return path
-
-    monkeypatch.setattr(recording.subprocess, "Popen", FakeProc)
-    monkeypatch.setattr(recording, "private_file", private)
-    monkeypatch.setattr(recording, "ffmpeg_major", lambda _exe: 7)
-    monkeypatch.setattr(recording.RecordingManager, "recorder",
-                        staticmethod(lambda: ("ffmpeg", "/usr/bin/ffmpeg")))
-    monkeypatch.setattr(net_bridge, "_bridges", type(net_bridge._bridges)())
-    from dopeiptv.core import decrypt_here
-    monkeypatch.setattr(decrypt_here, "version_of", lambda _exe: "7.1")
-    from dopeiptv.core import player_exec
-    monkeypatch.setattr(player_exec, "private_file", private)
-    yield rm, seen, lists
-    for b in list(net_bridge._bridges.values()):
-        b.close()
+    return recording.RecordingManager(s), fake_recorders(monkeypatch)
 
 
 def _job(url: str) -> dict:
@@ -553,68 +514,14 @@ def _job(url: str) -> dict:
             "start": time.time()}
 
 
-def test_a_clearkey_hls_recording_keeps_its_keys_out_of_the_command_line(recorder):
-    # An HLS channel the recorder reads itself: the app's private list with
-    # the alias through the bridge and the keys for each segment's reader.
-    from dopeiptv.core.player_exec import BRIDGED_PROTOCOLS
-    rm, seen, lists = recorder
-    url = "https://h.invalid/live/u/p/4.m3u8"
-    se.note(url, px.Extras(clearkey=True, keys=((KID1, KEY1),), headers=(("X-Token", "s3cr3t"),)))
-    j = _job(url)
-    rm.jobs = [j]
-    rm._spawn(j)
-    assert seen, j.get("error")
-    cmd = seen[-1]
-    text = " ".join(cmd)
-    assert KEY1 not in text and KID1 not in text and "s3cr3t" not in text
-    assert "h.invalid" not in text and "/u/p/" not in text
-    listed = cmd[cmd.index("-i") + 1]
-    assert cmd[cmd.index("-protocol_whitelist") + 1] == "file," + BRIDGED_PROTOCOLS
-    body = lists[listed]
-    assert KEY1 in body and "seg_format_options" in body and "decryption_key" in body
-    assert "h.invalid" not in body                      # the alias, never the address
-    rm._let_go(j)
-
-
-def _fake_feed(monkeypatch) -> list:
-    """The recorder's Feed as a stand-in that starts nothing: the addresses
-    it was made for."""
-    from dopeiptv.core import recording
-    fed: list = []
-
-    class FakeFeed:
-        alive = False
-        classic = False
-
-        def __init__(self, _proc, address, *_a, **_kw):
-            fed.append(address)
-
-        def start(self):
-            pass
-
-        def stop(self):
-            pass
-    monkeypatch.setattr(recording, "Feed", FakeFeed)
-    return fed
-
-
-def test_a_clearkey_dash_recording_takes_the_decrypted_feed(recorder, monkeypatch):
-    # A DASH channel the app decrypts: the recorder reads the app's own
-    # decrypted MPEG-TS on its input - no key, no address, no network for it.
-    rm, seen, _lists = recorder
-    fed = _fake_feed(monkeypatch)
-    url = "https://h.invalid/live/u/p/4.mpd"
+@pytest.mark.parametrize("name", ["4.m3u8", "4.mpd"])
+def test_a_clearkey_recording_takes_its_channels_keys(recorder, name):
+    rm, begun = recorder
+    url = f"https://h.invalid/live/u/p/{name}"
     se.note(url, px.Extras(clearkey=True, keys=((KID1, KEY1),)))
     j = _job(url)
-    rm.jobs = [j]
     rm._spawn(j)
-    assert seen and fed == [url], j.get("error")
-    cmd = seen[-1]
-    assert cmd[cmd.index("-i") + 1] == "pipe:0"
-    assert cmd[cmd.index("-protocol_whitelist") + 1] == "pipe"
-    assert KEY1 not in " ".join(cmd)
-    rm._stop_proc(j)
-    rm._let_go(j)
+    assert [r.keys for r in begun] == [((KID1, KEY1),)], j.get("error")
 
 
 @pytest.mark.parametrize("extras,why", [
@@ -623,35 +530,11 @@ def test_a_clearkey_dash_recording_takes_the_decrypted_feed(recorder, monkeypatc
 ])
 def test_a_recording_that_cannot_be_decrypted_is_not_started(recorder, extras, why):
     from dopeiptv.core import recording
-    rm, seen, _lists = recorder
+    rm, begun = recorder
     url = "https://h.invalid/x.mpd"
     se.note(url, extras)
     j = _job(url)
     rm.jobs = [j]
     rm._spawn(j)
-    assert not seen
+    assert not begun
     assert j["status"] == "failed" and j["error"] == getattr(recording, why)
-
-
-def test_keys_need_ffmpeg_5(recorder, monkeypatch):
-    from dopeiptv.core import decrypt_here, recording
-    rm, seen, _lists = recorder
-    monkeypatch.setattr(recording, "ffmpeg_major", lambda _exe: 4)
-    monkeypatch.setattr(decrypt_here, "version_of", lambda _exe: "4.4.2")
-    url = "https://h.invalid/y.m3u8"        # one the recorder reads itself
-    se.note(url, px.Extras(clearkey=True, keys=((KID1, KEY1),)))
-    j = _job(url)
-    rm.jobs = [j]
-    rm._spawn(j)
-    assert not seen and j["error"] == recording.KEYS_NEED_FFMPEG
-    url = "https://h.invalid/y.mpd"         # decrypted by the app: no keys to hand over
-    se.note(url, px.Extras(clearkey=True, keys=((KID1, KEY1),)))
-    # A git build says no version: new enough.
-    monkeypatch.setattr(recording, "ffmpeg_major", lambda _exe: None)
-    monkeypatch.setattr(decrypt_here, "version_of", lambda _exe: "N-118000-gabcdef")
-    _fake_feed(monkeypatch)                 # decrypted by the app: over its feed
-    j = _job(url)
-    rm.jobs = [j]
-    rm._spawn(j)
-    assert seen
-    rm._let_go(j)

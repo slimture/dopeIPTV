@@ -17,6 +17,7 @@ import pytest
 
 from dopeiptv.core import dvr_clip, rec_mp4, shortcut_keys
 from dopeiptv.core.dvr_store import SegmentStore
+from tests.own_player import app_player, needs_player
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -104,7 +105,6 @@ def _window(tmp_path, monkeypatch, store, until, private=False, answer=0):
     rec = SimpleNamespace(
         directory=lambda: str(rec_dir),
         build_path=lambda title, folder="", channel="": str(rec_dir / f"{title} 2026.ts"),
-        ffmpeg=lambda: "",
         write_info=lambda path, title, desc, icon=None, channel=None, start=None:
             infos.append((os.path.basename(path), title, icon, channel)))
     p = SimpleNamespace(clip_source=lambda: (store, until), current_url="http://x/1.ts",
@@ -215,7 +215,9 @@ def test_the_player_offers_it_only_while_the_buffer_holds_it():
     assert "CLIP_OK" in out.stdout, out.stdout + out.stderr[-3000:]
 
 
-def test_a_real_channels_last_30_seconds_become_an_mp4(tmp_path):
+@needs_player
+def test_a_real_channels_last_30_seconds_become_an_mp4(tmp_path, monkeypatch):
+    app_player(monkeypatch)
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         pytest.skip("no ffmpeg here")
@@ -235,9 +237,8 @@ def test_a_real_channels_last_30_seconds_become_an_mp4(tmp_path):
     out = tmp_path / "rec" / "clip.ts"
     out.parent.mkdir()
     assert dvr_clip.save(store, out, clock.t) > 0
-    res = rec_mp4.remux(str(out), ffmpeg)
+    res = rec_mp4.remux(str(out))
     store.close()
     assert res.ok and res.path.endswith(".mp4") and not out.exists(), res
-    _code, said = rec_mp4._run(rec_mp4.probe_command(ffmpeg, res.path), 60)
-    probe = rec_mp4.parse_probe(said)
-    assert "video" in probe.kinds and 25 <= (probe.duration or 0) <= 36, probe
+    from dopeiptv.core import own_convert
+    assert 25 <= (own_convert.duration(res.path) or 0) <= 36

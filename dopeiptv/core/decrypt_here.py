@@ -8,7 +8,7 @@ of a provider's answer (``opener``: an Ingest's). So such a channel rewinds,
 records from the buffer and is cast from it to a Chromecast like any other -
 on the one connection that copy holds; the player on the screen plays the
 buffer and needs no key at all. A scheduled recording reads it the same way
-(its own connection, core/recording.Feed). Server mode still hands no such
+(its own connection, core/own_recorder.py). Server mode still hands no such
 channel to another device (services/share.kept_out).
 
 Its address is an alias through the app's bridge (core/net_bridge.py), the
@@ -23,50 +23,13 @@ core/stream_extras.on_demand): the buffer takes a stream to go on, and
 opened a 60-second clip again from its start as it ended, the picture
 standing still; straight from its server it seeks and has its length.
 Whether it is one is read before it plays (``wants_look``: its manifest,
-once).
-
-``reader`` is the recorder's own way for an encrypted HLS channel while it
-still runs ffmpeg (core/recording.py), nothing of the address or the keys in
-its arguments: the alias, and the keys in a private concat list
-(core/player_exec.private_file: 0600, deleted after HANDOFF_S), which FFmpeg
-5 and later read - several keys by key id from 8.1."""
+once)."""
 from __future__ import annotations
 
-import subprocess
-import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from typing import Any
 
 from .log import log
-
-#: A private list's name, kept apart from the recorder's own.
-LIST_PREFIX = "dopeiptv-decrypt-"
-#: ffmpeg's read of the stream gives up after this long without a byte (µs),
-#: so a stalled server ends the run and the buffer's reconnect takes over.
-RW_TIMEOUT_US = 20_000_000
-
-_lock = threading.Lock()
-_versions: dict[str, str] = {}
-
-
-def version_of(exe: str) -> str:
-    """*exe*'s version word ("8.1.4", "n7.1", "N-118000-g..."), asked once;
-    "" for one that says nothing."""
-    with _lock:
-        if exe in _versions:
-            return _versions[exe]
-    from .player_exec import NO_WINDOW
-    word = ""
-    try:
-        out = subprocess.run([exe, "-hide_banner", "-version"], capture_output=True, text=True,
-                             timeout=10, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
-        word = (out.stdout.split() + ["", "", ""])[2]
-    except (OSError, ValueError, subprocess.SubprocessError):
-        word = ""
-    with _lock:
-        _versions[exe] = word
-    return word
 
 
 def ready(url: str) -> bool:
@@ -99,26 +62,6 @@ def wants_look(url: str) -> bool:
 NOT_DECRYPTED = "an encrypted stream the app could not read"
 
 
-@dataclass
-class Reader:
-    """How ffmpeg reads an encrypted stream (``reader``): *args* its input
-    (the private list and what may read it), *env* its environment (the
-    bridge's key), ``close`` once it is done - the alias answers no more,
-    the list is gone."""
-
-    args: list[str] = field(repr=False)
-    env: dict[str, str] | None = field(repr=False)
-    _done: list[Callable[[], None]] = field(default_factory=list, repr=False)
-
-    def close(self) -> None:
-        done, self._done = self._done, []
-        for fn in done:
-            try:
-                fn()
-            except Exception as e:          # never in the way of stopping
-                log.debug("decrypt here: letting go: %s", e)
-
-
 def headers_of(src: dict | None, url: str, extras: Any) -> tuple[dict[str, str], str]:
     """(the headers the bridge adds, the user agent sent): the
     channel's own (its playlist's), the person's own over them, as the
@@ -133,43 +76,6 @@ def headers_of(src: dict | None, url: str, extras: Any) -> tuple[dict[str, str],
     agent = ((n.own_user_agent(src) if n.on else "") or named
              or (n.user_agent(src, url) if n.on else agent_fallback.agent(url, USER_AGENT)))
     return headers, agent
-
-
-def reader(src: dict | None, url: str, exe: str, *, extra: list[str] | None = None) -> Reader | None:
-    """How *exe* reads the encrypted stream of source *src* at *url* -
-    nothing of its address or keys in its arguments (the module's
-    docstring) - or None when it cannot be handed over so (no bridge, no
-    private file, no keys): nothing is started then. *extra*: more of the
-    reader's options for the list (["-key", "value", ...])."""
-    from . import manifest_pick, nerd, net_bridge, stream_extras
-    from .player_exec import BRIDGED_PROTOCOLS, concat_list, drop_file, private_file
-    extras = stream_extras.of(url, use=True)
-    keys = stream_extras.keys_for(url, extras)
-    if not keys:
-        return None
-    headers, agent = headers_of(src, url, extras)
-    # What the player plays: within the person's cap.
-    way = net_bridge.hand_over(src, url, headers,
-                               pick=manifest_pick.picker(nerd.current().hls_cap()))
-    if way is None or not way.bridged:
-        if way is not None:
-            way.close()
-        return None
-    many = stream_extras.takes_many(version_of(exe))
-    opts = ["-user_agent", agent, "-rw_timeout", str(RW_TIMEOUT_US), *(extra or [])]
-    for k, v in stream_extras.lavf_keys(keys, many,
-                                        hls=not stream_extras.is_dash(url)).items():
-        opts += [f"-{k}", v]
-    listed = private_file(concat_list(way.address, opts), LIST_PREFIX, ".ffconcat")
-    if not listed:
-        way.close()
-        return None
-    if len([1 for kid, _k in keys if kid]) > 1 and not many:
-        log.info("decrypt here: this ffmpeg (%s) takes one key - the stream's other tracks "
-                 "may not play", version_of(exe) or "unknown")
-    return Reader(["-f", "concat", "-safe", "0", "-protocol_whitelist",
-                   "file," + BRIDGED_PROTOCOLS, "-i", listed], way.env,
-                  [way.close, lambda: drop_file(listed)])
 
 
 def open_stream(src: dict | None, url: str) -> Any:

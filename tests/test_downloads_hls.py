@@ -1,8 +1,6 @@
-"""An HLS film (an .m3u8) is downloaded by ffmpeg through the app's bridge,
-under an alias, exactly as server mode copies an HLS channel - its command
-line names nothing of the address, the login or the token - and saved as
-MP4 the way a recording is (core/rec_mp4.remux). The real ffmpeg, a
-provider of our own on this computer."""
+"""An HLS film (an .m3u8) is downloaded by the app's own player through the
+app's bridge - no program started - and saved as MP4 the way a recording is
+(core/rec_mp4.remux). A provider of our own on this computer."""
 from __future__ import annotations
 
 import os
@@ -16,6 +14,7 @@ import pytest
 
 from dopeiptv.core import downloads as dl
 from dopeiptv.core import nerd, net_bridge, privacy
+from tests.own_player import app_player, needs_player, no_program
 
 INTERNET_SRC = {"_kind": "m3u", "_server": "http://provider.example/list.m3u"}
 
@@ -93,7 +92,7 @@ def hls(tmp_path):
         routes[f"/movie/alice/s3cr3tpass/{seg.name}"] = ("video/mp2t", seg.read_bytes())
     srv = Server(routes)
     try:
-        yield srv, ff
+        yield srv
     finally:
         srv.shutdown()
         srv.server_close()
@@ -114,18 +113,14 @@ def _clean(monkeypatch):
         b.close()
 
 
+@needs_player
 def test_an_hls_film_through_the_bridge_into_an_mp4(hls, tmp_path, monkeypatch):
-    srv, ff = hls
+    app_player(monkeypatch)
+    srv = hls
     url = f"http://127.0.0.1:{srv.port}/movie/alice/s3cr3tpass/index.m3u8?token=t0k3n"
-    argv: list[list[str]] = []
-    real = subprocess.Popen
-
-    def spy(args, **kw):
-        argv.append([str(a) for a in args])
-        return real(args, **kw)
-    monkeypatch.setattr(subprocess, "Popen", spy)
+    started = no_program(monkeypatch)
     s = Settings({dl.DIR_KEY: str(tmp_path / "Downloads")})
-    m = dl.Downloads(s, resolve=lambda _j: (url, dict(INTERNET_SRC)), ffmpeg=lambda: ff,
+    m = dl.Downloads(s, resolve=lambda _j: (url, dict(INTERNET_SRC)),
                      gated=False, free=lambda _p: 10 ** 13)
     m.start()
     try:
@@ -144,13 +139,7 @@ def test_an_hls_film_through_the_bridge_into_an_mp4(hls, tmp_path, monkeypatch):
     with open(item.path, "rb") as fh:
         assert fh.read(12)[4:8] == b"ftyp"                  # an MP4, made as a recording's
     assert not [f for f in os.listdir(os.path.dirname(item.path)) if f.endswith((".part", ".ts"))]
-    reader = next(a for a in argv if "pipe:1" in a)
-    words = " ".join(reader)
-    for word in ("alice", "s3cr3tpass", "t0k3n", str(srv.port), "127.0.0.1", "provider.example"):
-        assert word not in words, word
-    assert ".stream.invalid/" in words                        # an alias through the bridge
-    i = reader.index("-protocol_whitelist")
-    assert reader[i + 1] == "http,https,tcp,tls,httpproxy,crypto,data"
+    assert started == []
     assert any(p.endswith("index.m3u8?token=t0k3n") for p in srv.seen)
     assert sum(p.endswith(".ts") for p in srv.seen) >= 3
     text = open(item.path + dl.SIDECAR, encoding="utf-8").read()

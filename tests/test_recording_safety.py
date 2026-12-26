@@ -14,6 +14,7 @@ from PyQt6.QtCore import QSettings
 
 from dopeiptv.core import rec_extras
 from dopeiptv.core.recording import RecordingManager, safe_filename
+from tests.own_player import fake_recorders
 
 
 def _rm(tmp_path, name):
@@ -45,24 +46,8 @@ def test_a_title_that_is_a_windows_device_gets_a_name_of_its_own(name):
 def test_a_nul_in_a_title_never_raises_out_of_the_recorders_tick(tmp_path, monkeypatch):
     """os.path.exists raises ValueError for a NUL: the tick, every five
     seconds, then raised for good and no later recording ever started."""
-    from dopeiptv.core import recording
-
     rm, _s = _rm(tmp_path, "recnul")
-    started = []
-
-    class FakeProc:
-        def __init__(self, cmd, **_kw):
-            started.append(cmd)
-
-        def poll(self):
-            return None
-
-    monkeypatch.setattr(recording.subprocess, "Popen", FakeProc)
-    # A fake recorder has no pipe. Never start a real HTTP reader that
-    # can keep retrying the test URL during a later test.
-    monkeypatch.setattr(recording.Feed, "start", lambda self: None)
-    monkeypatch.setattr(RecordingManager, "recorder",
-                        staticmethod(lambda: ("ffmpeg", "/usr/bin/ffmpeg")))
+    begun = fake_recorders(monkeypatch)
     now = time.time()
     rm.add_job("http://h.invalid/1.ts", "Bad\x00title\ud800", now - 1, now + 60)
     rm.add_job("http://h.invalid/2.ts", "Good", now - 1, now + 60, folder="a\x00b")
@@ -72,7 +57,7 @@ def test_a_nul_in_a_title_never_raises_out_of_the_recorders_tick(tmp_path, monke
     assert states[0] == "recording" and states[2] == "recording"
     assert "\x00" not in rm.jobs[0]["path"]
     assert states[1] in ("recording", "failed")  # a folder no file system takes
-    assert len(started) >= 2
+    assert len(begun) >= 2
 
 
 @pytest.mark.parametrize("folder", ["..", "../..", "../outside", "a/../../outside",
@@ -100,8 +85,6 @@ def test_a_folder_of_the_recordings_folder_is_still_used(tmp_path):
 def test_a_job_from_the_settings_with_a_folder_outside_records_inside(tmp_path, monkeypatch):
     """A job is kept in the settings (and a backup carries them): its
     folder is no way to write where the person never chose."""
-    from dopeiptv.core import recording
-
     s = QSettings("dopeIPTV-test", "recfolder3")
     s.clear()
     s.setValue("recordings_dir", str(tmp_path / "rec"))
@@ -110,21 +93,9 @@ def test_a_job_from_the_settings_with_a_folder_outside_records_inside(tmp_path, 
         {"id": "a", "status": "scheduled", "url": "http://h.invalid/1.ts", "title": "T",
          "start": now - 1, "stop": now + 60, "folder": "../../autostart"}]))
     rm = RecordingManager(s)
-    seen = []
-
-    class FakeProc:
-        def __init__(self, cmd, **_kw):
-            seen.append(cmd)
-
-        def poll(self):
-            return None
-
-    monkeypatch.setattr(recording.subprocess, "Popen", FakeProc)
-    monkeypatch.setattr(recording.Feed, "start", lambda self: None)
-    monkeypatch.setattr(RecordingManager, "recorder",
-                        staticmethod(lambda: ("ffmpeg", "/usr/bin/ffmpeg")))
+    begun = fake_recorders(monkeypatch)
     rm.tick()
-    out = os.path.abspath(seen[0][-1])
+    out = os.path.abspath(begun[0].path)
     root = os.path.abspath(str(tmp_path / "rec"))
     assert os.path.commonpath([root, out]) == root
     assert not (tmp_path / "autostart").exists()
@@ -168,8 +139,6 @@ def test_a_job_with_a_time_no_clock_has_never_stops_the_recorders_tick(tmp_path,
     Infinity raised OverflowError in the tick, every five seconds: no
     recording after it in the list ever started, and `dopeiptv --server`,
     whose tick runs in Qt's event loop, ended there."""
-    from dopeiptv.core import recording
-
     s = QSettings("dopeIPTV-test", "rectimes")
     s.clear()
     s.setValue("recordings_dir", str(tmp_path / "rec"))
@@ -179,30 +148,7 @@ def test_a_job_with_a_time_no_clock_has_never_stops_the_recorders_tick(tmp_path,
     good = {"id": "good", "url": "http://127.0.0.1:9/b.ts", "title": "Good",
             "status": "scheduled", "start": now - 5, "stop": now + 600}
     s.setValue("recording_jobs", json.dumps([bad, good]))
-    started = []
-
-    class FakeProc:
-        stdin = None
-
-        def __init__(self, cmd, **_kw):
-            started.append(cmd)
-
-        def poll(self):
-            return None
-
-        def terminate(self):
-            pass
-
-        def wait(self, *_a, **_kw):
-            return 0
-
-        def kill(self):
-            pass
-
-    monkeypatch.setattr(recording.subprocess, "Popen", FakeProc)
-    monkeypatch.setattr(RecordingManager, "recorder", staticmethod(lambda: ("ffmpeg", "ffmpeg")))
-    monkeypatch.setattr(recording, "ffmpeg_major", lambda _exe: 6)
-    monkeypatch.setattr(recording, "piped", lambda _url: False)
+    fake_recorders(monkeypatch)
     rm = RecordingManager(s)
     rm._timer.stop()
     try:
@@ -215,34 +161,28 @@ def test_a_job_with_a_time_no_clock_has_never_stops_the_recorders_tick(tmp_path,
 
 
 def test_simultaneous_recordings_reserve_names_before_the_writers_start(tmp_path, monkeypatch):
-    from unittest.mock import Mock
-    from dopeiptv.core import recording
-
     rm, _s = _rm(tmp_path, "same-title")
     now = time.time()
     monkeypatch.setattr(time, "time", lambda: now)
-    monkeypatch.setattr(rm, "recorder", lambda: ("ffmpeg", "fake"))
-    monkeypatch.setattr(recording.Feed, "start", lambda self: None)
-    spawn = Mock()
-    spawn.return_value.poll.return_value = None
-    monkeypatch.setattr(recording.subprocess, "Popen", spawn)
+    begun = fake_recorders(monkeypatch)
     jobs = [rm.add_job(f"http://p.invalid/{n}.ts", "News", now - 1, now + 400,
                        channel=f"Channel {n}", extra={"source": str(n)}) for n in (1, 2)]
-    paths = [call.args[0][-1] for call in spawn.call_args_list]
+    paths = [r.path for r in begun]
     assert len(set(paths)) == 2 and paths == [j["path"] for j in jobs]
     assert all(os.path.getsize(path) == 0 for path in paths)
     assert [rm.read_info(path)["channel"] for path in paths] == ["Channel 1", "Channel 2"]
 
 
 def test_a_failed_start_releases_its_empty_reservation(tmp_path, monkeypatch):
-    from unittest.mock import Mock
-    from dopeiptv.core import recording
+    from dopeiptv.core import own_recorder, player_exec
 
+    def cannot(*_a, **_kw):
+        raise RuntimeError("cannot start")
     rm, _s = _rm(tmp_path, "failed-start")
-    monkeypatch.setattr(rm, "recorder", lambda: ("ffmpeg", "fake"))
-    monkeypatch.setattr(recording.subprocess, "Popen", Mock(side_effect=OSError("cannot start")))
+    monkeypatch.setattr(player_exec, "own_records", lambda: True)
+    monkeypatch.setattr(own_recorder, "OwnRecorder", cannot)
     j = rm.add_job("http://p.invalid/2.ts", "News", time.time() - 1, time.time() + 400)
-    assert j["status"] == "failed"
+    assert j["status"] == "failed" and j["error"] == "cannot start"
     assert not list((tmp_path / "rec").glob("*.ts"))
 
 

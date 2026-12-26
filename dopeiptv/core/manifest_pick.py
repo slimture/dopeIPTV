@@ -1,16 +1,11 @@
 """One picture quality out of a stream's manifest, no Qt.
 
-What the app's bridge hands ffmpeg when ffmpeg reads an adaptive stream
-(core/net_bridge.py, ``Bridge.alias``'s *pick*, ``picker``). Through a
-private list (core/decrypt_here.py) an encrypted stream's keys go to ffmpeg
-as its concat list's options, never as its arguments, and FFmpeg's concat
-reader opens the stream's own reader with every version of it wanted - it
-never passes on which streams ffmpeg leaves unused: a DASH manifest with
-five qualities was downloaded five times over. A recording of an HLS
-channel whose variants each carry their sound fetched two of them - the
-best picture's and the first sound's (core/recording.py) -, and server
-mode's copy every one, each picture copied (core/restream.py). So the
-manifest ffmpeg reads names one picture:
+What the app's bridge hands on when an adaptive stream is copied
+(core/net_bridge.py, ``Bridge.alias``'s *pick*, ``picker``): an encrypted
+channel into the rewind buffer (core/decrypt_here.py), server mode's copy
+(core/restream.py). A copy takes every picture and sound it is handed: a
+DASH manifest with five qualities was downloaded five times over. So the
+manifest it reads names one picture:
 
 - DASH (``pick_mpd``): of every video Representation in a Period the one the
   person's cap allows (core/hls_cap.py: the most lines, the most bits per
@@ -60,7 +55,7 @@ _TEXT_CODECS = ("stpp", "wvtt", "tx3g", "ttml")
 def picker(cap: Cap | None = None) -> Callable[[bytes], bytes | None]:
     """A bridge alias's *pick* (core/net_bridge.py, ``Bridge.alias``):
     *cap*'s quality - what the player plays, for the rewind buffer - else
-    the best, as ffmpeg itself picks a recording's picture."""
+    the best."""
     return lambda body: pick(body, cap)
 
 

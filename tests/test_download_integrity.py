@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from dopeiptv.core import downloads as dl
-from dopeiptv.core import rec_mp4, restream
+from dopeiptv.core import own_recorder, rec_mp4
 from tests.test_downloads import Settings
 
 
@@ -30,7 +30,7 @@ def queue(tmp_path, ext="mp4", **kw):
 
 @pytest.mark.parametrize("size", [500_000, 20_000_000])
 def test_an_hls_download_respects_other_parts_and_its_own_limit(tmp_path, monkeypatch, size):
-    q = queue(tmp_path, "m3u8", ffmpeg=lambda: "mock")
+    q = queue(tmp_path, "m3u8")
     q.set_full_speed(True)
     paused = q.add("movie", "a", 1, title="News.ts")
     q.pause(paused.id)
@@ -39,8 +39,22 @@ def test_an_hls_download_respects_other_parts_and_its_own_limit(tmp_path, monkey
     q.add("movie", "a", 2, title="News")
     q.set_cap_gb(size / 10**9)
     body = [bytes(65536)] * (size // 65536 + 1)
-    monkeypatch.setattr(restream, "ffmpeg_opener", lambda ff, src: lambda url: Answer(body))
-    monkeypatch.setattr(rec_mp4, "remux", lambda path, ff: SimpleNamespace(path=path, ok=True))
+
+    class Recorder:
+        """The player, which hands over as much of the film as it is let."""
+
+        returncode, reason, error, missing = 0, 0, "", 0
+
+        def __init__(self, url, take, *_a):
+            for piece in body:
+                if not take(piece):
+                    break
+
+        def poll(self):
+            return 0
+    monkeypatch.setattr(own_recorder, "OwnRecorder", Recorder)
+    monkeypatch.setattr(q, "_own_reads", True)
+    monkeypatch.setattr(rec_mp4, "remux", lambda path: SimpleNamespace(path=path, ok=True))
     q._work(q._next())
     event, job, _ = q.take_events()[0]
     assert previous.read_bytes() == b"keep"

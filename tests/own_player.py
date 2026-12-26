@@ -81,3 +81,88 @@ class Job:
 
     def kill(self) -> None:
         self.code = 1
+
+
+def app_player(monkeypatch) -> None:
+    """The player named as the app's own start names it, for what records
+    and repacks (player_exec.own_core)."""
+    if not own_convert.available():
+        pytest.skip("needs dopeplayer's library")
+    from dopeiptv.core import player_exec
+    from dopeiptv.media import dope_core
+    monkeypatch.setattr(player_exec, "own_core", lambda: dope_core.MPV)
+
+
+def fake_recorders(monkeypatch, code: int | None = None) -> list:
+    """The app's own recorder as a stand-in that opens nothing: each one
+    begun, in a list, with what it was given. *code*: it has ended, so."""
+    from dopeiptv.core import own_recorder, player_exec
+    begun: list = []
+
+    class Recorder:
+        error, reason, omitted, missing, bytes, seconds = "", 0, 0, 0, 0, 0.0
+
+        def __init__(self, url, path, source=None, seconds=None, keys=(), agent="") -> None:
+            self.url, self.path, self.source = url, path, source
+            self.until, self.keys, self.agent = seconds, keys, agent
+            self.returncode = code
+            self.stdin = None
+            begun.append(self)
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            return self.returncode or 0
+
+        def terminate(self) -> None:
+            self.returncode = 0
+
+        kill = terminate
+    monkeypatch.setattr(player_exec, "own_records", lambda: True)
+    monkeypatch.setattr(own_recorder, "OwnRecorder", Recorder)
+    return begun
+
+
+def copy_through(bridge, address: str, to: str, seconds: float = 60.0):
+    """*address* read through *bridge* by the app's own player, copied to
+    *to* as MPEG-TS the way own_stream.open_copy asks for it; ended when it
+    comes back."""
+    if not own_convert.available():
+        pytest.skip("needs dopeplayer's library")
+    copy = own_convert.Conversion(address, to, "ts", {"proxy": bridge.address})
+    if copy.wait(seconds) is None:
+        copy.close()
+        pytest.fail("the copy never ended")
+    return copy
+
+
+def given_cores(monkeypatch) -> list:
+    """The player's cores as stand-ins that open nothing, for what
+    own_recorder.OwnRecorder tells one: each a dict of the options it was
+    given, ``opened`` the address and the file."""
+    from dopeiptv.core import player_exec
+    made: list = []
+
+    class Core(dict):
+        records = True
+        opened: tuple = ()
+
+        def __init__(self, **options) -> None:
+            super().__init__(options)
+            made.append(self)
+
+        def record_open(self, url, to) -> None:
+            self.opened = (url, to) if url else self.opened
+
+        def recording(self) -> SimpleNamespace:
+            return SimpleNamespace(state=3, bytes=1, seconds=1.0, omitted=0)
+
+        def record_error(self) -> str:
+            return ""
+
+        def terminate(self) -> None:
+            pass
+    monkeypatch.setattr(player_exec, "own_core", lambda: Core)
+    monkeypatch.setattr(player_exec, "own_records", lambda: True)
+    return made

@@ -1,21 +1,18 @@
 """Recordings saved as MP4 (Settings > Recording, off by default).
 
 A recording is written as MPEG-TS, the only container that survives a
-connection dropped halfway. Once it has ended well, the app's own ffmpeg
-copies it into an MP4 - stream copy, nothing re-encoded, so it takes as
-long as reading the file once - with its index at the front (faststart),
-so it opens at once in any player and on a TV. Picture and sound go in;
+connection dropped halfway. Once it has ended well, the app's own player
+(core/own_recorder.repack) copies it into an MP4 - stream copy, nothing
+re-encoded, so it takes as long as reading the file once. Picture and sound go in;
 the subtitles, teletext and data a channel sends cannot go in an MP4 and
 stay only in a .ts - so with "Keep teletext and subtitles" (``SUBS_SETTING``)
 a recording that has them stays a .ts.
 
-The .ts is deleted only once the MP4 is plausibly whole: ffmpeg ended
-well, the MP4 has the same kinds of streams (video, audio), it lasts as
-long as the .ts within a little (when ffmpeg can tell the .ts's length),
-and it is not absurdly small beside it. Anything else - ffmpeg missing or
-failing, a codec MP4 cannot hold (DVB's AAC-LATM), too little room on the
-disk, the .ts gone meanwhile - keeps the .ts as it is and leaves no half
-MP4 behind. The MP4 is written under a name the recordings list does not
+The .ts is deleted only once the MP4 is plausibly whole: the player ended
+well, nothing but subtitles was left out, the MP4 has a length and it is
+not absurdly small beside the .ts. Anything else - no player or one that
+fails, a codec MP4 cannot hold, too little room on the disk, the .ts gone
+meanwhile - keeps the .ts as it is and leaves no half MP4 behind. The MP4 is written under a name the recordings list does not
 show (``.mp4.part``) and renamed only when it passed; the title and
 description beside it (``.info.json``) move with it.
 
@@ -28,12 +25,8 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
-import subprocess
-import sys
-import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
 from .log import log
@@ -53,10 +46,6 @@ PART = ".mp4.part"
 HIDDEN = ".dope-"
 #: The title/description file beside a recording (RecordingManager).
 INFO = ".info.json"
-#: The MP4 may last this much less than the .ts: what ffmpeg reads of a
-#: .ts's length is an estimate from its first and last timestamps.
-DURATION_RATIO = 0.97
-DURATION_SLACK_S = 3.0
 #: An MP4 smaller than this share of the .ts is not the whole of it. MPEG-TS
 #: carries 5-25% of packet headers and padding, so a whole MP4 is well over.
 MIN_SIZE_RATIO = 0.3
@@ -66,13 +55,6 @@ SPARE_BYTES = 512 * 1024 * 1024
 #: How long a remux may take: a minute, plus a second per 5 MB.
 BASE_TIMEOUT_S = 60.0
 BYTES_PER_S = 5 * 1024 * 1024
-PROBE_TIMEOUT_S = 60.0
-
-NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
-
-_DURATION = re.compile(r"Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)")
-_STREAM = re.compile(r"^\s*Stream #\d+:\d+.*?:\s*(Video|Audio|Subtitle|Data):\s*(\w+)", re.M)
-
 
 class Readable(Protocol):
     def value(self, key: str, default: Any = None) -> Any: ...
@@ -123,76 +105,6 @@ def target(src: str, exists: Callable[[str], bool] = os.path.exists) -> str:
     return path
 
 
-#: Before the input of every ffmpeg that reads a recording: its bytes came
-#: from a provider, and whatever they turn out to be - a playlist that names
-#: addresses - ffmpeg reads files alone for it. What it writes is untouched.
-FILES_ONLY = ("-protocol_whitelist", "file")
-
-
-def command(ffmpeg: str, src: str, out: str, hevc: bool = False) -> list[str]:
-    """ffmpeg's remux of *src* into *out*: every video and audio stream
-    copied as it is, timestamps made where the stream lacks them, the index
-    at the front. HEVC tagged hvc1, the tag Apple's players need."""
-    cmd = [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
-           "-fflags", "+genpts", *FILES_ONLY, "-i", src,
-           "-map", "0:v?", "-map", "0:a?", "-c", "copy"]
-    if hevc:
-        cmd += ["-tag:v", "hvc1"]
-    cmd += ["-max_muxing_queue_size", "9999", "-movflags", "+faststart",
-            "-f", "mp4", out]
-    return cmd
-
-
-def probe_command(ffmpeg: str, path: str) -> list[str]:
-    """ffmpeg asked what *path* holds (its length and streams, on stderr;
-    it exits with an error for having no output, which is expected)."""
-    return [ffmpeg, "-hide_banner", "-nostdin", *FILES_ONLY, "-i", path]
-
-
-@dataclass(frozen=True)
-class Probe:
-    """What ffmpeg said a file holds."""
-    duration: float | None = None
-    kinds: frozenset[str] = field(default_factory=frozenset)
-    hevc: bool = False
-
-    @property
-    def subtitles(self) -> bool:
-        """Teletext or subtitles in it (ffmpeg lists both as Subtitle)."""
-        return "subtitle" in self.kinds
-
-
-def parse_probe(text: str) -> Probe:
-    """ffmpeg's description of a file: its length (None when it gave none,
-    "N/A") and the kinds of streams in it."""
-    m = _DURATION.search(text or "")
-    duration = (int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
-                if m else None)
-    found = _STREAM.findall(text or "")
-    kinds = frozenset(kind.lower() for kind, _codec in found)
-    hevc = any(kind == "Video" and codec.lower() in ("hevc", "h265")
-               for kind, codec in found)
-    return Probe(duration, kinds, hevc)
-
-
-def plausible(src_size: int, src: Probe, out_size: int, out: Probe) -> str:
-    """"" when the MP4 is plausibly the whole recording, else why not."""
-    want = src.kinds & {"video", "audio"}
-    if not want:
-        return "the recording has neither picture nor sound ffmpeg can read"
-    if not want <= out.kinds:
-        return "the MP4 lacks the " + " and ".join(sorted(want - out.kinds))
-    if out.duration is None or out.duration <= 0:
-        return "the MP4 has no length"
-    if (src.duration is not None and src.duration > 0
-            and out.duration < src.duration * DURATION_RATIO - DURATION_SLACK_S):
-        return (f"the MP4 lasts {out.duration:.0f} s, the recording "
-                f"{src.duration:.0f} s")
-    if out_size < src_size * MIN_SIZE_RATIO:
-        return f"the MP4 is {out_size} bytes of {src_size}"
-    return ""
-
-
 @dataclass(frozen=True)
 class Result:
     """How a remux went: *path* is the file the recording is now (the MP4,
@@ -200,43 +112,6 @@ class Result:
     ok: bool
     path: str
     why: str = ""
-
-
-#: (argv, timeout) -> (exit code, what it said on stderr).
-Runner = Callable[[list[str], float], tuple[int, str]]
-
-_procs: set[subprocess.Popen] = set()
-_lock = threading.Lock()
-
-
-def _run(argv: list[str], timeout: float) -> tuple[int, str]:
-    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.PIPE, creationflags=NO_WINDOW)
-    with _lock:
-        _procs.add(proc)
-    try:
-        _out, err = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.communicate()
-        return -1, "timed out"
-    finally:
-        with _lock:
-            _procs.discard(proc)
-    return proc.returncode, (err or b"").decode("utf-8", "replace")
-
-
-def stop_all() -> int:
-    """The app closes: every remux running is ended (each keeps its .ts and
-    is done again at the next start). How many there were."""
-    with _lock:
-        procs = list(_procs)
-    for p in procs:
-        try:
-            p.terminate()
-        except OSError:
-            pass
-    return len(procs)
 
 
 def _own(src: str, part: str, timeout: float) -> tuple[int, str, float]:
@@ -269,11 +144,6 @@ def _drop(path: str) -> None:
                     for_log(e))
 
 
-def _tail(text: str, n: int = 300) -> str:
-    text = " ".join((text or "").split())
-    return text[-n:]
-
-
 #: What the player calls the sound and picture an MP4 cannot take is no
 #: MP4 of the recording; its subtitles may be left out.
 _TEXTS = ("undertext", "teletext", "text-tv", "dvb", "srt", "pgs", "vobsub", "ass", "webvtt", "tx3g")
@@ -283,12 +153,10 @@ def _only_texts(omitted: str) -> bool:
     return all(any(t in part.lower() for t in _TEXTS) for part in omitted.split(", ") if part)
 
 
-def remux(src: str, ffmpeg: str, run: Runner = _run,
-          free: Callable[[str], int] | None = None,
-          keep_subtitles: bool = False) -> Result:
+def remux(src: str, free: Callable[[str], int] | None = None, keep_subtitles: bool = False) -> Result:
     """*src* into an MP4 beside it, and *src* deleted once the MP4 passed;
     *src* kept, and nothing left of the MP4, otherwise. Never raises for a
-    file or ffmpeg that fails: the Result says why. *keep_subtitles*: a
+    file or a player that fails: the Result says why. *keep_subtitles*: a
     recording with teletext or subtitles is left a .ts (why: SUBS_KEPT)."""
     try:
         size = os.path.getsize(src)
@@ -299,39 +167,16 @@ def remux(src: str, ffmpeg: str, run: Runner = _run,
         shutil.disk_usage(os.path.dirname(src) or ".").free
     if room < size * 1.05 + SPARE_BYTES:
         return Result(False, src, "too little room on the disk for the MP4")
-    if run is _run:         # a runner of the caller's own is ffmpeg's
-        _drop(part)
-        code, said, seconds = _own(src, part, BASE_TIMEOUT_S + size / BYTES_PER_S)
-        if code == 0 and said and keep_subtitles and _only_texts(said):
-            _drop(part)
-            return Result(False, src, SUBS_KEPT)
-        if code == 0 and seconds > 0 and _only_texts(said) and os.path.getsize(part) >= size * MIN_SIZE_RATIO:
-            log.info("recording: the MP4 is made by dopeplayer")
-            return _keep(src, part)
-        _drop(part)
-        if not ffmpeg:
-            return Result(False, src, f"the player made no MP4: {said}")
-        log.info("recording: the MP4 is made by ffmpeg - dopeplayer did not (%s)", for_log(said) or "too little of it")
-    _code, said = run(probe_command(ffmpeg, src), PROBE_TIMEOUT_S)
-    before = parse_probe(said)
-    if keep_subtitles and before.subtitles:
-        return Result(False, src, SUBS_KEPT)
     _drop(part)
-    code, said = run(command(ffmpeg, src, part, before.hevc),
-                     BASE_TIMEOUT_S + size / BYTES_PER_S)
-    if code != 0:
+    code, said, seconds = _own(src, part, BASE_TIMEOUT_S + size / BYTES_PER_S)
+    if code == 0 and said and keep_subtitles and _only_texts(said):
         _drop(part)
-        return Result(False, src, f"ffmpeg ended with {code}: {_tail(said)}".rstrip(": "))
-    try:
-        out_size = os.path.getsize(part)
-    except OSError:
-        return Result(False, src, "ffmpeg wrote no MP4")
-    _code, said = run(probe_command(ffmpeg, part), PROBE_TIMEOUT_S)
-    why = plausible(size, before, out_size, parse_probe(said))
-    if why:
-        _drop(part)
-        return Result(False, src, why)
-    return _keep(src, part)
+        return Result(False, src, SUBS_KEPT)
+    if code == 0 and seconds > 0 and _only_texts(said) and os.path.getsize(part) >= size * MIN_SIZE_RATIO:
+        log.info("recording: the MP4 is made by dopeplayer")
+        return _keep(src, part)
+    _drop(part)
+    return Result(False, src, f"the player made no MP4: {said}")
 
 
 def _keep(src: str, part: str) -> Result:

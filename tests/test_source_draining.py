@@ -136,14 +136,14 @@ def test_cancelled_hls_recording_still_has_an_upstream_on_another_bridge(provide
     bridge = _RecorderBridge(net_route.INACTIVE, sealed=True)
     try:
         alias = bridge.alias(base + ".m3u8")
-        job["_alias"] = (bridge, alias)
         with socket.create_connection(("127.0.0.1", bridge.port), timeout=5) as recorder_socket:
             recorder_socket.sendall(f"GET {alias} HTTP/1.1\r\n"
                                     f"Proxy-Authorization: Basic {bridge._login.decode()}\r\n\r\n".encode())
+            job["proc"] = SimpleNamespace(poll=lambda: None if recorder_socket.fileno() >= 0 else 0,
+                                          terminate=recorder_socket.close, wait=lambda *_: 0)
             with _unanswered(server):
-                recorder_socket.close()
                 rec.cancel(job["id"])
-                assert job["status"] == "done" and not bridge.aliases and bridge.busy == 1
+                assert job["status"] == "done" and bridge.busy == 1
                 guard = _waiting(Player())
     finally:
         with suppress(OSError):

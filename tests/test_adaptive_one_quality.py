@@ -23,7 +23,7 @@ import pytest
 from dopeiptv.core import dest_guard, manifest_pick, net_bridge
 from dopeiptv.core.hls_cap import Cap
 from dopeiptv.core.net_route import Route
-from tests.own_player import needs_player
+from tests.own_player import app_player, needs_player
 
 MASTER = b"""#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360
@@ -176,7 +176,9 @@ def hls(tmp_path):
 
 
 @_REAL
-def test_a_recording_of_an_hls_channel_fetches_the_best_variant_alone(hls, tmp_path):
+@needs_player
+def test_a_recording_of_an_hls_channel_fetches_the_best_variant_alone(hls, tmp_path, monkeypatch):
+    app_player(monkeypatch)
     from PyQt6.QtCore import QSettings
 
     from dopeiptv.core import recording
@@ -187,8 +189,6 @@ def test_a_recording_of_an_hls_channel_fetches_the_best_variant_alone(hls, tmp_p
     out.mkdir()
     s.setValue("recordings_dir", str(out))
     rm = recording.RecordingManager(s)
-    if rm.recorder()[0] != "ffmpeg":
-        pytest.skip("the recorder here is not ffmpeg")
     j = {"id": "q", "url": url, "title": "Q", "stop": None, "status": "scheduled",
          "start": time.time()}
     rm.jobs = [j]
@@ -200,7 +200,6 @@ def test_a_recording_of_an_hls_channel_fetches_the_best_variant_alone(hls, tmp_p
             time.sleep(0.1)
     finally:
         rm._stop_proc(j)
-        rm._let_go(j)
         s.clear()
     assert any(p.startswith("/v1/seg") for p in asked), asked
     assert not any(p.startswith("/v0/") for p in asked), asked
