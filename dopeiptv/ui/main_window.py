@@ -141,6 +141,7 @@ from .mw_sidebar import _SidebarMixin
 from .mw_sort import _SortMixin
 from .mw_start_channel import _StartChannelMixin
 from .mw_hwdec_hint import _HwdecHintMixin
+from .mw_picture_ease import _PictureEaseMixin
 from .mw_review import _ReviewMixin
 from .mw_crash_note import _CrashNoteMixin
 from .mw_subtitles import _SubtitlesMixin, title_preference, title_preference_key
@@ -219,7 +220,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _ConnectionsMixin, _MirrorsMixin, _TogetherMixin, _StatsMixin,
                  _SimklMixin, _DiscordMixin, _ListenBrainzMixin, _MediaServerMixin, _TvMixin,
                  _TvLibraryMixin, _SideMusicMixin, _TitleDropMixin, _AccountUseMixin,
-                 _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin, _ReviewMixin,
+                 _TeletextMixin, _ProfilesMixin, _StartChannelMixin, _RecCloseMixin, _StandbyMixin, _HwdecHintMixin, _PictureEaseMixin, _ReviewMixin,
                  _CrashNoteMixin,
                  _BuildMixin,
                  QMainWindow):
@@ -559,6 +560,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Hardware decoding suggested once where the processor does not
         # keep up (mw_hwdec_hint).
         self._hwdec_hint_arm()
+        # The easier scaling tried where frames are lost (mw_picture_ease).
+        self._picture_ease_arm()
         # Rate dopeIPTV asked now and then, at most twice (mw_review).
         self._review_arm_later()
         # What plays, in the file a crash outside Python is told from

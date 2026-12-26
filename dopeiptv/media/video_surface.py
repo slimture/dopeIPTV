@@ -15,7 +15,7 @@ from PyQt6.QtGui import QColor, QImage, QOpenGLContext, QPainter
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
-from ..core import hwdec
+from ..core import hwdec, picture_ease
 from ..core.log import log
 from . import open_guard
 from .players import _libmpv, _register_error_callback, numeric_c, without_curl
@@ -31,6 +31,38 @@ def hwdec_choice(owner) -> str:
             or hwdec.OFF)
 
 
+_GL_RENDERER = 0x1F01
+
+
+def gl_renderer(proc_fn) -> str:
+    """What the OpenGL current now calls itself, "" when it does not say."""
+    try:
+        addr = proc_fn(None, b"glGetString")
+        if not addr:
+            return ""
+        name = ctypes.CFUNCTYPE(ctypes.c_char_p, ctypes.c_uint)(addr)(_GL_RENDERER)
+        return (name or b"").decode("utf-8", "replace")
+    except Exception as e:
+        log.debug("OpenGL's name not read: %s", e)
+        return ""
+
+
+def ease_for(core, proc_fn) -> None:
+    """*core* scales the easy way where the current OpenGL is a software one,
+    or where the easy way was found to help in this run."""
+    if picture_ease.is_easy(core):
+        return
+    name = gl_renderer(proc_fn)
+    if picture_ease.software(name):
+        why = f"no graphics card draws here ({name[:60]})"
+    elif picture_ease.kept():
+        why = "it helped this computer before"
+    else:
+        return
+    if picture_ease.ease(core):
+        log.info("picture: scaled the easy way - %s", why)
+
+
 def make_render_context(core, proc_fn, choice: str, open_device=None, lib=None):
     """mpv's OpenGL render context against the GL context current now, and
     the GPU's render node it was handed (core/hwdec.RenderDevice: none
@@ -38,8 +70,10 @@ def make_render_context(core, proc_fn, choice: str, open_device=None, lib=None):
     the context is freed. A context that will not be made with the node is
     made without it: zero-copy is a nicety, the picture is not. *lib*: the
     python-mpv module the caller plays with (its own, so a caller's is the
-    one used)."""
+    one used). Where a processor draws in a graphics card's place the
+    picture is scaled the easy way first (core/picture_ease.py)."""
     mpv_lib = lib if lib is not None else _libmpv
+    ease_for(core, proc_fn)
     device = (open_device or hwdec.RenderDevice.open)(choice)
     params = device.params()
     try:
