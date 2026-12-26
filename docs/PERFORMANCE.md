@@ -59,7 +59,7 @@ compile every module).
 
 Never imported by the first frame: requests, urllib3, charset_normalizer,
 chardet, certifi, idna, PIL, numpy, the Chromecast protocol
-(`providers/castv2.py`), yt_dlp, cryptography, OpenSSL (`HEAVY`). mpv is on the
+(`providers/castv2.py`), yt_dlp, cryptography, OpenSSL (`HEAVY`). The player's binding is on the
 chain on purpose - the docked player is made with the window - and so is
 QtDBus on Linux (the system's media controls, MPRIS).
 

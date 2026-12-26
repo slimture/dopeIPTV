@@ -206,7 +206,7 @@ ChaCha20, so the tunnel is a small program of the app's own.
   by `go.sum` (Go's checksum database), the Go toolchain 1.27.5 from
   Google's module proxy, pinned by SHA-256 in `packaging/build-inputs.json`;
   built from source in release.yml for each platform, bundled
-  beside ffmpeg, covered as ffmpeg is by the release's signed checksums and
+  beside the app, covered by the release's signed checksums and
   the macOS app's signature (rule 10).
 - **How the app drives it:** started as an argument list, never a shell;
   everything secret - its private key, the peers - goes in on its standard
@@ -518,9 +518,9 @@ later; 3675 inside a tunnel.
   one runner, pure Go, with Go 1.27.5 from Google's module proxy - only
   the bytes `packaging/build-inputs.json` names by SHA-256 -, and `GOTOOLCHAIN=local` so
   go.mod's line never fetches another toolchain -, the modules go.sum names
-  (`-mod=readonly`); each package job puts its platform's beside ffmpeg
+  (`-mod=readonly`); each package job puts its platform's beside the app
   (the specs' `_find_wireguard`, `DOPEIPTV_WG_BIN`), the .deb and so the
-  Docker image too. Like ffmpeg it is outside the build manifest, which
+  Docker image too. It is outside the build manifest, which
   lists the package's own files: the release's signed checksums and, on
   macOS, the app's signature cover it. The Flatpak builds it from the
   same source in its own build, without the network: Flathub's Go

@@ -2259,8 +2259,8 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    names no API -, asked only as Find is pressed; a typed address is an
    address at home or a home name, as the API's gate admits (a VPN's own
    range, Nerd's other networks, is not added on either side yet); a
-   recording plays through the app's relay on loopback, since mpv cannot
-   pin a key - the device's token never in the address mpv gets; a
+   recording plays through the app's relay on loopback, since the player
+   cannot pin a key - the device's token never in the address it gets; a
    recording's id is an HMAC of its path under a key drawn from the TLS
    key, so ids hold from run to run and are left out of a backup with it;
    `length` is `null` (the server probes nothing) and `watched` is left out
@@ -2466,7 +2466,7 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    (then it plays as it would without the server, and the minute's ask
    tells the server of it once it answers); a direct hold ends with what it
    was for - Stop, a play of nothing of the server's, the player found on
-   something else, a film or an episode played to its end (mpv's end-file:
+   something else, a film or an episode played to its end (the player's end-file:
    a live channel's end is its reconnect's), an external player's process
    ending (four hours at most; with no in-app player, every play's); a
    held reconnect gives way to any other play, and its answer replaces
@@ -2489,7 +2489,7 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    moment after; the channel read through the server has a rewind buffer of
    its own, `srv:<key>`, never mixed with the same channel read from the
    provider, and where none can be had (the buffer off, a private channel
-   without memory here) mpv reads the relay itself; the player's own replay
+   without memory here) the player reads the relay itself; the player's own replay
    of that channel (the picture's fallback) takes its session again, never
    the provider's address; a server that does not answer and a full account
    on the app's reconnect hold - the status line says why, nothing is
@@ -3109,7 +3109,7 @@ show's poster. A missing match gives 404. The client needs no TMDB key.
 
 ### 19.3 Playing a file
 
-A device that plays anything (mpv, the desktop app) reads `…/file` with its
+A device that plays anything (the desktop app) reads `…/file` with its
 token, ranges as it needs. A device that plays only some formats - an Apple
 TV - asks for a play:
 
