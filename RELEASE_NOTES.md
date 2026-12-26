@@ -13,6 +13,7 @@
 ### New
 
 - **Player settings and scripts** (Settings > Nerd) replace mpv.conf and mpv scripts. Paste your old options and the app translates them.
+- **AirPlay:** subtitles go with the picture to an Apple TV, and you can change them while you watch.
 
 ### Good to know
 

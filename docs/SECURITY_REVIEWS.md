@@ -2548,5 +2548,10 @@ mpv, FFmpeg, python-mpv and pychromecast are out of the app and its packages;
 - **Builds (rule 10).** Rust's compiler and standard library are taken by
   SHA-256 (`packaging/build-inputs.json`), the player uses no crates, and each
   package's own check stops it if mpv or FFmpeg is in it.
+- **Subtitles over AirPlay (rules 4, 7).** The Apple TV's bridge serves one more
+  kind of file, `.vtt`, from the run's own folder, under the same token, to the
+  same one receiver; watched privately it is in memory with the picture. What
+  the TV shows lets go of the provider before the converter asks, so the
+  account sees one connection.
 
 No new host or listening interface.

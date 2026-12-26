@@ -546,7 +546,11 @@ whole), on a small HTTP server on the LAN address under a random token,
 removed when the cast stops. H.264/HEVC (tagged `hvc1`) and AAC/AC-3/E-AC-3
 are copied; other sound becomes E-AC-3 with its channels, or AAC, MPEG-2 and
 other pictures H.264. The codecs come from the player: what plays, else a
-look into the stream. The
+look into the stream. A chosen subtitle needs the bridge too: the player
+writes WebVTT pieces beside the picture's, of the same lengths and with
+`X-TIMESTAMP-MAP` on the picture's own clock (its first frame is at 1 s, the
+text's zero at `MPEGTS:90000`), so the text keeps its time also from a
+position; one that is a picture is drawn in. The
 loopback rewind-buffer address never goes to the TV. A firewall that
 blocks the app (`socketfilterfw`) refuses the cast with the way to allow
 it; a TV that never reaches the bridge after 20 s is told the same.
