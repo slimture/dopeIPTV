@@ -222,6 +222,21 @@ def test_a_new_core_in_the_middle_leaves_the_old_one_alone_and_starts_over(win):
     assert old.opts == CAREFUL and win.player.video.mpv.opts == CAREFUL
 
 
+def test_a_surface_that_may_not_be_eased_never_is(win, monkeypatch):
+    """The window-thread surface on macOS: its pop-out would be black."""
+    win.player.video.EASES = False
+    win.after(40, 30)
+    assert win.player.video.mpv.opts == CAREFUL and not win._ease_timer.isActive()
+    from dopeiptv.media import video_surface as vs
+    asked: list = []
+    monkeypatch.setattr(vs, "ease_for", lambda *a: asked.append(a))
+    lib = type("L", (), {"MpvRenderContext": staticmethod(lambda *a, **k: "ctx")})
+    none = type("D", (), {"params": lambda s: {}, "close": lambda s: None})
+    for easy in (False, True):
+        vs.make_render_context("core", "proc", "no", open_device=lambda c: none(), lib=lib, easy=easy)
+    assert len(asked) == 1
+
+
 def test_a_picture_easy_from_the_start_is_not_looked_at(win):
     pe.ease(win.player.video.mpv, ())
     win._picture_ease_tick()

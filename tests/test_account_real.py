@@ -12,11 +12,11 @@ import sys
 
 import pytest
 
-from tests.test_fullscreen_wayland import ROOT, desktop  # noqa: F401 - the fixture
+from tests.test_fullscreen_wayland import ROOT, compositor, desktop  # noqa: F401 - the fixture
 
 pytestmark = pytest.mark.skipif(
-    not sys.platform.startswith("linux") or not shutil.which("weston") or not shutil.which("ffmpeg"),
-    reason="weston and ffmpeg are needed")
+    not sys.platform.startswith("linux") or not compositor() or not shutil.which("ffmpeg"),
+    reason="weston (or mutter) and ffmpeg are needed")
 
 
 @pytest.fixture(scope="module")

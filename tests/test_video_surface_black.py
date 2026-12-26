@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
 app = QApplication([])
 locale.setlocale(locale.LC_NUMERIC, "C")
 from dopeiptv.media.video_surface import _MpvGLWidget
+_MpvGLWidget.EASES = False      # as on macOS, whose pop-out this mirror is
 
 def spin(secs):
     end = time.monotonic() + secs

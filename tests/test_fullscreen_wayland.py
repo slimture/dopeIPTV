@@ -8,16 +8,35 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("weston"),
-                                reason="weston is not installed")
+
+#: A compositor with no screen: weston, else GNOME's mutter on a session bus
+#: of its own (what a computer with GNOME has).
+WESTON = ["weston", "--backend=headless", "--renderer=gl", "--width=1280", "--height=720",
+          "--socket=wl-test", "--idle-time=0"]
+MUTTER = ["dbus-run-session", "--", "mutter", "--headless", "--wayland", "--no-x11",
+          "--virtual-monitor", "1280x720", "--wayland-display", "wl-test"]
+
+
+def compositor() -> list[str] | None:
+    if shutil.which("weston"):
+        return WESTON
+    if shutil.which("mutter") and shutil.which("dbus-run-session"):
+        return MUTTER
+    return None
+
+
+pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux") or not compositor(),
+                                reason="neither weston nor mutter is installed")
 
 _CHILD = r"""
 import locale, os, sys, time
@@ -76,29 +95,39 @@ os._exit(0)
 
 @pytest.fixture(scope="module")
 def desktop(tmp_path_factory):
-    if not shutil.which("weston"):      # used from other files too
-        pytest.skip("weston is not installed")
-    run = tmp_path_factory.mktemp("wl")
+    """A Wayland desktop of the test's own, used from other files too. Its socket's path must fit a socket's name (108
+    bytes), so it is in a short folder of the system's temporary one."""
+    if not sys.platform.startswith("linux") or not compositor():
+        pytest.skip("neither weston nor mutter is installed")
+    run = Path(tempfile.mkdtemp(prefix="wl-"))
     run.chmod(0o700)
     env = {**os.environ, "XDG_RUNTIME_DIR": str(run), "HOME": str(run)}
-    env.pop("DISPLAY", None)
-    env.pop("WAYLAND_DISPLAY", None)
-    log = open(run / "weston.log", "wb")
-    weston = subprocess.Popen(["weston", "--backend=headless", "--renderer=gl", "--width=1280",
-                               "--height=720", "--socket=wl-test", "--idle-time=0"],
-                              env=env, stdout=log, stderr=log)
+    for name in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
+        env.pop(name, None)
+    log = open(run / "compositor.log", "wb")
+    # A session of its own: mutter's bus and what it starts end with it.
+    proc = subprocess.Popen(compositor(), env=env, stdout=log, stderr=log, start_new_session=True)
     try:
-        until = time.monotonic() + 20
+        until = time.monotonic() + 30
         while not (run / "wl-test").exists():
-            assert weston.poll() is None and time.monotonic() < until, \
-                (run / "weston.log").read_text(errors="replace")[-2000:]
+            if proc.poll() is not None or time.monotonic() > until:
+                pytest.skip("no headless compositor here: "
+                            + (run / "compositor.log").read_text(errors="replace")[-300:])
             time.sleep(0.1)
         yield {**env, "WAYLAND_DISPLAY": "wl-test", "QT_QPA_PLATFORM": "wayland",
                "PYTHONPATH": str(ROOT)}
     finally:
-        weston.terminate()
-        weston.wait(10)
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            pass
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(5)
         log.close()
+        shutil.rmtree(run, ignore_errors=True)
 
 
 @pytest.mark.parametrize("how", ["shown", "covered"])

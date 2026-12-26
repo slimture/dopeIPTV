@@ -5,7 +5,6 @@ opens once the film's own connection is closed."""
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import sys
 import threading
@@ -15,7 +14,7 @@ from types import SimpleNamespace as N
 import pytest
 
 from dopeiptv.core import dvr_ingest as di
-from tests.test_fullscreen_wayland import ROOT, desktop  # noqa: F401 - the fixture
+from tests.test_fullscreen_wayland import ROOT, compositor, desktop  # noqa: F401 - the fixture
 from tests.test_home_watch import _PRE, _child
 from tests.test_link_real import clips  # noqa: F401 - the fixture
 
@@ -306,8 +305,8 @@ os._exit(0)
 
 @pytest.fixture(scope="module")
 def real(desktop, clips, tmp_path_factory):  # noqa: F811
-    if not sys.platform.startswith("linux") or not shutil.which("weston"):
-        pytest.skip("weston is not installed")
+    if not sys.platform.startswith("linux") or not compositor():
+        pytest.skip("neither weston nor mutter is installed")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
                     "testsrc=size=320x180:rate=25:duration=120", "-c:v", "mpeg4", "-b:v", "300k",
                     "-movflags", "+faststart", str(clips / "film.mp4")], check=True, timeout=60)

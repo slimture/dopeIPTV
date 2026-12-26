@@ -7,7 +7,8 @@ look every ``TICK_MS`` reads what the docked player says of itself - the
 frames lost, the rate, whether it plays - and sets nothing but the scaling
 options, on a picture that already stutters. It stops for good once the easy
 way is kept, once it did not help ``Trial.TRIES`` times, and at once where
-the picture was drawn the easy way from the start.
+the picture was drawn the easy way from the start, or may not be
+(``_MpvGLWidget.EASES``: the window-thread surface on macOS).
 """
 
 from __future__ import annotations
@@ -48,7 +49,8 @@ class _PictureEaseMixin:
             self._picture_ease_do(self._ease_trial.stream())
             self._ease_url = None
             return
-        if picture_ease.is_easy(m) and not self._ease_trial.trying:
+        if not getattr(p.video, "EASES", True) or (
+                picture_ease.is_easy(m) and not self._ease_trial.trying):
             self._picture_ease_stop()
             return
         if url != self._ease_url or m is not self._ease_core:

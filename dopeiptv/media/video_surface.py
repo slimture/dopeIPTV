@@ -63,7 +63,7 @@ def ease_for(core, proc_fn) -> None:
         log.info("picture: scaled the easy way - %s", why)
 
 
-def make_render_context(core, proc_fn, choice: str, open_device=None, lib=None):
+def make_render_context(core, proc_fn, choice: str, open_device=None, lib=None, easy=True):
     """mpv's OpenGL render context against the GL context current now, and
     the GPU's render node it was handed (core/hwdec.RenderDevice: none
     unless hardware decoding is chosen on Linux) - closed by the caller once
@@ -71,9 +71,11 @@ def make_render_context(core, proc_fn, choice: str, open_device=None, lib=None):
     made without it: zero-copy is a nicety, the picture is not. *lib*: the
     python-mpv module the caller plays with (its own, so a caller's is the
     one used). Where a processor draws in a graphics card's place the
-    picture is scaled the easy way first (core/picture_ease.py)."""
+    picture is scaled the easy way first (core/picture_ease.py) - never
+    without *easy* (``_MpvGLWidget.EASES``)."""
     mpv_lib = lib if lib is not None else _libmpv
-    ease_for(core, proc_fn)
+    if easy:
+        ease_for(core, proc_fn)
     device = (open_device or hwdec.RenderDevice.open)(choice)
     params = device.params()
     try:
@@ -401,6 +403,10 @@ class _MpvGLWidget(QOpenGLWidget):
     video_key_release = pyqtSignal(object)
 
     EXTRA_OPTS: dict = {}
+    # Whether its picture may be scaled the easy way (core/picture_ease.py).
+    # Not on macOS: the pop-out there is a second GL surface (mirror_of), and
+    # one showed nothing but black of a picture scaled that way.
+    EASES = sys.platform != "darwin"
     # The owner switches an adaptive stream to the variant Nerd's quality
     # cap allows once it is open (EmbeddedPlayer._watch_variants). Without
     # that switch (a multiview cell) a picture size cap is left off the
@@ -677,7 +683,7 @@ class _MpvGLWidget(QOpenGLWidget):
         if old is not None:
             old.close()
         self._hw_device, self._ctx = make_render_context(
-            self.mpv, self._proc_address_fn, hwdec_choice(self))
+            self.mpv, self._proc_address_fn, hwdec_choice(self), easy=self.EASES)
         # mpv fires this render-update callback from its OWN render thread.
         # On Linux/macOS emitting a Qt signal from there is fine (Qt posts a
         # queued repaint). On Windows that cross-thread signal emit access-
