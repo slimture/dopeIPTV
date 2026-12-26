@@ -164,7 +164,29 @@ pub(super) fn loader() -> Res<PFN_vkGetInstanceProcAddr> {
     unsafe { Ok(std::mem::transmute::<*mut std::ffi::c_void, PFN_vkGetInstanceProcAddr>(crate::library::find(library, c"vkGetInstanceProcAddr")?)) }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+/// Systemets Vulkan, bara ur Windows egen mapp, så att ingen kan lägga en annan bredvid appen.
+#[cfg(target_os = "windows")]
+pub(super) fn loader() -> Res<PFN_vkGetInstanceProcAddr> {
+    use std::ffi::c_void;
+    #[link(name = "kernel32", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
+        fn GetProcAddress(library: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    const SYSTEM32: u32 = 0x800;
+    let name: Vec<u16> = "vulkan-1.dll\0".encode_utf16().collect();
+    // SAFETY: namnen slutar med en nolla, biblioteket stängs aldrig, och funktionen har den typen.
+    unsafe {
+        let library = LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), SYSTEM32);
+        if library.is_null() {
+            return Err("Vulkan finns inte på datorn".into());
+        }
+        let found = GetProcAddress(library, c"vkGetInstanceProcAddr".as_ptr());
+        std::mem::transmute::<*mut c_void, Option<PFN_vkGetInstanceProcAddr>>(found).ok_or("vkGetInstanceProcAddr saknas".into())
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "windows")))]
 pub(super) fn loader() -> Res<PFN_vkGetInstanceProcAddr> {
     Err("avkodning på grafikkortet finns inte för det här systemet än".into())
 }
@@ -691,5 +713,24 @@ impl Device {
             .max_by_key(|(i, t)| ((t.propertyFlags & wish).count_ones(), std::cmp::Reverse(*i)))
             .map(|(i, t)| (i as u32, t.propertyFlags))
             .ok_or("kortet saknar rätt sorts minne".into())
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    /// Windows har alltid biblioteket, eller så säger felet att det saknas. Ett kort som inte
+    /// avkodar ska sägas i klartext.
+    #[test]
+    fn systemets_vulkan_gar_att_ladda() {
+        let get = super::loader().map_err(|e| e.why().to_string()).expect("Wine har vulkan-1.dll");
+        // SAFETY: vanligt anrop, som är tillåtet utan instans.
+        assert!(unsafe { get(0, c"vkCreateInstance".as_ptr()) }.is_some());
+        match super::Device::get(super::Codec::H264, false) {
+            Ok(device) => println!("avkodar på {}", device.card.name),
+            Err(why) => {
+                println!("inget kort: {}", why.why());
+                assert!(!why.why().is_empty() && !why.why().contains("inte för det här systemet"));
+            }
+        }
     }
 }
