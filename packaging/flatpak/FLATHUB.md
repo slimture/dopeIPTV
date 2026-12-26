@@ -2,7 +2,8 @@
 
 `io.github.slimture.dopeIPTV.yaml` in this folder is a **Flathub-ready,
 fully offline** manifest: the Python deps are vendored as pinned wheels
-(declared `sources`), so the build needs no network — only the runtime does
+(declared `sources`), and the app's own player is built from `player/` with
+the `rust-stable` SDK extension and no crates, so the build needs no network — only the runtime does
 (`--share=network` in `finish-args`, for streaming).
 
 ## Before you submit — checklist
@@ -38,8 +39,8 @@ with the release tag + its commit:
         commit: <full 40-char sha of that tag>
 ```
 
-Everything else (the 20 vendored wheels, libmpv/libplacebo/libass) stays the
-same.
+Everything else (the 14 vendored wheels, whisper.cpp, Kerberos, the Go
+modules) stays the same.
 
 ## Submission steps
 
@@ -69,7 +70,7 @@ pip download --only-binary=:all: --python-version 3.14 --implementation cp \
   --platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64 \
   --platform manylinux_2_5_x86_64 --platform manylinux1_x86_64 \
   --platform any --dest wheels \
-  PyQt6 requests python-mpv cryptography "setuptools>=77" wheel
+  PyQt6 requests cryptography "setuptools>=77" wheel
 # then, for each wheel, look up its files.pythonhosted.org URL + sha256 on
 # the PyPI JSON API (check it against the file's own) and paste them as
 # `- type: file` entries.
