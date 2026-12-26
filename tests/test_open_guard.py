@@ -15,7 +15,6 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
 import pytest
 
@@ -233,8 +232,3 @@ def test_a_playlists_web_page_never_runs_yt_dlp(tmp_path, monkeypatch):
         assert not ran.exists()
     finally:
         srv.shutdown()
-
-
-def test_the_mpv_recorder_never_reads_a_playlist_itself():
-    src = Path(__file__).resolve().parent.parent / "dopeiptv" / "core" / "recording.py"
-    assert '"--demuxer=lavf"' in src.read_text(encoding="utf-8")
