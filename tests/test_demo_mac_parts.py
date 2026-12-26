@@ -1,7 +1,6 @@
 """The demo server's parts on a Mac that a test can try anywhere: the
-ffmpeg it starts (the app's own in Contents/Frameworks, else the PATH's,
-else Homebrew's or MacPorts' only where no other account could have put or
-changed it - core/player_exec.mac_program), what its first lines say
+programs it starts (Homebrew's or MacPorts' only where no other account could
+have put or changed them - core/player_exec.mac_program), what its first lines say
 (headless.demo_notes: the Local Network and firewall prompts, the same
 Wi-Fi; what is missing), and its own folder removed where macOS's
 temporary folder lies behind a link (/var is /private/var)."""
@@ -10,17 +9,15 @@ from __future__ import annotations
 import logging
 import os
 import stat
-import sys
 import tempfile
 
 import pytest
 
 from dopeiptv import headless
 from dopeiptv.core import demo_folder, player_exec
-from dopeiptv.core.recording import RecordingManager
 
 
-def _program(folder, name="ffmpeg", folder_mode=0o755, mode=0o755):
+def _program(folder, name="whisper-cli", folder_mode=0o755, mode=0o755):
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / name
     path.write_text("#!/bin/sh\nexit 0\n")
@@ -29,14 +26,14 @@ def _program(folder, name="ffmpeg", folder_mode=0o755, mode=0o755):
     return str(path)
 
 
-def test_homebrew_s_ffmpeg_where_no_other_account_could_have_put_it(tmp_path, monkeypatch):
+def test_homebrew_s_program_where_no_other_account_could_have_put_it(tmp_path, monkeypatch):
     good = _program(tmp_path / "brew" / "bin")
     group = os.stat(good).st_gid            # the group what is made here is in
     # Another group than the files' stands for admin: theirs is any other.
     monkeypatch.setattr(player_exec, "MAC_ADMIN_GID", group + 1)
-    assert player_exec.mac_program("ffmpeg", (str(tmp_path / "brew" / "bin"),),
+    assert player_exec.mac_program("whisper-cli", (str(tmp_path / "brew" / "bin"),),
                                    platform="darwin") == good
-    assert player_exec.mac_program("ffmpeg", (str(tmp_path / "brew" / "bin"),),
+    assert player_exec.mac_program("whisper-cli", (str(tmp_path / "brew" / "bin"),),
                                    platform="linux") is None, "on macOS alone"
     # A folder or a file a group other than admin may write to, or anyone:
     # never started.
@@ -46,40 +43,40 @@ def test_homebrew_s_ffmpeg_where_no_other_account_could_have_put_it(tmp_path, mo
     _program(tmp_path / "all" / "bin", folder_mode=0o777, mode=0o777)
     for name in ("group", "anyone", "file", "all"):
         folder = str(tmp_path / name / "bin")
-        assert player_exec.mac_program("ffmpeg", (folder,), platform="darwin") is None, name
+        assert player_exec.mac_program("whisper-cli", (folder,), platform="darwin") is None, name
     # The admin group's (Homebrew's prefix is ug=rwx, group admin; its
     # members may sudo): its write is no other account's.
     monkeypatch.setattr(player_exec, "MAC_ADMIN_GID", group)
     for name in ("group", "file"):
         folder = str(tmp_path / name / "bin")
-        assert player_exec.mac_program("ffmpeg", (folder,), platform="darwin") \
-            == os.path.join(folder, "ffmpeg"), name
+        assert player_exec.mac_program("whisper-cli", (folder,), platform="darwin") \
+            == os.path.join(folder, "whisper-cli"), name
     for name in ("anyone", "all"):
         folder = str(tmp_path / name / "bin")
-        assert player_exec.mac_program("ffmpeg", (folder,), platform="darwin") is None, \
+        assert player_exec.mac_program("whisper-cli", (folder,), platform="darwin") is None, \
             f"{name}: others may write it, admin's group or not"
     monkeypatch.setattr(player_exec, "MAC_ADMIN_GID", group + 1)
     # The first safe one, in the order given; one not executable, a folder
-    # named ffmpeg, none at all: passed over.
+    # named so, none at all: passed over.
     (tmp_path / "plain").mkdir()
-    (tmp_path / "plain" / "ffmpeg").write_text("")
-    (tmp_path / "plain" / "ffmpeg").chmod(0o644)
-    (tmp_path / "dir" / "ffmpeg").mkdir(parents=True)
+    (tmp_path / "plain" / "whisper-cli").write_text("")
+    (tmp_path / "plain" / "whisper-cli").chmod(0o644)
+    (tmp_path / "dir" / "whisper-cli").mkdir(parents=True)
     folders = tuple(str(tmp_path / n / "bin") for n in ("group", "file")) + (
         str(tmp_path / "plain"), str(tmp_path / "dir"), str(tmp_path / "none"),
         str(tmp_path / "brew" / "bin"))
-    assert player_exec.mac_program("ffmpeg", folders, platform="darwin") == good
+    assert player_exec.mac_program("whisper-cli", folders, platform="darwin") == good
 
 
 def test_homebrew_s_link_into_its_cellar_is_judged_by_the_file_it_leads_to(tmp_path):
-    cellar = _program(tmp_path / "Cellar" / "ffmpeg" / "7.1" / "bin")
+    cellar = _program(tmp_path / "Cellar" / "whisper-cli" / "7.1" / "bin")
     bin_ = tmp_path / "bin"
     bin_.mkdir(mode=0o755)
-    (bin_ / "ffmpeg").symlink_to(cellar)
-    assert player_exec.mac_program("ffmpeg", (str(bin_),), platform="darwin") \
-        == str(bin_ / "ffmpeg")
+    (bin_ / "whisper-cli").symlink_to(cellar)
+    assert player_exec.mac_program("whisper-cli", (str(bin_),), platform="darwin") \
+        == str(bin_ / "whisper-cli")
     os.chmod(cellar, 0o777)
-    assert player_exec.mac_program("ffmpeg", (str(bin_),), platform="darwin") is None
+    assert player_exec.mac_program("whisper-cli", (str(bin_),), platform="darwin") is None
 
 
 @pytest.mark.skipif(not hasattr(os, "chown") or os.getuid() != 0,
@@ -92,64 +89,36 @@ def test_homebrew_s_bin_as_its_installer_leaves_it(tmp_path):
     for p in (folder, path):
         os.chown(p, os.getuid(), 80)
     assert player_exec.MAC_ADMIN_GID == 80
-    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") == path
+    assert player_exec.mac_program("whisper-cli", (str(folder),), platform="darwin") == path
     os.chown(folder, os.getuid(), 81)
-    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") is None
+    assert player_exec.mac_program("whisper-cli", (str(folder),), platform="darwin") is None
     os.chown(folder, os.getuid(), 80)
     os.chown(path, os.getuid(), 81)
-    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") is None
+    assert player_exec.mac_program("whisper-cli", (str(folder),), platform="darwin") is None
     os.chown(path, os.getuid(), 80)
     os.chmod(path, 0o777)
-    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") is None
+    assert player_exec.mac_program("whisper-cli", (str(folder),), platform="darwin") is None
     os.chmod(path, 0o775)
     os.chmod(folder, 0o777)
-    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") is None
+    assert player_exec.mac_program("whisper-cli", (str(folder),), platform="darwin") is None
 
 
 @pytest.mark.skipif(not hasattr(os, "chown") or os.getuid() != 0,
                     reason="giving a file to another account needs root")
-def test_another_account_s_ffmpeg_is_never_started(tmp_path):
+def test_another_account_s_program_is_never_started(tmp_path):
     folder = tmp_path / "bin"
     path = _program(folder)
     os.chown(path, 4321, 4321)
-    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") is None
+    assert player_exec.mac_program("whisper-cli", (str(folder),), platform="darwin") is None
     os.chown(path, 0, 0)
     os.chown(folder, 4321, 4321)
-    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") is None
+    assert player_exec.mac_program("whisper-cli", (str(folder),), platform="darwin") is None
     os.chown(folder, os.getuid(), os.getgid())
-    assert player_exec.mac_program("ffmpeg", (str(folder),), platform="darwin") == path
+    assert player_exec.mac_program("whisper-cli", (str(folder),), platform="darwin") == path
 
 
 def test_the_mac_folders_are_homebrew_s_and_macports():
     assert player_exec.MAC_FOLDERS == ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin")
-
-
-def test_the_app_s_own_ffmpeg_first_then_the_path_then_homebrew_s(tmp_path, monkeypatch):
-    app = tmp_path / "dopeIPTV.app" / "Contents"
-    bundled = _program(app / "Frameworks")
-    on_path = _program(tmp_path / "path")
-    brew = _program(tmp_path / "brew")
-    monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(player_exec, "MAC_FOLDERS", (str(tmp_path / "brew"),))
-    monkeypatch.setenv("PATH", str(tmp_path / "path"))
-    monkeypatch.delenv("DOPE_WITHOUT_MPV", raising=False)
-    assert RecordingManager.ffmpeg() is None, "nothing looks for it unless asked to"
-    monkeypatch.setenv("DOPE_WITHOUT_MPV", "0")
-    # The Mac app: PyInstaller's sys._MEIPASS is Contents/Frameworks.
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "_MEIPASS", str(app / "Frameworks"), raising=False)
-    monkeypatch.setattr(sys, "executable", str(app / "MacOS" / "dopeiptv"))
-    assert RecordingManager.ffmpeg() == bundled
-    monkeypatch.delattr(sys, "frozen")
-    assert RecordingManager.ffmpeg() == on_path, "a checkout: the PATH's"
-    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
-    assert RecordingManager.ffmpeg() == brew, "Terminal's PATH without Homebrew's bin"
-    os.chmod(tmp_path / "brew", 0o775)
-    assert RecordingManager.ffmpeg() is None, "a folder its group may write to: none"
-    monkeypatch.setattr(sys, "platform", "linux")
-    os.chmod(tmp_path / "brew", 0o755)
-    assert RecordingManager.ffmpeg() is None, "never looked for there on Linux"
-    assert player_exec.bundled_program("ffmpeg") is None
 
 
 def test_the_demo_s_first_lines_say_what_a_mac_asks_and_what_is_missing():

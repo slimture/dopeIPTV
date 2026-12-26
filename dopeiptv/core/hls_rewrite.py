@@ -3,9 +3,8 @@
 A program reading a stream through the bridge (core/net_bridge.py) makes
 the TLS connection itself to every https host a playlist names in full -
 a segment, a key, a variant on a CDN, or the stream's own server written
-out whole - through a tunnel the bridge cannot look into: the recorder's
-ffmpeg checks no certificate there (it takes no TLS option for the alias
-it reads over plain http), and a server whose certificate the source pins
+out whole - through a tunnel the bridge cannot look into, where a copy of
+the stream checks no certificate, and a server whose certificate the source pins
 is never tunnelled to at all. So the bridge reads an alias's playlist
 before handing it on and puts each absolute http(s) address it names in a
 form the bridge reads itself (``rewrite``; net_bridge.Bridge._host_alias):

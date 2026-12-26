@@ -5,9 +5,9 @@ this computer, which a wired network with a server that takes no TCP may
 need. The source's ``transport`` option says which ("http" plays the
 server's HTTP address instead, which is no RTSP at all).
 
-What it gives is set for that one stream: mpv's ``rtsp-transport`` as an
-option of the file alone (the next stream has the player's own again), the
-recorder's ``-rtsp_transport`` (ffmpeg) or ``--rtsp-transport`` (mpv). An
+What it gives is set for that one stream: the player's ``rtsp-transport``
+as an option of the file alone (the next stream has the player's own
+again), and the same option of a recording's own player. An
 RTSP address of any other source, and every other address, gets nothing:
 it opens exactly as it always did.
 
@@ -97,15 +97,3 @@ def mpv_options(source: dict[str, Any] | None, url: str | None) -> dict[str, str
     """The player's options for *url* alone ({} for none)."""
     t = transport(source, url)
     return {"rtsp-transport": t} if t else {}
-
-
-def ffmpeg_options(source: dict[str, Any] | None, url: str | None) -> list[str]:
-    """ffmpeg's input options for recording *url* (before its -i)."""
-    t = transport(source, url)
-    return ["-rtsp_transport", t] if t else []
-
-
-def mpv_args(source: dict[str, Any] | None, url: str | None) -> list[str]:
-    """mpv's command-line option for recording *url* with mpv."""
-    t = transport(source, url)
-    return [f"--rtsp-transport={t}"] if t else []

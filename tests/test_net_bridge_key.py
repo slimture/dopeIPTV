@@ -3,7 +3,7 @@
 It listens on 127.0.0.1, which is every program's on the computer and every
 account's: without a key it was an open proxy for all of them - GET
 http://anything and CONNECT anywhere, out as this person and through their
-route. Each bridge has a key now, handed to mpv and ffmpeg as the proxy's
+route. Each bridge has a key now, handed to the player as the proxy's
 login; a request without it gets 407 and nothing is looked up or connected.
 """
 
@@ -11,18 +11,18 @@ from __future__ import annotations
 
 import base64
 import logging
-import shutil
 import socket
-import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from dopeiptv.core import net_bridge
 from dopeiptv.core.log import log
 from dopeiptv.core.net_route import Route
+from tests.own_player import copy_through, needs_player
 
 TS = (Path(__file__).parent / "data" / "tiny.ts").read_bytes()
 
@@ -183,28 +183,18 @@ def test_the_address_handed_out_carries_the_key_and_the_log_does_not(case, monke
     assert any(made.where in line for line in lines)
 
 
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
-def test_the_real_ffmpeg_goes_through_with_the_key_and_not_without(case):
-    """ffmpeg itself: it sends a proxy's login once the proxy has asked,
-    so its first try is turned away and its second goes through - and
-    with the bridge's bare address (no key) it reads nothing."""
+@needs_player
+def test_the_player_goes_through_with_the_key_and_not_without(case, tmp_path):
+    """The app's own player: the bridge's bare address (no key) reads it
+    nothing, and the bridge's key goes no further than the bridge."""
     bridge, inside = case
     url = f"http://127.0.0.1:{inside.port}/live/2.ts"
-    env = {"PATH": __import__("os").environ.get("PATH", "")}
-
-    def record(proxy: str) -> subprocess.CompletedProcess:
-        cmd = ["ffmpeg", "-nostdin", "-loglevel", "error",
-               "-i", url, "-c", "copy", "-f", "null", "-"]
-        assert not any(bridge.secret in a for a in cmd)     # the key in the environment alone
-        return subprocess.run(cmd, capture_output=True, timeout=60,
-                              env={**env, **net_bridge.recorder_env(proxy)}, check=False)
-
-    bare = record(f"http://{bridge.where}")
-    assert bare.returncode != 0 and inside.requests == []
-    keyed = record(bridge.address)
-    assert keyed.returncode == 0, keyed.stderr[-400:]
-    assert [r["path"] for r in inside.requests] == ["/live/2.ts"]
-    assert "proxy-authorization" not in inside.requests[0]["headers"]
+    bare = copy_through(SimpleNamespace(address=f"http://{bridge.where}"), url, str(tmp_path / "bare.ts"))
+    assert bare.poll() == 1 and inside.requests == []
+    keyed = copy_through(bridge, url, str(tmp_path / "keyed.ts"))
+    assert keyed.poll() == 0, keyed.error
+    assert {r["path"] for r in inside.requests} == {"/live/2.ts"}
+    assert all("proxy-authorization" not in r["headers"] for r in inside.requests)
 
 
 def test_the_bridge_serves_a_bounded_number_of_connections_and_drops_a_trickle(case, monkeypatch):
@@ -362,12 +352,11 @@ def test_a_request_body_the_bridge_cannot_tell_the_end_of_is_refused(case):
             net_bridge.body_length(bad)
 
 
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="no ffmpeg here")
+@needs_player
 @pytest.mark.parametrize("way", ["plain", "alias"])
-def test_ffmpeg_keeping_its_connection_hands_the_server_no_key(monkeypatch, way):
-    """The review's own case: the system's ffmpeg reads an HLS stream
-    through the bridge from a plain-http server that keeps connections."""
-    import os
+def test_a_kept_connection_hands_the_server_no_key(monkeypatch, tmp_path, way):
+    """The review's own case: an HLS stream read through the bridge from a
+    plain-http server that keeps connections."""
     for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
         monkeypatch.delenv(k, raising=False)
     seen: list[str] = []
@@ -409,9 +398,7 @@ def test_ffmpeg_keeping_its_connection_hands_the_server_no_key(monkeypatch, way)
     try:
         real = f"http://127.0.0.1:{srv.getsockname()[1]}/live/USER/PASS/list.m3u8"
         address = bridge.alias(real) if way == "alias" else real
-        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", address, "-t", "3",
-                        "-f", "null", "-"], env={**os.environ, **net_bridge.child_env(bridge)},
-                       timeout=60, capture_output=True, check=False)
+        copy_through(bridge, address, str(tmp_path / "out.ts"))
         key = base64.b64encode(f"{net_bridge.USER}:{bridge.secret}".encode()).decode()
         assert len(seen) >= 2, seen
         assert not any(key in h or bridge.secret in h or ALIAS_WORD in h for h in seen), seen
@@ -422,13 +409,13 @@ def test_ffmpeg_keeping_its_connection_hands_the_server_no_key(monkeypatch, way)
 
 
 def test_a_bridge_for_a_program_that_checks_no_certificate_tunnels_nowhere_checked(monkeypatch):
-    """A bridge handed to a program that checks no certificate itself (the
-    recorder's ffmpeg, a cast's converter, server mode's copy) refuses a
+    """A bridge handed to a program that checks no certificate itself (a
+    cast's conversion, server mode's copy) refuses a
     tunnel to an https host whose certificate is to be checked: what the
     bridge does not read for it under an alias is never fetched unchecked
     (an outside review of 1.7.3). Where the player would not check either -
     a home server, a source let play unchecked - as before; the player's
-    own bridge, whose mpv checks every tunnel, as before."""
+    own bridge, which checks every tunnel, as before."""
     for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
         monkeypatch.delenv(k, raising=False)
     opened: list = []
@@ -457,8 +444,8 @@ def test_a_bridge_for_a_program_that_checks_no_certificate_tunnels_nowhere_check
 
 
 def test_which_bridges_are_sealed(monkeypatch):
-    """Every program the app starts on a stream gets a sealed bridge
-    (hand_over, a recording's ffmpeg); the player's are not."""
+    """What hand_over gives reads through a sealed bridge; the player's
+    own are not."""
     from dopeiptv.core import nerd
     for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
         monkeypatch.delenv(k, raising=False)
@@ -480,12 +467,11 @@ def test_which_bridges_are_sealed(monkeypatch):
             b.close()
 
 
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="no ffmpeg here")
-def test_ffmpeg_reaching_what_the_rewrite_left_is_refused(monkeypatch):
-    """The real ffmpeg through a sealed bridge, its playlist naming an
-    https host the bridge could not read for it (past HOSTS_MAX here): no
-    tunnel, so nothing fetched with its certificate unchecked."""
-    import os
+@needs_player
+def test_reaching_what_the_rewrite_left_is_refused(monkeypatch, tmp_path):
+    """A copy through a sealed bridge, its playlist naming an https host the
+    bridge could not read for it (past HOSTS_MAX here): no tunnel, so
+    nothing fetched with its certificate unchecked."""
     for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(net_bridge, "HOSTS_MAX", 0)
@@ -509,9 +495,7 @@ def test_ffmpeg_reaching_what_the_rewrite_left_is_refused(monkeypatch):
     bridge = net_bridge.Bridge(Route(), sealed=True)
     try:
         alias = bridge.alias(f"http://127.0.0.1:{srv.server_port}/live/u/p/1.m3u8")
-        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", alias, "-t", "1",
-                        "-f", "null", "-"], env={**os.environ, **net_bridge.child_env(bridge)},
-                       capture_output=True, timeout=60, check=False)
+        copy_through(bridge, alias, str(tmp_path / "out.ts"))
         assert tunnels == []
         assert any("cdn.example" in f and "no tunnel" in f for f in bridge.failures), bridge.failures
     finally:

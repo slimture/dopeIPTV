@@ -6,7 +6,6 @@ the registry on Windows). And the code base asks nowhere else."""
 from __future__ import annotations
 
 import ast
-import logging
 import os
 import sys
 from pathlib import Path
@@ -14,20 +13,10 @@ from pathlib import Path
 import pytest
 
 from dopeiptv import APP_NAME, ORG
-from dopeiptv.core import app_folders, demo_folder, player_exec
-from dopeiptv.core.log import log
+from dopeiptv.core import app_folders, demo_folder
 
 ROOT = Path(__file__).resolve().parent.parent
 PKG = ROOT / "dopeiptv"
-
-
-class _Said(logging.Handler):
-    def __init__(self) -> None:
-        super().__init__(logging.DEBUG)
-        self.lines: list[str] = []
-
-    def emit(self, record: logging.LogRecord) -> None:
-        self.lines.append(record.getMessage())
 
 
 @pytest.fixture
@@ -91,29 +80,6 @@ def test_the_logs_and_the_data_are_each_system_s_own(no_demo, monkeypatch, platf
     assert type(ytdlp.data_dir()) is type(old_data)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="this user's own folder")
-def test_the_runtime_folder_is_linux_s_own_and_this_user_s(no_demo, tmp_path, monkeypatch):
-    run = tmp_path / "run"
-    run.mkdir(mode=0o700)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
-    monkeypatch.setattr(sys, "platform", "linux")
-    assert app_folders.runtime() == player_exec.private_folder() == str(run)
-    os.chmod(run, 0o755)
-    assert app_folders.runtime() is None, "another account may enter it"
-    os.chmod(run, 0o700)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", "relative/run")
-    assert app_folders.runtime() is None
-    afile = tmp_path / "file"
-    afile.write_text("")
-    os.chmod(afile, 0o600)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(afile))
-    assert app_folders.runtime() is None, "a file is no folder"
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
-    for other in ("darwin", "win32"):
-        monkeypatch.setattr(sys, "platform", other)
-        assert app_folders.runtime() is None, "the temporary folder elsewhere"
-
-
 def test_the_recordings_default(no_demo, monkeypatch, tmp_path):
     from dopeiptv.core.recording import FOLDER_ENV
     monkeypatch.delenv(FOLDER_ENV, raising=False)
@@ -159,52 +125,8 @@ def test_in_a_demo_every_answer_is_the_demo_s_own(demo, monkeypatch, platform):
     assert app_folders.logs() == os.path.join(demo.path, "state", "dopeiptv", "logs")
     assert app_folders.data() == Path(demo.path) / "data" / "dopeiptv"
     assert app_folders.recordings() == demo.recordings
-    if os.name == "posix":
-        assert app_folders.runtime() == os.path.join(demo.path, "runtime")
     from dopeiptv.core import log, ytdlp
     assert log.log_dir().startswith(demo.path) and str(ytdlp.data_dir()).startswith(demo.path)
-
-
-@pytest.mark.skipif(os.name != "posix", reason="modes and links")
-@pytest.mark.parametrize("spoil", ["open", "link"])
-def test_a_demo_s_runtime_folder_not_its_own_hands_nothing_anywhere(demo, monkeypatch,
-                                                                    tmp_path, spoil):
-    """The review's finding: no quiet fall back to the system's temporary
-    folder - the handoff refused, said once, nothing made outside the demo."""
-    tmp = tmp_path / "tmp"
-    tmp.mkdir()
-    monkeypatch.setattr("tempfile.tempdir", str(tmp))
-    run = Path(demo.path) / "runtime"
-    if spoil == "open":
-        os.chmod(run, 0o755)
-    else:
-        run.rmdir()
-        elsewhere = tmp_path / "elsewhere"
-        elsewhere.mkdir(mode=0o700)
-        run.symlink_to(elsewhere)
-    said = _Said()
-    log.addHandler(said)
-    try:
-        with pytest.raises(app_folders.Refused):
-            app_folders.runtime()
-        assert player_exec.private_file("#EXTM3U\nhttp://x/y\n", "t-", ".m3u") == ""
-        assert player_exec.private_file("#EXTM3U\nhttp://x/y\n", "t-", ".m3u") == ""
-    finally:
-        log.removeHandler(said)
-    assert not list(tmp.iterdir()), "nothing in the temporary folder"
-    if spoil == "link":
-        assert not list((tmp_path / "elsewhere").iterdir())
-    assert len([m for m in said.lines if "runtime folder" in m]) == 1, said.lines
-
-
-def test_a_demo_s_runtime_folder_of_its_own_holds_the_handoff(demo, monkeypatch, tmp_path):
-    tmp = tmp_path / "tmp"
-    tmp.mkdir()
-    monkeypatch.setattr("tempfile.tempdir", str(tmp))
-    path = player_exec.private_file("#EXTM3U\nhttp://x/y\n", "t-", ".m3u", keep=0.5)
-    assert path and os.path.dirname(path) == os.path.join(demo.path, "runtime")
-    assert not list(tmp.iterdir())
-    player_exec.drop_file(path)
 
 
 def test_nothing_is_kept_between_answers(demo, monkeypatch):

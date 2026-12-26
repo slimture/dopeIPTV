@@ -966,28 +966,6 @@ def strict_tls_mpv() -> list[tuple[str, str]]:
     return [("tls-verify", "yes"), *([("tls-ca-file", ca)] if ca else [])]
 
 
-def strict_tls_recorder(kind: str, url: str = "", source: dict | None = None,
-                        pinned: bool = False) -> list[str]:
-    """The recorder's (ffmpeg or mpv) arguments for *url*'s certificate, as
-    the player checks it (checks_certificate; with *pinned* - the bridge
-    reads the pinned host, the recorder every other one - always):
-    checked, or - for a source the person let play unchecked - not
-    checked, said outright (a newer mpv checks by default). [] when it
-    changes nothing, and for ffmpeg always for an address that is not https
-    (an input option no protocol takes stops ffmpeg)."""
-    https = str(url or "").lower().startswith("https://")
-    if kind == "ffmpeg" and not https:
-        return []
-    if (pinned and not tls_unchecked(source)) or checks_certificate(source, url):
-        ca = ca_file()
-        if kind == "ffmpeg":
-            return ["-tls_verify", "1", *(["-ca_file", ca] if ca else [])]
-        return ["--tls-verify=yes", *([f"--tls-ca-file={ca}"] if ca else [])]
-    if https and tls_unchecked(source):
-        return ["-tls_verify", "0"] if kind == "ffmpeg" else ["--tls-verify=no"]
-    return []
-
-
 # What tls-verify and tls-ca-file each core had of its own, before a stream
 # set them (_apply_tls).
 _tls_own: dict[int, Any] = {}

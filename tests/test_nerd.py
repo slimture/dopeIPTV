@@ -452,25 +452,6 @@ def test_strict_tls_is_off_unless_switched_on_and_nerd_on():
     assert ca == "" or opts["tls-ca-file"] == ca
 
 
-def test_strict_tls_for_the_recorder(monkeypatch):
-    monkeypatch.setattr(nerd, "current", lambda: on(nerd_tls_strict="true"))
-    ff = nerd.strict_tls_recorder("ffmpeg", "https://p.example/live/1.ts")
-    assert ff[:2] == ["-tls_verify", "1"]
-    # an option no protocol reads would stop ffmpeg: only for https
-    assert nerd.strict_tls_recorder("ffmpeg", "http://p.example/live/1.ts") == []
-    assert nerd.strict_tls_recorder("ffmpeg", "rtsp://box/1") == []
-    assert nerd.strict_tls_recorder("mpv", "https://192.168.1.5/1")[0] == "--tls-verify=yes"
-    # Without the strict check: the internet's checked, a server at home's not.
-    monkeypatch.setattr(nerd, "current", lambda: on())
-    assert nerd.strict_tls_recorder("ffmpeg", "https://p.example/1")[:2] == ["-tls_verify", "1"]
-    assert nerd.strict_tls_recorder("ffmpeg", "https://192.168.1.5/1") == []
-    # A source the person let play unchecked: said outright.
-    loose = {nerd.TLS_UNCHECKED: "true"}
-    assert nerd.strict_tls_recorder("ffmpeg", "https://p.example/1", loose) == ["-tls_verify", "0"]
-    assert nerd.strict_tls_recorder("mpv", "https://p.example/1", loose) == ["--tls-verify=no"]
-    assert nerd.strict_tls_recorder("mpv", "http://p.example/1", loose) == []
-
-
 def test_every_internet_streams_certificate_is_checked_nerd_or_not(monkeypatch):
     """The player checks an https stream from the internet whatever Nerd
     says; a server at home as its core does; a source the person let play

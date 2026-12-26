@@ -444,16 +444,11 @@ def test_labels_with_outside_words_are_plain_text():
 
 # -- rule 8: no address, proxy or token header in a program's arguments --------------
 
-#: Where ffmpeg is handed "-headers": only the headers that open nothing
-#: (core/net_bridge.split_headers) - the rest the bridge adds.
-HEADER_ARGUMENTS = {"core/restream.py"}
-
 
 def test_no_program_is_handed_a_proxy_or_a_secret_header_in_its_arguments():
     """Every account on a Linux computer reads a program's arguments: a
-    proxy (its login with it) goes to the app's bridge, a program is given
-    the bridge in its environment (net_bridge.hand_over, child_env), and
-    "-headers" only where the safe ones are picked out first."""
+    proxy (its login with it) goes to the app's bridge, and a copy's
+    headers only where the safe ones are picked out first."""
     found = []
     for rel, tree in _modules():
         words = {n.value for n in _nodes(tree)
@@ -462,11 +457,10 @@ def test_no_program_is_handed_a_proxy_or_a_secret_header_in_its_arguments():
             if word in words:
                 found.append(f"{rel}: {word}")
         if "-headers" in words:
-            calls = {_dotted(c.func).rsplit(".", 1)[-1] for c in _nodes(tree)
-                     if isinstance(c, ast.Call)}
-            if rel not in HEADER_ARGUMENTS or "split_headers" not in calls:
-                found.append(f"{rel}: -headers")
+            found.append(f"{rel}: -headers")
     assert not found, "in a program's arguments: " + ", ".join(found)
+    assert "split_headers" in {d.rsplit(".", 1)[-1] for d, _f, _c in
+                               _calls_in(_function("core/own_stream.py", "open_copy"))}
 
 
 # -- offline mode: nothing out but where its guard lets it (core/offline.py) ------------
@@ -595,6 +589,7 @@ def test_the_guard_stands_where_every_request_and_stream_passes():
     assert asks("ui/mw_offline.py", "_offline_may_play", "offline.stream_refusal")
     assert asks("core/recording.py", "_spawn", "offline.stream_refusal")
     assert asks("core/restream.py", "watch", "offline.stream_refusal")
+    assert asks("core/decrypt_here.py", "open_stream", "offline.stream_refusal")
     # A web page: refused before yt-dlp is looked for or run, mpv's hook
     # handed it, or an external player started; yt-dlp itself asks again.
     assert asks("ui/mw_webstreams.py", "_play_web", "offline.refusal")
@@ -617,7 +612,6 @@ OWN_PROGRAMS = {
     "core/desktop_entry.py": (None, "the desktop's own tools for the app's menu entry"),
     "core/dvb_tuner.py": (None, "dvbv5-scan and dvbv5-zap on this computer's own DVB tuner - "
                                 "no address, nothing on the network"),
-    "core/ffmpeg_eof.py": (None, "ffmpeg asked its version - no address"),
     "core/macupdate.py": (None, "hdiutil and codesign on the update already downloaded"),
     "core/nerd.py": (None, "the system's own network tools, read for the VPN guard"),
     "core/platform_macos.py": (None, "caffeinate"),
@@ -627,14 +621,8 @@ OWN_PROGRAMS = {
     "core/power_off.py": (None, "the system's own command that powers the computer off"),
     "core/comskip.py": (None, "comskip on a recording's own file - no address"),
     "core/wake_timer.py": (None, "the system's own tools that set a wake time - no address"),
-    "core/media_check.py": (None, "ffmpeg asked which formats it reads - no address"),
     "core/rec_extras.py": (None, "the command the person wrote, run after a recording"),
-    "core/rec_mp4.py": (None, "ffmpeg on a recording's file"),
-    "core/decrypt_here.py": ("stream_refusal", "ffmpeg recording an encrypted channel the app decrypts "
-                                               "- an alias through the bridge besides"),
     "core/refresh_rate.py": (None, "xrandr on this computer's own display - no address"),
-    "core/recording.py": ("stream_refusal", "the recorder on a stream"),
-    "core/restream.py": ("stream_refusal", "ffmpeg on a channel server mode restreams"),
     "core/standby.py": (None, "the app itself again as a standby server - never started while "
                                 "offline mode is on (ui/mw_standby.py)"),
     "core/selfupdate.py": (None, "the update already downloaded, checked"),
@@ -668,8 +656,8 @@ def _program_starts(tree: ast.AST) -> set[str]:
 
 
 def test_every_program_the_app_starts_asks_offline_mode_or_reaches_nothing_outside():
-    """Rule 1, offline mode: a program the app starts on an address (mpv,
-    VLC, yt-dlp, ffmpeg) goes to the internet as the app's own requests
+    """Rule 1, offline mode: a program the app starts on an address (yt-dlp,
+    a window of its own) goes to the internet as the app's own requests
     would - each is listed here, asking the guard or why it need not."""
     starts = {rel for rel, tree in _modules() if _program_starts(tree)}
     unlisted = sorted(starts - set(OWN_PROGRAMS))

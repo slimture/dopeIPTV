@@ -3,9 +3,8 @@ to be had, and every program the app starts watched. What records,
 downloads, repacks, copies and looks into a file does it with the app's own
 player, or says why it could not in words that ask for neither program.
 
-And the code itself: a new place that looks for ffmpeg or mpv, or a new
-text that names them, fails here until it is one of those that only run
-where they were asked for (player_exec.without_mpv)."""
+And the code itself: a place that looks for ffmpeg or mpv or starts one, or
+a text that names them, fails here."""
 from __future__ import annotations
 
 import ast
@@ -87,7 +86,6 @@ def bare(monkeypatch, tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
     monkeypatch.setenv("PATH", str(empty))
-    monkeypatch.delenv("DOPE_WITHOUT_MPV", raising=False)
     monkeypatch.setitem(sys.modules, "mpv", None)           # `import mpv` raises
     if own_convert.available():
         monkeypatch.setattr(player_exec, "own_core", lambda: dope_core.MPV)
@@ -146,7 +144,7 @@ def test_the_recordings_own_way_and_its_mp4(base, tmp_path, qapp):
     settings.setValue(rec_mp4.SETTING, "true")
     rec = recording.RecordingManager(settings)
     try:
-        assert rec.recorder()[0] == "dopeplayer" and rec.ffmpeg() is None and rec.other_recorder() == (None, None)
+        assert rec.recorder()[0] == "dopeplayer"
         job = rec.add_job(f"{base}/film.m3u8", "Film", time.time(), None)
 
         def over():
@@ -247,11 +245,11 @@ def test_a_download_that_fails_names_the_reason(tmp_path):
 def test_a_clip_and_a_recording_become_mp4(tmp_path):
     src = tmp_path / "klipp.ts"
     src.write_bytes(CLIP_BYTES)
-    result = rec_mp4.remux(str(src), "")
+    result = rec_mp4.remux(str(src))
     assert result.ok and result.path.endswith(".mp4"), result.why
     broken = tmp_path / "trasig.ts"
     broken.write_bytes(b"\x47" + b"\xff" * 5000)
-    result = rec_mp4.remux(str(broken), "")
+    result = rec_mp4.remux(str(broken))
     assert not result.ok and broken.exists() and "ffmpeg" not in result.why
 
 
@@ -294,18 +292,6 @@ def test_no_player_at_all_is_said_without_asking_for_another(monkeypatch, tmp_pa
 
 # -- the code itself --------------------------------------------------------------------
 
-#: Every place that may look for one of the programs or start it, and why it
-#: is none a person without them gets to: each asks RecordingManager.ffmpeg()
-#: or other_recorder(), which give nothing unless they were asked for by name.
-KNOWN = {
-    "app.py": {"_media_readers_missing"},                       # --self-check, of what is there
-    "core/recording.py": {"ffmpeg", "recorder", "other_recorder", "_remux", "_spawn", "_spawn_own", "_own_gave_up",
-                          "_input_options"},                # ffmpeg's own words, asked by _spawn
-    "core/downloads.py": {"_ffmpeg", "_fetch_hls", "_fetch_hls_own"},
-    "ui/mw_player_tools.py": {"_save_clip"},                    # hands remux "" without it
-}
-CALLS = {"ffmpeg", "_ffmpeg", "ffmpeg_opener", "other_recorder", "bundled_or_system", "find_player_executable",
-         "ffmpeg_lacks"}
 FINDERS = {"find_program", "mac_program", "which", "Popen", "run", "check_output", "call"}
 PROGRAMS = re.compile(r"(^|/)(ffmpeg|ffprobe|mpv)(\.exe)?$")
 
@@ -328,18 +314,14 @@ def _places():
                 called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
                 words = [c.value for a in node.args for c in ast.walk(a)
                          if isinstance(c, ast.Constant) and isinstance(c.value, str)]
-                if called in CALLS or called in FINDERS and any(PROGRAMS.search(w) for w in words):
+                if called in FINDERS and any(PROGRAMS.search(w) for w in words):
                     yield name, inside, node.lineno
             stack.extend((child, inside) for child in ast.iter_child_nodes(node))
 
 
-def test_no_new_place_looks_for_ffmpeg_or_mpv():
-    places = list(_places())
-    new = [f"{name}:{line} ({inside})" for name, inside, line in places if inside not in KNOWN.get(name, ())]
-    assert not new, f"these look for ffmpeg or mpv, which the app does without: {new}"
-    gone = [(name, each) for name, known in KNOWN.items() for each in known
-            if (name, each) not in {(n, i) for n, i, _l in places}]
-    assert not gone, f"no longer there, so not to be let through: {gone}"
+def test_no_place_looks_for_ffmpeg_or_mpv():
+    found = [f"{name}:{line} ({inside})" for name, inside, line in _places()]
+    assert not found, f"these look for ffmpeg or mpv, which the app does without: {found}"
 
 
 def test_the_guard_sees_what_it_is_there_for(tmp_path, monkeypatch):
@@ -351,25 +333,6 @@ def test_the_guard_sees_what_it_is_there_for(tmp_path, monkeypatch):
     assert {(n, i) for n, i, _l in _places()} == {("ny.py", "<module>"), ("ny.py", "f"), ("ny.py", "g")}
 
 
-def test_the_two_doors_give_nothing_unless_they_are_asked_for(monkeypatch, tmp_path):
-    for name in ("ffmpeg", "mpv"):
-        for ending in ("", ".exe"):
-            (tmp_path / (name + ending)).write_text("#!/bin/sh\n")
-            (tmp_path / (name + ending)).chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path))
-    for value in (None, "", "1", "yes"):
-        if value is None:
-            monkeypatch.delenv("DOPE_WITHOUT_MPV", raising=False)
-        else:
-            monkeypatch.setenv("DOPE_WITHOUT_MPV", value)
-        assert recording.RecordingManager.ffmpeg() is None
-        assert recording.RecordingManager.other_recorder() == (None, None)
-
-
-#: Said only where ffmpeg was asked for by name.
-SAID_WITH_IT = {"rec_reason_keys_ffmpeg"}
-
-
 def test_no_text_names_mpv_or_ffmpeg():
     word = re.compile(r"(?<![a-z])(lib|python-)?(mpv|ffmpeg|ffprobe|libzvbi)(?![a-z])", re.I)
     every = {"en": {k: v["en"] for k, v in i18n._STRINGS.items()}}
@@ -377,5 +340,5 @@ def test_no_text_names_mpv_or_ffmpeg():
         every[path.stem] = json.loads(path.read_text(encoding="utf-8"))
     assert len(every) == 27
     wrong = [(lang, key) for lang, texts in every.items() for key, text in texts.items()
-             if key not in SAID_WITH_IT and word.search(text)]
+             if word.search(text)]
     assert not wrong

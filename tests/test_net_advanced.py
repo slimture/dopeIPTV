@@ -2,11 +2,12 @@
 for live, an IP version per source and a pinned certificate - each off by
 default and changing nothing while off. Fake servers on this computer
 stand in for the DNS server, the provider (http) and a home server (https,
-a certificate made for the test by the openssl command); where ffmpeg and
-libmpv are installed, the real player and recorder go through the bridge."""
+a certificate made for the test by the openssl command); the real player,
+its copies and its recorder go through the bridge."""
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import socket
 import ssl
@@ -31,7 +32,7 @@ from dopeiptv.core import (
 )
 from dopeiptv.core.net_route import Route
 from dopeiptv.media import players
-from tests.own_player import playing_core
+from tests.own_player import copy_through, given_cores, playing_core
 
 TS = (Path(__file__).parent / "data" / "tiny.ts").read_bytes()
 
@@ -710,18 +711,15 @@ def _bridge_case(servers, tmp_path, pin_right=True):
     return net_bridge.Bridge(route), plain, home, source
 
 
-def _recorder(bridge, source, url):
-    """ffmpeg as the recorder runs it through the bridge: an alias in its
-    command (core/recording.py), the bridge's address in its environment,
-    no TLS option - the bridge makes the TLS connection to the stream's own
-    server, by the pin where the source pins it."""
-    import os
-    env = {**os.environ, **net_bridge.recorder_env(bridge.address)}
-    return (["ffmpeg", "-loglevel", "error", "-i", bridge.alias(url, source),
-             "-c", "copy", "-f", "null", "-"], env)
+def _copy(bridge, source, url, tmp_path):
+    """*url* copied as a cast's or server mode's copy is, through the
+    bridge: an alias handed to the player, no TLS option - the bridge makes
+    the TLS connection to the stream's own server, by the pin where the
+    source pins it."""
+    return copy_through(bridge, bridge.alias(url, source), str(tmp_path / f"copy{len(os.listdir(tmp_path))}.ts"))
 
 
-def test_what_the_recorder_is_told_for_the_bridge():
+def test_whose_pin_the_bridge_checks():
     pin = cert_pin.pin_options("nas.example", 8443, "ab" * 32)
     assert net_bridge.checks_pin(pin, "https://nas.example:8443/s/2.ts", on())
     assert not net_bridge.checks_pin(pin, "https://nas.example/s/2.ts", on())       # another port
@@ -729,32 +727,16 @@ def test_what_the_recorder_is_told_for_the_bridge():
     assert not net_bridge.checks_pin({}, "https://nas.example:8443/s/2.ts", on())
     assert not net_bridge.checks_pin(pin, "https://nas.example:8443/s/2.ts",
                                      nerd.Nerd(S(nerd_enabled="false")))
-    px = "http://dopeiptv:key@127.0.0.1:5"
-    # The bridge's address - its key in it - never in the command line.
-    assert net_bridge.recorder_env(px) == {"http_proxy": px, "no_proxy": ""}
-    assert net_bridge.recorder_env("") == {}
-    # mpv reads the pinned host through an alias and checks every other
-    # host it reaches itself - never told not to (an outside review of
-    # 1.7.3: the bridge's own check of the pin vouched for nothing else).
-    nerd.install(S(nerd_enabled="true"))
-    assert nerd.strict_tls_recorder("mpv", "https://nas.example:8443/s/2.ts", pin,
-                                    pinned=True)[0] == "--tls-verify=yes"
-    loose = {**pin, nerd.TLS_UNCHECKED: "true"}
-    assert nerd.strict_tls_recorder("mpv", "https://nas.example:8443/s/2.ts", loose,
-                                    pinned=True) == ["--tls-verify=no"]
 
 
-def test_ffmpeg_through_the_bridge_http_and_https_with_the_name_kept(servers, tmp_path, at_home):
+def test_a_copy_through_the_bridge_http_and_https_with_the_name_kept(servers, tmp_path, at_home):
     """The home server's certificate is its own: the bridge's check of the
-    pin is the trust (a newer ffmpeg checks the chain by default)."""
-    if shutil.which("ffmpeg") is None:
-        pytest.skip("no ffmpeg here")
+    pin is the trust."""
     bridge, plain, home, source = _bridge_case(servers, tmp_path)
     try:
         for url in (f"http://provider.example:{plain.port}/live/1.ts", f"https://nas.example:{home.port}/s/2.ts"):
-            cmd, env = _recorder(bridge, source, url)
-            r = subprocess.run(cmd, capture_output=True, timeout=60, env=env)
-            assert r.returncode == 0, r.stderr[-400:]
+            copy = _copy(bridge, source, url, tmp_path)
+            assert copy.poll() == 0, copy.error
         assert plain.requests[0] == {"path": "/live/1.ts", "host": f"provider.example:{plain.port}"}
         assert home.requests[0]["host"] == f"nas.example:{home.port}" and "nas.example" in home.sni
     finally:
@@ -762,13 +744,10 @@ def test_ffmpeg_through_the_bridge_http_and_https_with_the_name_kept(servers, tm
 
 
 def test_a_changed_certificate_stops_the_bridge(servers, tmp_path, at_home):
-    if shutil.which("ffmpeg") is None:
-        pytest.skip("no ffmpeg here")
     bridge, _plain, home, source = _bridge_case(servers, tmp_path, pin_right=False)
     try:
-        cmd, env = _recorder(bridge, source, f"https://nas.example:{home.port}/s/2.ts")
-        r = subprocess.run(cmd, capture_output=True, timeout=60, env=env)
-        assert r.returncode != 0 and home.requests == []
+        copy = _copy(bridge, source, f"https://nas.example:{home.port}/s/2.ts", tmp_path)
+        assert copy.poll() == 1 and home.requests == []
         assert any("changed" in f for f in bridge.failures)
         assert cert_pin.mismatch("nas.example", home.port) is not None
     finally:
@@ -1000,66 +979,35 @@ def test_the_player_plays_through_the_bridge(servers, tmp_path, at_home):
 
 
 def test_a_recording_goes_through_the_bridge(monkeypatch, tmp_path):
-    from urllib.parse import urlsplit
-
     from PyQt6.QtCore import QSettings
 
     from dopeiptv.core import recording
-    QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path))
     qs = QSettings(str(tmp_path / "rec.ini"), QSettings.Format.IniFormat)
     qs.setValue("recordings_dir", str(tmp_path))
+    cores = given_cores(monkeypatch)
     nerd.install(S(nerd_enabled="true", nerd_dns="google"))
     nerd.set_source({"kind": "xtream", "options": {}})
     mgr = recording.RecordingManager(qs)
-    calls, envs = [], []
 
-    class P:
-        def __init__(self, cmd, **kw):
-            calls.append(cmd)
-            envs.append(kw.get("env") or {})
-
-        def poll(self):
-            return None
-    monkeypatch.setattr(recording.RecordingManager, "recorder", staticmethod(lambda: ("ffmpeg", "/usr/bin/ffmpeg")))
-    monkeypatch.setattr(recording.subprocess, "Popen", P)
-    # The old way, the recorder reading the address itself (an HLS playlist,
-    # or what the app could not read): through the bridge, its key in the
-    # environment alone.
-    job = {"id": "1", "url": "http://provider.example/live/u/p/1.ts", "title": "News",
-           "stop": time.time() + 60, "status": "scheduled", "_classic": True}
-    mgr._spawn(job)
-    cmd = calls[-1]
-    assert "-http_proxy" not in cmd and _is_the_bridge(envs[-1]["http_proxy"])
-    assert not any(envs[-1]["http_proxy"] in a for a in cmd)
-    assert "-tls_verify" not in cmd                     # the stream's own check
-    assert ".stream.invalid/" in cmd[cmd.index("-i") + 1]   # an alias, nothing of the address
-    assert job["_alias"][0].route.servers               # the source's own DNS
+    def record(url="http://provider.example/live/u/p/1.ts"):
+        job = {"url": url, "title": "News", "stop": time.time() + 60, "status": "scheduled"}
+        mgr._spawn(job)
+        assert job["status"] == "recording", job.get("error")
+        return cores[-1]
+    core = record()
+    assert _is_the_bridge(core["http-proxy"]) and _bridge_at(core["http-proxy"]).route.servers
     # A pinned home server: the bridge makes the TLS connection to it and
-    # checks the pin; ffmpeg reads the alias over plain http to the bridge.
+    # checks the pin; the player reads the alias over plain http to the
+    # bridge, and checks every other host's certificate itself.
     nerd.set_source({"kind": "xtream", "options": cert_pin.pin_options("nas.example", 8443, "ab" * 32)})
-    pinned = dict(job, id="p", url="https://nas.example:8443/live/u/p/1.ts")
-    mgr._spawn(pinned)
-    cmd = calls[-1]
-    assert "-tls_verify" not in cmd and _is_the_bridge(envs[-1]["http_proxy"])
-    bridge, alias = pinned["_alias"]
-    made = bridge._alias_of(urlsplit(alias).hostname[:-len(net_bridge.ALIAS_HOST)])
-    assert made.trust == net_bridge.PINNED and made.pin == "ab" * 32
-    monkeypatch.setattr(recording.RecordingManager, "recorder", staticmethod(lambda: ("mpv", "/usr/bin/mpv")))
-    mgr._spawn(dict(pinned, id="m"))
-    # What else mpv opens (a segment on another host, through the tunnel)
-    # mpv checks itself: the bridge checks only what it makes the TLS of.
-    assert "--tls-verify=yes" in calls[-1] and "--tls-verify=no" not in calls[-1]
-    assert not any(a.startswith("--http-proxy=") for a in calls[-1])
-    assert _is_the_bridge(envs[-1]["http_proxy"])
-    mgr._spawn(dict(job, id="n"))
-    assert "--tls-verify=no" not in calls[-1]
-    monkeypatch.setattr(recording.RecordingManager, "recorder", staticmethod(lambda: ("ffmpeg", "/usr/bin/ffmpeg")))
+    core = record("https://nas.example:8443/live/u/p/1.ts")
+    assert core["tls-verify"] is True and _is_the_bridge(core["http-proxy"])
+    assert ".stream.invalid/" in core.opened[0] and "nas.example" not in core.opened[0]
+    # Nerd off: no route, but the bridge all the same - its guard.
     nerd.set_source({"kind": "xtream", "options": {}})
     nerd.install(S(nerd_enabled="false", nerd_dns="google"))
-    plain = dict(job, id="2")
-    mgr._spawn(plain)
-    # Nerd off: no route, but the bridge all the same - its guard, its alias.
-    assert _is_the_bridge(envs[-1]["http_proxy"]) and not plain["_alias"][0].route.active
+    core = record()
+    assert _is_the_bridge(core["http-proxy"]) and not _bridge_at(core["http-proxy"]).route.active
     nerd.set_source(None)
 
 
@@ -1363,15 +1311,12 @@ def test_a_pinned_hls_stream_naming_its_segments_in_full_plays(servers, tmp_path
 
 
 @pytest.mark.parametrize("to, plays", [("cdn", True), ("other", False)])
-def test_the_recorder_reads_segments_on_another_https_host_with_the_bridges_checked_tls(
+def test_a_copy_reads_segments_on_another_https_host_with_the_bridges_checked_tls(
         servers, tmp_path, at_home, to, plays):
-    """ffmpeg reads an alias over plain http and takes no TLS option: a
-    segment on another https host it once reached through a tunnel and
-    checked as its own default said (FFmpeg 6: not at all). Now the bridge
-    reads it - one an authority signed plays, one nobody signed is refused
+    """A copy reads an alias over plain http and takes no TLS option: a
+    segment on another https host the bridge reads for it - one an authority
+    signed plays, one nobody signed is refused
     (no route of its own needed: a source with no pin the same)."""
-    if shutil.which("ffmpeg") is None:
-        pytest.skip("no ffmpeg here")
     ca = _make_ca(tmp_path)
     other = servers(Origin, _make_cert(tmp_path, "other.example", "o"))
     cdn = servers(Origin, _make_signed(tmp_path, ca, "cdn.example", "c"))
@@ -1383,14 +1328,13 @@ def test_the_recorder_reads_segments_on_another_https_host_with_the_bridges_chec
     source = {"dns": "custom", "dns_url": dns.url}
     bridge = net_bridge.Bridge(net_route.route_for(source, on()), cafile=ca[0])
     try:
-        cmd, env = _recorder(bridge, source, f"http://provider.example:{lst.port}/live/list.m3u8")
-        r = subprocess.run(cmd, capture_output=True, timeout=60, env=env)
+        copy = _copy(bridge, source, f"http://provider.example:{lst.port}/live/list.m3u8", tmp_path)
         reached = cdn if plays else other
         if plays:
-            assert r.returncode == 0, r.stderr[-400:]
+            assert copy.poll() == 0, copy.error
             assert [q["path"] for q in cdn.requests] == ["/live/seg0.ts", "/live/seg1.ts"]
         else:
-            assert r.returncode != 0 and other.requests == []
+            assert copy.poll() == 1 and other.requests == []
             assert any("certificate verify failed" in f for f in bridge.failures), bridge.failures
         assert all(q["host"].startswith(urlsplit_host(lst.base)) for q in reached.requests)
     finally:
@@ -1467,19 +1411,17 @@ def _dash_segments(folder: Path) -> list[str]:
 
 
 @pytest.mark.parametrize("case", ["cdn", "other", "unread"])
-def test_the_recorder_reads_a_dash_streams_segments_on_another_https_host_through_the_bridge(
+def test_a_copy_reads_a_dash_streams_segments_on_another_https_host_through_the_bridge(
         servers, tmp_path, at_home, case):
     """A DASH stream whose manifest names another https host in full - its
     BaseURL and its init segment's address: the bridge reads it
-    (core/dash_rewrite.py), so ffmpeg - which checks no certificate - gets
+    (core/dash_rewrite.py), so the copy - which checks no certificate - gets
     that host through a host's alias the bridge connects to with the
     authorities' check, its bridge sealed as hand_over's is: a host an
     authority signed plays, one a certificate nobody signed stands in for is
     refused, no request reaching it. A manifest it does not rewrite (in
-    another encoding) is refused for ffmpeg: no tunnel to that host."""
+    another encoding) is refused for it: no tunnel to that host."""
     plays = case == "cdn"
-    if shutil.which("ffmpeg") is None:
-        pytest.skip("no ffmpeg here")
     clip = tmp_path / "clip"
     clip.mkdir()
     chunks = _dash_segments(clip)
@@ -1507,16 +1449,15 @@ def test_the_recorder_reads_a_dash_streams_segments_on_another_https_host_throug
     source = {"dns": "custom", "dns_url": dns.url}
     bridge = net_bridge.Bridge(net_route.route_for(source, on()), cafile=ca[0], sealed=True)
     try:
-        cmd, env = _recorder(bridge, source, f"http://provider.example:{provider.port}/live/chan.mpd")
-        r = subprocess.run(cmd, capture_output=True, timeout=90, env=env)
+        copy = _copy(bridge, source, f"http://provider.example:{provider.port}/live/chan.mpd", tmp_path)
         if plays:
-            assert r.returncode == 0, r.stderr[-400:]
+            assert copy.poll() == 0, copy.error
             assert cdn.requests[:1] == ["/dash/init.m4s"]
             asked = [p for p in cdn.requests if "chunk" in p]
             assert asked[:len(chunks)] == [f"/dash/{c}" for c in chunks]   # one past the end, maybe
             assert set(cdn.sni) == {"cdn.example"}
         else:
-            assert r.returncode != 0 and cdn.requests == []
+            assert copy.poll() == 1 and cdn.requests == []
             why = "certificate verify failed" if case == "other" else "no tunnel"
             assert any(why in f for f in bridge.failures), bridge.failures
     finally:

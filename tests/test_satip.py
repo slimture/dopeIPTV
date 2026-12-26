@@ -23,6 +23,7 @@ from dopeiptv.i18n import LocalizedError, tr
 from dopeiptv.providers import lan_scan, satip
 from dopeiptv.providers.client import make_client
 from dopeiptv.providers.satip import SatIPClient
+from tests.own_player import given_cores
 from tests.port_util import free_port
 
 LOOP = "127.0.0.1"
@@ -424,14 +425,12 @@ def test_the_play_address_and_the_transport(fake):
     c = SatIPClient("10.0.0.9")
     assert c.play_address("rtsp://10.0.0.9:9983/stream/channelid/7") == "rtsp://10.0.0.9:9983/stream/channelid/7"
     assert c.play_address("http://0.0.0.0:9981/stream/channelid/7") == "http://10.0.0.9:9981/stream/channelid/7"
-    # The player, multiview and the recorder take the source's transport
+    # The player and multiview take the source's transport
     # for an RTSP address of a SAT>IP source - and nothing for any other.
     sat = {"_kind": "satip"}
     url = f"rtsp://10.0.0.9:554/?{ASTRA}"
     assert rtsp.mpv_options(sat, url) == {"rtsp-transport": "tcp"}
     assert rtsp.mpv_options(dict(sat, transport="udp"), url) == {"rtsp-transport": "udp"}
-    assert rtsp.ffmpeg_options(dict(sat, transport="udp"), url) == ["-rtsp_transport", "udp"]
-    assert rtsp.mpv_args(sat, url) == ["--rtsp-transport=tcp"]
     assert rtsp.mpv_options({"_kind": "m3u"}, url) == {} and rtsp.mpv_options(sat, "http://x/1.ts") == {}
     assert rtsp.mpv_options(None, url) == {}
 
@@ -450,7 +449,7 @@ def test_the_player_sets_it_for_that_stream_alone():
         nerd.set_source(None)
 
 
-def test_a_recording_takes_the_sources_transport(tmp_path):
+def test_a_recording_takes_the_sources_transport(tmp_path, monkeypatch):
     from PyQt6.QtCore import QSettings
 
     from dopeiptv.core.recording import RecordingManager
@@ -458,15 +457,20 @@ def test_a_recording_takes_the_sources_transport(tmp_path):
     s = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
     store = PlaylistStore(s)
     pl = store.add({"name": "Octopus", "kind": "satip", "server": "10.0.0.9", "options": {"transport": "udp"}})
-    rec = RecordingManager.__new__(RecordingManager)
-    rec.settings = s
+    s.setValue("recordings_dir", str(tmp_path))
+    rec = RecordingManager(s)
+    cores = given_cores(monkeypatch)
     url = f"rtsp://10.0.0.9:554/?{ASTRA}"
-    job = {"url": url, "source": pl["id"], "source_kind": "satip"}
-    assert rec._rtsp_options(job, "ffmpeg") == ["-rtsp_transport", "udp"]
-    assert rec._rtsp_options(job, "mpv") == ["--rtsp-transport=udp"]
-    assert rec._rtsp_options(dict(job, source="gone"), "ffmpeg") == ["-rtsp_transport", "tcp"]
-    assert rec._rtsp_options(dict(job, source_kind="m3u"), "ffmpeg") == []
-    assert rec._rtsp_options(dict(job, url="http://10.0.0.9:8875/?freq=1"), "ffmpeg") == []
+
+    def transport(**kw) -> dict:
+        rec._spawn({"url": url, "source": pl["id"], "source_kind": "satip", "title": "T", "stop": None,
+                    "status": "scheduled", **kw})
+        return {k: v for k, v in cores[-1].items() if k == "rtsp-transport"}
+    assert transport() == {"rtsp-transport": "udp"}
+    assert transport(url="http://10.0.0.9:8875/?freq=1") == {}
+    assert [c.opened[0] for c in cores] == [url, "http://10.0.0.9:8875/?freq=1"]
+    other = store.add({"name": "List", "kind": "m3u", "server": "http://x/list.m3u"})
+    assert transport(source=other["id"]) == {}
 
 
 # -- the tuners ---------------------------------------------------------------------------

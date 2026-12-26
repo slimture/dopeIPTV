@@ -1,8 +1,7 @@
-"""The one way out for the programs the app starts on a provider's stream:
-a small HTTP proxy on this computer that ffmpeg and mpv are pointed at - a
-recorder, a cast's converter, server mode's HLS copy in their environment
-(``child_env``: http_proxy, which only this user can read; ``hand_over``),
-the in-app player in its http-proxy option (``player_proxy``: every http(s)
+"""The one way out for what reads a provider's stream: a small HTTP proxy on
+this computer that the app's own player is pointed at - a cast's converter,
+server mode's HLS copy (``hand_over``), the in-app player and a recording in
+the http-proxy option (``player_proxy``: every http(s)
 stream of a source on the internet, Nerd or not). Three things it does.
 
 **Where a connection may land** (``Policy``). FFmpeg and mpv fetch an HLS
@@ -44,11 +43,9 @@ as it came. So a playlist's relative addresses ("seg_1.ts", "../key.bin",
 "/hls/x.ts") resolve exactly as they would against the real address. A
 feature may ask one thing more of an alias (its *pick*,
 core/manifest_pick.py): the manifest at the alias's own
-address, as its server sent it, with one picture quality, where ffmpeg
-would otherwise fetch every quality - an encrypted stream read through a
-private list (FFmpeg's concat reader passes on nothing of what goes
-unused), a recording or server mode's copy of an adaptive channel (each
-variant's sound in its own segments, or every picture copied). Only that
+address, as its server sent it, with one picture quality, where it
+would otherwise be fetched in every quality - an encrypted stream, server
+mode's copy of an adaptive channel. Only that
 one answer, a 200 of at most ``PICK_MAX`` bytes that is not compressed
 (asked for so) and begins as a manifest does; every other answer - a TS
 channel's own bytes at once -, and every segment, as it came. The real query goes only with the alias's own path
@@ -115,7 +112,7 @@ tunnels, the absolute address for plain http, the proxy's login sent with
 each - and there the proxy connects: what is judged is the address as
 written (dest_guard's rule for a proxied connection too). An http proxy
 only; another (socks) is none the bridge can take, and nothing is then
-opened (``cannot_take``), never past it. With none of Nerd's, the
+opened (ValueError: ``upstream_of``), never past it. With none of Nerd's, the
 environment's http_proxy, as FFmpeg itself takes it (``system_proxy``).
 
 **A source's own headers** (Nerd's, ``headers``): the bridge adds them to
@@ -179,7 +176,7 @@ from typing import Any
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from . import (cert_pin, dash_rewrite, dest_guard, doh, hls_rewrite, net_route, offline,
-               player_exec, stream_address)
+               stream_address)
 from .connections import StreamReader
 from .log import log
 from .net_route import Route
@@ -1178,8 +1175,8 @@ class Bridge:
     http proxy every connection goes through (the module's docstring), ""
     for none; ValueError for one it cannot go through. *headers*: the
     source's own, added to every request the bridge reads (header_lines).
-    *sealed*: handed to a program that checks no certificate itself (the
-    recorder's ffmpeg, a cast's converter, server mode's copy): a tunnel to
+    *sealed*: handed to what checks no certificate itself (a cast's
+    converter, server mode's copy): a tunnel to
     an https host whose certificate is to be checked - every one but where
     the player would not check either (*loose*: the source the person let
     play unchecked) - is refused, so an address a playlist's rewrite left
@@ -1959,22 +1956,6 @@ def checks_pin(source: dict | None, url: str, n: object = None) -> bool:
             and route.pin(where[1], where[2]) is not None)
 
 
-def recorder_env(address: str) -> dict[str, str]:
-    """The environment a recorder goes through the bridge at *address* by:
-    ffmpeg's http and tls read ``http_proxy`` (and mpv's FFmpeg with them)
-    when no proxy option is given; ``no_proxy`` emptied so no host of the
-    stream is let past it. {} without a bridge."""
-    return {"http_proxy": address, "no_proxy": ""} if address else {}
-
-
-def child_env(bridge: Bridge | None) -> dict[str, str]:
-    """What a program the app starts (ffmpeg, mpv) on a stream is given in
-    its environment to go through *bridge* - never in its arguments, which
-    every account on a Linux computer reads: its address with its key
-    (recorder_env). {} without one."""
-    return recorder_env(bridge.address) if bridge is not None else {}
-
-
 def guard_for(source: dict | None, url: str, n: object = None,
               proxy: str = "", route: Route | None = None,
               headers: dict[str, str] | Headers | None = None,
@@ -1984,8 +1965,7 @@ def guard_for(source: dict | None, url: str, n: object = None,
     where its server is) at *url*: its route (Nerd's, else none; *route*
     in its place when given) and the policy of where the source is, the
     stream's own host and port let in; *proxy*: the person's http proxy it
-    goes through (what the caller would have handed the program as
-    -http_proxy: stream_proxy), "" for none; *headers*: the source's own,
+    goes through (stream_proxy), "" for none; *headers*: the source's own,
     which the bridge adds (Bridge). None when *url* is no http(s) address,
     *proxy* no http proxy, or the bridge cannot start: a program the app
     starts must then not be given the address (a recording fails, say why);
@@ -2056,7 +2036,7 @@ def system_proxy(url: str) -> str:
 def effective_proxy(given: str, url: str) -> str:
     """The proxy the stream at *url* goes through when *given* is the
     person's own ("" for none): that one, also when no bridge can go through
-    it (cannot_take) - the stream is then not opened, never sent past it;
+    it (upstream_of raises) - the stream is then not opened, never sent past it;
     with none given, the environment's (system_proxy)."""
     return written_out(given) or system_proxy(url)
 
@@ -2065,17 +2045,6 @@ def written_out(proxy: str) -> str:
     """*proxy* with its http:// said, as requests reads one without."""
     text = str(proxy or "").strip()
     return text if not text or "://" in text else "http://" + text
-
-
-def cannot_take(proxy: str) -> bool:
-    """Is *proxy* one that no stream can go through here (socks, https, no
-    host)? Then nothing of the stream is opened: a person with a proxy is
-    never sent past it."""
-    try:
-        upstream_of(proxy)
-    except ValueError:
-        return True
-    return False
 
 
 def stream_proxy(source: dict | None, url: str, n: object = None) -> str:
@@ -2124,22 +2093,17 @@ def player_proxy(source: dict | None, url: str, proxy: str = "", n: object = Non
     return proxy
 
 
-# -- what a program the app starts is handed --------------------------------------
+# -- how a stream is handed over ----------------------------------------------------
 
 @dataclass
 class Handoff:
-    """How a program the app starts (ffmpeg, ffprobe) reads a stream
+    """How a stream is read beside the player's own connection
     (``hand_over``): *address* in place of the real one - an alias through
-    *bridge*, a private list that names it (*listed*: player_exec
-    .private_list, read as ffmpeg_protocols says), or the address itself
-    where it is a file's or a multicast group's - and *env*, its whole
-    environment then (None: the app's own). ``close`` once the program is
-    done: the alias answers no more, the list is gone."""
+    *bridge*, or the address itself where it is no http(s) one. ``close``
+    once it is done: the alias answers no more."""
 
     address: str = field(repr=False)
-    env: dict[str, str] | None = field(default=None, repr=False)
     bridge: Bridge | None = None
-    listed: bool = False
 
     @property
     def bridged(self) -> bool:
@@ -2148,8 +2112,6 @@ class Handoff:
     def close(self) -> None:
         if self.bridge is not None:
             self.bridge.forget(self.address)
-        if self.listed:
-            player_exec.drop_file(self.address)
 
 
 _held_said: set[tuple[str, ...]] = set()
@@ -2157,24 +2119,16 @@ _held_said: set[tuple[str, ...]] = set()
 
 def hand_over(source: dict | None, url: str, headers: dict[str, str] | None = None,
               n: object = None, proxy: str | None = None, pick: Any = None) -> Handoff | None:
-    """What a program the app starts is handed for the stream of *source*
-    at *url*: an http(s) address as an alias of guard_for's bridge - which
-    goes out through *proxy* (stream_proxy's when None) and adds the
-    source's own *headers* to what it reads - the bridge in the program's
-    environment alone; anything else as it is (the caller's own rules for a
-    file or a tuner's address). The program's arguments name nothing of the
-    address, its login, the proxy or a header that may hold a token: the
-    caller hands it only split_headers's safe ones. Another network address
-    but a multicast group's (player_exec.handed_privately) in a private list
-    instead: a token may stand in an rtsp or rtmp address's path. None when
-    an address cannot be handed over that way - the program is then not
-    started, and the feature says why. *pick*: the stream's manifest handed
-    on with one picture quality (Bridge.alias)."""
+    """How the stream of *source* at *url* is handed over: an http(s)
+    address as an alias of guard_for's bridge - which goes out through
+    *proxy* (stream_proxy's when None) and adds the source's own *headers*
+    to what it reads; anything else as it is (the caller's own rules for a
+    file or a tuner's address). The caller sends only split_headers's safe
+    headers itself. None when an http(s) address cannot be handed over that
+    way - nothing is then started, and the feature says why. *pick*: the
+    stream's manifest handed on with one picture quality (Bridge.alias)."""
     if net_route.url_host(url) is None:
-        if not player_exec.handed_privately(url):
-            return Handoff(url)
-        listed = player_exec.private_list(url)
-        return Handoff(listed, listed=True) if listed else None
+        return Handoff(url)
     px = stream_proxy(source, url, n) if proxy is None else proxy
     bridge = guard_for(source, url, n, proxy=px, headers=headers)
     if bridge is None:
@@ -2188,9 +2142,9 @@ def hand_over(source: dict | None, url: str, headers: dict[str, str] | None = No
     if said and said not in _held_said and len(_held_said) < _SAID_MAX:
         _held_said.add(said)
         log.info("net bridge: %s go to the stream's own server and plain http only - not into "
-                 "a tunnel to another https host, where a program's arguments would show them",
+                 "a tunnel to another https host",
                  ", ".join(held))
-    return Handoff(alias, {**os.environ, **child_env(bridge)}, bridge)
+    return Handoff(alias, bridge)
 
 
 def route_bridge(source: dict | None, url: str, n: object = None,

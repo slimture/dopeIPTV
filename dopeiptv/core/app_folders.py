@@ -1,7 +1,6 @@
 """Where the app keeps what it keeps, asked in one place: its main settings
 (``main_settings``), its cache (``cache``), its log files (``logs``), its
-data (``data``: the app's own yt-dlp), the folder a program the app starts
-is handed its address in (``runtime``) and the recordings' folder while
+data (``data``: the app's own yt-dlp) and the recordings' folder while
 none is chosen (``recordings``). No Qt at import, nothing kept: each answer
 is worked out as it is asked, so the environment and Qt's names as they are
 at that moment decide it.
@@ -20,10 +19,6 @@ the demo folder's own part, on every system:
                  pictures, the rewind buffers, comskip's findings)
   logs           ``state/dopeiptv/logs``
   data           ``data/dopeiptv``
-  runtime        ``runtime`` - only while it is a folder of this user's alone,
-                 no link (``_not_private``); else no folder at all: Refused,
-                 said once, and a program is not handed its address rather
-                 than in a file outside the demo's folder
   recordings     ``recordings``
 
 DOPEIPTV_HOME (an absolute path) keeps a second copy of the app apart from the
@@ -37,25 +32,15 @@ The same layout a demo had on Linux before through the XDG variables
 named ``dopeiptv.ini`` now: the demo is in no release, there is no file of
 an earlier one to carry over.
 
-Otherwise what each place asked before, byte for byte - but for one
-check added to the runtime folder: the main settings QSettings(ORG, ORG);
-the cache Qt's CacheLocation as it is now (each place keeps its own
-fallback for none); the logs and the data each system's own folder
-(``logs``, ``data``); the runtime folder Linux's $XDG_RUNTIME_DIR when it
-is an absolute path to a folder of this user's that no other account may
-enter - that it is a folder (S_ISDIR) is new: core/player_exec's
-private_folder took a file of this user's at 0600 there too, where no
-private file can be made -, else None - the system's temporary folder,
-where a private file is made under a name nobody can guess
-(core/player_exec.private_file); the recordings DOPEIPTV_RECORDINGS's
-folder (a container's volume, core/recording.FOLDER_ENV), else
-~/Videos/dopeIPTV.
+Otherwise what each place asked before, byte for byte: the main settings
+QSettings(ORG, ORG); the cache Qt's CacheLocation as it is now (each place
+keeps its own fallback for none); the logs and the data each system's own
+folder (``logs``, ``data``); the recordings DOPEIPTV_RECORDINGS's folder (a
+container's volume, core/recording.FOLDER_ENV), else ~/Videos/dopeIPTV.
 """
 from __future__ import annotations
 
-import errno
 import os
-import stat
 import sys
 import threading
 from pathlib import Path
@@ -63,11 +48,6 @@ from typing import Any
 
 _said: set[str] = set()
 _said_lock = threading.Lock()
-
-
-class Refused(OSError):
-    """A demo's runtime folder that is not this user's alone (or is a link):
-    no private file is made, there or anywhere else."""
 
 
 def demo() -> Any:
@@ -162,51 +142,6 @@ def data() -> Path:
         return Path(os.path.expanduser("~/Library/Application Support/dopeIPTV"))
     return Path(os.environ.get("XDG_DATA_HOME")
                 or os.path.expanduser("~/.local/share")) / "dopeiptv"
-
-
-def _not_private(path: str) -> str:
-    """Why *path* cannot hold a private file - "" when it is a folder of this
-    user's that no other account may enter, and no link."""
-    try:
-        st = os.lstat(path)
-    except OSError as e:
-        return f"cannot be read ({e.strerror or e})"
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
-        return "is not a folder (a link is not taken)"
-    getuid = getattr(os, "getuid", None)
-    if getuid is not None and st.st_uid != getuid():
-        return "belongs to another account"
-    if os.name == "posix" and st.st_mode & 0o077:
-        return "may be read by other accounts"
-    return ""
-
-
-def runtime() -> str | None:
-    """Where a private file that hands a program its address is made: on
-    Linux the user's own runtime folder (in memory, 0700, theirs - and a
-    folder: an S_ISDIR check core/player_exec's private_folder did not
-    have); None for the system's temporary folder. In a demo its ``runtime``, used only
-    while it is this user's alone and no link - Refused (said once) when it
-    is not: nothing lands outside the demo's folder."""
-    d = demo()
-    if d is not None:
-        path = d.part("runtime")
-        why = _not_private(path)
-        if why:
-            say_once("runtime", "demo: its runtime folder %s %s - no stream that needs a "
-                     "private file is started", path, why)
-            raise Refused(errno.EACCES, f"the demo's runtime folder {path} {why}")
-        return path
-    run = os.environ.get("XDG_RUNTIME_DIR") or ""
-    if sys.platform.startswith("linux") and os.path.isabs(run):
-        try:
-            st = os.stat(run)
-            if stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() \
-                    and not st.st_mode & 0o077:
-                return run
-        except OSError:
-            pass
-    return None
 
 
 def recordings() -> str:

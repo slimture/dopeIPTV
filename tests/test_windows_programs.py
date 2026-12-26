@@ -2,13 +2,12 @@
 "ipconfig" or "powershell" is looked for in the app's folder and the
 current one before System32, and shutil.which (Python 3.11) puts the
 current folder first too - a folder the person opened a file from could
-hold an ffmpeg.exe, an mpv.exe or a powershell.exe of its own. System
-tools by their path under %SystemRoot%\\System32, ffmpeg and mpv only from
-the PATH's own folders; the installer's PowerShell from $SYSDIR."""
+hold a comskip.exe or a powershell.exe of its own. System tools by their
+path under %SystemRoot%\\System32, other programs only from the PATH's own
+folders; the installer's PowerShell from $SYSDIR."""
 from __future__ import annotations
 
 import os
-import re
 import sys
 
 import pytest
@@ -39,79 +38,22 @@ def test_ipconfig_is_run_by_its_path(monkeypatch):
 
 
 @pytest.mark.skipif(os.name != "posix", reason="the folders are made with POSIX paths")
-def test_ffmpeg_and_mpv_never_come_from_the_current_folder(monkeypatch, tmp_path):
+def test_a_program_never_comes_from_the_current_folder(monkeypatch, tmp_path):
     here = tmp_path / "Downloads"
     on_path = tmp_path / "bin"
     for folder in (here, on_path):
         folder.mkdir()
-    (here / "ffmpeg.exe").write_bytes(b"planted")
-    (here / "mpv.exe").write_bytes(b"planted")
-    (on_path / "mpv.bat").write_bytes(b"@echo a batch file")
+    (here / "comskip.exe").write_bytes(b"planted")
+    (here / "whisper-cli.exe").write_bytes(b"planted")
+    (on_path / "whisper-cli.bat").write_bytes(b"@echo a batch file")
     monkeypatch.chdir(here)
     monkeypatch.setattr(player_exec.sys, "platform", "win32")
     monkeypatch.setenv("PATH", os.pathsep.join(["", ".", "Downloads", str(on_path)]))
-    assert player_exec.find_program("ffmpeg") is None
-    assert player_exec.find_program("mpv") is None, "nor a batch file cmd.exe would read again"
-    (on_path / "ffmpeg.exe").write_bytes(b"real")
-    assert player_exec.find_program("ffmpeg") == str(on_path / "ffmpeg.exe")
-    assert player_exec.find_program("ffmpeg.exe") == str(on_path / "ffmpeg.exe")
-    from dopeiptv.core.recording import RecordingManager
-    monkeypatch.setenv("DOPE_WITHOUT_MPV", "0")           # asked for by name
-    assert RecordingManager.ffmpeg() == str(on_path / "ffmpeg.exe")
-    assert player_exec.find_player_executable("mpv") is None
-
-
-@pytest.mark.skipif(os.name != "posix", reason="the folders are made with POSIX paths")
-@pytest.mark.parametrize("platform", ["win32", "darwin"])
-def test_an_ffmpeg_asked_for_is_looked_for_where_only_its_owner_puts_one(monkeypatch, tmp_path, platform):
-    """providers/cast_bridge.py had a lookup of its own from before
-    find_program and mac_program: the current folder's and a batch file on
-    Windows, a folder others may write to on a Mac. The frames and pictures
-    of the lists run the same one."""
-    from dopeiptv.core.recording import RecordingManager
-    here, on_path, brew = (tmp_path / n for n in ("Downloads", "bin", "brew"))
-    ext = ".exe" if platform == "win32" else ""
-    for folder in (here, on_path, brew):
-        folder.mkdir()
-    for folder in (here, brew):
-        for name in ("ffmpeg", "ffprobe"):
-            (folder / (name + ext)).write_bytes(b"planted")
-            (folder / (name + ext)).chmod(0o755)
-    (on_path / "ffmpeg.bat").write_bytes(b"@echo a batch file")
-    (on_path / "ffmpeg.bat").chmod(0o755)
-    brew.chmod(0o777)
-    monkeypatch.chdir(here)
-    monkeypatch.setattr(player_exec.sys, "platform", platform)
-    monkeypatch.setattr(player_exec, "MAC_FOLDERS", (str(brew),))
-    # What Windows' own lookup, and shutil.which there, would find.
-    monkeypatch.setattr("shutil.which", lambda name, *a, **k: (
-        str(here / (name + ext)) if platform == "win32" else None))
-    monkeypatch.setenv("PATH", os.pathsep.join(["", ".", str(on_path)]))
-
-    monkeypatch.setenv("DOPE_WITHOUT_MPV", "0")
-
-    def found() -> tuple:
-        return player_exec.bundled_or_system("ffmpeg"), player_exec.bundled_or_system("ffprobe") or ""
-
-    assert found() == (None, "")
-    good = on_path if platform == "win32" else brew
-    brew.chmod(0o755)
-    for name in ("ffmpeg", "ffprobe"):
-        (good / (name + ext)).write_bytes(b"real")
-        (good / (name + ext)).chmod(0o755)
-    assert found() == (str(good / ("ffmpeg" + ext)), str(good / ("ffprobe" + ext)))
-    assert found()[0] == RecordingManager.ffmpeg()
-    monkeypatch.delenv("DOPE_WITHOUT_MPV")
-    assert RecordingManager.ffmpeg() is None            # the app starts none unless asked for by name
-
-
-def test_ffmpeg_and_ffprobe_are_looked_for_in_one_place():
-    root = os.path.dirname(player_exec.__file__) + "/.."
-    for folder, _dirs, names in os.walk(root):
-        for name in names:
-            if name.endswith(".py"):
-                with open(os.path.join(folder, name), encoding="utf-8") as f:
-                    assert not re.search(r"""which\(\s*["'](ffmpeg|ffprobe|mpv)""", f.read()), name
+    assert player_exec.find_program("comskip") is None
+    assert player_exec.find_program("whisper-cli") is None, "nor a batch file cmd.exe would read again"
+    (on_path / "comskip.exe").write_bytes(b"real")
+    assert player_exec.find_program("comskip") == str(on_path / "comskip.exe")
+    assert player_exec.find_program("comskip.exe") == str(on_path / "comskip.exe")
 
 
 def test_the_installer_starts_powershell_by_its_path():

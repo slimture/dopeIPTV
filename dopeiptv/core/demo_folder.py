@@ -220,10 +220,9 @@ def find(given: str) -> DemoFolder:
 
 def point(folder: DemoFolder, environ: dict[str, str] | None = None) -> None:
     """Everything the app keeps sent into *folder* for this process: the
-    XDG folders - the runtime one too: a stream's address handed to a
-    program goes there (core/player_exec.private_file; a demo's streams
-    carry no login), and a buffer private viewing would keep in memory
-    finds no tmpfs there and is not kept (core/memory_safe) - and the
+    XDG folders - the runtime one too: a buffer private viewing would
+    keep in memory finds no tmpfs there and is not kept
+    (core/memory_safe) - and the
     recordings' in the environment, Qt's settings as INI files under its
     ``config`` (before any QSettings is made), and the folder marked as
     this process's (``ACTIVE``: core/app_folders answers with its parts on

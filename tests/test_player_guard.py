@@ -29,7 +29,6 @@ import logging
 import os
 import shutil
 import socket
-import stat
 import subprocess
 import sys
 import threading
@@ -80,7 +79,7 @@ def _is_bridge(px: str) -> bool:
 
 # -- the proxy a stream goes out through ------------------------------------------
 
-def test_the_environments_proxy_as_ffmpeg_takes_it(monkeypatch):
+def test_the_environments_proxy(monkeypatch):
     monkeypatch.setenv("http_proxy", "http://px.example:3128")
     assert net_bridge.system_proxy("https://cdn.example/1.m3u8") == "http://px.example:3128"
     for skip in ("cdn.example", ".example", "*.example", "a.b, cdn.example", "*"):
@@ -99,7 +98,9 @@ def test_the_environments_proxy_as_ffmpeg_takes_it(monkeypatch):
     assert net_bridge.effective_proxy("http://me:pw@px:3128", "http://a.example/") == "http://me:pw@px:3128"
     assert net_bridge.effective_proxy("px:3128", "http://a.example/") == "http://px:3128"
     for unfit in ("socks5://px:1080", "https://px:3128"):
-        assert net_bridge.effective_proxy(unfit, "http://a.example/") == unfit and net_bridge.cannot_take(unfit)
+        assert net_bridge.effective_proxy(unfit, "http://a.example/") == unfit
+        with pytest.raises(ValueError):
+            net_bridge.upstream_of(unfit)
         assert net_bridge.guard_for(INTERNET_SRC, "http://a.example/", proxy=unfit) is None
         assert net_bridge.player_proxy(INTERNET_SRC, "http://a.example/", unfit) == unfit     # the player refuses it
 
@@ -160,12 +161,11 @@ def test_the_bridge_adds_the_sources_headers_where_it_reads_the_request():
         srv.close()
 
 
-# -- what a program the app starts is handed --------------------------------------
+# -- what reads a stream is handed --------------------------------------
 
-def test_a_program_is_handed_an_alias_and_its_environment(_clean, caplog):
+def test_what_reads_a_stream_is_handed_an_alias(_clean, caplog):
     way = net_bridge.hand_over(INTERNET_SRC, "/home/me/film.mkv")
     assert way is not None and way.address == "/home/me/film.mkv" and not way.bridged
-    assert way.env is None
     with caplog.at_level(logging.INFO, logger="dopeiptv"):
         url = "https://provider.example/live/alice/s3cret/1.m3u8?token=t0k"
         way = net_bridge.hand_over(INTERNET_SRC, url, {"X-Token": "t0k", "Referer": "http://p/"})
@@ -174,7 +174,7 @@ def test_a_program_is_handed_an_alias_and_its_environment(_clean, caplog):
     for word in ("alice", "s3cret", "t0k", "provider"):
         assert word not in way.address
     bridge = _only_bridge(_clean)
-    assert way.env["http_proxy"] == bridge.address and way.env["no_proxy"] == ""
+    assert way.bridge is bridge
     assert bridge.headers == (("X-Token", "t0k"), ("Referer", "http://p/"))
     said = [r.getMessage() for r in caplog.records if "go to the stream's own server" in r.getMessage()]
     assert len(said) == 1 and "X-Token" in said[0] and "t0k" not in said[0]   # once, by name
@@ -185,45 +185,24 @@ def test_a_program_is_handed_an_alias_and_its_environment(_clean, caplog):
     assert "t0k" not in repr(way) and "s3cret" not in repr(way)
 
 
-def test_a_program_goes_out_the_way_it_went_before(_clean, monkeypatch):
-    """A program's http_proxy is the bridge now: the bridge goes on through
-    what it would have taken itself - Nerd's proxy where streams take it,
-    else the environment's."""
-    from dopeiptv.core.recording import RecordingManager
+def test_a_stream_handed_over_goes_out_through_the_persons_proxy(_clean, monkeypatch):
+    """The bridge goes on through Nerd's proxy where streams take it, else
+    the environment's."""
     url = "http://provider.example/live/1.m3u8"
     monkeypatch.setenv("http_proxy", "http://system.example:8080")
-    assert RecordingManager._proxy_for(INTERNET_SRC, url) == "http://system.example:8080"
     way = net_bridge.hand_over(INTERNET_SRC, url)
     assert way is not None and way.bridge._up == net_bridge.Upstream("system.example", 8080, None)
     nerd.install(S(nerd_enabled="true", nerd_proxy="http://10.0.0.1:3128"))
-    assert RecordingManager._proxy_for(INTERNET_SRC, url) == "http://10.0.0.1:3128"
     way = net_bridge.hand_over(INTERNET_SRC, url)
     assert way is not None and way.bridge._up.host == "10.0.0.1"
 
 
-def test_another_network_address_goes_to_a_converter_in_a_private_list(tmp_path, monkeypatch):
-    """An rtsp, rtmp or srt address may hold a token where carries_login
-    cannot see it - in its path, under a word of its own: a
-    program gets a private list that names it (read as the
-    concat list it is), never the address; a multicast group and a file as
-    before; the list gone with the run."""
-    from dopeiptv.core import player_exec
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
-    os.chmod(tmp_path, 0o700)
-    for url in ("rtsp://cam.example/live?x-opaque=s3cret",
-                "rtmp://h.example/live/9f86d081884c7d659a2feaa0c55ad015",
-                "srt://h.example:9000?passphrase=s3cret", "udp://@239.0.0.1:1234?pass=s3cret"):
+def test_an_address_that_is_no_http_one_is_handed_over_as_it_is(monkeypatch):
+    for url in ("rtsp://cam.example/live?x-opaque=s3cret", "srt://h.example:9000?passphrase=s3cret",
+                "udp://@239.0.0.1:1234", "/films/a.mkv"):
         way = net_bridge.hand_over(INTERNET_SRC, url)
-        assert way is not None and way.listed and not way.bridged and way.env is None, url
-        assert url in Path(way.address).read_text(encoding="utf-8")
-        assert stat.S_IMODE(os.stat(way.address).st_mode) == 0o600
-        way.close()
-        assert not os.path.exists(way.address)
-    for url in ("udp://@239.0.0.1:1234", "/films/a.mkv"):
-        way = net_bridge.hand_over(INTERNET_SRC, url)
-        assert way is not None and way.address == url and not way.listed
-    monkeypatch.setattr(player_exec, "private_file", lambda *_a, **_k: "")
-    assert net_bridge.hand_over(INTERNET_SRC, "rtsp://cam.example/live") is None
+        assert way is not None and way.address == url and not way.bridged
+        assert "s3cret" not in repr(way)
 
 
 def _no_player():
@@ -445,9 +424,10 @@ def test_the_recorders_reasons_in_the_persons_words():
     from dopeiptv.core import recording
     from dopeiptv.i18n import tr
     from dopeiptv.ui.mw_recording import rec_reason
-    for reason, key in ((recording.NO_BRIDGE, "rec_reason_no_bridge"),
-                        (recording.NO_PRIVATE_FILE, "rec_reason_no_private_file"),
-                        (recording.NOT_A_STREAM, "rec_reason_not_a_stream")):
+    for reason, key in ((recording.NOT_A_STREAM, "rec_reason_not_a_stream"),
+                        (recording.NO_RECORDER, "rec_reason_no_recorder"),
+                        (recording.PROTECTED, "rec_reason_protected"),
+                        (recording.NO_KEY, "rec_reason_no_key")):
         assert rec_reason(reason) == tr(key) != key
 
 

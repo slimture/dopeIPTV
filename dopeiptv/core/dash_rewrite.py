@@ -3,8 +3,7 @@
 The same as core/hls_rewrite.py does for an HLS playlist: a program reading
 a stream through the bridge (core/net_bridge.py) makes the TLS connection
 itself to every https host a manifest names in full - a CDN in a BaseURL,
-a segment's whole address - and the recorder's ffmpeg, a cast's converter
-or a ClearKey channel decrypted here check no certificate there. So the
+a segment's whole address - and a cast's converter or a ClearKey channel decrypted here check no certificate there. So the
 bridge puts each absolute http(s) address an MPD names in a form it reads
 itself (``rewrite``; net_bridge.Bridge._host_alias): the bridge then makes
 that connection, judged where it lands, with the host's own trust.
