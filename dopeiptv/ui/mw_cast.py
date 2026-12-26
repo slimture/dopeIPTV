@@ -234,6 +234,7 @@ class _CastMixin(_CastMomentMixin):
             if asked is None:
                 return              # the resume question cancelled: nothing cast
             start = asked
+        began = time.monotonic()
         self._cast_route_from(src, outside=radio or server is not None
                               or bool(it.get("_outside")))
         # A channel watched from the rewind buffer, behind live: the TV
@@ -311,12 +312,18 @@ class _CastMixin(_CastMomentMixin):
             # Its address comes as the server casts it (mw_home_cast).
             ctx.update(server=server, row_url="", row_source="")
             url = source = ""
-        CastDialog(self, url, title, self._local_codecs(),
+        codecs = self._local_codecs()
+        readied = time.monotonic()
+        window = CastDialog(self, url, title, codecs,
                    self._local_audio_index(), start,
                    self._local_tracks(it),
                    probe=(not clearkey and server is None
                           and not self._busy_elsewhere(it)), source=source,
-                   live=play_kind == "live", ctx=ctx).exec()
+                   live=play_kind == "live", ctx=ctx)
+        QTimer.singleShot(0, lambda made=time.monotonic(): log.debug(
+            "cast window: shown - %d ms to ready the stream, %d to make it, %d to show it",
+            (readied - began) * 1000, (made - readied) * 1000, (time.monotonic() - made) * 1000))
+        window.exec()
         self._cast_window_closed(ctx, old)
 
     def _cast_window_closed(self, ctx: dict, old: dict | None) -> None:

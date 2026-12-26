@@ -93,6 +93,7 @@ SWAP_GRACE_S = 20.0     # another stream on the route: the TV loading it
 UNREACHED_S = 20.0      # on the TV that long and nothing asked the bridge
 OPEN_WAIT_S = 10.0      # the GUI thread making the player
 SETTLE_S = 2.0          # a provider still counting the player's connection
+DETECT_AFTER_MS = 250   # the cast window is on screen before Apple's parts are loaded
 DETECT_SETTLE_S = 3.0   # AVRouteDetector's first answer once it is on
 MENU_HINT_S = 8.0       # Apple's menu closed this long, and still no route
 PANEL_HIDE_S = 4.0      # on the Apple TV this long: the panel steps aside
@@ -643,6 +644,7 @@ class AirPlayReceiver(QObject):
                                           self._menu_hint)
         self._detect_timer = self._one_shot(int(DETECT_SETTLE_S * 1000),
                                             self._detect_settled)
+        self._detect_later = self._one_shot(DETECT_AFTER_MS, self._load_detection)
         self._hide_timer = self._one_shot(int(PANEL_HIDE_S * 1000),
                                           self._hide_panel)
         cast(Any, self._call).connect(self._carry_out,
@@ -1057,7 +1059,8 @@ class AirPlayReceiver(QObject):
                 self._finish(str(arg or "airplay_failed_play"))
                 return
             if name == "detect":
-                self._detect(bool(arg))
+                if self._row is not None:       # else the dialog closed meanwhile
+                    self._detect(True)
                 return
             if name == "show":
                 if self._panel is not None:
@@ -1342,9 +1345,41 @@ class AirPlayReceiver(QObject):
 
     # -- AVRouteDetector, while the cast dialog is open ---------------------------
 
+    def _detect_soon(self) -> None:
+        """Route detection once the dialog is on screen: AVFoundation and
+        AVKit take a second or more to load the first time, which the
+        dialog waited for before it showed. The scan waits for the answer
+        from now on, as if it ran."""
+        self._routes, self._detecting_since = None, time.monotonic()
+        self._detected.clear()
+        self._detect_later.start()
+
+    def _load_detection(self) -> None:
+        if self._detector is not None:
+            self._gui("detect", True)
+            return
+
+        def load() -> None:
+            began = time.monotonic()
+            try:
+                f = _frameworks()
+                # PyObjC looks a class up the first time it is asked for.
+                f.av.AVRouteDetector, f.kit.AVRoutePickerView  # noqa: B018
+            except Exception as e:
+                log.debug("airplay: loading Apple's parts: %s", e)   # _detect says it
+            log.debug("airplay: Apple's parts loaded in %d ms",
+                      (time.monotonic() - began) * 1000)
+            try:
+                self._gui("detect", True)
+            except RuntimeError:
+                pass                       # the app is closing
+
+        threading.Thread(target=load, daemon=True, name="airplay-load").start()
+
     def _detect(self, on: bool) -> None:
         """Apple says route detection costs power: it runs only while the
         cast dialog is open."""
+        self._detect_later.stop()
         if not on:
             self._detect_timer.stop()
             if self._detector is not None and self._detecting_since:
@@ -1356,6 +1391,7 @@ class AirPlayReceiver(QObject):
             self._routes, self._detecting_since = None, 0.0
             self._detected.set()
             return
+        began = time.monotonic()
         try:
             det = self._detector
             if det is None:
@@ -1377,9 +1413,10 @@ class AirPlayReceiver(QObject):
             return
         self._routes, self._detecting_since = None, time.monotonic()
         self._detected.clear()
-        log.debug("airplay: looking for AirPlay routes (AVRouteDetector)")
         self._detect_timer.start()
         self._read_routes()
+        log.debug("airplay: looking for AirPlay routes (AVRouteDetector, on in %d ms)",
+                  (time.monotonic() - began) * 1000)
 
     def _detect_settled(self) -> None:
         self._read_routes(settled=True)
@@ -1411,7 +1448,7 @@ class AirPlayReceiver(QObject):
         if not since or self._detected.is_set() \
                 or QThread.currentThread() is self.thread():
             return
-        left = since + DETECT_SETTLE_S + 0.5 - time.monotonic()
+        left = since + DETECT_SETTLE_S + 1.5 - time.monotonic()
         if left > 0:
             self._detected.wait(left)
 
@@ -1654,7 +1691,7 @@ class AirPlayReceiver(QObject):
         finished = getattr(parent, "finished", None)
         if finished is not None:
             finished.connect(self._dialog_finished)
-        self._gui("detect", True)
+        self._detect_soon()
         self._show_row()
         return holder
 

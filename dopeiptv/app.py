@@ -347,6 +347,21 @@ STALL_S = 3.0
 STALL_LOOK_S = 1.0
 
 
+def _others(*but) -> str:
+    """Where every other Python thread is, a line each: whoever holds what the
+    window's thread waits for is among them."""
+    import threading
+    import traceback
+    names = {t.ident: t.name for t in threading.enumerate()}
+    lines = []
+    for ident, frame in sys._current_frames().items():
+        if ident not in but:
+            at = traceback.extract_stack(frame)[-3:]
+            lines.append(f"  {names.get(ident, ident)}: " + " < ".join(
+                f"{os.path.basename(f.filename)}:{f.lineno} {f.name}" for f in reversed(at)))
+    return "\n".join(lines)
+
+
 def _watch_stalls(app, stall_s: float = STALL_S, every: float = STALL_LOOK_S) -> bool:
     """With DOPEIPTV_LOG=debug only: when the window's thread has not
     answered for *stall_s* (GNOME's spinning pointer, a window that takes no
@@ -379,8 +394,8 @@ def _watch_stalls(app, stall_s: float = STALL_S, every: float = STALL_LOOK_S) ->
                 told = last
                 frame = sys._current_frames().get(main_id) if main_id else None
                 stack = "".join(traceback.format_stack(frame)) if frame is not None else "?"
-                log.debug("stall: the window's thread has not answered for %.1f s, at:\n%s",
-                          gap, stack)
+                log.debug("stall: the window's thread has not answered for %.1f s, at:\n%s\n%s",
+                          gap, stack, _others(main_id, threading.get_ident()))
             except Exception:
                 pass                    # a diagnosis never stands in the way
 

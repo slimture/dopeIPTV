@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -59,10 +60,13 @@ def test_a_stall_is_said_once_with_where_the_thread_was(qapp):
         def stuck_here():
             time.sleep(0.9)             # the window's thread held, as a block would
 
+        helper = threading.Thread(target=time.sleep, args=(1.0,), name="helper", daemon=True)
+        helper.start()
         stuck_here()
         _pump(qapp, 0.4)
         stalls = [m for m in keep.lines if m.startswith("stall:")]
         assert len(stalls) == 1, stalls           # once per stall, not every look
+        assert "  helper: " in stalls[0]          # and where the other threads are
         assert "stuck_here" in stalls[0] and "time.sleep(0.9)" in stalls[0]
     finally:
         log.setLevel(before)

@@ -36,16 +36,13 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 - Mac: the picture stood still for about half a second on its way into full
   screen. macOS calls the window unseen meanwhile, and the app stopped drawing.
+- The cast window: an error when it was reached with the keyboard. On a Mac it
+  opens before Apple's AirPlay parts are loaded, not after.
 
 ### Removed
 
 - Formats the player cannot decode: Windows Media Video 8, Windows Media Audio
   Pro, Lossless and Voice, AC-4, VVC (H.266), MPEG-H and AVS2/AVS3.
-
-### Known limits
-
-- Without a graphics card the new player asks more of the processor than mpv
-  did, most of all in small windows and with HEVC in full screen.
 
 ## [2.0.4]
 

@@ -1097,6 +1097,13 @@ def test_a_zap_through_the_bridge_stops_the_old_converter_first(
     rx.stop()
 
 
+def _until(qapp, done, secs=5.0):
+    end = time.monotonic() + secs
+    while not done():
+        assert time.monotonic() < end, "it never came"
+        _pump(qapp, 0.02)
+
+
 def _nserror(domain, code, text, under=None):
     return types.SimpleNamespace(
         domain=lambda: domain, code=lambda: code, localizedDescription=lambda: text,
@@ -1276,6 +1283,15 @@ def test_route_detection_decides_the_entry(qapp, macos, monkeypatch):
     _Detector.found = False
     dialog = QDialog()
     rx.dialog_row(dialog)
+    # The window opens first: Apple's parts load once it is on screen, off
+    # the window's thread, and the scan waits for the answer meanwhile.
+    assert rx._detector is None and not rx._detected.is_set()
+    loaded_on = []
+    real = am._frameworks
+    monkeypatch.setattr(am, "_frameworks", lambda: (
+        loaded_on.append(threading.current_thread()), real())[1])
+    _until(qapp, lambda: rx._detector is not None)
+    assert loaded_on[0] is not threading.main_thread()
     det = rx._detector
     assert det.enabled is True and rx._routes is None
     assert rx.entries() == [am.NAME]               # no answer yet
@@ -1306,8 +1322,28 @@ def test_route_detection_decides_the_entry(qapp, macos, monkeypatch):
     # No detector to be had: still listed.
     monkeypatch.setattr(sys.modules["AVFoundation"], "AVRouteDetector", None)
     other = am.AirPlayReceiver()
-    other.dialog_row(QDialog())
+    left = QDialog()
+    other.dialog_row(left)
+    _until(qapp, other._detected.is_set)
     assert other._detector is None and other.entries() == [am.NAME]
+    dialog.deleteLater()
+    _pump(qapp)
+
+
+def test_a_dialog_closed_before_detection_began_leaves_it_off(qapp, macos):
+    am, _center = macos
+    from PyQt6.QtWidgets import QDialog
+    rx = am.AirPlayReceiver()
+    dialog = QDialog()
+    rx.dialog_row(dialog)
+    dialog.finished.emit(0)
+    assert rx._detected.is_set() and not rx._detect_later.isActive()
+    # Closed while Apple's parts were loading: their answer comes too late.
+    rx.dialog_row(dialog)
+    rx._detect_later.stop()
+    dialog.finished.emit(0)
+    rx._gui("detect", True)
+    assert rx._detector is None and rx._detected.is_set()
     dialog.deleteLater()
     _pump(qapp)
 
