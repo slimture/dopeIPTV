@@ -12,8 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests import workflows
-from dopeiptv.core import host_libs, player_exec
-from dopeiptv.core.recording import RecordingManager
+from dopeiptv.core import host_libs
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ("dopeiptv.spec", "dopeiptv-mac.spec", "dopeiptv-win.spec")
@@ -102,22 +101,6 @@ def test_every_package_job_takes_the_player_its_system_runs():
                       ("python-dist", "pattern: dopeplayer-*")):
         part = _job(release, job)
         assert re.search(r"^    needs: \[.*\bplayer\b.*\]$", part, re.M) and f" {name}\n" in part, job
-
-
-def test_without_mpv_neither_program_is_found(monkeypatch, tmp_path):
-    for name in ("ffmpeg", "mpv"):
-        (tmp_path / name).write_text("#!/bin/sh\n")
-        (tmp_path / name).chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path))
-    monkeypatch.delenv("DOPE_WITHOUT_MPV", raising=False)       # a checkout does without them too
-    assert RecordingManager.ffmpeg() is None
-    assert RecordingManager.other_recorder() == (None, None)
-    monkeypatch.setenv("DOPE_WITHOUT_MPV", "0")
-    if sys.platform.startswith("linux"):
-        assert RecordingManager.ffmpeg() and player_exec.find_player_executable("mpv")
-    monkeypatch.setenv("DOPE_WITHOUT_MPV", "1")
-    assert RecordingManager.ffmpeg() is None
-    assert RecordingManager.other_recorder() == (None, None)
 
 
 def test_a_bundle_loads_its_own_player_whatever_else_is_named(monkeypatch, tmp_path):

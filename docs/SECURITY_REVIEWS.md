@@ -2521,3 +2521,32 @@ No new host, listening interface or dependency.
   about what plays is kept.
 
 No new host, listening interface or dependency.
+
+## 26 December 2026 - the app's own player, for 2.1.0
+
+mpv, FFmpeg, python-mpv and pychromecast are out of the app and its packages;
+`player/` (dopeplayer) does what they did, inside the app's own process.
+
+- **Broken files (info, rule 5).** 18 877 damaged copies of 19 small files -
+  H.264, HEVC, AV1, VP8, VP9, MPEG-2, MPEG-4, MS-MPEG-4, WMV and MJPEG with
+  fourteen sorts of sound, in TS, PS, MP4, Matroska, WebM, AVI, ASF, FLV and
+  MOV - were each looked into, decoded and made over: bytes changed, cut out,
+  repeated, files ended early. None crashed, hung or panicked. Written down as
+  a limit: the decoders' fast paths are `unsafe` code, the player is young and
+  no one outside the project has read it (`docs/SECURITY.md`).
+- **No program on a stream (rule 8).** Recording, downloads, casts and server
+  mode's copies start nothing, so no address, header or key is in an argument.
+  What found and fed ffmpeg and mpv is gone, and `tests/test_without_mpv.py`
+  fails if any of it comes back.
+- **Where the player connects (rule 5).** Through the app's bridge, as before,
+  for a source on the internet; protocols the bridge does not see are not
+  followed from there (`net_bridge.follow_schemes`).
+- **Certificates (rule 3).** The player checks them against the authorities the
+  app hands it; a recording whose certificate no authority signed is refused,
+  with a test. A Chromecast's own is not checked, as before: devices sign
+  theirs themselves (`providers/castv2.py`; a message is at most 1 MB).
+- **Builds (rule 10).** Rust's compiler and standard library are taken by
+  SHA-256 (`packaging/build-inputs.json`), the player uses no crates, and each
+  package's own check stops it if mpv or FFmpeg is in it.
+
+No new host or listening interface.

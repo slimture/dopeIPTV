@@ -138,11 +138,11 @@ them, what is honestly left) is [`docs/SECURITY.md`](docs/SECURITY.md).
 8. **Programs the app starts** get an argument list, never a shell; text
    from outside goes where it cannot be read as an option; a source's
    address never in their arguments, which every account on a Linux
-   computer reads - the app's own pipe (`recording.Feed`), an alias through
-   the bridge with the bridge in their environment (`net_bridge.Bridge.alias`,
-   `child_env`), or a private file (`player_exec.private_file`); a program
-   reads only the protocols the job needs, and so does the app's own player
-   where a list names another address (`net_bridge.follow_schemes`); the
+   computer reads: no program is started on a source's stream, which the app's
+   own player reads inside the app, and a window of its own gets all of it on
+   its standard input (`core/window_handoff.py`). The player follows only the
+   protocols the job needs where a list names another address
+   (`net_bridge.follow_schemes`); the
    command after a recording runs as
    the person wrote it, never with outside text spliced into its words
    (`core/rec_extras.py`).
