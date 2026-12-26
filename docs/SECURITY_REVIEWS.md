@@ -2553,5 +2553,10 @@ mpv, FFmpeg, python-mpv and pychromecast are out of the app and its packages;
   same one receiver; watched privately it is in memory with the picture. What
   the TV shows lets go of the provider before the converter asks, so the
   account sees one connection.
+- **Hardware decoding on Windows (rule 8).** `d3d11.dll` and `vulkan-1.dll` are
+  loaded from the system's own folder alone. What the card is given is checked
+  by the player's own reader of the stream first, buffer sizes are compared
+  before they are filled, and a card that fails or hangs is left for the
+  processor. The calls themselves have not been run on a real card.
 
 No new host or listening interface.
