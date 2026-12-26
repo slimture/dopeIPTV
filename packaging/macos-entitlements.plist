@@ -3,11 +3,11 @@
 <!--
   What the signed macOS app may do under Apple's hardened runtime, which
   notarisation requires (release.yml, "Sign the .app"). Executables only:
-  the app's own binary and the bundled ffmpeg.
+  the app's own binary and what stands beside it.
 
-  allow-jit                       mpv runs Lua through LuaJIT, which needs
-                                  MAP_JIT memory.
-  allow-unsigned-executable-memory  ctypes (python-mpv's callbacks) builds
+  allow-jit                       Qt's regular expressions (PCRE2) are compiled
+                                  as they run, in MAP_JIT memory.
+  allow-unsigned-executable-memory  ctypes (the player's callbacks) builds
                                   libffi closures in memory it writes and
                                   then runs.
   disable-library-validation      Python loads its extension modules and Qt

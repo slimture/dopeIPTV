@@ -3387,6 +3387,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # -- the technical -----------------------------------------------------
         menu.addSeparator()
         buf = menu.addMenu(tr("opt_network_buffer"))
+        buf.setEnabled(not lacks("cache-secs"))
         current_buf = self._cache_secs()
         for secs in (1, 3, 5, 10, 30):
             act = buf.addAction(f"{secs} s")

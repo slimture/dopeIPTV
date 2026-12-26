@@ -105,6 +105,8 @@ if not hasattr(dopeplayer.Player, "equalizer"):     # one from before it did any
     _LACKS |= {"af", "replaygain"}
 if sys.platform == "darwin":        # its sound output sends nothing untouched yet
     _LACKS |= {"audio-spdif"}
+if sys.platform == "win32":         # nothing but the processor decodes there yet
+    _LACKS |= {"hwdec"}
 #: The sound that can go untouched to an amplifier, as mpv and the player both name it.
 _UNTOUCHED = frozenset(("ac3", "eac3", "dts", "dts-hd", "truehd"))
 #: The names mpv and FFmpeg give the formats, which the app knows.
