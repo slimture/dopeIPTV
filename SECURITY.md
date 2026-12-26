@@ -74,6 +74,8 @@ Update channel → Test builds) first, as it is made.
   the Mac .dmg, the Windows installer and zip, the Python package, the
   Docker image `ghcr.io/slimture/dopeiptv`) and from a checkout of this
   repository;
+- its own player, dopeplayer (`player/`): everything that reads a stream, a
+  subtitle or a playlist, on every system;
 - the way it is built and updated: the workflows, the pinned build inputs,
   the signed checksum list and build manifest, the update itself;
 - dopeiptv.org's services: the update feed and downloads, feedback and its
@@ -90,7 +92,7 @@ Update channel → Test builds) first, as it is made.
 - third-party services: TMDB, Trakt, Simkl, OpenSubtitles, Plex.tv,
   radio-browser.info, GitHub, Stripe, Google's Chromecast, Apple's AirPlay
   and the rest listed below;
-- bugs in libmpv, FFmpeg, Qt or Python themselves: report them upstream -
+- bugs in Qt or Python themselves: report them upstream -
   we gladly ship the bundled libraries' updates that fix them;
 - the limits the threat model already names ("Honest limits"), unless you
   show one is worse than it says;
@@ -229,6 +231,8 @@ Useful context for researchers; the threat model says what protects each.
   Watch together room's sealed messages), and dopeiptv.org gets nothing
   beyond the requests above. (The website counts downloads and update
   checks from its own web server's log.)
-- Playback is delegated to **libmpv/FFmpeg**; vulnerabilities in stream
-  demuxing/decoding should be reported upstream, though we will gladly ship
-  bundled-library updates that pick up their fixes.
+- Streams are read and decoded by the app's **own player** (`player/`, Rust
+  with no crates); a hole in how it reads or decodes one is ours to fix:
+  report it to us. Hardware decoding, off by default, hands the video to the
+  graphics card's driver (Vulkan) or to macOS (VideoToolbox), and https is
+  the system's own TLS (OpenSSL, Schannel, Network.framework).

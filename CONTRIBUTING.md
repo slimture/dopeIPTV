@@ -1,7 +1,7 @@
 # Contributing to dopeIPTV
 
 Thanks for wanting to help! dopeIPTV is a desktop IPTV player written in
-Python (PyQt6 + libmpv). **Linux is the primary target** — macOS and Windows
+Python (PyQt6), with a player of its own in Rust (`player/`). **Linux is the primary target** — macOS and Windows
 are supported best-effort, and platform-specific changes must never affect
 the Linux experience.
 
@@ -11,7 +11,7 @@ the Linux experience.
 git clone https://github.com/slimture/dopeIPTV
 cd dopeIPTV
 python3 -m pip install -r requirements.txt
-# libmpv must be available (e.g. apt install libmpv2 / brew install mpv)
+(cd player && cargo build --release --lib --no-default-features)   # Rust 1.98, https://rustup.rs
 python3 dopeiptv.py
 ```
 
@@ -41,14 +41,17 @@ last is the check every release build makes - all four must pass:
 ruff check dopeiptv tests              # lint (pyflakes, bugbear, comprehensions)
 mypy                                   # types (scoped via pyproject.toml)
 QT_QPA_PLATFORM=offscreen pytest -q    # full suite, headless
-python3 dopeiptv.py --self-check       # libmpv loads, GL player constructs
+python3 dopeiptv.py --self-check       # the player loads and reads what it must
 ```
 
 ## Ground rules
 
-- **Never regress video playback.** The embedded mpv/OpenGL pipeline is the
-  heart of the app; changes that touch it need a clear explanation of why
-  they're safe. When in doubt, don't touch the render path.
+- **Never regress video playback.** The player (`player/`) and the path from
+  it to the window (`dopeiptv/media/`) are the heart of the app; a change
+  that touches them is agreed with the maintainer first and needs a clear
+  explanation of why it is safe. When in doubt, don't touch the render path.
+  A change in `player/` passes the player's own tests too
+  (`player/prova.sh`, which needs ffmpeg to make its clips).
 - **Every user-visible string goes through `tr()`.** Add the English source
   to `_STRINGS` in `dopeiptv/i18n.py` (English is the only language inline);
   each of the other 26 languages lives in its own `dopeiptv/locale/<code>.json`

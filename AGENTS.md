@@ -33,8 +33,10 @@ one meant for something else: `dopeiptv/media/`, `ui/multiview_cell.py`,
 `ui/mw_popout.py`, the playback path in `ui/main_window.py`, the rewind
 buffer (`core/dvr_*.py`), what a stream is opened with (`core/nerd.py`,
 `net_bridge.py`, `manifest_pick.py`, `decrypt_here.py`, `hwdec.py`,
-`host_libs.py`, `video_mode.py`) and the bundled player
-(`packaging/linux-media/`). Say what it touches and what could go wrong,
+`host_libs.py`, `video_mode.py`), what records and converts with the player
+(`core/own_*.py`) and the player itself: `player/`, how it is built
+(`packaging/own_player.py`) and the Rust it is built with
+(`packaging/build-inputs.json`). Say what it touches and what could go wrong,
 and wait. Before it is pushed, compare it with the last stable release in
 the mini player, full screen and the pop-out, on Wayland too, and say what
 was measured; `tests/test_fullscreen_wayland.py` plays in full screen on a
@@ -138,8 +140,10 @@ them, what is honestly left) is [`docs/SECURITY.md`](docs/SECURITY.md).
    address never in their arguments, which every account on a Linux
    computer reads - the app's own pipe (`recording.Feed`), an alias through
    the bridge with the bridge in their environment (`net_bridge.Bridge.alias`,
-   `child_env`), or a private file (`player_exec.private_file`); ffmpeg reads
-   only the protocols the job needs; the command after a recording runs as
+   `child_env`), or a private file (`player_exec.private_file`); a program
+   reads only the protocols the job needs, and so does the app's own player
+   where a list names another address (`net_bridge.follow_schemes`); the
+   command after a recording runs as
    the person wrote it, never with outside text spliced into its words
    (`core/rec_extras.py`).
 9. **Cryptography** only from what is here - `core/chacha20poly1305.py`,
@@ -170,6 +174,11 @@ them, what is honestly left) is [`docs/SECURITY.md`](docs/SECURITY.md).
     requirement before a release.
 
 ## Modules
+
+The player is `player/` (dopeplayer: Rust, no crates - a new one is a new
+dependency, rule 10), its Python binding `player/python/dopeplayer.py`; the
+app's side of it is `media/dope_core.py`. It has tests of its own
+(`player/prova.sh`), and its comments are in Swedish.
 
 The code is in five layers under `dopeiptv/`: `core/` (settings, stores,
 background work, no window), `providers/` (sources and services asked over the
@@ -207,8 +216,8 @@ When making changes:
 - **Playback**: `media/embedded.py` for the in-app player (its DVR row
   and timeshift timeline in `media/rewind_bar.py`; its tracks, overlays,
   pop-out mirror, sound effects, sleep timer and stats in the mixins
-  beside it - each has its row in `docs/MODULES.md`), `media/players.py` for external
-  players.
+  beside it - each has its row in `docs/MODULES.md`), `media/players.py` for a
+  stream in a window of its own.
 - **Theme/style**: `ui/theme.py` contains `THEMES`, `ACCENTS`, palette
   dict `P`, and `build_style()`.
 - **Data/API**: `providers/client.py` for HTTP calls, `core/stores.py`
@@ -330,8 +339,10 @@ it locally with one command:
 .venv/bin/python tools/check.py           # lint, types and the whole suite twice at once: before a push
 ```
 
-It gives the suite a home of its own, so nothing of the person's settings is
-touched. Each step alone: `ruff check dopeiptv tests tools`, `mypy`, and
+The tests play with the app's own player: build it first, and again after a
+change in `player/` (`cargo build --release --lib --no-default-features`
+there). The gate gives the suite a home of its own, so nothing of the
+person's settings is touched. Each step alone: `ruff check dopeiptv tests tools`, `mypy`, and
 `QT_QPA_PLATFORM=offscreen python3 tools/test_parts.py` (`pytest -q` runs the
 same tests in one process, about three times as long).
 
@@ -388,7 +399,7 @@ same tests in one process, about three times as long).
   global address is refused at once in the test process and in every program a
   test starts (`tests/netguard/sitecustomize.py`, first on their PYTHONPATH; it
   runs the next sitecustomize after it). A test that needs a server starts one
-  on this computer. Python's sockets alone - libmpv's and Qt's own are not seen.
+  on this computer. Python's sockets alone - the player's and Qt's own are not seen.
 - **A test may only import what CI installs**, which is `requirements.txt`
   plus ruff, mypy and pytest - see `.github/workflows/ci.yml`. A green run
   locally proves nothing about a module that happens to be on this machine
