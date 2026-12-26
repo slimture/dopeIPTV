@@ -20,8 +20,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   player in a window that lives on when the app is closed, over the same one
   connection.
 - Deinterlacing is Automatic unless you chose otherwise.
-- Hardware decoding on Linux goes through Vulkan Video, no longer VA-API,
-  NVDEC or VDPAU.
+- Hardware decoding on Linux and Windows goes through Vulkan Video, no longer
+  VA-API, NVDEC, VDPAU or Direct3D 11. Older graphics cards may lack it: the
+  processor decodes there.
 
 ### Added
 
@@ -30,7 +31,6 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Removed
 
-- Hardware decoding on Windows, for now: the processor decodes.
 - Formats the player cannot decode: Windows Media Video 8, Windows Media Audio
   Pro, Lossless and Voice, AC-4, VVC (H.266), MPEG-H and AVS2/AVS3.
 

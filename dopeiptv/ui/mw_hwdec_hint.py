@@ -26,7 +26,6 @@ from PyQt6.QtCore import QTimer
 from ..core import hwdec
 from ..core.log import log
 from ..i18n import tr
-from ..media.players import lacks
 
 
 class _HwdecHintMixin:
@@ -49,7 +48,7 @@ class _HwdecHintMixin:
 
     def _hwdec_hint_wanted(self) -> bool:
         try:
-            return not lacks("hwdec") and hwdec.suggest_wanted(
+            return hwdec.suggest_wanted(
                 self.settings.value("hwdec_mode", ""), os.environ, self.settings.value(hwdec.SUGGESTED_KEY, ""))
         except Exception:
             return False

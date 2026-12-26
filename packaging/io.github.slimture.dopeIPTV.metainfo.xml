@@ -85,7 +85,7 @@
     <release version="2.1.0" date="2026-12-27">
       <description>
         <p>dopeIPTV has a player of its own: dopeplayer plays, records, downloads and casts, and mpv and FFmpeg are gone from the app. A picture can go on in a window of its own when the app is closed, and Settings has a page for player settings and one for scripts, under Nerd.</p>
-        <p>Good to know: hardware decoding on Linux needs a graphics driver with Vulkan Video, on Windows the processor decodes for now, and a few rare formats no longer play.</p>
+        <p>Good to know: hardware decoding on Linux and Windows needs a graphics driver with Vulkan Video, and a few rare formats no longer play.</p>
       </description>
     </release>
     <release version="2.0.4" date="2026-12-26">

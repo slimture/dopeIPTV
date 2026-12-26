@@ -342,7 +342,6 @@ def build_audio(ctx: SettingsContext) -> None:
          ("auto-copy-safe", tr("option_hwdec_safe")),
          ("auto-safe", tr("option_hwdec_direct"))],
         str(win.settings.value("hwdec_mode", "") or "no"))
-    hwdec_box.setEnabled(not lacks("hwdec"))
     # One's own music and the radio (ui/mw_now_playing.py): an even loudness
     # from the songs' own tags, and the cover and words where the picture is.
     c = audio.card(tr("nav_music"), section=2)
@@ -387,7 +386,7 @@ def build_audio(ctx: SettingsContext) -> None:
     hwdec_tick.setInterval(1000)
     hwdec_tick.timeout.connect(lambda: show_hwdec_now() if hwdec_now.isVisible() else None)
     hwdec_tick.start()
-    c.row(tr("setting_hwdec"), hwdec_box, tr("player_lacks" if lacks("hwdec") else "setting_hwdec_hint"), below=hwdec_now)
+    c.row(tr("setting_hwdec"), hwdec_box, tr("setting_hwdec_hint"), below=hwdec_now)
     note = tr("set_next_stream_note")
     if sys.platform.startswith("linux"):
         # Direct's zero-copy needs the GPU's render node handed to a new

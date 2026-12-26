@@ -195,13 +195,3 @@ def test_picture_and_sound_puts_decoding_before_video():
     video = src.index('audio.card(tr("sec_video"), section=3)')
     assert decode < video
     assert "below=hwdec_now" in src
-
-
-def test_a_player_without_hardware_decoding_is_not_suggested_it(app, tmp_path, monkeypatch):
-    """Windows: the processor decodes whatever is chosen, so nothing offers it."""
-    win = _Win(QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
-    monkeypatch.delenv("DOPEIPTV_HWDEC", raising=False)
-    monkeypatch.setattr(mw_hwdec_hint, "lacks", lambda option: False)
-    assert win._hwdec_hint_wanted()
-    monkeypatch.setattr(mw_hwdec_hint, "lacks", lambda option: option == "hwdec")
-    assert not win._hwdec_hint_wanted()
