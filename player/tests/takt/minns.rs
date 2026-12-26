@@ -173,6 +173,11 @@ fn langre_an_listan() {
         paths.sort();
         paths.dedup();
         assert_eq!(paths.len(), count);
+        // I Windows har filen ett namn tills den som skriver har stängt den.
+        let since = std::time::Instant::now();
+        while cfg!(windows) && std::fs::read_dir(&folder).unwrap().count() > 0 && since.elapsed().as_secs() < 5 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0, "filerna har inget namn");
         alone(&server);
     }

@@ -132,6 +132,8 @@ _CONTAINERS = {"MPEG-TS": "mpegts", "Matroska": "matroska,webm", "MP4": "mov,mp4
                "E-AC-3": "eac3", "FLAC": "flac"}
 
 #: Whose fault it is, as the player says it (DOPE_FAULT in dopeplayer.h).
+# How the player names the way to the card, and hwdec-current's name for it.
+_CARDS = (("VideoToolbox", "videotoolbox"), ("(D3D11VA)", "d3d11va"))
 _FAULTS = {1: "the connection", 2: "the server", 3: "the stream", 4: "too slow", 5: "the account"}
 
 _said: set[str] = set()
@@ -1293,7 +1295,7 @@ class MPV:
             log.info("stream: %s", event)
             self._diary.say(event)
             if event.partition(": ")[2].startswith("bilden avkodas "):
-                self._card = "videotoolbox" if "VideoToolbox" in event else "vulkan"
+                self._card = next((way for said, way in _CARDS if said in event), "vulkan")
                 self._decodes = f"{self._card}-copy" if "på grafikkortet" in event else "no"
             elif event.partition(": ")[2].startswith("skickar "):
                 self._untouched = event.partition(": ")[2]

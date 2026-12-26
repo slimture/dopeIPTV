@@ -8,7 +8,7 @@
 //! tests/gpu och Khronos valideringslager. AMD och Intel är oprovade.
 mod describe;
 mod device;
-mod params;
+pub(super) mod params;
 mod session;
 mod share;
 #[doc(hidden)]
@@ -147,46 +147,15 @@ impl Card {
     }
 
     fn h264_picture(&mut self, picture: &h264::Picture) -> Res<()> {
-        use h264::slice::SliceType;
         use h264::{Kind, Mark, Structure};
         let (sps, pps) = (&picture.sps, &picture.pps);
-        let first = |s: &h264::Slice| s.header.first_mb_in_slice;
-        if pps.slice_groups.is_some() || picture.slices.windows(2).any(|w| first(&w[0]) >= first(&w[1])) {
-            return Err("skivor i annan ordning".into());
-        }
-        if picture.slices.iter().any(|s| matches!(s.header.slice_type, SliceType::Sp | SliceType::Si)) {
-            return Err("SP- och SI-skivor".into());
-        }
         let (width, height) = (sps.mb_width() * 16, sps.mb_height() * 16);
         let refs = u32::from(sps.max_num_ref_frames.max(1));
         let needs = Needs { profile: params::h264_profile(sps)?, width, height, refs, level: params::h264_level(sps.level_idc)? };
         self.prepare(needs)?;
         let session = self.session.as_mut().ok_or("ingen session")?;
         session.keep(|id| id == picture.id || picture.refs.iter().any(|r| r.id == id));
-        // Det som finns på kortet av det strömmen har kvar.
-        let there: Vec<_> = picture.refs.iter().filter(|r| !r.non_existing && session.slot(r.id).is_some()).cloned().collect();
-        let used: Vec<u32> = picture.slices.iter().flat_map(|s| s.ref_lists.iter().flatten().flatten()).map(|r| picture.refs[usize::from(r.index)].id).collect();
-        if used.iter().any(|id| there.iter().all(|r| r.id != *id)) {
-            return Err(gone("en referens finns inte på kortet"));
-        }
-        // Kortet bygger listorna självt av det som det får. Blir de inte som
-        // våra hade bilden blivit fel, och då får det bara det som används.
-        let same = |refs: &[h264::RefFrame]| {
-            let name = |refs: &[h264::RefFrame], entry: &Option<h264::RefPic>| entry.map(|r| (refs[usize::from(r.index)].id, r.part));
-            picture.slices.iter().all(|slice| {
-                let theirs = h264::lists_from(&slice.header, sps, picture.id, picture.poc, refs);
-                theirs.iter().zip(&slice.ref_lists).all(|(a, b)| a.iter().map(|e| name(refs, e)).eq(b.iter().map(|e| name(&picture.refs, e))))
-            })
-        };
-        let refs = if same(&there) {
-            there
-        } else {
-            let few: Vec<_> = there.into_iter().filter(|r| used.contains(&r.id)).collect();
-            if !same(&few) {
-                return Err("referenslistor som kortet inte kan få".into());
-            }
-            few
-        };
+        let refs = super::card::lists::listed(picture, |id| session.slot(id).is_some())?;
         use StdVideoDecodeH264ReferenceInfoFlags as R;
         let mut listed = Vec::new();
         for r in &refs {
@@ -196,9 +165,6 @@ impl Card {
                 return Err("ett ensamt fält ur en helbild som referens".into());
             }
             let long = r.fields.iter().any(|f| f.mark == Mark::Long);
-            if long && r.fields.iter().any(|f| f.mark == Mark::Short) {
-                return Err("en bild som är både kort och lång referens".into());
-            }
             let flags = flags([
                 (fields && marked[0], R::top_field_flag),
                 (fields && marked[1], R::bottom_field_flag),

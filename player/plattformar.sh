@@ -68,7 +68,7 @@ windows)
     export GNUTLS_SYSTEM_PRIORITY_FILE="$tools/gnutls"
     rustc --edition 2024 --target x86_64-pc-windows-gnullvm -C linker=rust-lld -C link-self-contained=yes \
         -C target-feature=+crt-static -O tests/ombud/ombud.rs -o "$tools/ombud/ffmpeg.exe"
-    for name in ffprobe openssl python3 cc vpxdec kor; do ln -f "$tools/ombud/ffmpeg.exe" "$tools/ombud/$name.exe"; done
+    for name in ffprobe openssl python3 cc vpxdec aomenc aomdec dav1d rav1e SvtAv1EncApp kor; do ln -f "$tools/ombud/ffmpeg.exe" "$tools/ombud/$name.exe"; done
     export WINEPATH="Z:$tools/ombud"
     PROVA_TRADAR=4 PROVA_MED=wine PROVA_FLAGGOR="--no-default-features --target x86_64-pc-windows-gnullvm" \
         python3 tests/ombud/ombud.py ./prova.sh "$2"

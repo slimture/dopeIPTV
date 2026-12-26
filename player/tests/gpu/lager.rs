@@ -4,13 +4,14 @@
 #![allow(non_snake_case)]
 use super::drivrutin::{self, NEXT, World};
 use dopeplayer::video::gpu::vk::*;
-use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr::{null, null_mut};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+#[cfg(unix)]
 unsafe extern "C" {
-    fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
+    fn dlopen(name: *const c_char, flags: std::ffi::c_int) -> *mut c_void;
     fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
 }
 
@@ -37,6 +38,12 @@ struct Create {
 const INSTANCE: i32 = 47;
 const DEVICE: i32 = 48;
 
+#[cfg(not(unix))]
+fn layer() -> Option<PFN_vkGetInstanceProcAddr> {
+    None
+}
+
+#[cfg(unix)]
 fn layer() -> Option<PFN_vkGetInstanceProcAddr> {
     static LAYER: OnceLock<Option<PFN_vkGetInstanceProcAddr>> = OnceLock::new();
     *LAYER.get_or_init(|| {

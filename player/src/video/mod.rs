@@ -2,6 +2,9 @@
 pub mod av1;
 pub mod budget;
 pub mod card;
+#[cfg(not(target_vendor = "apple"))]
+#[doc(hidden)]
+pub mod d3d11;
 pub mod deinterlace;
 pub mod dolby;
 pub mod gpu;

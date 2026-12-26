@@ -2828,8 +2828,8 @@ there can still be a memory error, and one in the rest can stop what plays. It
 is a young player, new after 2.0.4, and no one outside the project has gone
 through it. A bug in it is ours to fix: report it
 ([`SECURITY.md`](../SECURITY.md)). With hardware decoding on - it is off by
-default - the video's bytes go to the graphics card's driver (Vulkan) or to
-macOS (VideoToolbox), whose bugs are theirs.
+default - the video's bytes go to the graphics card's driver (Vulkan,
+Direct3D 11 on Windows) or to macOS (VideoToolbox), whose bugs are theirs.
 
 *Why:* a player cannot avoid a decoder.
 

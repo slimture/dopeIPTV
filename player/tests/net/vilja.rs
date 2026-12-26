@@ -85,6 +85,7 @@ fn hogst_sa_hog_bild() {
 
 /// Från Python: felet syns, och det som hade kommit spelades.
 #[test]
+#[cfg_attr(windows, ignore = "programmen körs av Linux under wine, och laddar ingen dll")]
 fn fran_python() {
     const PROGRAM: &str = r#"
 import sys, time

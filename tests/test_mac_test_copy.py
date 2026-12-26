@@ -77,6 +77,7 @@ def test_what_dyld_has_loaded_is_said(monkeypatch):
 @pytest.mark.parametrize("said, name", [
     ("bilden avkodas på grafikkortet, VideoToolbox", "videotoolbox-copy"),
     ("bilden avkodas på grafikkortet, NVIDIA", "vulkan-copy"),
+    ("bilden avkodas på grafikkortet, NVIDIA GeForce RTX 3060 (D3D11VA)", "d3d11va-copy"),
     ("bilden avkodas i programvara: grafikkortet är inte valt", "no")])
 def test_the_card_that_decodes_has_its_own_name(said, name):
     pytest.importorskip("dopeplayer")

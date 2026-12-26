@@ -251,6 +251,7 @@ fn radions_titel_genom_granssnittet() {
 
 /// Samma sak från Python, som appen gör.
 #[test]
+#[cfg_attr(windows, ignore = "programmen körs av Linux under wine, och laddar ingen dll")]
 fn musik_fran_python() {
     let wave = |name: &str, hz: &str| {
         let graph = format!("sine=f={hz}:d=1");

@@ -725,6 +725,11 @@ const DEFAULT_GM_PARAMS: [[i32; 6]; NUM_REF_FRAMES] = {
 const DEFAULT_REF_DELTAS: [i32; TOTAL_REFS_PER_FRAME] = [1, 0, 0, 0, -1, 0, -1, -1];
 
 impl FrameHeader {
+    /// Går rörelsen för hela bilden att göra med två skjuvningar (warpValid)?
+    pub fn warp_valid(&self, reference: usize) -> bool {
+        super::warp::setup_shear(&self.gm_params[reference]).valid
+    }
+
     fn blank(seq: Arc<SequenceHeader>, refs: [Arc<RefSlot>; NUM_REF_FRAMES]) -> Self {
         Self {
             seq,

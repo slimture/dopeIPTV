@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 
-PROGRAMS = {"ffmpeg", "ffprobe", "openssl", "python3", "cc", "vpxdec"}
+PROGRAMS = {"ffmpeg", "ffprobe", "openssl", "python3", "cc", "vpxdec", "aomenc", "aomdec", "dav1d", "rav1e", "SvtAv1EncApp"}
 
 
 def take(connection, size):
@@ -42,6 +42,8 @@ def serve(connection, secret):
             program, *arguments = arguments
         elif program not in PROGRAMS:
             return
+        # Windows sätter ihop sökvägar med omvända snedstreck.
+        arguments = [a.replace("\\", "/") if "/target/" in a else a for a in arguments]
         child = subprocess.Popen([program, *arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         lock = threading.Lock()
 

@@ -5,6 +5,8 @@
 //! `Hybrid` väljer mellan kortet och programvaran.
 mod backlog;
 mod hybrid;
+pub(super) mod lists;
+pub(super) mod pixels;
 mod plain;
 mod streams;
 mod track;
@@ -36,6 +38,18 @@ pub enum Fault {
     Never(String),
     /// Kortet är förlorat, upptaget eller hänger. Det kan gå bättre senare.
     Gone(String),
+}
+
+impl From<String> for Fault {
+    fn from(why: String) -> Self {
+        Self::Never(why)
+    }
+}
+
+impl From<&str> for Fault {
+    fn from(why: &str) -> Self {
+        Self::Never(why.into())
+    }
 }
 
 impl Fault {
@@ -138,8 +152,25 @@ fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
     Ok(Box::new(Card::new(VideoToolbox, codec, any)))
 }
 
+/// Systemets väg till kortet: Direct3D 11, som alla drivrutiner i Windows har,
+/// och annars Vulkan.
+#[cfg(target_os = "windows")]
+fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
+    use super::d3d11::{Card, system::Direct3d};
+    let first = match Direct3d::new(codec) {
+        Ok(system) => return Ok(Box::new(Card::new(system))),
+        Err(fault) => fault,
+    };
+    let second = match super::gpu::Device::get(codec, any) {
+        Ok(device) => return Ok(Box::new(super::gpu::Card::new(device))),
+        Err(fault) => fault,
+    };
+    let why = format!("{}, {}", first.why(), second.why());
+    Err(if [first, second].iter().any(|f| matches!(f, Fault::Gone(_))) { Fault::Gone(why) } else { Fault::Never(why) })
+}
+
 /// Systemets väg till kortet.
-#[cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
     Ok(Box::new(super::gpu::Card::new(super::gpu::Device::get(codec, any)?)))
 }

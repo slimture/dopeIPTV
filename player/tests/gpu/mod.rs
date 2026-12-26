@@ -1,6 +1,7 @@
 //! Hela vägen genom src/video/gpu, på en låtsasdrivrutin.
 #![allow(dead_code)]
 pub mod drivrutin;
+pub mod dxva;
 mod lager;
 #[cfg(unix)]
 pub mod lavapipe;

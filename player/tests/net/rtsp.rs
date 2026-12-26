@@ -176,6 +176,26 @@ fn rtsp_med_hal_och_avbrott() {
     assert_eq!((server.most_open(), server.connections()), (1, 2));
 }
 
+/// Servern har redan sänt allt och sagt hej då när den som tittar hinner läsa. Allt som
+/// ligger och väntar ska ändå fram.
+#[test]
+fn rtsp_slutet_kommer_fram_pa_en_langsam_dator() {
+    let source = film(&["-c:v", "mpeg2video", "-q:v", "3", "-c:a", "mp2"]);
+    let show = record(&source, &[&["-map", "0:v", "-c", "copy", "-f", "rtp"], &["-map", "0:a", "-c", "copy", "-f", "rtp"]]);
+    let most = show.lines.iter().map(|l| l.packets.len()).max().unwrap();
+    assert!(most > 400, "för få paket för att vänta: {most}");
+    let (server, _) = serve(show, How { udp: true, length: Some(4.0), speed: 1000.0, ..How::default() });
+    let mut feed = Feed::new(&format!("rtsp://127.0.0.1:{}/x", server.port), hasty()).unwrap();
+    let mut first = super::pekare::some(&mut feed, 1).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    first.extend(everything(&mut feed).unwrap().0);
+    let mut demuxer = TsDemuxer::new();
+    demuxer.push(&first);
+    demuxer.finish();
+    let packets: Vec<_> = std::iter::from_fn(|| demuxer.next_packet()).filter(|p| p.track == demuxer_picture()).collect();
+    assert_eq!((packets.len(), packets.iter().filter(|p| p.discontinuity).count()), (100, 0));
+}
+
 fn demuxer_picture() -> u32 {
     dopeplayer::demux::ts_write::TsWriter::id(0)
 }

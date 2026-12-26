@@ -16,6 +16,9 @@ pub mod draw;
 pub mod gl;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod library;
+#[cfg(windows)]
+#[path = "library_windows.rs"]
+mod library;
 pub mod look;
 #[cfg(target_vendor = "apple")]
 pub mod metal;

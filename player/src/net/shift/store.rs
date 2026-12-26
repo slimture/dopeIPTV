@@ -332,9 +332,18 @@ mod tests {
             data.extend(&out[..body.len()]);
         }
         assert!(data.chunks(2000).enumerate().all(|(n, d)| d == (n as u32).to_le_bytes().repeat(500)));
-        let mut names: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
-        names.sort();
-        assert_eq!(names, ["annat.buffert", "dopeplayer-1-1.buffert"]);
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
+        if cfg!(windows) {
+            // Där har filen ett namn så länge den används, och tas bort när den stängs.
+            drop((store, all));
+            until(|| names().len() <= 2);
+        }
+        assert_eq!(names(), ["annat.buffert", "dopeplayer-1-1.buffert"]);
+        drop(used);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

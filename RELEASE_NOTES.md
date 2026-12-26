@@ -8,7 +8,7 @@
 - **Chromecast** is the app's own too, and a picture your Chromecast cannot take is converted on the way.
 - **Open in its own window** replaces opening in mpv or VLC: the picture goes on in a window that stays when you close the app.
 - **Deinterlacing** is automatic unless you chose otherwise.
-- **Hardware decoding on Linux and Windows** now needs a graphics driver with Vulkan Video.
+- **Hardware decoding on Linux** now needs a graphics driver with Vulkan Video. On Windows it goes through Direct3D 11.
 
 ### New
 

@@ -16,7 +16,7 @@ fn host(r: &Request) -> &str {
 }
 
 /// Läser tills `enough` bytes har kommit, eller tills det blir fel.
-fn some(feed: &mut Feed, enough: usize) -> Result<Vec<u8>, Error> {
+pub fn some(feed: &mut Feed, enough: usize) -> Result<Vec<u8>, Error> {
     let (mut data, mut part) = (Vec::new(), vec![0; 64 << 10]);
     while data.len() < enough {
         match feed.read(&mut part)? {

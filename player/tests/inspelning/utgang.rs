@@ -522,6 +522,7 @@ fn run(command: &mut Command) {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "programmen körs av Linux under wine, och laddar ingen dll")]
 fn jobb_fran_c_och_python() {
     let film = film(8, &[PICTURE, &["-map", "1", "-c:a", "ac3"]].concat());
     let from = Temp::with("jobb.ts", &film);

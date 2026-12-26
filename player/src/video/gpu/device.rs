@@ -10,18 +10,6 @@ use crate::video::card::{Codec, Fault};
 /// Fel som bara är text betyder att kortet inte duger för strömmen.
 pub type Res<T> = Result<T, Fault>;
 
-impl From<String> for Fault {
-    fn from(why: String) -> Self {
-        Self::Never(why)
-    }
-}
-
-impl From<&str> for Fault {
-    fn from(why: &str) -> Self {
-        Self::Never(why.into())
-    }
-}
-
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -167,23 +155,9 @@ pub(super) fn loader() -> Res<PFN_vkGetInstanceProcAddr> {
 /// Systemets Vulkan, bara ur Windows egen mapp, så att ingen kan lägga en annan bredvid appen.
 #[cfg(target_os = "windows")]
 pub(super) fn loader() -> Res<PFN_vkGetInstanceProcAddr> {
-    use std::ffi::c_void;
-    #[link(name = "kernel32", kind = "raw-dylib")]
-    unsafe extern "system" {
-        fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
-        fn GetProcAddress(library: *mut c_void, name: *const c_char) -> *mut c_void;
-    }
-    const SYSTEM32: u32 = 0x800;
-    let name: Vec<u16> = "vulkan-1.dll\0".encode_utf16().collect();
-    // SAFETY: namnen slutar med en nolla, biblioteket stängs aldrig, och funktionen har den typen.
-    unsafe {
-        let library = LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), SYSTEM32);
-        if library.is_null() {
-            return Err("Vulkan finns inte på datorn".into());
-        }
-        let found = GetProcAddress(library, c"vkGetInstanceProcAddr".as_ptr());
-        std::mem::transmute::<*mut c_void, Option<PFN_vkGetInstanceProcAddr>>(found).ok_or("vkGetInstanceProcAddr saknas".into())
-    }
+    let found = crate::library::system32("vulkan-1.dll", c"vkGetInstanceProcAddr").ok_or("Vulkan finns inte på datorn")?;
+    // SAFETY: funktionen har den typen.
+    Ok(unsafe { std::mem::transmute::<*mut std::ffi::c_void, PFN_vkGetInstanceProcAddr>(found) })
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "windows")))]

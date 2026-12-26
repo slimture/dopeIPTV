@@ -121,6 +121,7 @@ fn run(command: &mut Command) {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "programmen körs av Linux under wine, och laddar ingen dll")]
 fn fran_c_och_python() {
     let data = film(20, FILM);
     let from = Temp::with("fran-c.ts", &data);

@@ -832,7 +832,8 @@ why `ui/__init__` exposes `MainWindow` lazily so touching `ui.theme`,
   `packaging/own_player.py`). From the system it takes TLS (OpenSSL on Linux,
   Schannel on Windows, Network.framework on macOS), sound (ALSA, with
   PulseAudio's library beside it; WASAPI; Core Audio), OpenGL, and hardware
-  decoding (Vulkan Video on Linux and Windows, VideoToolbox on macOS)
+  decoding (Vulkan Video on Linux, Direct3D 11 or Vulkan Video on
+  Windows, VideoToolbox on macOS)
 - PyObjC's MediaPlayer wrapper on macOS and PyWinRT's Windows.Media packages
   on Windows (the system's media controls; installed and bundled only on
   their own system - the app runs without them); PyObjC's AVFoundation and

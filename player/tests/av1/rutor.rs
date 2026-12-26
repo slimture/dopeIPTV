@@ -106,8 +106,11 @@ fn run(program: &str, args: &[String], input: &[u8]) -> Vec<u8> {
             let _ = self.0.wait();
         }
     }
-    let child = Command::new("nice")
-        .args(["-n", "15", program])
+    let mut command = Command::new(if cfg!(windows) { program } else { "nice" });
+    if !cfg!(windows) {
+        command.args(["-n", "15", program]);
+    }
+    let child = command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

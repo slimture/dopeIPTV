@@ -9,6 +9,7 @@ use super::header::{Header, Parsed, State};
 use crate::video::card::Event;
 
 /// En kodad bild.
+#[derive(Clone)]
 pub struct Coded {
     pub id: u32,
     pub header: Header,

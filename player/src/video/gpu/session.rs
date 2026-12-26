@@ -14,8 +14,9 @@ use super::device::{Caps, Device, Profile, Res, USAGE_BOTH, USAGE_DPB, USAGE_OUT
 use super::params::{Av1Info, Vp9Info};
 use super::share::{Loader, Pool, Surface};
 use super::vk::*;
+use crate::video::Pixels;
+use crate::video::card::pixels::planes;
 use crate::video::card::{Codec, Fault, Reply};
-use crate::video::{Pixels, Plane};
 
 /// Så länge får kortet hålla på med en bild innan vi ger upp det.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -23,28 +24,6 @@ const PATIENCE: Duration = Duration::from_secs(2);
 const FLIGHT: usize = 6;
 /// Bilder att visa ur, när kortet inte kan visa ur bildminnet.
 const OUTPUTS: usize = 3;
-
-/// Bilden ur kortets minne, där Cb och Cr ligger om vartannat.
-fn planes(data: &[u8], width: usize, height: usize, deep: bool) -> Pixels {
-    let (luma, chroma) = data.split_at(width * height * if deep { 2 } else { 1 });
-    let half = width / 2;
-    if !deep {
-        let split = |n: usize| chroma.iter().skip(n).step_by(2).copied().collect();
-        return [Plane { data: luma.to_vec(), stride: width }, Plane { data: split(0), stride: half }, Plane { data: split(1), stride: half }].into();
-    }
-    // Tio bitar ligger överst i sexton. Båda färgerna på en gång, rad för rad:
-    // det går på halva tiden mot en i taget.
-    let read = |pair: &[u8]| u16::from_le_bytes([pair[0], pair[1]]) >> 6;
-    let mut colours = [vec![0; half * height / 2], vec![0; half * height / 2]];
-    let [cb, cr] = &mut colours;
-    for ((row, cb), cr) in chroma.chunks_exact(width * 2).zip(cb.chunks_exact_mut(half)).zip(cr.chunks_exact_mut(half)) {
-        for ((both, cb), cr) in row.chunks_exact(4).zip(cb).zip(cr) {
-            (*cb, *cr) = (read(both), read(&both[2..]));
-        }
-    }
-    let [cb, cr] = colours;
-    [Plane { data: luma.chunks_exact(2).map(read).collect(), stride: width }, Plane { data: cb, stride: half }, Plane { data: cr, stride: half }].into()
-}
 
 /// Så många byte tar en bild.
 pub(super) fn bytes(width: u32, height: u32, deep: bool) -> u64 {
@@ -161,7 +140,10 @@ impl Shared {
         }
         // SAFETY: kortet är klart med bufferten, och den är minst så stor.
         let data = unsafe { std::slice::from_raw_parts(pixels.data, bytes(self.width, self.height, self.deep) as usize) };
-        Ok(planes(data, self.width as usize, self.height as usize, self.deep))
+        let (width, height) = (self.width as usize, self.height as usize);
+        let pitch = width * if self.deep { 2 } else { 1 };
+        let (luma, chroma) = data.split_at(pitch * height);
+        Ok(planes(luma, chroma, pitch, width, height, self.deep))
     }
 
     /// Tar emot det som kortet blir klart med.

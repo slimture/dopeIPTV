@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// Så länge väntar vi på ett paket som andra har gått om.
-const PATIENCE: Duration = Duration::from_millis(100);
+pub const PATIENCE: Duration = Duration::from_millis(100);
 const MOST_WAITING: usize = 256;
 /// Större hopp än så är en ny räkning, inte ett paket som är sent.
 const JUMP: u16 = 3000;

@@ -76,3 +76,33 @@ fn vulkan_trasiga_strommar() {
     println!("{used} bilder på kortet, {differ} strömmar med en bild färre");
     assert!(used > 500 && differ < 5);
 }
+
+/// Samma strömmar genom Direct3D 11, på ett låtsat Windows.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn dxva() {
+    crate::gpu::dxva::all(Codec::Hevc, &made(&[], "ctu=32:bframes=4:b-pyramid=1:ref=4:keyint=12:min-keyint=12:open-gop=1:weightb=1"), "öppna grupper");
+    crate::gpu::dxva::all(Codec::Hevc, &made(&["-pix_fmt", "yuv420p10le"], "ctu=16:slices=2:bframes=2:keyint=15:open-gop=0:aud=1"), "tio bitar");
+    crate::gpu::dxva::back(Codec::Hevc, &made(&[], "ctu=16:bframes=2:keyint=15:open-gop=0"), "slutna grupper");
+    crate::gpu::dxva::whole(Codec::Hevc, &made(&[], "ctu=16:scaling-list=default:wpp=1:tskip=1:amp=1:rect=1:bframes=2"), "tabeller och vågor");
+}
+
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn dxva_trasiga_strommar() {
+    let (mut compared, mut used) = (0, 0);
+    let sources = trasigt::sources();
+    for n in 0..150 {
+        let mut r = Random::round(0xcafe, n);
+        let mut nals = sources[r.below(trasigt::OWN)].clone();
+        for _ in 0..1 + r.below(4) {
+            trasigt::damage(&mut r, &mut nals, sources);
+        }
+        let packets: Vec<Packet> =
+            nals.iter().enumerate().map(|(at, nal)| Packet { data: tools::stream([nal.as_slice()]), pts: Some(at as u64 * 3600), ..Packet::default() }).collect();
+        let (one, count) = crate::gpu::dxva::as_vulkan(Codec::Hevc, &packets, &format!("omgång {n}"));
+        (compared, used) = (compared + one, used + count);
+    }
+    println!("{compared} strömmar jämförda, {used} bilder på kortet");
+    assert!(compared > 70 && used > 500);
+}

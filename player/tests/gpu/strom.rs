@@ -589,7 +589,7 @@ impl Soft {
     /// Hela strömmen kommer med bilden, så det som granskas är att det som
     /// Vulkan får säger detsamma, och att referenserna ligger där de ska.
     fn vp9(&mut self, std: &Vp9Std, refs: &[Reference], id: u32, data: &[u8]) -> Res<Decoded> {
-        let (front, decoder, slots) = &mut self.vp9;
+        let (front, _, slots) = &mut self.vp9;
         front.push(data, None);
         let picture = std::iter::from_fn(|| front.next()).find_map(|event| if let Event::Decode(picture) = event { Some(picture) } else { None });
         let picture = picture.ok_or("inte en bild i VP9")?;
@@ -610,6 +610,12 @@ impl Soft {
                 *slot = Some(id);
             }
         }
+        self.run_vp9(h, data)
+    }
+
+    /// Avkodar en hel bild i VP9, också när den är dold.
+    pub fn run_vp9(&mut self, h: &vp9::Header, data: &[u8]) -> Res<Decoded> {
+        let decoder = &mut self.vp9.1;
         decoder.push(data, None);
         if !h.show {
             // Ber om den dolda bilden, så som en ström kan göra.
@@ -623,7 +629,7 @@ impl Soft {
     /// Som `vp9`. Den visade bilden får korn, om Vulkan ber om det.
     #[allow(clippy::type_complexity)]
     fn av1(&mut self, seq: &(StdVideoAV1SequenceHeader, StdVideoAV1ColorConfig, Option<StdVideoAV1TimingInfo>), std: &Av1Std, refs: &[Reference], id: u32, data: &[u8]) -> Res<Decoded> {
-        let (front, decoder, surfaces) = &mut self.av1;
+        let (front, _, surfaces) = &mut self.av1;
         front.push(data, None);
         let picture = std::iter::from_fn(|| front.next()).filter_map(|event| if let Event::Decode(picture) = event { Some(picture) } else { None }).last();
         let picture = picture.ok_or("inte en bild i AV1")?;
@@ -649,6 +655,12 @@ impl Soft {
             }
         }
         surfaces.insert(picture.id, id);
+        self.run_av1(data)
+    }
+
+    /// Avkodar en hel bild i AV1, också när den är dold.
+    pub fn run_av1(&mut self, data: &[u8]) -> Res<Decoded> {
+        let decoder = &mut self.av1.1;
         decoder.push(data, None);
         let frame = std::iter::from_fn(|| decoder.next()).last().ok_or("bilden gick inte att avkoda")?;
         let (width, height, sound) = (frame.width, frame.height, !frame.damaged);

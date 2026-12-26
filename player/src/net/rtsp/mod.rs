@@ -40,6 +40,8 @@ const APART: i64 = 3600;
 const NONSENSE: i64 = 60 * 90_000;
 /// Så ofta kommer tabellerna i strömmen.
 const TABLES: usize = 100;
+/// Så många paket läses efter hejdå, om servern ändå fortsätter att sända.
+const MOST_LEFT: usize = 100_000;
 
 struct Track {
     unpack: Unpack,
@@ -99,6 +101,8 @@ struct Session {
     /// Färdiga bilder och ljud som väntar på att klockorna ska bli kända.
     held: Option<(Instant, Vec<(usize, Frame, i64)>)>,
     out: VecDeque<u8>,
+    /// Förbindelsen är borta. Sägs när `out` är läst.
+    gone: Option<Error>,
     alive: Duration,
     next_alive: Instant,
     next_report: Instant,
@@ -159,7 +163,11 @@ impl line::Session for Session {
                 out.iter_mut().zip(self.out.drain(..count)).for_each(|(to, from)| *to = from);
                 return Ok(count);
             }
+            if let Some(error) = self.gone.take() {
+                return Err(error);
+            }
             if !self.tracks.is_empty() && self.tracks.iter().all(|t| t.bye) {
+                self.rest()?;
                 self.release(true);
                 match () {
                     _ if !self.out.is_empty() => continue,
@@ -211,7 +219,7 @@ impl Session {
         let now = Instant::now();
         Ok(Self {
             way, input: Vec::new(), at: 0, address: address.clone(), agent: options.user_agent.chars().filter(|c| !c.is_control()).collect(),
-            login: None, id: None, count: 0, tracks: Vec::new(), writer: TsWriter::new(Vec::new()), written: 0, held: None, out: VecDeque::new(),
+            login: None, id: None, count: 0, tracks: Vec::new(), writer: TsWriter::new(Vec::new()), written: 0, held: None, out: VecDeque::new(), gone: None,
             alive: Duration::from_secs(USUAL_TIMEOUT / 2), next_alive: now, next_report: now, left: options.response_timeout, length: None,
             from, latest: ZERO,
         })
@@ -442,11 +450,19 @@ impl Session {
         self.left = self.left.saturating_sub(now.elapsed());
         match filled {
             Err(error) if error.kind != Kind::Timeout => {
+                if self.tracks.iter().any(|t| t.udp.is_some()) {
+                    self.rest()?;
+                    self.release(true);
+                }
                 // Några servrar stänger bara när filmen är slut.
                 if error.kind == Kind::Closed && self.ending() {
                     return self.end();
                 }
-                return Err(error);
+                if self.out.is_empty() {
+                    return Err(error);
+                }
+                self.gone = Some(error);
+                return Ok(());
             }
             _ => {}
         }
@@ -475,7 +491,7 @@ impl Session {
                     }
                 }
             }
-            self.deliver(at);
+            self.deliver(at, Instant::now());
         }
         if heard {
             self.left = client.options.silence;
@@ -503,7 +519,7 @@ impl Session {
         if channel % 2 == 0 {
             if let Some(packet) = Packet::parse(data).filter(|p| p.kind == track.payload) {
                 track.order.push(packet, Instant::now());
-                self.deliver(at);
+                self.deliver(at, Instant::now());
             }
             return;
         }
@@ -524,10 +540,30 @@ impl Session {
         }
     }
 
-    fn deliver(&mut self, at: usize) {
+    /// Det sista. Hejdå kommer på en egen port, och kan läsas före bilderna som ligger och
+    /// väntar när datorn har mycket att göra. Efter det är ingen lucka värd att vänta på.
+    fn rest(&mut self) -> Result<(), Error> {
+        let mut packet = Vec::new();
+        for at in 0..self.tracks.len() {
+            for kind in 0..2 {
+                for _ in 0..MOST_LEFT {
+                    let Some(pair) = &self.tracks[at].udp else { break };
+                    let Some(from) = udp::receive(if kind == 0 { &pair.data } else { &pair.reports }, &mut packet)? else { break };
+                    if pair.from.contains(&from.ip()) {
+                        self.data((2 * at + kind) as u8, &packet);
+                    }
+                }
+            }
+            self.deliver(at, Instant::now() + rtp::PATIENCE);
+        }
+        Ok(())
+    }
+
+    /// `now`: det som har väntat för länge då lämnas ut, även om något fattas före det.
+    fn deliver(&mut self, at: usize, now: Instant) {
         let mut frames = Vec::new();
         let track = &mut self.tracks[at];
-        while let Some((packet, lost)) = track.order.pop(Instant::now()) {
+        while let Some((packet, lost)) = track.order.pop(now) {
             let mut given = Vec::new();
             track.unpack.push(&packet, lost, &mut given);
             for frame in given {
