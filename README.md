@@ -150,7 +150,7 @@ Written down so nobody has to ask:
 <details>
 <summary><b>Every feature</b></summary>
 
-- **Embedded video** via libmpv's OpenGL render API — plays right inside the app on any compositor (GNOME, KDE, Hyprland, ...), with fullscreen, a pop-out window (detach to a second screen, optionally always-on-top), a hover scrubber and arrow-key seeking
+- **Embedded video** by the app's own player, dopeplayer, drawn with OpenGL — plays right inside the app on any compositor (GNOME, KDE, Hyprland, ...), with fullscreen, a pop-out window (detach to a second screen, optionally always-on-top), a hover scrubber and arrow-key seeking
 - **In the player** — playback speed (`[` `]`), chapters (`Alt`+`←` `→`), **Skip intro**, the recap or the credits where your media server or the file's chapters mark them, pictures over the timeline, the picture on screen saved with `S` and a live channel's last 30 seconds as a clip with `C`, where the sound goes, and each channel's own volume kept by itself
 - **Your provider, and the boxes and servers at home** — Xtream Codes logins, M3U playlists and Stalker / Ministra portals (portal address + MAC; *experimental*); Enigma2 receivers (VU+, Dreambox, Zgemma, ...), Tvheadend, HDHomeRun, SAT>IP servers (a Fritz!Box Cable, Octopus NET, minisatip, ...), VDR, DVBViewer, NextPVR and MythTV with their channels, guide and recordings; and Jellyfin, Emby and Plex with your own films and series, their resume points and watched marks; on Linux a DVB tuner stick in the computer itself. **Find on my network** looks for them, and each source has a page of its own in Settings
 - **A server for the whole home** — under **Settings → Home server** this computer serves your sources to the rest of the house: dopeIPTV on another computer pairs with it by a code, watches its channels and your shared folders through it - or along with what the server plays - and records on the server, on itself or on both; a web browser watches through it with nothing to install (**Connect a device**); other IPTV apps log in to it as to an Xtream provider - live channels, films and series; music apps play your music through its Subsonic API, and TVs find your shared folders as a DLNA media server; Plex, Jellyfin and Emby see an HDHomeRun tuner, and VLC and Kodi take its playlist and guide. What you watch through it goes on to a TV on its one connection, a paired computer can wake it (Wake-on-LAN), and it joins a source's multicast channels for the devices at home. Devices watching the same channel from the same source share one provider connection. **Away from home** a phone comes in over the server's own WireGuard tunnel - **Watch on your phone away from home** sets it up in a few steps, with a code the WireGuard app scans. Autostart is a separate setting. The server can run without a window (`dopeiptv --server`) or [in Docker](docs/DOCKER.md), and has an open API for apps of your own ([server-api.md](docs/design/server-api.md))
@@ -192,7 +192,7 @@ See [FEATURES.md](docs/FEATURES.md) for the full feature list.
 Grab the latest build for your system from the
 [Releases page](https://github.com/slimture/dopeIPTV/releases) or
 [dopeiptv.org](https://dopeiptv.org/?ref=github). Every packaged build bundles Python,
-PyQt6, libmpv and ffmpeg, so the **embedded** player works out of the box —
+PyQt6 and the app's own player, so it plays out of the box —
 nothing else to install.
 
 **Linux** — a self-contained `dopeIPTV-*.AppImage`, a `.deb` for
@@ -275,25 +275,27 @@ cd dopeIPTV
 ./install.sh
 ```
 
-`install.sh` detects your package manager (apt / dnf / pacman / zypper), installs the
-system dependencies, then installs dopeIPTV with `pipx`.
+`install.sh` detects your package manager (apt / dnf / pacman / zypper), installs what
+is needed from it, builds the app's own player (a few minutes, with a Rust it
+fetches for that and checks by its SHA-256) and installs dopeIPTV with `pipx`.
 
-To do it manually instead:
+To do it manually instead, install a C compiler and
+[Rust](https://rustup.rs) (the packages are built with 1.98) as well:
 
 ```bash
 # Debian/Ubuntu
-sudo apt install python3 python3-pip pipx mpv ffmpeg   # add vlc for external playback
+sudo apt install python3 python3-pip pipx gcc libc6-dev
 # Fedora
-sudo dnf install python3 python3-pip pipx mpv ffmpeg
+sudo dnf install python3 python3-pip pipx gcc
 # Arch
-sudo pacman -S python python-pipx mpv ffmpeg
+sudo pacman -S python python-pipx gcc
 
 pipx ensurepath
 pipx install .
 ```
 
-`pipx install .` also installs PyQt6, requests, python-mpv
-and cryptography (for the home server's API).
+`pipx install .` builds the player with your own `cargo` and installs PyQt6,
+requests and cryptography (for the home server's API).
 
 ### Updating
 
@@ -480,9 +482,9 @@ keys stay the app's).
 <details>
 <summary><b>Troubleshooting</b></summary>
 
-- **Hardware decoding (Linux)** — it is off by default: **Settings → Picture & sound → Hardware decoding**, where **On - safe** takes VA-API (Intel, AMD), NVDEC or VDPAU and falls back to the CPU by itself, and **On - direct** (zero-copy: the GPU's frame drawn where it is, never copied - the least power) falls back to **On - safe** where it cannot start; on Linux it takes full effect once the app starts again. Under the choice the app says what decodes the picture now, and where the processor cannot keep up with a video it suggests hardware decoding once. The AppImage and .deb use your system's VA-API (`libva`) and its GPU driver, with mpv and FFmpeg of their own built for it (current releases that still run on Ubuntu 22.04 and Debian 12 - the ARM64 builds on Ubuntu 24.04 and Debian 13). To play with your system's own libmpv instead of the bundled one, start with `DOPEIPTV_LIBMPV=system` (or the path to a `libmpv.so.2`); if it will not load, the bundled one plays and the log says why. Nerd → Diagnostics says which are in use.
-- **Embedded playback disabled** — install `mpv`/`libmpv` and `python-mpv` (see Dependencies). Not needed for the packaged AppImage/.deb/Flatpak, which bundle the embedded player.
-- **Recording does nothing** — install `ffmpeg`; it is the recording backend.
+- **Hardware decoding** — it is off by default: **Settings → Picture & sound → Hardware decoding**, where **On - safe** lets the graphics card decode and copies each picture back, and **On - direct** (zero-copy: the picture drawn from the card's own memory - the least work) goes the safe way where it cannot. On Linux it goes through Vulkan Video and needs a driver that has it (H.264, HEVC, VP9 and AV1, whichever the card and driver take; tried on an NVIDIA card, not yet on AMD or Intel); on a Mac through VideoToolbox (H.264 and HEVC); on Windows there is none yet - the processor decodes whatever is chosen. The processor takes over by itself whenever the card cannot. Under the choice the app says what decodes the picture now, and where the processor cannot keep up with a video it suggests hardware decoding once.
+- **Nothing plays from a checkout** — build the player first: `cargo build --release --lib --no-default-features` in `player/` (see [Running from source](#install-from-source-with-pipx)). The packages and `pipx install .` have it already.
+- **A stream or a file does not play** — the app says why. It cannot decode Windows Media Video 8, Windows Media Audio Pro, Lossless and Voice, AC-4, VVC (H.266), MPEG-H or AVS2/AVS3.
 - **Live stream won't start** — try switching **Live stream format** to `m3u8` under **Settings → Playback**.
 - **No categories** — check the server URL (include the port, e.g. `:8080`).
 - **No EPG for a channel** — the provider may not have a programme guide mapped to it; dopeIPTV tries three different sources (short EPG, full EPG table, XMLTV) before giving up.
@@ -495,24 +497,27 @@ keys stay the app's).
 <details>
 <summary><b>Running from source: what it needs</b></summary>
 
-dopeIPTV's embedded player is built around **libmpv** and recording
-around **ffmpeg**, so these are required, not optional:
+Playing, recording, downloading and casting are all done by dopeIPTV's own
+player, **dopeplayer**. It is written in Rust with nothing but Rust's standard
+library, and its source is in [`player/`](player). No other player or converter
+is needed or used.
 
 | Component | Provides | Required |
 |---|---|---|
 | `python3` (≥ 3.11) | runtime | ✅ |
-| `mpv` / `libmpv` | embedded video playback | ✅ |
-| `python-mpv` | Python binding to libmpv | ✅ (pip) |
-| `ffmpeg` | recording backend | ✅ |
-| `vlc` | optional *external* player only | ⬜ |
+| Rust (`cargo`) and a C compiler | build the player, once; not needed to run it | ✅ |
+| OpenSSL (`libssl`), on Linux | the player's https | ✅ |
+| ALSA's library (`libasound`), on Linux | sound, through PipeWire or PulseAudio where they run | ✅ |
+| PulseAudio's library (`libpulse`; PipeWire's too), on Linux | the sound outputs' names, and sound sent untouched to an amplifier | ⬜ |
+| Vulkan with video decoding, on Linux | hardware decoding | ⬜ |
 | `yt-dlp` | YouTube, Twitch and similar sites (the app can download the official build into your data folder) | ⬜ |
 | `pysdl2` | game controllers in TV mode (on Linux, pads are also read without it) | ⬜ |
 
-The Python packages (`PyQt6`, `requests`, `python-mpv` and,
+The Python packages (`PyQt6`, `requests` and,
 for the home server's API, `cryptography`) are installed automatically by pip/pipx from `requirements.txt` — on macOS and
 Windows with the bridges to the system's media controls (and AirPlay on
-macOS). The system packages (`mpv`, `ffmpeg`, and optionally `vlc`) come
-from your distro.
+macOS). macOS and Windows have what the player needs for https and sound
+themselves; a Linux desktop nearly always has it too.
 
 </details>
 
@@ -556,10 +561,10 @@ as much.
 dopeIPTV is free software, released under the **GNU General Public License
 v3 or later (GPL-3.0-or-later)** — see [`LICENSE`](LICENSE).
 
-It builds on GPL/LGPL components including **mpv/libmpv**, **FFmpeg**
-and **PyQt6**. GPLv3 is the licence that is compatible
-with all of them; see [`THIRD-PARTY-LICENSES.md`](docs/THIRD-PARTY-LICENSES.md)
-for the full rationale and the licence of every dependency.
+So is its own player, **dopeplayer** ([`player/`](player)). The app's window is
+made with **PyQt6**, which is under the GPLv3 too; see
+[`THIRD-PARTY-LICENSES.md`](docs/THIRD-PARTY-LICENSES.md) for the licence of
+every part.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 dopeIPTV does not include or distribute any media, playlists or channel
