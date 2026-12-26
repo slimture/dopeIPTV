@@ -13,6 +13,7 @@
 
 - **Sync:** adding a source by hand on a second computer no longer removes its favorites and history on the others, updating one computer no longer removes settings chosen on another, and what you remove stays removed.
 - **Channels come back by themselves** in more cases: from a portal that was briefly away, and with "Switch source if live TV stops" on for a channel only one source has.
+- **Smooth picture without a graphics card:** in a virtual machine, and on computers with weak graphics, the picture could lose more than half its frames, most of all in live sport. The app now notices and draws it in an easier way.
 - **Channels that never started:** some HLS channels (addresses ending in .m3u8) kept loading for ever with a newer version of FFmpeg. They start now.
 - **A paused film stays paused** when its connection is lost, instead of starting by itself.
 - **Multiview:** a channel watched behind live no longer freezes after about half an hour.

@@ -2512,3 +2512,12 @@ No new host, listening interface or dependency.
   taken for something nobody watches.
 
 No new host, listening interface or dependency.
+
+## 26 December 2026 - the picture's easier scaling
+
+- **What the graphics driver says (info, rules 1, 5 and 6).** The OpenGL's own
+  name is read, compared with a fixed list and written in the log, cut to 60
+  characters, only when it is on the list. It goes nowhere else, and nothing
+  about what plays is kept.
+
+No new host, listening interface or dependency.

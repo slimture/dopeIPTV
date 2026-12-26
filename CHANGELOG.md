@@ -79,6 +79,11 @@ take its favorites and history away on all of them.
 
 #### Playback
 
+- The picture is smooth without a graphics card, as in a virtual machine: the
+  processor scaled it as carefully as a graphics card would and lost more than
+  half the frames of a channel with 50 a second. Such a computer now scales it
+  the easy way from the start. Elsewhere it is tried where frames are lost for
+  a while, and kept only if it helps.
 - HLS channels that stayed on "Still loading" with some versions of FFmpeg, 9.1
   among them, start again: FFmpeg asked their server for the same list
   thousands of times. This also goes for recording and casting them (#83).
