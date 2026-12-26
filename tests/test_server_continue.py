@@ -8,6 +8,7 @@ the source's lists show the device, never for a private session."""
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from PyQt6.QtCore import QSettings
@@ -137,7 +138,10 @@ def test_a_device_chooses_who_watches_and_a_pin_opens_only_its_profile(kept):
     # A PIN changed since: the choice is gone, and the PIN never stored.
     record = api.store.get(did)
     assert record.viewer == "anna" and len(record.viewer_pin) == 32
-    assert PIN not in json.dumps(api.store.settings.values.get(sd.K_DEVICES))
+    stored = str(api.store.settings.values.get(sd.K_DEVICES))
+    assert record.viewer_pin in stored
+    # Without the long random values, where any four digits turn up by chance.
+    assert PIN not in re.sub(r"[\w-]{32,}", "", stored)
     _with_pins(api)                 # a new salt: the PIN set again
     assert _get(api, token, "/api/v1/viewers")[2]["chosen"] is None
 
