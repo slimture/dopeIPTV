@@ -10,6 +10,7 @@ import errno
 import json
 import os
 import re
+import random
 import socket
 import subprocess
 import sys
@@ -54,6 +55,19 @@ def _pump_until(cond, timeout: float = 10.0) -> bool:
             return True
         time.sleep(0.02)
     return bool(cond())
+
+
+def _own_port() -> int:
+    """A free port below those the system hands out: let go of a moment,
+    one of those is taken by whatever else runs."""
+    for port in random.sample(range(20000, 32000), 200):
+        with socket.socket() as probe:
+            try:
+                probe.bind(("0.0.0.0", port))
+            except OSError:
+                continue
+        return port
+    raise AssertionError("no free port")
 
 
 class Blocker:
@@ -523,10 +537,7 @@ def test_a_start_that_waits_for_the_port_is_called_off_by_a_stop(app, tmp_path, 
     """Turned off and on again, then stopped while that start still waits -
     the window closes, or hands server mode to standby: nothing starts
     afterwards, though the switch is on."""
-    probe = socket.socket()
-    probe.bind(("0.0.0.0", 0))
-    port = probe.getsockname()[1]
-    probe.close()
+    port = _own_port()
     w = _window(tmp_path, port)
     slow = threading.Event()
     real = hs.HomeServer.stop
