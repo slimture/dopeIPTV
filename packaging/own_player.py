@@ -1,52 +1,71 @@
 #!/usr/bin/env python3
-"""The app's own player (dopeplayer) for the packages, already built: its
-library and its Python binding (dopeplayer.py) in one folder, which
-DOPEPLAYER_DIR names. Never its source: the player is built in its own
-repository, and only those two files come from there.
+"""dopeplayer, the app's own player (``player/``), built and put in the
+packages: its library and its Python binding (dopeplayer.py) in one folder,
+which DOPEPLAYER_DIR names.
 
-    # 1. Once per system and processor, from a built player:
-    python3 packaging/own_player.py fetch PLAYER FOLDER [--lib FILE] [--glibc 2.35]
-    # 2. The package (every .spec, install.sh, and the Flatpak below):
-    DOPEPLAYER_DIR=FOLDER DOPE_WITHOUT_MPV=1 pyinstaller dopeiptv.spec
-    # The Flatpak's manifest without mpv, beside the one it is made from:
-    python3 packaging/own_player.py flatpak FOLDER OUT.yaml
+    # A folder per system, OUT/linux-x86_64 and so on (release.yml's player
+    # job), with the Rust packaging/build-inputs.json names by SHA-256:
+    python3 packaging/own_player.py build OUT linux-x86_64 windows-x64
+    # The same with the cargo this computer has:
+    python3 packaging/own_player.py build OUT --cargo
+    # Then the package - every .spec, install.sh and setup.py read it:
+    DOPEPLAYER_DIR=OUT/linux-x86_64 pyinstaller dopeiptv.spec
 
-DOPE_WITHOUT_MPV=1 leaves mpv, FFmpeg and python-mpv out, and the app then
-starts neither, not even one the computer has (dopeiptv/core/player_exec.py
-without_mpv). Without it a package is made as before, with the player beside
-them where DOPEPLAYER_DIR names one.
+The Windows libraries are built on Linux: Rust brings all they link with.
+The Macs' are built on a Mac, for its own CPU and the other one's.
 
-``fetch`` refuses a Linux library that needs a newer glibc than the oldest
-system the packages run on (Ubuntu 22.04: 2.35).
+A Linux library that needs a newer glibc than the oldest system its packages
+run on is refused (Ubuntu 22.04's 2.35; 2.39 on aarch64, where PyQt6 asks for
+Ubuntu 24.04).
 """
 from __future__ import annotations
 
 import argparse
 import os
+import platform as host
 import re
 import shutil
+import subprocess
 import sys
+import tarfile
+import tempfile
 
 BINDING = "dopeplayer.py"
 LIBRARIES = {"linux": "libdopeplayer.so", "darwin": "libdopeplayer.dylib", "win32": "dopeplayer.dll"}
-OLDEST_GLIBC = "2.35"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MANIFEST = os.path.join(ROOT, "packaging", "flatpak", "io.github.slimture.dopeIPTV.yaml")
+SOURCE = os.path.join(ROOT, "player")
+RUST = "1.98.0"
+#: The oldest macOS the packages run on (release.yml's macos_min).
+MACOS_MIN = "14.0"
+
+#: What a package is called here: (Rust's target, sys.platform, the wheel's
+#: platform tag, the newest glibc it may ask for).
+TARGETS = {
+    "linux-x86_64": ("x86_64-unknown-linux-gnu", "linux", "manylinux_2_35_x86_64", "2.35"),
+    "linux-aarch64": ("aarch64-unknown-linux-gnu", "linux", "manylinux_2_39_aarch64", "2.39"),
+    "macos-arm64": ("aarch64-apple-darwin", "darwin", "macosx_14_0_arm64", ""),
+    "macos-x86_64": ("x86_64-apple-darwin", "darwin", "macosx_14_0_x86_64", ""),
+    "windows-x64": ("x86_64-pc-windows-gnullvm", "win32", "win_amd64", ""),
+    "windows-arm64": ("aarch64-pc-windows-gnullvm", "win32", "win_arm64", ""),
+}
 
 
-def without_mpv() -> bool:
-    return os.environ.get("DOPE_WITHOUT_MPV", "") not in ("", "0")
+def this_target() -> str:
+    """This computer's own name in TARGETS."""
+    cpu = host.machine().lower()
+    arm = cpu in ("arm64", "aarch64")
+    if sys.platform == "win32":
+        return "windows-arm64" if arm else "windows-x64"
+    if sys.platform == "darwin":
+        return "macos-arm64" if arm else "macos-x86_64"
+    return "linux-aarch64" if arm else "linux-x86_64"
 
 
 def files(platform: str = sys.platform) -> tuple[str, str] | None:
     """(library, binding) in DOPEPLAYER_DIR; None where it is not named. A
-    build that names a folder without them stops, and so does one without
-    mpv that names none: it would play nothing."""
+    build that names a folder without them stops."""
     folder = os.environ.get("DOPEPLAYER_DIR")
     if not folder:
-        if without_mpv():
-            raise SystemExit("DOPE_WITHOUT_MPV needs DOPEPLAYER_DIR (packaging/own_player.py)")
-        print("WARNING: DOPEPLAYER_DIR not set; this build has no dopeplayer and plays nothing.")
         return None
     found = tuple(os.path.join(os.path.abspath(folder), n) for n in (LIBRARIES[platform], BINDING))
     for path in found:
@@ -57,20 +76,13 @@ def files(platform: str = sys.platform) -> tuple[str, str] | None:
 
 def for_spec(platform: str = sys.platform) -> dict:
     """What a PyInstaller spec adds for the player: the library beside the
-    app (dopeiptv/core/host_libs.own_library finds it there), the binding as
-    a module, and mpv's switch as the bundle starts."""
+    app (dopeiptv/core/host_libs.own_library finds it there) and the binding
+    as a module. A package without it would play nothing: the build stops."""
     here = files(platform)
-    out: dict = {"binaries": [], "pathex": [], "hiddenimports": [], "excludes": [], "runtime_hooks": []}
-    if here is not None:
-        out["binaries"] = [(here[0], ".")]
-        out["pathex"] = [os.path.dirname(here[1])]
-        out["hiddenimports"] = ["dopeplayer"]
-        print(f"Bundling dopeplayer: {here[0]}")
-    if without_mpv():
-        out["excludes"] = ["mpv"]
-        out["runtime_hooks"] = [os.path.join(ROOT, "packaging", "without_mpv_hook.py")]
-        print("DOPE_WITHOUT_MPV: no mpv and no FFmpeg in this build")
-    return out
+    if here is None:
+        raise SystemExit("DOPEPLAYER_DIR is not set: build the player first (packaging/own_player.py)")
+    print(f"Bundling dopeplayer: {here[0]}")
+    return {"binaries": [(here[0], ".")], "pathex": [os.path.dirname(here[1])], "hiddenimports": ["dopeplayer"]}
 
 
 def glibc_of(path: str) -> str:
@@ -84,97 +96,117 @@ def _number(version: str) -> tuple[int, ...]:
     return tuple(int(n) for n in version.split("."))
 
 
-def fetch(player: str, folder: str, lib: str = "", glibc: str = OLDEST_GLIBC,
-          platform: str = sys.platform) -> None:
-    lib = lib or os.path.join(player, "target", "release", LIBRARIES[platform])
-    name = os.path.basename(lib)
-    binding = os.path.join(player, "python", BINDING)
-    if name not in LIBRARIES.values():
-        raise SystemExit(f"{name}: not a library of the player's ({', '.join(LIBRARIES.values())})")
-    for path in (lib, binding):
-        if not os.path.isfile(path):
-            raise SystemExit(f"{path}: not there - build the player first")
-    needs = glibc_of(lib) if name.endswith(".so") else ""
-    if needs and _number(needs) > _number(glibc):
-        raise SystemExit(f"{name} needs glibc {needs}, newer than {glibc}: it would not load on every "
-                         "system the packages run on. Build it on the oldest one, or give "
-                         f"--glibc {needs} for a package of this computer's alone.")
+def put(lib: str, folder: str, glibc: str = "") -> None:
+    """The built *lib* and the binding into *folder*; refused where it needs
+    a glibc newer than *glibc*."""
+    if not os.path.isfile(lib):
+        raise SystemExit(f"{lib}: not there")
+    needs = glibc_of(lib) if lib.endswith(".so") else ""
+    if needs and glibc and _number(needs) > _number(glibc):
+        raise SystemExit(f"{os.path.basename(lib)} needs glibc {needs}, newer than {glibc}: it would not load "
+                         "on every system the packages run on. Build it on the oldest one.")
     os.makedirs(folder, exist_ok=True)
-    shutil.copyfile(lib, os.path.join(folder, name))
-    shutil.copyfile(binding, os.path.join(folder, BINDING))
-    print(f"{folder}: {name}{f' (glibc {needs})' if needs else ''} and {BINDING}")
+    shutil.copyfile(lib, os.path.join(folder, os.path.basename(lib)))
+    shutil.copyfile(os.path.join(SOURCE, "python", BINDING), os.path.join(folder, BINDING))
+    print(f"{folder}: {os.path.basename(lib)}{f' (glibc {needs})' if needs else ''} and {BINDING}", flush=True)
 
 
-#: The Flatpak's modules that are there for mpv alone.
-FOR_MPV = ("libass", "libplacebo", "mpv")
+def rust_parts(names: list[str]) -> list[str]:
+    """The Rust archives that build *names* here, as build-inputs.json lists
+    them: this computer's compiler and cargo, and each target's libraries."""
+    own = TARGETS[this_target()][0]
+    parts = [f"rustc-{own}", f"cargo-{own}", f"rust-std-{own}"]
+    for name in names:
+        target = TARGETS[name][0]
+        parts.append(f"rust-std-{target}")
+        if TARGETS[name][1] == "win32":
+            parts.append(f"rust-mingw-{target}")
+    return list(dict.fromkeys(parts))
 
 
-def flatpak(text: str, folder: str) -> str:
-    """The Flatpak's manifest *text* without mpv and FFmpeg, with the player
-    in *folder* (a path as the manifest's own folder sees it)."""
-    def cut(old: str, new: str = "") -> None:
-        nonlocal text
-        if text.count(old) != 1:
-            raise SystemExit(f"the Flatpak's manifest has changed: {old.strip().splitlines()[0]!r}")
-        text = text.replace(old, new)
+def toolchain(names: list[str], folder: str) -> str:
+    """The pinned Rust for *names*, put together in *folder*; its bin."""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import build_inputs
+    pins = build_inputs.load()
+    for part in rust_parts(names):
+        got = os.path.join(folder, "got.tar.xz")
+        build_inputs.fetch(part, got, pins)
+        # An archive holds one folder, and in it one per component; what is
+        # in those is the toolchain's own tree.
+        with tempfile.TemporaryDirectory(dir=folder) as work:
+            with tarfile.open(got) as tar:
+                tar.extractall(work, filter="data")
+            os.unlink(got)
+            top = os.path.join(work, os.listdir(work)[0])
+            with open(os.path.join(top, "components"), encoding="utf-8") as fh:
+                for component in fh.read().split():
+                    shutil.copytree(os.path.join(top, component), os.path.join(folder, "rust"), dirs_exist_ok=True)
+    return os.path.join(folder, "rust", "bin")
 
-    for name in FOR_MPV:
-        # A module with the comment over it, to the next one's.
-        text, n = re.subn(rf"(?:^  #.*\n)*^  - name: {name}\n(?:^(?:    .*)?\n)+?(?=^  (?:#|- ))", "", text, flags=re.M)
-        if n != 1:
-            raise SystemExit(f"the Flatpak's manifest has changed: no module {name}")
-    text, n = re.subn(r"(?:^#.*\n)*^add-extensions:\n(?:^ .*\n)+", "", text, flags=re.M)
-    if n != 1:
-        raise SystemExit("the Flatpak's manifest has changed: no add-extensions")
-    cut("cleanup-commands:\n  - mkdir -p /app/lib/ffmpeg\n")
-    text, n = re.subn(r"^      - type: file\n(?=(?:        .*\n)*?        url: \S*python_mpv)(?:        .*\n)+",
-                      "", text, flags=re.M)
-    if n != 1:
-        raise SystemExit("the Flatpak's manifest has changed: no python-mpv wheel")
-    # The app itself asks pip for python-mpv until pyproject.toml does not.
-    cut("        PyQt6 requests python-mpv .\n",
-        "        PyQt6 requests .\n")
-    cut("      - pip3 install --no-index", "      - sed -i '/\"python-mpv/d' pyproject.toml\n"
-        "      - pip3 install --no-index")
-    cut("  - --env=LC_NUMERIC=C\n", "  - --env=LC_NUMERIC=C\n  - --env=DOPE_WITHOUT_MPV=1\n")
-    cut("GPU access for mpv's OpenGL render path", "GPU access for the picture")
-    cut("  # --- the dopeIPTV app + its Python deps", f"""\
-  # --- the app's own player, already built (packaging/own_player.py) ---
-  - name: dopeplayer
-    buildsystem: simple
-    build-commands:
-      - for f in libdopeplayer.so dopeplayer.py; do install -Dm644 "$f"
-        "$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib", vars={{"base":"/app"}}))')/$f"; done
-    sources:
-      - type: dir
-        path: {folder}
 
-  # --- the dopeIPTV app + its Python deps""")
-    head = "# Made by packaging/own_player.py flatpak: without mpv and FFmpeg.\n#\n"
-    return head + text[text.index("app-id:"):]
+def cargo_env(name: str, env: dict, own_cargo: bool = False) -> dict:
+    """*env* with what building *name* asks for; with *own_cargo* its own
+    linker as well."""
+    target, system = TARGETS[name][:2]
+    flags = [f"--remap-path-prefix={ROOT}=."]        # no builder's folder in what is shipped
+    if system == "win32" and own_cargo:
+        flags += ["-Ctarget-feature=+crt-static"]
+    elif system == "win32":
+        # Linked by Rust's own linker with the C runtime inside: the library
+        # needs nothing a PC lacks.
+        env[f"CARGO_TARGET_{target.upper().replace('-', '_')}_LINKER"] = "rust-lld"
+        flags += ["-Clink-self-contained=yes", "-Ctarget-feature=+crt-static"]
+    if system == "darwin":
+        env["MACOSX_DEPLOYMENT_TARGET"] = MACOS_MIN
+        flags += [f"-Clink-arg=-Wl,-install_name,@rpath/{LIBRARIES[system]}"]
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+    env.pop("RUSTFLAGS", None)
+    return env
+
+
+def build(out: str, names: list[str], own_cargo: bool = False, glibc: bool = True) -> None:
+    """The player for each of *names* into *out*/<name>; with *own_cargo* the
+    cargo on PATH does it, for this computer."""
+    if own_cargo and names not in ([], [this_target()]):
+        raise SystemExit("the cargo on PATH builds for this computer alone")
+    names = names or [this_target()]
+    with tempfile.TemporaryDirectory(prefix="dopeplayer-") as work:
+        env = dict(os.environ)
+        if own_cargo:
+            if not shutil.which("cargo"):
+                raise SystemExit(f"cargo is not here: the player is built with Rust {RUST} (https://rustup.rs)")
+        else:
+            env["PATH"] = toolchain(names, work) + os.pathsep + env.get("PATH", "")
+            env["CARGO_HOME"] = os.path.join(work, "cargo")
+        # Whole paths: Windows looks for a program on its own PATH, not env's.
+        cargo = shutil.which("cargo", path=env["PATH"])
+        assert cargo
+        if not own_cargo:
+            env["RUSTC"] = os.path.join(os.path.dirname(cargo), "rustc" + (".exe" if os.name == "nt" else ""))
+        for name in names:
+            target, system, _tag, newest = TARGETS[name]
+            to = os.path.join(SOURCE, "target", "packages")
+            subprocess.run([cargo, "build", "--release", "--locked", "--offline", "--lib", "--no-default-features",
+                            "--target-dir", to, *([] if own_cargo else ["--target", target])],
+                           cwd=SOURCE, env=cargo_env(name, dict(env), own_cargo), check=True)
+            put(os.path.join(to, "" if own_cargo else target, "release", LIBRARIES[system]),
+                os.path.join(out, name), newest if glibc else "")
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="what", required=True)
-    get = sub.add_parser("fetch")
-    get.add_argument("player")
-    get.add_argument("folder")
-    get.add_argument("--lib", default="")
-    get.add_argument("--glibc", default=OLDEST_GLIBC)
-    pak = sub.add_parser("flatpak")
-    pak.add_argument("folder")
-    pak.add_argument("out")
+    b = sub.add_parser("build")
+    b.add_argument("out")
+    b.add_argument("target", nargs="*", metavar="TARGET", help=", ".join(TARGETS))
+    b.add_argument("--cargo", action="store_true", help="the cargo on PATH, not the pinned Rust")
+    b.add_argument("--any-glibc", action="store_true", help="a library for this computer alone")
     a = p.parse_args()
-    if a.what == "fetch":
-        fetch(a.player, a.folder, a.lib, a.glibc)
-        return 0
-    if os.path.dirname(os.path.abspath(a.out)) != os.path.dirname(MANIFEST):
-        raise SystemExit(f"put it beside {MANIFEST}: its paths are from there")
-    with open(MANIFEST, encoding="utf-8") as fh:
-        made = flatpak(fh.read(), os.path.relpath(a.folder, os.path.dirname(MANIFEST)))
-    with open(a.out, "w", encoding="utf-8") as fh:
-        fh.write(made)
+    unknown = [t for t in a.target if t not in TARGETS]
+    if unknown:
+        p.error(f"no such target: {', '.join(unknown)} (one of {', '.join(TARGETS)})")
+    build(os.path.abspath(a.out), a.target, a.cargo, not a.any_glibc)
     return 0
 
 

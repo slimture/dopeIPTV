@@ -1,22 +1,17 @@
 #!/usr/bin/env python3
 """Audit a Windows DLL's import table against what a clean Windows provides.
 
-The libmpv we ship on Windows (zhongfly/mpv-winbuild's ``libmpv-2.dll``)
-hard-links ``vulkan-1.dll`` - the Vulkan loader, which is NOT part of
-Windows: GPU vendor drivers install it. On a PC whose graphics driver
-predates Vulkan, on a VM, or on the Microsoft Basic Display Adapter, Windows
-refuses to load ``mpv-2.dll`` ("The specified module could not be found"),
-python-mpv reports "ctypes.CDLL could not load it", and the app quietly
-falls back to an external player - issue #19, "Windows no embedded player".
-The release self-check never noticed because the CI runner happens to have
-the loader.
+A DLL that imports one Windows does not have - from a graphics driver, a
+Visual C++ runtime - loads on the CI runner and on no clean PC: 1.2.11's
+player asked for ``vulkan-1.dll``, and the app quietly had no in-app video
+(issue #19, "Windows no embedded player").
 
 So: for every DLL named on the command line, list what it imports and fail
 loudly on anything that is neither shipped next to it nor part of Windows.
 Runs anywhere (pure Python, no Windows needed) - it reads the PE import
 directory itself.
 
-    python tools/win_dll_audit.py dist/dopeiptv/_internal/mpv-2.dll
+    python tools/win_dll_audit.py dist/dopeiptv/_internal/dopeplayer.dll
 
 Exit status 1 if any import is unresolved. An inbox DLL missing from
 ``INBOX`` below shows up as unresolved too: add it here once you have

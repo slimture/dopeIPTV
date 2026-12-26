@@ -4,8 +4,7 @@
 # unpacks that run's .deb into bundle/ beside this file before it builds, so
 # the image holds the very files the AppImage and the .deb hold - the app
 # knows it for an official build by their signed manifest
-# (core/build_check.py), and the FFmpeg built for those packages comes with
-# it. Started as `dopeiptv --server`: no window, no X, no GPU, nothing of Qt
+# (core/build_check.py), and the app's own player comes with it. Started as `dopeiptv --server`: no window, no X, no GPU, nothing of Qt
 # but its core (headless.py).
 #
 # The base is pinned by its digest (AGENTS.md rule 10); a newer one is a

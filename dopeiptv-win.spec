@@ -1,69 +1,17 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller build spec for dopeIPTV on Windows (onedir bundle).
 
-python-mpv loads libmpv (``mpv-2.dll``) through ctypes at runtime, so
-PyInstaller's import analysis never sees it - we locate the DLL ourselves and
-put it next to the exe so ``CDLL("mpv-2.dll")`` (and ``platform_windows.
-find_libmpv``) resolve it. The Windows libmpv build (e.g. shinchiro's
-``mpv-dev``) statically bundles ffmpeg, so no separate av* libraries are needed.
-
-One thing it does NOT bundle: ``vulkan-1.dll``, the Vulkan loader, which it
-hard-links and which Windows itself does not ship (graphics drivers install
-it). CI builds the loader and drops it in ``libmpv/`` beside ``mpv-2.dll``;
-every DLL in that directory is shipped, so it lands in ``_internal`` where
-the DLL search order finds it first, on every PC (issue #19).
+The app's own player is loaded through ctypes at run time, so PyInstaller's
+import analysis never sees its DLL: packaging/own_player.py names it. It links
+its C runtime, so nothing of it is needed beside it.
 """
 
 import glob
 import os
-import shutil
 import sys
 import tempfile
 
 from PyInstaller.utils.hooks import collect_data_files
-
-
-def _find_libmpv_win():
-    """Bundle mpv-2.dll (or libmpv-2.dll) next to the exe.
-
-    Search order: $LIBMPV_DIR, a ./libmpv dir, then PATH. CI drops the DLL from
-    the mpv-dev archive into ./libmpv before building.
-    """
-    names = ("mpv-2.dll", "libmpv-2.dll", "mpv-1.dll")
-    dirs = [os.environ.get("LIBMPV_DIR", ""), os.path.join(os.getcwd(), "libmpv")]
-    dirs += os.environ.get("PATH", "").split(os.pathsep)
-    for d in dirs:
-        if not d or not os.path.isdir(d):
-            continue
-        for n in names:
-            p = os.path.join(d, n)
-            if os.path.isfile(p):
-                # Stage under the canonical name python-mpv dlopen()s.
-                staged = os.path.join(tempfile.mkdtemp(prefix="dope-mpv-"), "mpv-2.dll")
-                shutil.copy2(p, staged)
-                print(f"Bundling libmpv: {p} -> mpv-2.dll")
-                extra = [(staged, ".")]
-                # Ship every sibling DLL: the Vulkan loader CI builds
-                # (vulkan-1.dll), plus anything a libmpv build splits out.
-                skip = {n.lower() for n in names}
-                for dep in glob.glob(os.path.join(d, "*.dll")):
-                    if os.path.basename(dep).lower() not in skip:
-                        print(f"Bundling {os.path.basename(dep)} beside it")
-                        extra.append((dep, "."))
-                return extra
-    print("WARNING: mpv-2.dll not found; the embedded player will not work in "
-          "this build. Put mpv-2.dll in ./libmpv or set LIBMPV_DIR.")
-    return []
-
-
-def _libmpv_licenses():
-    """Licence texts CI drops beside the DLLs (the Vulkan loader is
-    Apache-2.0, which asks that its notice travel with the binary)."""
-    out = []
-    for d in (os.environ.get("LIBMPV_DIR", ""), os.path.join(os.getcwd(), "libmpv")):
-        if d and os.path.isdir(d):
-            out += [(p, ".") for p in glob.glob(os.path.join(d, "LICENSE*"))]
-    return out
 
 
 WG_NAMES = ("dopeiptv-wg.exe",)
@@ -102,33 +50,13 @@ def _find_whisper():
             [(f, ".") for f in files if f.endswith(".txt")])
 
 
-def _find_ffmpeg_win():
-    """ffmpeg.exe beside the app: DOPEIPTV_FFMPEG, the one packaging/
-    build-inputs.json names (release.yml fetches it by its SHA-256) - it
-    records, decrypts a ClearKey channel into the rewind buffer, converts
-    for a TV. A build that names one and has none stops; a local build
-    without one takes the PATH's, or ships none."""
-    named = os.environ.get("DOPEIPTV_FFMPEG")
-    if named:
-        if not os.path.isfile(named):
-            raise SystemExit(f"DOPEIPTV_FFMPEG={named}: no such file")
-        return [(named, ".")]
-    exe = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe")
-    if exe:
-        return [(exe, ".")]
-    print("NOTE: ffmpeg.exe not found; recording falls back to mpv stream-record.")
-    return []
-
-
 sys.path.insert(0, os.path.join(SPECPATH, "packaging"))
-import own_player  # noqa: E402  (packaging/own_player.py: DOPEPLAYER_DIR, DOPE_WITHOUT_MPV)
+import own_player  # noqa: E402  (packaging/own_player.py: DOPEPLAYER_DIR)
 
 OWN = own_player.for_spec()
 WHISPER_BINARIES, WHISPER_DATAS = _find_whisper()
 binaries = OWN["binaries"] + _find_wireguard() + WHISPER_BINARIES
-if not own_player.without_mpv():
-    binaries += _find_libmpv_win() + _find_ffmpeg_win()
-datas = WHISPER_DATAS + ([] if own_player.without_mpv() else _libmpv_licenses())
+datas = WHISPER_DATAS
 # Our own package data: the add-on locale JSONs (i18n loads them at import).
 datas += collect_data_files('dopeiptv')
 # Belt-and-suspenders: add the locale JSONs explicitly too, so the languages
@@ -137,7 +65,7 @@ datas += collect_data_files('dopeiptv')
 datas += [(f, 'dopeiptv/locale') for f in glob.glob('dopeiptv/locale/*.json')]
 datas += [(f, 'dopeiptv/assets/flags') for f in glob.glob('dopeiptv/assets/flags/*')]
 datas += [(f, 'dopeiptv/assets') for f in glob.glob('dopeiptv/assets/*.svg')]
-hiddenimports = OWN["hiddenimports"] + ([] if own_player.without_mpv() else ["mpv"])
+hiddenimports = OWN["hiddenimports"]
 
 hiddenimports += [
     "PyQt6.QtOpenGLWidgets",
@@ -243,8 +171,8 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=OWN["runtime_hooks"],
-    excludes=OWN["excludes"],
+    runtime_hooks=[],
+    excludes=[],
     noarchive=False,
     optimize=0,
 )
@@ -261,7 +189,7 @@ exe = EXE(
     strip=False,
     upx=False,
     # GUI app: no console window. (During bring-up this was True to surface
-    # Qt/mpv/GL errors; playback is stable now, so hide the terminal.)
+    # Qt/GL errors; playback is stable now, so hide the terminal.)
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,

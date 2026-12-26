@@ -1,19 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller build spec for dopeIPTV on macOS (the .app / .dmg).
 
-Differs from dopeiptv.spec in two macOS-specific ways: it locates libmpv from
-the Homebrew prefix (Apple Silicon or Intel) and finishes with a BUNDLE step
-that produces dopeIPTV.app with a proper Info.plist. Linux and Windows keep
-using the plain dopeiptv.spec - this file is only invoked by the macos-dmg
-CI job.
+Differs from dopeiptv.spec in finishing with a BUNDLE step that produces
+dopeIPTV.app with a proper Info.plist - this file is only invoked by the
+macos-dmg CI job.
 """
 
-import ctypes.util
 import glob
 import os
-import shutil
 import sys
-import tempfile
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
@@ -59,77 +54,12 @@ def _find_whisper():
             [(f, ".") for f in files if f.endswith(".txt")])
 
 
-def _find_ffmpeg():
-    # DOPEIPTV_FFMPEG: the build's ffmpeg from conda-forge, which is not on
-    # PATH (see release.yml).
-    exe = os.environ.get("DOPEIPTV_FFMPEG") or shutil.which("ffmpeg")
-    return [(exe, ".")] if exe and os.path.exists(exe) else []
-
-
-def _find_libmpv():
-    """Bundle libmpv under the exact soname python-mpv dlopen()s
-    (libmpv.2.dylib), resolving the Homebrew symlink to the real file so
-    the name is right regardless of the on-disk versioned name."""
-    primary = "libmpv.2.dylib"
-    prefer = ("libmpv.2.dylib", "libmpv.dylib")
-    patterns = []
-    # DOPEIPTV_LIBMPV_DIR: the Intel build's libmpv from conda-forge (see
-    # release.yml) - looked at first.
-    if os.environ.get("DOPEIPTV_LIBMPV_DIR"):
-        patterns.append(os.path.join(os.environ["DOPEIPTV_LIBMPV_DIR"],
-                                     "libmpv*.dylib"))
-    patterns += [
-        "/opt/homebrew/lib/libmpv*.dylib",
-        "/usr/local/lib/libmpv*.dylib",
-        "/opt/homebrew/Cellar/mpv/*/lib/libmpv*.dylib",
-        "/usr/local/Cellar/mpv/*/lib/libmpv*.dylib",
-        "/opt/local/lib/libmpv*.dylib",
-    ]
-    matches = []
-    for pat in patterns:
-        matches += glob.glob(pat)
-    chosen = None
-    for name in prefer:
-        for m in matches:
-            if os.path.basename(m) == name:
-                chosen = m
-                break
-        if chosen:
-            break
-    if not chosen and matches:
-        chosen = matches[0]
-    if not chosen:
-        name = ctypes.util.find_library("mpv")
-        if name and os.path.exists(name):
-            chosen = name
-    if not chosen:
-        print("WARNING: libmpv not found; embedded playback will be dead.")
-        return []
-    real = os.path.realpath(chosen)
-    if os.environ.get("DOPEIPTV_LIBMPV_DIR") and \
-            os.path.basename(real) == primary:
-        # conda-forge's, already under the name python-mpv loads: bundle it
-        # from where it is, so its @loader_path rpath still finds its
-        # libraries for PyInstaller - a copy elsewhere would leave them all
-        # behind. (Homebrew's links its libraries by absolute path; it is
-        # staged as before.)
-        print(f"Bundling libmpv: {real}")
-        return [(real, ".")]
-    staged = os.path.join(
-        tempfile.mkdtemp(prefix="dopeiptv-libmpv-"), primary)
-    shutil.copy2(real, staged)
-    print(f"Bundling libmpv: {real} -> {primary}")
-    return [(staged, ".")]
-
-
 sys.path.insert(0, os.path.join(SPECPATH, "packaging"))
-import own_player  # noqa: E402  (packaging/own_player.py: DOPEPLAYER_DIR, DOPE_WITHOUT_MPV)
+import own_player  # noqa: E402  (packaging/own_player.py: DOPEPLAYER_DIR)
 
 OWN = own_player.for_spec()
 WHISPER_BINARIES, WHISPER_DATAS = _find_whisper()
 binaries = OWN["binaries"] + _find_wireguard() + WHISPER_BINARIES
-if not own_player.without_mpv():
-    binaries += _find_libmpv() + _find_ffmpeg()
 datas = list(WHISPER_DATAS)
 # Our own package data: the add-on locale JSONs (i18n loads them at import).
 datas += collect_data_files('dopeiptv')
@@ -139,7 +69,7 @@ datas += collect_data_files('dopeiptv')
 datas += [(f, 'dopeiptv/locale') for f in glob.glob('dopeiptv/locale/*.json')]
 datas += [(f, 'dopeiptv/assets/flags') for f in glob.glob('dopeiptv/assets/flags/*')]
 datas += [(f, 'dopeiptv/assets') for f in glob.glob('dopeiptv/assets/*.svg')]
-hiddenimports = OWN["hiddenimports"] + ([] if own_player.without_mpv() else ["mpv"])
+hiddenimports = OWN["hiddenimports"]
 
 hiddenimports += [
     "PyQt6.QtOpenGLWidgets",
@@ -185,8 +115,8 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=OWN["runtime_hooks"],
-    excludes=OWN["excludes"],
+    runtime_hooks=[],
+    excludes=[],
     noarchive=False,
     optimize=0,
 )

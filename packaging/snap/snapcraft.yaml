@@ -43,9 +43,8 @@ apps:
       # Guides, pictures and the rewind buffer in the snap's common folder,
       # never copied with every revision as $SNAP_USER_DATA is.
       XDG_CACHE_HOME: $SNAP_USER_COMMON/.cache
-      # The X11 libraries staged below, for the bundle's libmpv and Qt's
-      # X11 plugin (both architectures named: a folder not there is passed
-      # over). The gnome extension adds its own and the GPU's after it.
+      # The X11 libraries staged below, for Qt's X11 plugin (both
+      # architectures named: a folder not there is passed over). The gnome extension adds its own and the GPU's after it.
       LD_LIBRARY_PATH: $SNAP/usr/lib/x86_64-linux-gnu:$SNAP/usr/lib/aarch64-linux-gnu
     plugs:
       - network

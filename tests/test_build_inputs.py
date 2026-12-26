@@ -1,29 +1,37 @@
-"""packaging/build-inputs.json: every pinned download can still be fetched later."""
+"""packaging/build-inputs.json: what a build downloads, each by its SHA-256."""
 from __future__ import annotations
 
-import datetime
+import importlib.util
 import json
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+PINS = json.loads((ROOT / "packaging" / "build-inputs.json").read_text(encoding="utf-8"))
 
 
-def test_a_file_upstream_keeps_for_thirty_days_has_a_source_that_stays():
-    """zhongfly/mpv-winbuild removes a build after 30 days, and every Windows
-    build of ours stops that day unless a release of ours is listed too
-    (docs/MAINTAINING.md, "To take a newer libmpv"). Told five days ahead."""
-    pins = json.loads((ROOT / "packaging" / "build-inputs.json").read_text(encoding="utf-8"))["inputs"]
-    seen = 0
-    for name, entry in pins.items():
-        urls = [s.get("url", "") for s in entry.get("sources") or []]
-        for url in urls:
-            m = re.search(r"/mpv-winbuild/releases/download/(\d{4})-(\d\d)-(\d\d)-", url)
-            if not m:
-                continue
-            seen += 1
-            age = (datetime.date.today() - datetime.date(*map(int, m.groups()))).days
-            assert age < 25 or any("/slimture/dopeIPTV/releases/download/v" in u for u in urls), (
-                f"{name}: upstream removes this build about now - add the Windows zip of a release "
-                "of ours that shipped it as the second source")
-    assert seen == 2
+def _own_player():
+    spec = importlib.util.spec_from_file_location("own_player_tool", ROOT / "packaging" / "own_player.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_every_input_has_its_hash_and_an_https_source():
+    for name, entry in PINS["inputs"].items():
+        assert re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]), name
+        assert entry["sources"] and all(s["url"].startswith("https://") for s in entry["sources"]), name
+
+
+def test_the_rust_each_build_takes_is_listed_and_nothing_more(monkeypatch):
+    # The player job's matrix (release.yml): which computer builds which.
+    tool = _own_player()
+    used = set()
+    for own, names in (("linux-x86_64", ["linux-x86_64"]), ("linux-aarch64", ["linux-aarch64"]),
+                       ("linux-x86_64", ["windows-x64", "windows-arm64"]),
+                       ("macos-arm64", ["macos-arm64", "macos-x86_64"])):
+        monkeypatch.setattr(tool, "this_target", lambda own=own: own)
+        used |= set(tool.rust_parts(names))
+    rust = {n for n in PINS["inputs"] if n.startswith(("rust", "cargo-"))}
+    assert used == rust
+    assert all(f"-{tool.RUST}-" in s["url"] for n in rust for s in PINS["inputs"][n]["sources"])

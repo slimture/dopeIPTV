@@ -142,7 +142,13 @@ jobs:
             take "release-windows-$arch" "dopeIPTV-${V}-windows-$arch-setup.exe"
           done
           take release-flatpak dopeIPTV.flatpak "dopeIPTV-${V}.flatpak"
-          take python-dist "dopeiptv-${V}-py3-none-any.whl"
+          # A wheel for each system (its tag: packaging/own_player.py).
+          for tag in manylinux_2_35_x86_64 manylinux_2_39_aarch64 macosx_14_0_arm64 \
+                     macosx_14_0_x86_64 win_amd64 win_arm64; do
+            wheel="dopeiptv-${V}-py3-none-$tag.whl"
+            [ -f "artifacts/python-dist/$wheel" ] || { echo "::warning::no $wheel"; continue; }
+            take python-dist "$wheel"
+          done
           take python-dist "dopeiptv-${V}.tar.gz"
           ls -la out
           # What did not build this time (a failed step - often a download
@@ -159,7 +165,7 @@ jobs:
                       "windows-arm64.zip:Windows (arm64)" \
                       "windows-x64-setup.exe:Windows installer (x64)" \
                       "windows-arm64-setup.exe:Windows installer (arm64)" \
-                      ".flatpak:Flatpak" ".whl:wheel"; do
+                      ".flatpak:Flatpak" "manylinux_2_35_x86_64.whl:wheel (x86_64 Linux)"; do
             pat="${want%%:*}"; name="${want#*:}"
             ls out/*"$pat" >/dev/null 2>&1 || echo "$name" >> missing.txt
           done

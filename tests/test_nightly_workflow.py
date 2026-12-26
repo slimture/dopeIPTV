@@ -39,11 +39,11 @@ def test_the_release_workflow_can_be_called_with_a_nightly_version():
              "      - name: Nightly version\n"
              "        if: ${{ inputs.nightly_version }}\n")
     assert RELEASE.count(stamp) == 5
-    # The other seven checkouts are the publish job's, the checksums job's,
-    # the ytdlp-pin job's, the wireguard job's (Go's own build, no version
-    # in it), the audit's, the Docker image's and the Snap's, which build
+    # The other eight checkouts are the publish job's, the checksums job's,
+    # the ytdlp-pin job's, the wireguard and player jobs' (no version in
+    # what they build), the audit's, the Docker image's and the Snap's, which build
     # from the .deb another job made.
-    assert RELEASE.count("uses: actions/checkout@") == len(checkouts) == 12
+    assert RELEASE.count("uses: actions/checkout@") == len(checkouts) == 13
 
 
 def test_a_release_still_attaches_only_on_a_tag():
@@ -140,7 +140,8 @@ def test_nightly_gathers_only_this_versions_packages_from_their_own_jobs(tmp_pat
     dmg = prefix + "-macOS-x86_64.dmg"
     portable = prefix + "-windows-x64.zip"
     installer = prefix + "-windows-x64-setup.exe"
-    wheel = f"dopeiptv-{version}-py3-none-any.whl"
+    wheel = f"dopeiptv-{version}-py3-none-manylinux_2_35_x86_64.whl"
+    mac_wheel = f"dopeiptv-{version}-py3-none-macosx_14_0_arm64.whl"
     source = f"dopeiptv-{version}.tar.gz"
     bundle = prefix + ".flatpak"
 
@@ -156,7 +157,7 @@ def test_nightly_gathers_only_this_versions_packages_from_their_own_jobs(tmp_pat
                               env={**os.environ, "GITHUB_OUTPUT": "outputs", "V": version})
 
     for job, files in [("linux-bundle-x86_64", (image, deb)), ("macos-dmg-x86_64", (dmg,)),
-                       ("python-dist", (wheel, source)), ("release-flatpak", ("dopeIPTV.flatpak",)),
+                       ("python-dist", (wheel, mac_wheel, source)), ("release-flatpak", ("dopeIPTV.flatpak",)),
                        ("release-windows-x64", (portable, installer)),
                        ("docker-x86_64", ("docker-x86_64.tar.gz",))]:
         for name in files:
@@ -170,7 +171,7 @@ def test_nightly_gathers_only_this_versions_packages_from_their_own_jobs(tmp_pat
     assert result.returncode == 0, result.stderr
     out = tmp_path / "out"
     assert {f.name for f in out.iterdir()} == {
-        image, deb, dmg, portable, installer, bundle, wheel, source, "docker-x86_64.tar.gz"}
+        image, deb, dmg, portable, installer, bundle, wheel, mac_wheel, source, "docker-x86_64.tar.gz"}
     assert all(f.read_bytes() == b"current" for f in out.iterdir())
     assert "publish=true" in (tmp_path / "outputs").read_text()
     assert "AppImage (aarch64)" in (tmp_path / "missing.txt").read_text()
@@ -230,10 +231,11 @@ def test_a_macos_rebuild_replaces_only_the_dmg_of_the_same_app():
     assert RELEASE.count("replace_macos_dmg:") == 2
     skip = "    if: ${{ (inputs.replace_macos_dmg || '') == '' }}\n"
     # The Linux and Windows packages also run whatever became of the
-    # wireguard job (built without WireGuard when it failed).
+    # wireguard job (built without WireGuard when it failed), and the wheels
+    # whichever players were built.
     after_wg = ("    if: ${{ !cancelled() && needs.ytdlp-pin.result == 'success' && "
                 "(inputs.replace_macos_dmg || '') == '' }}\n")
-    assert RELEASE.count(skip) == 2 and RELEASE.count(after_wg) == 2
+    assert RELEASE.count(skip) == 1 and RELEASE.count(after_wg) == 3
     for job in ("docker", "snap", "docker-publish", "snap-store"):
         assert not _runs(job, replace="v1.2.3"), job
     assert 'git diff --quiet "$TAG" HEAD -- dopeiptv requirements.txt' in RELEASE
@@ -389,22 +391,6 @@ def test_the_apple_secrets_reach_the_macos_job_alone_in_its_own_environment():
 
 def _named_step(name: str) -> str:
     return RELEASE.split(f"      - name: {name}\n", 1)[1].split("      - name: ", 1)[0]
-
-
-def test_the_windows_vulkan_loader_builds_on_every_core():
-    step = _named_step("Vulkan loader (vulkan-1.dll)")
-    assert re.search(r"cmake --build vulkan-loader/build --config Release --parallel\n", step)
-
-
-def test_only_the_intel_mac_build_leaves_zeroconfs_speed_ups_out():
-    # zeroconf has an Apple Silicon wheel alone; on Intel pip builds it, and
-    # its Cython speed-ups cost minutes for nothing a person would notice.
-    mac = RELEASE.split("\n  macos-dmg:\n", 1)[1]
-    step = mac.split("      - name: Python build deps\n", 1)[1].split("      - name: ", 1)[0]
-    # Both Macs take conda-forge's libraries now: the Intel leg is told by its arch.
-    intel = step.split('if [ "${{ matrix.arch }}" = x86_64 ]; then', 1)[1].split("\n          fi\n", 1)[0]
-    assert "export SKIP_CYTHON=1" in intel
-    assert RELEASE.count("SKIP_CYTHON") == 1
 
 
 def test_every_release_ends_a_stuck_app_on_both_windows_builds():

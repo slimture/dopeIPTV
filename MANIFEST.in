@@ -1,0 +1,4 @@
+include packaging/own_player.py packaging/build-inputs.json tools/build_inputs.py
+graft player
+prune player/target
+prune player/tests

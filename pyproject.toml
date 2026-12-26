@@ -13,7 +13,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
-keywords = ["iptv", "xtream-codes", "m3u", "stalker", "epg", "xmltv", "mpv", "timeshift",
+keywords = ["iptv", "xtream-codes", "m3u", "stalker", "epg", "xmltv", "timeshift",
             "enigma2", "tvheadend", "hdhomerun", "sat-ip", "jellyfin", "plex"]
 # No licence classifier: the licence is the SPDX expression above (PEP 639).
 classifiers = [
@@ -37,7 +37,6 @@ dependencies = [
     # bump here (reproducible-ish builds without a full lockfile to maintain).
     "PyQt6>=6.5,<7",
     "requests>=2.28,<3",
-    "python-mpv>=1.0,<2",
     # The home server's API: its key and certificate are made with it alone
     # (see requirements.txt). Pinned exactly (AGENTS.md rule 10); not on an
     # Intel Mac, which has no wheel of it - the API stays off there.
@@ -91,7 +90,7 @@ dopeiptv = ["locale/*.json", "assets/*.svg", "assets/flags/*.svg", "assets/flags
 # Expand `files` as more pure-logic modules get typed.
 python_version = "3.11"
 ignore_missing_imports = true
-# Untyped third-party libs (requests, PyQt6, python-mpv, ...) become Any rather
+# Untyped third-party libs (requests, PyQt6, ...) become Any rather
 # than erroring, so the gate is deterministic without pinning stub packages -
 # our own code is still fully checked.
 disable_error_code = ["import-untyped"]

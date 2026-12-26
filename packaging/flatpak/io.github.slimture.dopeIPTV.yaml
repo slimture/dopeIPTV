@@ -1,25 +1,22 @@
 # Flatpak manifest for dopeIPTV - Flathub-ready (fully offline build).
 #
-# Strategy: build libmpv (+ libplacebo + libass) from source on the
-# freedesktop runtime, then pip-install the app and its Python deps from
-# vendored wheels declared as sources (no network at build time - Flathub
-# requirement). Runtime network (--share=network in finish-args) is kept: the
+# Strategy: pip-install the app and its Python deps from vendored wheels
+# declared as sources (no network at build time - Flathub requirement);
+# setup.py builds the app's own player (player/, no crates) with it. Runtime network (--share=network in finish-args) is kept: the
 # app streams IPTV, which needs it.
 #
 # The Python wheels below are pinned to Python 3.14 / manylinux, matching the
-# 26.08 runtime (its FFmpeg 8.1 takes a ClearKey channel's several keys; 25.08's
-# 7.1 took one). Regenerate them with the pip download in FLATHUB.md when
+# 26.08 runtime. Regenerate them with the pip download in FLATHUB.md when
 # bumping deps.
-#
-# The libmpv/libplacebo/libass recipe mirrors Celluloid's known-good Flathub
-# manifest, so the fiddly media stack builds reliably.
 app-id: io.github.slimture.dopeIPTV
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
-# Go, for dopeiptv-wg below - at build time only; nothing of it is in the app.
+# Go, for dopeiptv-wg below, and Rust, for the app's own player - at build
+# time only.
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.golang
+  - org.freedesktop.Sdk.Extension.rust-stable
 command: dopeiptv
 
 # What the sandbox lets the app do - each line with what needs it, and
@@ -33,7 +30,7 @@ finish-args:
   - --socket=fallback-x11
   - --socket=wayland
   - --socket=pulseaudio
-  # GPU access for mpv's OpenGL render path (no other device: not all).
+  # GPU access for the picture (no other device: not all).
   - --device=dri
   # Recordings, local files and their folders, playlists and backups live
   # where the person keeps them under their home, and the app reads and
@@ -52,78 +49,7 @@ finish-args:
   - --talk-name=org.freedesktop.Notifications
   - --env=LC_NUMERIC=C
 
-# Full ffmpeg from the runtime extension (mpv links the SDK's ffmpeg at build
-# time; this provides the complete codec set at runtime).
-add-extensions:
-  org.freedesktop.Platform.ffmpeg-full:
-    directory: lib/ffmpeg
-    version: '26.08'
-    add-ld-path: .
-    autodelete: false
-
-cleanup-commands:
-  - mkdir -p /app/lib/ffmpeg
-
 modules:
-  # --- libass (subtitle rendering for mpv) ---
-  - name: libass
-    cleanup:
-      - /include
-      - /lib/*.la
-      - /lib/pkgconfig
-    config-opts:
-      - --disable-static
-    sources:
-      - type: archive
-        url: https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz
-        sha256: 2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
-
-  # --- libplacebo (required by mpv's GPU/GL render path; mpv 0.42 asks
-  #     7.387.0 or newer) ---
-  - name: libplacebo
-    buildsystem: meson
-    cleanup:
-      - /include
-      - /lib/pkgconfig
-    sources:
-      - type: git
-        url: https://github.com/haasn/libplacebo.git
-        tag: v7.387.0
-        commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
-
-  # --- libmpv: the release the AppImage and the .deb build too
-  #     (packaging/build-inputs.json names its tag's commit) ---
-  - name: mpv
-    buildsystem: meson
-    cleanup:
-      - /include
-      - /lib/pkgconfig
-      - /share/man
-      - /share/bash-completion
-      - /share/zsh
-      - /share/doc
-      - /share/applications
-      - /share/icons
-    config-opts:
-      - -Dlibmpv=true
-      - -Dcplayer=false
-      - -Dbuild-date=false
-      - -Dalsa=disabled
-      - -Dlua=disabled
-      - -Djavascript=disabled
-    sources:
-      - type: git
-        url: https://github.com/mpv-player/mpv.git
-        tag: v0.42.0
-        commit: b0841e8c4d156b8403dc1876c4cbd9011eb583f3
-      # VA-API on the GPU's render node (zero-copy's device, which the app
-      # hands mpv) without the whole DRM output upstream ties it to - the
-      # same one line the AppImage and the .deb build with.
-      - type: patch
-        path: ../linux-media/mpv-vaapi-drm.patch
-      - type: patch
-        path: ../linux-media/mpv-swedish-subs.patch
-
   # --- whisper.cpp's whisper-cli: subtitles made from a file's sound on
   #     the person's own computer (dopeiptv/core/whisper.py), from the tag
   #     packaging/build-inputs.json names, with the options
@@ -370,11 +296,15 @@ modules:
   # --- the dopeIPTV app + its Python deps, all from vendored wheels ---
   - name: dopeiptv
     buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/dopeiptv/.cargo
     build-commands:
       # Offline: install the runtime deps and build/install the app from the
       # wheels fetched into the build dir as sources (no --share=network).
       - pip3 install --no-index --find-links="${PWD}" --prefix=${FLATPAK_DEST}
-        PyQt6 requests python-mpv .
+        PyQt6 requests .
       # Every Qt module the app imports must load with what the runtime
       # and this bundle carry - a library one of them needs and nothing
       # here has stopped the build, not every start (#36).
@@ -434,9 +364,6 @@ modules:
         url: https://files.pythonhosted.org/packages/bd/cc/6bee3cf016e053fa41579518614b835723ec33746ef8022e78302a9d905a/pyqt6_sip-13.13.1-cp314-cp314-manylinux1_x86_64.manylinux_2_5_x86_64.whl
         sha256: c3bbc6d119c581d3f90a5c3cfc97025e6ae2ccc5bfc87a2fa68fe3d72ec2e631
       - type: file
-        url: https://files.pythonhosted.org/packages/22/f3/4c632eaacebfc62ab9414586137aecf6c0ea2a1e99708cf5a4c0dec13ae0/python_mpv-1.0.8-py3-none-any.whl
-        sha256: b5296403e990fb7348df4ca2211937a030f524bf638657bda7e45a00bc2df0cd
-      - type: file
         url: https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl
         sha256: 2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
       - type: file
@@ -444,3 +371,5 @@ modules:
         sha256: 0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
       - type: dir
         path: ../..
+        skip:
+          - player/target

@@ -1,16 +1,17 @@
-"""The app's own player in the packages, and mpv and FFmpeg out of them where
-DOPE_WITHOUT_MPV says so (packaging/own_player.py)."""
+"""The app's own player in every package, and mpv and FFmpeg in none
+(packaging/own_player.py)."""
 from __future__ import annotations
 
-import ast
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from tests import workflows
 from dopeiptv.core import host_libs, player_exec
 from dopeiptv.core.recording import RecordingManager
 
@@ -27,8 +28,7 @@ def _tool():
 
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
-    for name in ("DOPEPLAYER_DIR", "DOPE_WITHOUT_MPV"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("DOPEPLAYER_DIR", raising=False)
 
 
 @pytest.fixture
@@ -39,20 +39,11 @@ def folder(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_a_build_without_the_variables_is_as_before():
-    assert not any(_tool().for_spec("linux").values())
-
-
 @pytest.mark.parametrize("platform,name", [("linux", "libdopeplayer.so"), ("darwin", "libdopeplayer.dylib"),
                                            ("win32", "dopeplayer.dll")])
-def test_the_built_player_goes_in_and_mpv_stays_out(folder, monkeypatch, platform, name):
-    got = _tool().for_spec(platform)
-    assert got["binaries"] == [(str(folder / name), ".")] and got["hiddenimports"] == ["dopeplayer"]
-    assert not got["excludes"] and not got["runtime_hooks"]
-    monkeypatch.setenv("DOPE_WITHOUT_MPV", "1")
-    got = _tool().for_spec(platform)
-    assert got["excludes"] == ["mpv"]
-    assert [os.path.isfile(h) for h in got["runtime_hooks"]] == [True]
+def test_the_built_player_goes_in(folder, platform, name):
+    assert _tool().for_spec(platform) == {"binaries": [(str(folder / name), ".")], "pathex": [str(folder)],
+                                          "hiddenimports": ["dopeplayer"]}
 
 
 def test_a_build_that_would_play_nothing_stops(folder, monkeypatch):
@@ -60,53 +51,57 @@ def test_a_build_that_would_play_nothing_stops(folder, monkeypatch):
     with pytest.raises(SystemExit, match="no dopeplayer.py"):
         _tool().for_spec("linux")
     monkeypatch.delenv("DOPEPLAYER_DIR")
-    monkeypatch.setenv("DOPE_WITHOUT_MPV", "1")
     with pytest.raises(SystemExit, match="DOPEPLAYER_DIR"):
         _tool().for_spec("linux")
 
 
-@pytest.mark.parametrize("name", SPECS)
-def test_every_spec_collects_mpv_and_ffmpeg_only_behind_the_switch(name):
-    tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
-    collectors = {"_find_libmpv", "_find_ffmpeg", "_find_libmpv_win", "_find_ffmpeg_win"}
-    seen = set()
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef):
-            continue
-        called = {n.func.id for n in ast.walk(node) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-        if called & collectors:
-            assert isinstance(node, ast.If) and ast.unparse(node.test) == "not own_player.without_mpv()"
-            seen |= called & collectors
-    assert len(seen) == 2
+def test_nothing_that_makes_a_package_takes_mpv_or_ffmpeg():
+    made_by = [ROOT / n for n in (*SPECS, "install.sh", "requirements.txt", "setup.py",
+                                  "packaging/build-inputs.json", "packaging/requirements-release.txt",
+                                  "packaging/snap/snapcraft.yaml", "packaging/docker/Dockerfile")]
+    made_by += (ROOT / "packaging" / "flatpak").glob("*.yaml")
+    for path in made_by:
+        found = re.search(r"mpv|ffmpeg|libav(codec|util|format)", path.read_text(encoding="utf-8"), re.I)
+        assert not found, (path.name, found)
+    release = workflows.read("release.yml")
+    lines = [ln for ln in release.splitlines() if re.search(r"mpv|ffmpeg", ln, re.I)]
+    # Named only where the build looks that neither is in the package.
+    assert lines and all(re.search(r"\bfind .*-i?name|is in the bundle", ln) for ln in lines), lines
 
 
 def test_a_library_too_new_for_the_packages_oldest_system_is_refused(tmp_path):
-    tool = _tool()
-    player, out = tmp_path / "player", tmp_path / "out"
-    (player / "target" / "release").mkdir(parents=True)
-    (player / "python").mkdir()
-    (player / "python" / "dopeplayer.py").write_text("")
-    lib = player / "target" / "release" / "libdopeplayer.so"
+    tool, out = _tool(), tmp_path / "out"
+    lib = tmp_path / "libdopeplayer.so"
     lib.write_bytes(b"\x7fELF\0GLIBC_2.9\0GLIBC_2.44\0GLIBC_2.35\0")
     with pytest.raises(SystemExit, match="glibc 2.44"):
-        tool.fetch(str(player), str(out), platform="linux")
+        tool.put(str(lib), str(out), "2.35")
     assert not out.exists()
     lib.write_bytes(b"\x7fELF\0GLIBC_2.9\0GLIBC_2.35\0")
-    tool.fetch(str(player), str(out), platform="linux")
+    tool.put(str(lib), str(out), "2.35")
     assert sorted(p.name for p in out.iterdir()) == ["dopeplayer.py", "libdopeplayer.so"]
 
 
-def test_the_flatpaks_manifest_without_mpv():
+def test_a_shipped_library_names_no_builders_folder_and_needs_no_runtime():
     tool = _tool()
-    text = Path(tool.MANIFEST).read_text(encoding="utf-8")
-    made = tool.flatpak(text, "../../player")
-    body = "\n".join(line for line in made.splitlines() if not line.lstrip().startswith("#"))
-    for gone in ("name: mpv", "libass", "libplacebo", "ffmpeg", "python_mpv"):
-        assert gone in text and gone not in body, gone
-    assert "PyQt6 requests ." in body
-    assert "--env=DOPE_WITHOUT_MPV=1" in body and "path: ../../player" in body
-    modules = [line.split(": ")[1] for line in body.splitlines() if line.startswith("  - name: ")]
-    assert modules == ["whisper-cpp", "krb5", "dopeiptv-wg", "dopeplayer", "dopeiptv"]
+    for name, (target, system, _tag, _glibc) in tool.TARGETS.items():
+        env = tool.cargo_env(name, {"RUSTFLAGS": "-Cother"})
+        flags = env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+        assert f"--remap-path-prefix={tool.ROOT}=." in flags and "RUSTFLAGS" not in env
+        assert ("-Ctarget-feature=+crt-static" in flags) is (system == "win32"), target
+
+
+def _job(release: str, name: str) -> str:
+    return re.split(r"\n  [a-z-]+:\n", release.split(f"\n  {name}:\n", 1)[1], maxsplit=1)[0]
+
+
+def test_every_package_job_takes_the_player_its_system_runs():
+    release = workflows.read("release.yml")
+    assert set(_tool().TARGETS) <= set(_job(release, "player").split())
+    for job, name in (("linux-bundle", "name: dopeplayer-linux-${{ matrix.arch }}"),
+                      ("macos-dmg", "name: dopeplayer-macos"), ("windows-zip", "name: dopeplayer-windows"),
+                      ("python-dist", "pattern: dopeplayer-*")):
+        part = _job(release, job)
+        assert re.search(r"^    needs: \[.*\bplayer\b.*\]$", part, re.M) and f" {name}\n" in part, job
 
 
 def test_without_mpv_neither_program_is_found(monkeypatch, tmp_path):

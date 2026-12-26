@@ -49,7 +49,31 @@ jobs:
       - name: Mypy (types, scoped to the logic modules)
         run: mypy
 
+  player:
+    # The app's own player (player/), as the packages build it
+    # (packaging/own_player.py): built once from source, never from a cache,
+    # and handed to every job that runs the suite.
+    name: dopeplayer for the tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Build it (packaging/own_player.py)
+        run: python packaging/own_player.py build built linux-x86_64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: tests-dopeplayer
+          path: built/linux-x86_64/libdopeplayer.so
+          if-no-files-found: error
+          retention-days: 1
+
   tests:
+    needs: player
     # The suite in six jobs at once, each on a runner of its own, and each
     # running four parts of it at once (tools/test_parts.py): a runner has
     # four processors and one pytest used one. 24 parts in all
@@ -96,14 +120,13 @@ jobs:
         run: |
           # PyQt6 loads libEGL/libGL and xcb plugins at import time, so even a
           # headless test import needs these present (mirrors the release job).
-          # libmpv2: the playback tests run a real mpv core against fake
-          # servers and boxes (tests/test_nerd.py, test_boxes_playback.py).
+          # ffmpeg: makes the tests' clips; the app starts none.
           # weston: full screen played on a real Wayland compositor
           # (tests/test_fullscreen_wayland.py).
           packages="libegl1 libgl1 libxkbcommon0 libxcb-cursor0 libxcb-icccm4
             libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0
             libxcb-shape0 libxcb-xkb1 libpulse0 libdbus-1-3
-            libmpv2 ffmpeg desktop-file-utils weston"
+            ffmpeg desktop-file-utils weston"
           debs="$HOME/apt-debs"
           mkdir -p "$debs/partial"
           # Not a source any step here needs: packages.microsoft.com answered
@@ -141,6 +164,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install pytest
           pip install -r requirements.txt "PyQt6==6.10.2"
+      - name: The app's own player, built by the player job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: tests-dopeplayer
+          path: player/target/release
       - name: Pytest
         env:
           QT_QPA_PLATFORM: offscreen   # no display on the runner
@@ -152,7 +180,7 @@ jobs:
     # when the lint and every part of the suite are.
     name: Lint + tests
     if: always()
-    needs: [lint, tests]
+    needs: [lint, player, tests]
     runs-on: ubuntu-24.04
     steps:
       - name: Lint and every part of the suite passed
@@ -164,6 +192,7 @@ jobs:
           test "$LINT" = success && test "$TESTS" = success
 
   newer-python:
+    needs: player
     # A look ahead, never in the way: the suite on the Pythons after the one
     # the builds ship (3.12), which a distribution's own Python runs a pipx
     # or source install on - a crash report came from Fedora's 3.15, inside
@@ -199,13 +228,18 @@ jobs:
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 \
             libxkbcommon0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
-            libxcb-xkb1 libpulse0 libdbus-1-3 libmpv2 ffmpeg desktop-file-utils \
+            libxcb-xkb1 libpulse0 libdbus-1-3 ffmpeg desktop-file-utils \
             weston
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install pytest
           pip install -r requirements.txt "PyQt6==6.10.2"
+      - name: The app's own player, built by the player job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: tests-dopeplayer
+          path: player/target/release
       - name: Pytest
         env:
           QT_QPA_PLATFORM: offscreen

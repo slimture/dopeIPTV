@@ -40,72 +40,102 @@
          "take": "appimage-runtime"}
       ]
     },
-    "libmpv-windows-x86_64": {
-      "what": "libmpv for Windows x64 with FFmpeg linked in (shipped as mpv-2.dll): zhongfly/mpv-winbuild 2026-12-01-6a98198312, the newest build older than two weeks on 2026-12-15. Upstream keeps a build 30 days: the release of ours that ships it goes in as the second source, and keeps it for good.",
-      "sha256": "0761df1699a2b7d6de40ed435bb3395e9c0b897eecfc16d0622a8eaacef5d10f",
+    "rustc-x86_64-unknown-linux-gnu": {
+      "what": "Rust 1.98.0's rustc, for the x86_64 Linux build of the app's own player (player/; a build tool, not shipped). The SHA-256 of each Rust archive is the one Rust's release manifest of 2026-08-20 names (channel-rust-1.98.0.toml).",
+      "sha256": "0e37cb339f447fc44d6d781073bacacebfdc5612f2600e4c7e84c266f5f3aced",
       "sources": [
-        {"url": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-01-6a98198312/mpv-dev-x86_64-20261201-git-6a98198312.7z",
-         "sha256": "2d34512097c473685d5fc7d0188a1eaaffbef27a33320bf2b59d64e75dba6152",
-         "take": "7z:libmpv-2.dll"},
-        {"url": "https://github.com/slimture/dopeIPTV/releases/download/v2.0.3/dopeIPTV-2.0.3-windows-x64.zip",
-         "sha256": "63fd2704da5185ef79f933d12dd526be0cf1d26662f318f5dc278206e837cf93",
-         "take": "zip:dopeiptv/_internal/mpv-2.dll"}
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/rustc-1.98.0-x86_64-unknown-linux-gnu.tar.xz"}
       ]
     },
-    "libmpv-windows-aarch64": {
-      "what": "libmpv for Windows on ARM (shipped as mpv-2.dll): zhongfly/mpv-winbuild 2026-12-01-6a98198312, as for x64.",
-      "sha256": "34ef027d4bc63e427dc593bdb2bad2bd1fe11487ce5a12f7f1b559e811a39758",
+    "cargo-x86_64-unknown-linux-gnu": {
+      "what": "Rust 1.98.0's cargo, for the x86_64 Linux build of the app's own player (player/; a build tool, not shipped).",
+      "sha256": "2f512d170d3dd23e16ababcda32ee2e6d5172d861a7af1f504e0b1e270cafab9",
       "sources": [
-        {"url": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-01-6a98198312/mpv-dev-aarch64-20261201-git-6a98198312.7z",
-         "sha256": "21b6b1a9c014e683d9e545939027b940dc81134de37d3c2a97faae896fed05be",
-         "take": "7z:libmpv-2.dll"},
-        {"url": "https://github.com/slimture/dopeIPTV/releases/download/v2.0.3/dopeIPTV-2.0.3-windows-arm64.zip",
-         "sha256": "c719db2af169cd40a79476ef63da4300140cde07a4cb94468c0a7d2b94cba29a",
-         "take": "zip:dopeiptv/_internal/mpv-2.dll"}
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/cargo-1.98.0-x86_64-unknown-linux-gnu.tar.xz"}
       ]
     },
-    "ffmpeg-windows": {
-      "what": "ffmpeg.exe for Windows (shipped beside the app, x64 and ARM - Windows 11 on ARM runs it emulated: a stream copied, not decoded): Gyan Doshi's FFmpeg 9.1 essentials build, with libxml2 (DASH) and GnuTLS. The versioned release on GitHub, which stays.",
-      "sha256": "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07",
+    "rust-std-x86_64-unknown-linux-gnu": {
+      "what": "Rust 1.98.0's standard library for x86_64-unknown-linux-gnu: what the player uses of it is linked into its library (shipped).",
+      "sha256": "f5022e6c95a5ad23cca2513dc8281200f585fa188de6370aa37b128a43f876a3",
       "sources": [
-        {"url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
-         "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
-         "take": "zip:ffmpeg-9.1-essentials_build/bin/ffmpeg.exe"}
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/rust-std-1.98.0-x86_64-unknown-linux-gnu.tar.xz"}
       ]
     },
-    "micromamba-osx-64": {
-      "what": "micromamba 2.10.0 for the Intel Mac build: installs conda-forge's libraries there (a build tool, not shipped). conda-forge's own package, which micro.mamba.pm hands out as 'latest'.",
-      "sha256": "17b20c4271d65c030a5c86788f5ca86eb575187209f626edabdb8c6a875c6838",
+    "rustc-aarch64-unknown-linux-gnu": {
+      "what": "Rust 1.98.0's rustc, for the aarch64 Linux build of the app's own player (player/; a build tool, not shipped).",
+      "sha256": "00590657f2356d7163ca5ef295283523974c340fa21bb94b420ce794f29b358c",
       "sources": [
-        {"url": "https://conda.anaconda.org/conda-forge/osx-64/micromamba-2.10.0-0.tar.bz2"}
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/rustc-1.98.0-aarch64-unknown-linux-gnu.tar.xz"}
       ]
     },
-    "micromamba-osx-arm64": {
-      "what": "micromamba 2.10.0 for the Apple Silicon Mac build, as for Intel: conda-forge's FFmpeg, whose DASH reader Homebrew's leaves out (a build tool, not shipped).",
-      "sha256": "acef4eaab19ec2174ad5a449e5aad981ca326270db819502ff096a92fc31caa6",
+    "cargo-aarch64-unknown-linux-gnu": {
+      "what": "Rust 1.98.0's cargo, for the aarch64 Linux build of the app's own player (player/; a build tool, not shipped).",
+      "sha256": "5784379d73ac881d15a9e67eed2882cd58c747c276221c23cdf9aff37e015ff6",
       "sources": [
-        {"url": "https://conda.anaconda.org/conda-forge/osx-arm64/micromamba-2.10.0-0.tar.bz2"}
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/cargo-1.98.0-aarch64-unknown-linux-gnu.tar.xz"}
       ]
     },
-    "ffmpeg-source": {
-      "what": "FFmpeg 9.0.3's source, built into the Linux packages' libav* libraries and their ffmpeg (packaging/linux-media/build.sh). The release tarball; its PGP signature was checked against FFmpeg's release key FCF986EA15E6E293A5644F10B4322F04D67658D8 when it was pinned.",
-      "sha256": "ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da",
+    "rust-std-aarch64-unknown-linux-gnu": {
+      "what": "Rust 1.98.0's standard library for aarch64-unknown-linux-gnu: what the player uses of it is linked into its library (shipped).",
+      "sha256": "a36f7ac98af20ef0ba6368aace0345efabbebaef7962eba99f47190fd256162d",
       "sources": [
-        {"url": "https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz"}
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/rust-std-1.98.0-aarch64-unknown-linux-gnu.tar.xz"}
       ]
     },
-    "dav1d-source": {
-      "what": "dav1d 1.5.5's source, VideoLAN's AV1 decoder, built into the Linux packages (packaging/linux-media/build.sh). The SHA-256 VideoLAN publishes beside the tarball.",
-      "sha256": "ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e",
+    "rustc-aarch64-apple-darwin": {
+      "what": "Rust 1.98.0's rustc, for the Mac builds (both on Apple Silicon) of the app's own player (player/; a build tool, not shipped).",
+      "sha256": "287edbc2e285b9c23ef7b085413b90cb8539909eda9c4b49f2a55ec0b52819d4",
       "sources": [
-        {"url": "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz"}
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/rustc-1.98.0-aarch64-apple-darwin.tar.xz"}
       ]
     },
-    "libdrm-source": {
-      "what": "libdrm 2.4.134's source: its headers alone, which mpv's zero-copy VA-API path builds against in the Linux packages (packaging/linux-media/build.sh deletes the library; the host's runs). The release tarball; its signature was checked against Simon Ser's release key (34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48, from gitlab.freedesktop.org/emersion.gpg).",
-      "sha256": "ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95",
+    "cargo-aarch64-apple-darwin": {
+      "what": "Rust 1.98.0's cargo, for the Mac builds (both on Apple Silicon) of the app's own player (player/; a build tool, not shipped).",
+      "sha256": "2c2a8bbf3cba4353c0ca2cf1ba8280603f3ca82ceebb538fee4a1a987147f743",
       "sources": [
-        {"url": "https://dri.freedesktop.org/libdrm/libdrm-2.4.134.tar.xz"}
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/cargo-1.98.0-aarch64-apple-darwin.tar.xz"}
+      ]
+    },
+    "rust-std-aarch64-apple-darwin": {
+      "what": "Rust 1.98.0's standard library for aarch64-apple-darwin: what the player uses of it is linked into its library (shipped).",
+      "sha256": "48c05269ed36fb5f0a8438065156891fe59fcb868d90cfed9b7209540d54b2ce",
+      "sources": [
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/rust-std-1.98.0-aarch64-apple-darwin.tar.xz"}
+      ]
+    },
+    "rust-std-x86_64-apple-darwin": {
+      "what": "Rust 1.98.0's standard library for x86_64-apple-darwin: what the player uses of it is linked into its library (shipped).",
+      "sha256": "8923fa9d0e0407b8a492e59d568e7aceff75949e1eee2e3e1b60e174373890cb",
+      "sources": [
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/rust-std-1.98.0-x86_64-apple-darwin.tar.xz"}
+      ]
+    },
+    "rust-std-x86_64-pc-windows-gnullvm": {
+      "what": "Rust 1.98.0's standard library for x86_64-pc-windows-gnullvm: what the player uses of it is linked into its library (shipped).",
+      "sha256": "9e7a4a69893cd2dff7211fbaa63f909eb13dd65b0f2d7400c1bb3ee005f9ec16",
+      "sources": [
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/rust-std-1.98.0-x86_64-pc-windows-gnullvm.tar.xz"}
+      ]
+    },
+    "rust-mingw-x86_64-pc-windows-gnullvm": {
+      "what": "The parts of mingw-w64 Rust 1.98.0 links a x86_64-pc-windows-gnullvm library with, as Rust gives them out.",
+      "sha256": "1853d3d4ad44ea99379ec8c5c640e040b9555e3afaff082adf40da4e242af5e6",
+      "sources": [
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/rust-mingw-1.98.0-x86_64-pc-windows-gnullvm.tar.xz"}
+      ]
+    },
+    "rust-std-aarch64-pc-windows-gnullvm": {
+      "what": "Rust 1.98.0's standard library for aarch64-pc-windows-gnullvm: what the player uses of it is linked into its library (shipped).",
+      "sha256": "ab44fc1c1410831ac6f3f34f0bf7e4ac5229eb1e8de78f6ff98e5ba1d8f2d75d",
+      "sources": [
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/rust-std-1.98.0-aarch64-pc-windows-gnullvm.tar.xz"}
+      ]
+    },
+    "rust-mingw-aarch64-pc-windows-gnullvm": {
+      "what": "The parts of mingw-w64 Rust 1.98.0 links a aarch64-pc-windows-gnullvm library with, as Rust gives them out.",
+      "sha256": "128e35a0fb547895d0e06dda3a8c84eb83b260d9dc0bca2f5b23c5ce6f23af17",
+      "sources": [
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/rust-mingw-1.98.0-aarch64-pc-windows-gnullvm.tar.xz"}
       ]
     },
     "go-toolchain-linux-amd64": {
@@ -117,35 +147,8 @@
     }
   },
   "git": {
-    "vulkan-loader": {
-      "what": "Khronos' Vulkan loader, built from source into vulkan-1.dll (shipped on Windows).",
-      "url": "https://github.com/KhronosGroup/Vulkan-Loader",
-      "tag": "v1.4.369",
-      "commit": "bdeb6dc40fe4330a7dda0aa630a5b80c65c5f8f3"
-    },
-    "mpv": {
-      "what": "mpv's source, built into libmpv for the Linux packages (the tag packaging/linux-media/build.sh names) and for the Intel Mac build at the version release.yml pins conda-forge's mpv package to - a tag listed here alone.",
-      "url": "https://github.com/mpv-player/mpv.git",
-      "tags": {
-        "v0.40.0": "e48ac7ce08462f5e33af6ef9deeac6fa87eef01e",
-        "v0.41.0": "41f6a645068483470267271e1d09966ca3b9f413",
-        "v0.42.0": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3"
-      }
-    },
-    "libplacebo": {
-      "what": "libplacebo's source, mpv's renderer, with its submodules (glad, jinja, markupsafe, fast_float, Vulkan-Headers - at the commits the tag names), built into the Linux packages (packaging/linux-media/build.sh).",
-      "url": "https://code.videolan.org/videolan/libplacebo.git",
-      "tag": "v7.387.0",
-      "commit": "275f7dea27924cdd34ab2e6c20e448b6bc4fab65"
-    },
-    "nv-codec-headers": {
-      "what": "FFmpeg's headers for NVIDIA's decoder (NVDEC), headers alone, for the Linux packages (packaging/linux-media/build.sh). 11.1.5.3, the oldest FFmpeg takes: it asks the least of the driver (470.57 and later).",
-      "url": "https://github.com/FFmpeg/nv-codec-headers.git",
-      "tag": "n11.1.5.3",
-      "commit": "43d91706e097565f57b311e567f0219838bcc2f6"
-    },
     "whisper-cpp": {
-      "what": "whisper.cpp's source, built into whisper-cli for every package (packaging/whisper/build.sh; the Flatpak's whisper-cpp module the same tag): subtitles made from a file's sound on the person's own computer (dopeiptv/core/whisper.py). v1.9.6 (tagged 2026-11-23), the newest release older than two weeks on 2026-12-15. Pinned by the tag's commit, as mpv's is: GitHub's own tarball of the tag could not be fetched where it was pinned, so its SHA-256 is not listed.",
+      "what": "whisper.cpp's source, built into whisper-cli for every package (packaging/whisper/build.sh; the Flatpak's whisper-cpp module the same tag): subtitles made from a file's sound on the person's own computer (dopeiptv/core/whisper.py). v1.9.6 (tagged 2026-11-23), the newest release older than two weeks on 2026-12-15. Pinned by the tag's commit: GitHub's own tarball of the tag could not be fetched where it was pinned, so its SHA-256 is not listed.",
       "url": "https://github.com/ggml-org/whisper.cpp.git",
       "tag": "v1.9.6",
       "commit": "96ec4d9823e9d0211944172da35f9f29134af990"

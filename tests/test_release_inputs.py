@@ -1,8 +1,6 @@
-"""Every input of a release build is one somebody looked at: the Intel Mac
-build's mpv - conda-forge's package and the source its libmpv is built
-from - at a version packaging/build-inputs.json lists with its tag's
-commit, and no step that lets an unlisted tag through with a warning (an
-outside review of 2.0.1). Read as text: CI installs no YAML parser."""
+"""Every input of a release build is one somebody looked at: listed in
+packaging/build-inputs.json, and no step that lets an unlisted one through
+with a warning (an outside review of 2.0.1). Read as text: CI installs no YAML parser."""
 from __future__ import annotations
 
 import json
@@ -23,14 +21,6 @@ INPUTS = json.loads((ROOT / "packaging/build-inputs.json").read_text(encoding="u
 
 def test_no_release_input_is_let_through_unlisted():
     assert "--unknown-ok" not in RELEASE
-
-
-def test_the_mac_builds_mpv_is_pinned_to_a_listed_tag():
-    pins = re.findall(r"^\s+mpv=([0-9][0-9.]*) ffmpeg meson ninja pkg-config$", RELEASE, re.M)
-    assert len(pins) == 1, pins
-    tags = INPUTS["git"]["mpv"]["tags"]
-    assert f"v{pins[0]}" in tags and re.fullmatch(r"[0-9a-f]{40}", tags[f"v{pins[0]}"])
-    assert 'build_inputs.py clone mpv "${RUNNER_TEMP}/mpv-src" --tag "v${MPV_VER}"\n' in RELEASE
 
 
 def test_no_source_is_fetched_in_a_single_try():

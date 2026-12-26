@@ -318,7 +318,7 @@ def test_the_release_builds_the_program_for_every_package():
     for name in ("linux-bundle", "macos-dmg", "windows-zip"):
         start = flow.index(f"\n  {name}:\n")
         part = flow[start:flow.index("\n  # ---", start + 5)]
-        assert "needs: [ytdlp-pin, wireguard]" in part, name
+        assert "needs: [ytdlp-pin, wireguard, player]" in part, name
         assert "name: dopeiptv-wg" in part and "DOPEIPTV_WG_BIN=" in part, name
 
 

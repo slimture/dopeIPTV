@@ -78,7 +78,7 @@ jobs:
   # ------------------------------------------------------------- WireGuard ---
   # dopeiptv-wg (packaging/wireguard/, docs/design/remote-access.md 8.1):
   # wireguard-go in user space, built from source for every platform the
-  # packages are made for, then put beside ffmpeg in each (the specs'
+  # packages are made for, then put beside the app in each (the specs'
   # _find_wireguard). Go itself is Go's own toolchain module from Google's
   # module proxy, only the bytes packaging/build-inputs.json names by SHA-256
   # (tools/build_inputs.py fetch go-toolchain-linux-amd64), kept to that
@@ -156,13 +156,87 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # ------------------------------------------------------------ dopeplayer ---
+  # The app's own player (player/, Rust with no crates): it plays, records,
+  # converts and draws in every package. Built once per system by
+  # packaging/own_player.py with the Rust packaging/build-inputs.json names
+  # by SHA-256 - from source every time, never from a cache - and handed to
+  # the package jobs. Linux on the oldest systems the packages run on;
+  # Windows on Linux as well, Rust bringing all it links with; both Macs'
+  # on Apple Silicon.
+  player:
+    name: dopeplayer (${{ matrix.system }})
+    permissions:
+      contents: read       # hands its files on to the package jobs
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: linux-x86_64
+            runs_on: ubuntu-22.04
+            targets: linux-x86_64
+          - system: linux-aarch64
+            runs_on: ubuntu-24.04-arm
+            targets: linux-aarch64
+          - system: windows
+            runs_on: ubuntu-24.04
+            targets: windows-x64 windows-arm64
+          - system: macos
+            runs_on: macos-15
+            targets: macos-arm64 macos-x86_64
+    runs-on: ${{ matrix.runs_on }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Build it (packaging/own_player.py)
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          # shellcheck disable=SC2086
+          python packaging/own_player.py build built $TARGETS
+      - name: What the Windows libraries ask Windows for
+        if: matrix.system == 'windows'
+        run: python tools/win_dll_audit.py built/windows-x64/dopeplayer.dll built/windows-arm64/dopeplayer.dll
+      - name: The Linux library loads, and needs nothing this system lacks
+        if: startsWith(matrix.system, 'linux')
+        run: |
+          LIB="built/${{ matrix.system }}/libdopeplayer.so"
+          if ldd "$LIB" | grep "not found"; then
+            echo "::error::libdopeplayer.so needs a library this system lacks"
+            exit 1
+          fi
+          python -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1])' "./$LIB"
+      - name: The Mac libraries ask for macOS' own alone
+        if: matrix.system == 'macos'
+        run: |
+          for t in macos-arm64 macos-x86_64; do
+            LIB="built/$t/libdopeplayer.dylib"
+            otool -L "$LIB"
+            if otool -L "$LIB" | tail -n +3 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+              echo "::error::$LIB links a library a Mac does not have"
+              exit 1
+            fi
+          done
+          python -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1])' ./built/macos-arm64/libdopeplayer.dylib
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: dopeplayer-${{ matrix.system }}
+          path: built/
+          if-no-files-found: error
+          retention-days: 3
+
   # ---------------------------------------------------------------- Python ---
   python-dist:
-    needs: ytdlp-pin
-    name: sdist + wheel (pipx / PyPI)
+    needs: [ytdlp-pin, player]
+    name: sdist + wheels (pipx / PyPI)
     permissions:
       contents: read       # hands its files on; the publish job attaches them
-    if: ${{ (inputs.replace_macos_dmg || '') == '' }}
+    # Whichever players were built: each has a wheel (the step below).
+    if: ${{ !cancelled() && needs.ytdlp-pin.result == 'success' && (inputs.replace_macos_dmg || '') == '' }}
     # Pinned, not ubuntu-latest: that label moves to Ubuntu 26.04 from
     # 2026-10-19, and a release must not meet a new image unannounced.
     runs-on: ubuntu-24.04
@@ -257,11 +331,30 @@ jobs:
           # file's SHA-256, from packaging/requirements-release.txt.
           python -m pip install --require-hashes -r packaging/requirements-pip.txt
           python -m pip install -c packaging/requirements-release.txt build
-      - name: Build the sdist and the wheel
+      - name: The app's own player, built by the player job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          pattern: dopeplayer-*
+          merge-multiple: true
+          path: built
+      - name: Build the sdist and each system's wheel
         env:
           # The build's own environment takes setuptools as pinned, too.
           PIP_CONSTRAINT: ${{ github.workspace }}/packaging/requirements-release.txt
-        run: python -m build
+          NIGHTLY: ${{ inputs.nightly_version }}
+        run: |
+          # The sdist holds the player's source and builds it with the
+          # person's own cargo; a wheel holds it built (setup.py).
+          python -m build --sdist
+          for t in linux-x86_64 linux-aarch64 macos-arm64 macos-x86_64 windows-x64 windows-arm64; do
+            if [ ! -d "built/$t" ]; then
+              [ -n "$NIGHTLY" ] || { echo "::error::no dopeplayer for $t: no wheel for it"; exit 1; }
+              echo "::warning::no dopeplayer for $t: no wheel for it"
+              continue
+            fi
+            DOPEPLAYER_DIR="$PWD/built/$t" DOPEIPTV_WHEEL_FOR="$t" python -m build --wheel
+          done
+          ls -l dist
       - name: Smoke test - install wheel in a fresh venv
         run: |
           # Verify the wheel actually installs into a clean environment and
@@ -285,10 +378,11 @@ jobs:
           # carry hashes, which turns hash checking on for everything, so
           # the wheel just built goes in by its own hash too.
           /tmp/smoke/bin/pip install --require-hashes -r packaging/requirements-pip.txt
-          WHL=$(ls dist/*.whl)
+          WHL=$(ls dist/*manylinux*x86_64.whl)
           echo "$WHL --hash=sha256:$(sha256sum "$WHL" | cut -d' ' -f1)" > /tmp/smoke-wheel.txt
           /tmp/smoke/bin/pip install --require-hashes -c packaging/requirements-release.txt -r /tmp/smoke-wheel.txt
           /tmp/smoke/bin/python -c 'import dopeiptv, dopeiptv.app, dopeiptv.i18n, dopeiptv.ui.main_window; print("wheel imports OK, VERSION =", dopeiptv.VERSION)'
+          (cd /tmp && QT_QPA_PLATFORM=offscreen /tmp/smoke/bin/dopeiptv --self-check)
           # Every shipped language must load from the installed wheel - a
           # packaging slip here silently collapses the picker to English.
           /tmp/smoke/bin/python -c 'from dopeiptv.i18n import LANGUAGES, _NATIVE_NAMES, broken_languages; missing=[c for c in _NATIVE_NAMES if c not in LANGUAGES] + broken_languages(); assert not missing, f"languages missing from wheel: {missing}"; print(f"wheel languages OK: {len(LANGUAGES)} loaded")'
@@ -299,7 +393,7 @@ jobs:
 
   # ------------------------------------------------ AppImage + Debian pkg ---
   linux-bundle:
-    needs: [ytdlp-pin, wireguard]
+    needs: [ytdlp-pin, wireguard, player]
     name: AppImage + .deb (${{ matrix.arch }})
     permissions:
       contents: read       # hands its files on; the publish job attaches them
@@ -413,7 +507,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: '3.12'
-      - name: System deps (Qt runtime, fpm, appimagetool, what mpv and FFmpeg build on)
+      - name: System deps (Qt runtime, fpm, appimagetool)
         env:
           ARCH: ${{ matrix.arch }}
         run: |
@@ -422,16 +516,9 @@ jobs:
           grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null \
             | xargs -r sudo rm -f --
           sudo apt-get update
-          # mpv and FFmpeg are not this system's: the next steps build current
-          # releases of both (packaging/linux-media/build.sh). What they build
-          # against is listed in packaging/linux-media/deps.txt.
-          media=$(grep -vE '^[[:space:]]*(#|$)' packaging/linux-media/deps.txt | tr '\n' ' ')
-          # Never libdisplay-info: with it mpv builds its whole DRM output and
-          # links libdrm, which build.sh refuses - zero-copy takes libdrm's
-          # headers alone, the same on 22.04 and 24.04 (mpv-vaapi-drm.patch).
           tools="ruby ruby-dev build-essential
             libgl1 libegl1 libxcb-cursor0 libpulse0 desktop-file-utils
-            libfuse2 appstream $media"
+            libfuse2 appstream"
           # Everything Qt's X11 platform plugin links, so PyInstaller finds
           # and bundles it. A library missing here is silently left out, and
           # the AppImage then dies at start on any X11 box that lacks it too
@@ -467,29 +554,13 @@ jobs:
           # every AppImage runs first: when upstream's rolling build has moved
           # on, the tool takes the listed one from a release of our own.
           python tools/build_inputs.py fetch "appimage-runtime-${ARCH}" /usr/local/bin/appimage-runtime
-      # mpv and FFmpeg: current releases built here, on the oldest system the
-      # packages run on, against its libva - so they start on Ubuntu 22.04
-      # and Debian 12 and take every host's own libva and GPU driver (issue
-      # #56). From source every time, never from a cache: what goes into a
-      # package is only what this run built from the pinned sources.
-      - name: Build mpv and FFmpeg (packaging/linux-media/build.sh)
-        run: |
-          rm -rf "$RUNNER_TEMP/media-prefix"
-          bash packaging/linux-media/build.sh "$RUNNER_TEMP/media-prefix" "$RUNNER_TEMP/media-work"
-          rm -rf "$RUNNER_TEMP/media-work"
-      - name: The bundle takes that mpv and FFmpeg
-        run: |
-          P="$RUNNER_TEMP/media-prefix"
-          for b in "$P/lib/libmpv.so.2" "$P/bin/ffmpeg"; do
-            test -f "$b" || { echo "::error::$b was not built"; exit 1; }
-            if ldd "$b" | grep "not found"; then
-              echo "::error::$(basename "$b") needs a library this system lacks"
-              exit 1
-            fi
-          done
-          "$P/bin/ffmpeg" -hide_banner -version | head -1
-          echo "DOPEIPTV_LIBMPV_DIR=$P/lib" >> "$GITHUB_ENV"
-          echo "DOPEIPTV_FFMPEG=$P/bin/ffmpeg" >> "$GITHUB_ENV"
+      - name: The app's own player, built by the player job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: dopeplayer-linux-${{ matrix.arch }}
+          path: built
+      - name: The bundle takes that player
+        run: echo "DOPEPLAYER_DIR=$PWD/built/linux-${{ matrix.arch }}" >> "$GITHUB_ENV"
       - name: Python build deps
         run: |
           # pip first, then everything through it: exact versions, and each
@@ -669,16 +740,10 @@ jobs:
             -C "$root" .
       - name: Self-containment test across clean distros
         run: |
-          # Prove the embedded player works on a real user's machine - not
-          # just where ffmpeg/libmpv happen to be installed - by running the
+          # Prove the player works on a real user's machine by running the
           # AppImage's GUI-less --self-check inside SEVERAL pristine distro
-          # containers with no media stack installed. Each distro ships a
-          # different ffmpeg soname, so if libmpv's deps weren't fully bundled
-          # this fails - exactly the "only works where mpv is installed" bug.
-          # We install only the GUI/host base every desktop already has
-          # (libGL/X/Wayland/audio); the ffmpeg/libass media stack must come
-          # from our bundle, which is what this proves. --self-check needs no
-          # GPU or display.
+          # containers with only the GUI/host base every desktop already has
+          # (libGL/X/Wayland/audio). --self-check needs no GPU or display.
           #
           # The distros run at once, each in a container of its own (they
           # share nothing but the read-only /work), so the step takes as long
@@ -723,25 +788,18 @@ jobs:
               cd /tmp
               ./app.AppImage --appimage-extract >/dev/null
               INT=/tmp/squashfs-root/usr/dopeiptv/_internal
-              # VA-API comes from the host (#56): our libva only in its
-              # fallback folder, never beside libmpv, where it would win
-              # over the host's and miss the host's GPU driver.
-              if ls "$INT"/libva*.so* "$INT"/libvdpau*.so* >/dev/null 2>&1; then
-                echo "::error::libva is bundled beside libmpv on '"$img"'"
-                exit 1
-              fi
-              test -f "$INT/libva-fallback/libva.so.2" \
-                || { echo "::error::no fallback libva in the bundle"; exit 1; }
-              echo "--- libmpv unresolved deps (ldd) ---"
-              # This container has no libva, so the fallback folder is on
-              # the path as the app puts it there (core/host_libs.py) - and
-              # the self-check below loads libmpv through it.
-              if LD_LIBRARY_PATH="$INT:$INT/libva-fallback" ldd "$INT/libmpv.so.2" 2>&1 \
-                   | grep -i "not found"; then
-                echo "::error::libmpv has unresolved deps on '"$img"'"
+              # The player links the C library alone; the rest it looks for
+              # as it needs it (player/src/library.rs).
+              echo "--- dopeplayer unresolved deps (ldd) ---"
+              if ldd "$INT/libdopeplayer.so" 2>&1 | grep -i "not found"; then
+                echo "::error::dopeplayer has unresolved deps on '"$img"'"
                 exit 1
               fi
               echo "(none missing per ldd)"
+              if find /tmp/squashfs-root -name "libmpv*" -o -name "libav*.so*" -o -name "ffmpeg*" | grep .; then
+                echo "::error::mpv or FFmpeg is in the bundle"
+                exit 1
+              fi
               echo "--- self-check ---"
               /tmp/squashfs-root/usr/dopeiptv/dopeiptv --self-check
               # The X11 platform plugin must load from the bundle alone.
@@ -895,15 +953,13 @@ jobs:
               "$exe" >/tmp/$name.log 2>&1 &
             local pid=$!
             sleep 6
-            # The app degrades gracefully when libmpv can't be loaded
-            # (it just disables the embedded player and keeps running),
-            # so a missing/mis-named bundled libmpv would otherwise sail
-            # through as a PASS. "Failed to load dynlib" is PyInstaller's
+            # The app keeps running when its player can't be loaded, so a
+            # missing one would otherwise sail through as a PASS. "Failed to load dynlib" is PyInstaller's
             # error for a bundled shared library it can't find - treat it
             # as a hard packaging failure.
             if grep -qE "Failed to load dynlib" /tmp/$name.log; then
-              echo "::error::$name: a bundled library failed to load (libmpv?) - the embedded player would be dead:"
-              grep -iE "Failed to load dynlib|libmpv|Embedded playback disabled" /tmp/$name.log | head
+              echo "::error::$name: a bundled library failed to load:"
+              grep -iE "Failed to load dynlib|dopeplayer|Embedded playback disabled" /tmp/$name.log | head
               kill "$pid" 2>/dev/null || true
               wait "$pid" 2>/dev/null || true
               echo "::endgroup::"
@@ -937,30 +993,19 @@ jobs:
             echo "::endgroup::"
             return 1
           }
-          # Reproduce a real user's machine: NO system mpv/libmpv installed.
-          # The build host has libmpv (we built against it), so python-mpv's
-          # find_library('mpv') would locate the *system* copy and the bundled
-          # one would never be exercised - which is exactly how shipping a
-          # bundle that only works where mpv is already installed slipped
-          # through. Remove it so the packaged libmpv is the only one.
-          sudo apt-get remove -y mpv libmpv-dev libmpv2 libmpv1 || true
-          sudo ldconfig
-          # Authoritative libmpv check: run the bundle's built-in --self-check,
-          # which loads the bundled libmpv WITHOUT creating a QApplication.
-          # A full GUI launch aborts under headless CI (no GPU) long before
-          # the app can report libmpv's status, so we verify it GUI-lessly.
-          # Exit 0 = bundled libmpv loaded; exit 1 = embedded player dead
-          # (exactly the "only works where mpv is preinstalled" bug).
+          # The bundle's built-in --self-check loads its player WITHOUT
+          # creating a QApplication: a full GUI launch aborts under headless
+          # CI (no GPU) long before the app can report the player's status.
           self_check() {
             local exe="$1" name="$2"
-            echo "::group::Self-check (bundled libmpv): $name"
+            echo "::group::Self-check (bundled player): $name"
             if "$exe" --self-check >/tmp/$name-selfcheck.log 2>&1; then
               cat /tmp/$name-selfcheck.log
-              echo "$name: embedded player enabled from bundled libmpv - PASS"
+              echo "$name: embedded player enabled - PASS"
               echo "::endgroup::"
               return 0
             fi
-            echo "::error::$name: embedded player NOT enabled from the bundled libmpv (would be dead on a machine without a system mpv):"
+            echo "::error::$name: embedded player NOT enabled:"
             cat /tmp/$name-selfcheck.log
             echo "::endgroup::"
             return 1
@@ -983,8 +1028,7 @@ jobs:
 
   # -------------------------------------------------- macOS .app + .dmg ---
   # Apple Silicon (macos-15, arm64) and Intel (macos-15-intel, x86_64), both
-  # with conda-forge's libraries and a libmpv built here - see the matrix
-  # below.
+  # with the player the player job built.
   #
   # The oldest macOS a .dmg runs on is what its libraries and PyQt6's Qt
   # need: macOS 14 for both. Each leg names its own (macos_min), which the
@@ -1002,7 +1046,7 @@ jobs:
   # (docs/MAINTAINING.md, "macOS signing"): only this job, and only on
   # main, testing and v* tags, can read them - no other job or branch.
   macos-dmg:
-    needs: [ytdlp-pin, wireguard]
+    needs: [ytdlp-pin, wireguard, player]
     # Whatever became of the wireguard job: without it, no WireGuard.
     if: ${{ !cancelled() && needs.ytdlp-pin.result == 'success' }}
     name: macOS .dmg (${{ matrix.arch }})
@@ -1021,42 +1065,21 @@ jobs:
           # 2026-10-05, gone entirely on 2026-11-02. Moved before it could
           # do what macos-13 did to 1.2.8 - fail quietly and drop a .dmg
           # from the release without anyone noticing.
-          #
-          # Both Macs take ffmpeg and every library libmpv needs from
-          # conda-forge, into an environment of their own (never on PATH -
-          # it has a Python of its own, which would shadow setup-python's);
-          # libmpv itself is built from mpv's source against them
-          # (conda-forge's own is broken for embedding), and the spec
-          # bundles libmpv and ffmpeg from there.
-          #
-          # Apple Silicon took Homebrew's mpv and ffmpeg until 1.7.2, whose
-          # ffmpeg has no DASH reader (its formula builds without libxml2):
-          # no .mpd channel played on an M-series Mac, ClearKey's included.
-          # conda-forge builds FFmpeg with libxml2 and the DASH reader, and
-          # --self-check now fails a build that has none.
           - &macos_arm64
             runner: macos-15
             arch: arm64
-            deps: conda
             experimental: false
             # The oldest macOS the .dmg runs on, its Info.plist's
-            # LSMinimumSystemVersion (Finder refuses an older one): conda-
-            # forge's libraries and libmpv (built for 11.0 below) run on
-            # older ones; PyQt6's wheels need macOS 14 (docs/MAINTAINING.md).
+            # LSMinimumSystemVersion (Finder refuses an older one): PyQt6's
+            # wheels need macOS 14 (docs/MAINTAINING.md), and the player is
+            # built for it.
             macos_min: '14.0'
           #
-          # Intel: Homebrew moved macOS x86_64 to Tier 3 in September 2026 -
-          # no CI, no new bottles: "brew install mpv" answers "no bottle
-          # available", which is why 1.2.11 dropped this .dmg. conda-forge
-          # still builds osx-64 packages. macos-15-intel is there until Aug
-          # 2027; Apple has said Tahoe 26 is the last macOS for Intel.
+          # Intel: macos-15-intel is there until Aug 2027; Apple has said
+          # Tahoe 26 is the last macOS for Intel.
           - runner: macos-15-intel
             arch: x86_64
-            deps: conda
             experimental: true
-            # conda-forge's libraries and libmpv (built for 11.0 below) run
-            # on older ones; PyQt6's universal wheel needs macOS 14
-            # (docs/MAINTAINING.md).
             macos_min: '14.0'
     #
     # Only the Intel leg may fail without failing the run. A blanket
@@ -1162,92 +1185,21 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: '3.12'
-      - name: System deps from conda-forge, libmpv built here
-        if: matrix.deps == 'conda'
-        env:
-          # micromamba for this Mac's CPU, as packaging/build-inputs.json
-          # names it.
-          MM_INPUT: micromamba-osx-${{ matrix.arch == 'arm64' && 'arm64' || '64' }}
+      - name: create-dmg
         run: |
-          # micromamba alone, into the runner's temp dir: an environment with
-          # conda-forge's mpv - for the libraries libmpv needs, at versions
-          # that build it - and ffmpeg, meson, ninja and pkg-config. Not
-          # activated and not on PATH: the spec is told where things are.
-          MM="${RUNNER_TEMP}/mm"
-          mkdir -p "$MM"
-          # micromamba as packaging/build-inputs.json names it (conda-forge's
-          # own package, checked by its SHA-256 - tools/build_inputs.py).
-          python3 tools/build_inputs.py fetch "$MM_INPUT" "${RUNNER_TEMP}/micromamba.tar.bz2"
-          tar -xjf "${RUNNER_TEMP}/micromamba.tar.bz2" -C "$MM" bin/micromamba
-          ENVDIR="${RUNNER_TEMP}/mpvenv"
-          # mpv at a version packaging/build-inputs.json lists with its
-          # tag's commit (tests/test_release_inputs.py): its source below is
-          # built from that tag, and a version nobody looked at stops the
-          # build - conda-forge moving on is no reason to build another.
-          MAMBA_ROOT_PREFIX="$MM/root" "$MM/bin/micromamba" create -y \
-            -p "$ENVDIR" -c conda-forge --override-channels \
-            mpv=0.42.0 ffmpeg meson ninja pkg-config
-          # conda-forge's own libmpv cannot be used: it leaves
-          # cfstr_from_cstr and cfstr_get_cstr (mpv's macOS helpers) to a
-          # flat-namespace lookup that only the mpv program answers, so
-          # dlopen fails. libmpv is built here from the same mpv version,
-          # against the environment's libraries, and replaces it. Without
-          # Swift and Cocoa: the app draws through libmpv's render API and
-          # needs neither (CoreAudio and the rest stay), mpv's Cocoa parts
-          # (the clipboard among them) want the Swift build's header, and
-          # Swift cannot build Apple's modules with the environment's
-          # headers on its include path ("could not build module Darwin").
-          MPV_VER=$(ls "$ENVDIR"/conda-meta/ | sed -nE 's/^mpv-([0-9][0-9.]*)-.*\.json$/\1/p' | head -1)
-          echo "mpv ${MPV_VER}"
-          # The tag's commit as packaging/build-inputs.json names it: an
-          # unlisted tag, or one moved since, stops the build.
-          python3 tools/build_inputs.py clone mpv "${RUNNER_TEMP}/mpv-src" --tag "v${MPV_VER}"
-          cd "${RUNNER_TEMP}/mpv-src"
-          # mpv's own bug, and why conda-forge's libmpv is broken too: the
-          # CoreAudio outputs use cfstr_from_cstr/cfstr_get_cstr from
-          # osdep/utils-mac.c, but meson.build compiles that file only with
-          # Cocoa. Built without Cocoa (see below), it is added beside them.
-          python3 - <<'PY'
-          import pathlib
-          p = pathlib.Path("meson.build")
-          s = p.read_text()
-          anchor = ("    sources += files('audio/out/ao_coreaudio_chmap.c',\n"
-                    "                     'audio/out/ao_coreaudio_utils.c')\n")
-          if "osdep/utils-mac.c')\n    endif" not in s:
-              assert anchor in s, "mpv's meson.build changed: see this step"
-              s = s.replace(anchor, anchor + "    if not features['cocoa']\n"
-                            "        sources += files('osdep/utils-mac.c')\n"
-                            "    endif\n", 1)
-              p.write_text(s)
-          PY
-          export PKG_CONFIG_PATH="$ENVDIR/lib/pkgconfig"
-          export MACOSX_DEPLOYMENT_TARGET=11.0
-          "$ENVDIR/bin/meson" setup build --prefix="$ENVDIR" --libdir=lib \
-            --buildtype=release -Dlibmpv=true -Dcplayer=false -Dtests=false \
-            -Dswift-build=disabled -Dcocoa=disabled \
-            -Dlua=disabled -Djavascript=disabled \
-            -Dmanpage-build=disabled -Dhtml-build=disabled \
-            -Dpdf-build=disabled -Dc_link_args=-Wl,-rpath,@loader_path
-          "$ENVDIR/bin/meson" compile -C build
-          rm -f "$ENVDIR"/lib/libmpv*.dylib
-          "$ENVDIR/bin/meson" install -C build --quiet
-          test -f "$ENVDIR/lib/libmpv.2.dylib"
-          # Every symbol libmpv needs from outside must have a library to
-          # come from: no flat-namespace lookups of mpv's own functions.
-          if nm -u "$ENVDIR/lib/libmpv.2.dylib" | grep -E '_cfstr_(from|get)_cstr'; then
-            echo "::error::the built libmpv still leaves mpv's own helpers unresolved"
-            exit 1
-          fi
-          test -x "$ENVDIR/bin/ffmpeg"
-          "$ENVDIR/bin/ffmpeg" -hide_banner -version | head -1
-          echo "DOPEIPTV_LIBMPV_DIR=$ENVDIR/lib" >> "$GITHUB_ENV"
-          echo "DOPEIPTV_FFMPEG=$ENVDIR/bin/ffmpeg" >> "$GITHUB_ENV"
-          # create-dmg is a shell script: a formula with nothing to bottle.
+          # A shell script: a formula with nothing to bottle.
           for try in 1 2 3 4; do
             brew install create-dmg && break
             [ "$try" -lt 4 ] || { echo "::error::create-dmg could not be installed"; exit 1; }
             sleep $((try * 15))
           done
+      - name: The app's own player, built by the player job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: dopeplayer-macos
+          path: built
+      - name: The bundle takes that player
+        run: echo "DOPEPLAYER_DIR=$PWD/built/macos-${{ matrix.arch }}" >> "$GITHUB_ENV"
       - name: Python build deps
         run: |
           if [ "${{ matrix.arch }}" = x86_64 ]; then
@@ -1264,12 +1216,6 @@ jobs:
             done > "$C"
             export PIP_CONSTRAINT="$C"
             cat "$C"
-            # zeroconf (Chromecast discovery) has a macOS wheel for Apple
-            # Silicon alone, so pip builds it here - its Cython speed-ups
-            # took a minute and a half on this runner. Without them it is
-            # the same Python code, which its build falls back to by itself
-            # whenever they do not compile; discovery is no slower to see.
-            export SKIP_CYTHON=1
           fi
           # pip first, then everything through it: exact versions, and each
           # file's SHA-256, from packaging/requirements-release.txt (which
@@ -1330,11 +1276,6 @@ jobs:
           find dist/dopeIPTV.app -name whisper-cli -type f -perm -u+x | grep . \
             || { echo "::warning::whisper-cli is not in the app: subtitles from the sound will not be offered"
                  echo "### ⚠️ whisper-cli is not in the app: subtitles from the sound will not be offered (\`packaging/whisper/build.sh\` failed - see its step)" >> "$GITHUB_STEP_SUMMARY"; }
-      - name: Make libmpv and ffmpeg self-contained
-        if: matrix.deps == 'conda'
-        # conda-forge's libraries find each other through @rpath; this copies
-        # in what the bundle lacks and points every reference inside it.
-        run: python packaging/macos_bundle_dylibs.py dist/dopeIPTV.app "$DOPEIPTV_LIBMPV_DIR"
       - name: PyObjC's Swift-linked modules find the system's Swift runtime
         # Some PyObjC extensions (CoreMedia on the Intel build) load
         # @rpath/libswift*.dylib, which macOS keeps in /usr/lib/swift;
@@ -1422,7 +1363,7 @@ jobs:
           ID: ${{ steps.sign.outputs.identity }}
           KC: ${{ steps.sign.outputs.keychain }}
         run: |
-          # We bundle/stage extra dylibs (libmpv, ffmpeg) after PyInstaller's
+          # Run paths are changed (above) after PyInstaller's
           # own signing, which invalidates the bundle signature - on Apple
           # Silicon an app with a broken/missing signature is killed on launch
           # ("bounces once and dies") with no Gatekeeper prompt. So the whole
@@ -1558,15 +1499,10 @@ jobs:
         run: |
           # Full GUI launch isn't feasible on a headless macOS runner (Cocoa
           # needs a real window server), so we verify the .app STRUCTURE
-          # instead: Info.plist keys, the main binary, libmpv and its rpath,
+          # instead: Info.plist keys, the main binary, the player,
           # icon file, and that hdiutil can actually mount the .dmg.
           V=${{ steps.v.outputs.version }}
           DMG="dopeIPTV-${V}-macOS-${{ matrix.arch }}.dmg"
-          # Intel: put the conda environment out of reach first, so a library
-          # the bundle still looks for there fails here and not on a Mac.
-          if [ -n "${DOPEIPTV_LIBMPV_DIR:-}" ]; then
-            mv "${RUNNER_TEMP}/mpvenv" "${RUNNER_TEMP}/mpvenv.hidden"
-          fi
           echo "::group::Mount and inspect $DMG"
           MOUNT=$(hdiutil attach -readonly -mountrandom /tmp "$DMG" | tail -1 | awk '{print $NF}')
           APP="$MOUNT/dopeIPTV.app"
@@ -1598,19 +1534,19 @@ jobs:
               echo "::error::the test build's Developer ID signature does not hold"
               hdiutil detach "$MOUNT" || true; exit 1; }
           fi
-          # libmpv must be bundled under the exact soname python-mpv loads,
-          # or the embedded player is dead on the user's Mac.
-          MPV=$(find "$APP/Contents" -name 'libmpv.2.dylib' -print | head -1)
-          if [ -z "$MPV" ]; then
-            echo "::error::libmpv.2.dylib is not bundled in the .app - embedded player would be dead"
-            find "$APP/Contents" -name 'libmpv*' -print
+          # The app's own player, linking what macOS itself has alone.
+          LIB=$(find "$APP/Contents" -name 'libdopeplayer.dylib' -type f -print | head -1)
+          if [ -z "$LIB" ]; then
+            echo "::error::libdopeplayer.dylib is not bundled in the .app - it would play nothing"
             hdiutil detach "$MOUNT" || true; exit 1
           fi
-          echo "bundled libmpv: $MPV"
-          # And its own dependencies must be bundled too, not left pointing
-          # at Homebrew/Cellar paths that won't exist on a clean Mac.
-          if otool -L "$MPV" | grep -E '/opt/homebrew|/usr/local/(lib|Cellar)|/opt/local|mpvenv'; then
-            echo "::error::bundled libmpv still links against Homebrew paths - its deps aren't bundled; embedded player will fail on a machine without Homebrew"
+          echo "bundled player: $LIB"
+          if otool -L "$LIB" | tail -n +2 | grep -vE '^[[:space:]]+(@rpath/libdopeplayer|/usr/lib/|/System/Library/)'; then
+            echo "::error::the bundled player links a library a Mac does not have"
+            hdiutil detach "$MOUNT" || true; exit 1
+          fi
+          if find "$APP/Contents" -name 'libmpv*' -o -name 'libav*.dylib' -o -name 'ffmpeg*' | grep .; then
+            echo "::error::mpv or FFmpeg is in the bundle"
             hdiutil detach "$MOUNT" || true; exit 1
           fi
           otool -L "$BIN" | head -20 || true
@@ -1628,20 +1564,14 @@ jobs:
           fi
           # And they must actually LOAD from the frozen bundle: --self-check
           # runs GUI-less (no window server needed) and verifies the bundled
-          # libmpv, that every shipped language registers, that PyObjC's
+          # player, that every shipped language registers, that PyObjC's
           # MediaPlayer (Now Playing, the media keys) imports and that
           # AVFoundation and AVKit (AirPlay) do.
-          echo "::group::--self-check (bundled libmpv + languages + media controls + AirPlay)"
+          echo "::group::--self-check (player + languages + media controls + AirPlay)"
           if ! "$BIN" --self-check; then
-            echo "::error::--self-check failed on the mounted .app (libmpv, languages, media controls or AirPlay)"
-            # Why libmpv does not load: dlopen's own message names the
-            # library it could not find.
-            echo "::group::libmpv: links, rpaths and dlopen"
-            otool -L "$MPV" || true
-            otool -l "$MPV" | grep -A2 LC_RPATH || true
-            ls "$(dirname "$MPV")" | head -200 || true
-            python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1])' "$MPV" 2>&1 | tail -5 || true
-            echo "::endgroup::"
+            echo "::error::--self-check failed on the mounted .app (player, languages, media controls or AirPlay)"
+            # dlopen's own message names the library it could not find.
+            python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1])' "$LIB" 2>&1 | tail -5 || true
             hdiutil detach "$MOUNT" || true; exit 1
           fi
           echo "::endgroup::"
@@ -1731,7 +1661,7 @@ jobs:
   # on, not by its result: a test build's failed job may read as a success.
   # Never a release's - its failed jobs are run again by hand.
   macos-dmg-again:
-    needs: [ytdlp-pin, wireguard, macos-dmg]
+    needs: [ytdlp-pin, wireguard, player, macos-dmg]
     if: ${{ !cancelled() && (inputs.nightly_version || '') != '' && needs.ytdlp-pin.result == 'success' && needs.macos-dmg.outputs.handed_arm64 != 'yes' }}
     name: macOS .dmg (${{ matrix.arch }}, second go)
     environment: macos-signing
@@ -1751,7 +1681,7 @@ jobs:
   # v1.2.0 did); the Linux/macOS jobs run independently and still attach their
   # own assets, so a Windows hiccup never removes those.
   windows-zip:
-    needs: [ytdlp-pin, wireguard]
+    needs: [ytdlp-pin, wireguard, player]
     name: Windows (${{ matrix.arch }})
     permissions:
       contents: read       # hands its files on; the publish job attaches them
@@ -1765,15 +1695,12 @@ jobs:
         include:
           - runner: windows-latest
             arch: x64
-            mpv_arch: x86_64
             cmake_arch: x64
           # Native Windows-on-ARM (Snapdragon laptops). The x64 zip runs there
-          # under Prism emulation, but native means real battery life - and the
-          # whole supply chain exists now: PyQt6 ships win_arm64 wheels since
-          # 6.9.1 and zhongfly/mpv-winbuild publishes mpv-dev-aarch64.
+          # under Prism emulation, but native means real battery life: PyQt6
+          # ships win_arm64 wheels since 6.9.1.
           - runner: windows-11-arm
             arch: arm64
-            mpv_arch: aarch64
             cmake_arch: ARM64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
@@ -1874,63 +1801,14 @@ jobs:
           # for those is an authenticode signature, not a build flag.)
           python -m pip install -c packaging/requirements-release.txt --no-binary pyinstaller pyinstaller
           python -m pip install -c packaging/requirements-release.txt -r requirements.txt
-      - name: Fetch libmpv (mpv-2.dll)
+      - name: The app's own player, built by the player job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          name: dopeplayer-windows
+          path: built
+      - name: The bundle takes that player
         shell: bash
-        env:
-          MPV_ARCH: ${{ matrix.mpv_arch }}
-        run: |
-          mkdir -p libmpv
-          # The self-contained libmpv build (ffmpeg is baked in) that
-          # packaging/build-inputs.json names, by its SHA-256 - not whatever
-          # is newest that day: this DLL plays every stream on every PC, and
-          # it comes from a build service of someone else's. To take a newer
-          # one, change the list (docs/MAINTAINING.md, "What the build
-          # downloads"; tools/pick_mpv_asset.py picks the baseline archive of
-          # a release - not the AVX2-only v3 build, which loads on the runner
-          # and then refuses to on an older PC).
-          #
-          # Upstream keeps a build for 30 days; after that the tool takes the
-          # same DLL from the release of our own that shipped it. It retries
-          # a flaky transfer, and anything but the listed bytes stops here
-          # (a 504 page saved as an archive did once: 92 bytes, 8 Nov 2026).
-          python tools/build_inputs.py fetch "libmpv-windows-${MPV_ARCH}" libmpv/mpv-2.dll
-          ls -la libmpv
-      - name: Vulkan loader (vulkan-1.dll)
-        shell: bash
-        env:
-          # Bump deliberately: the pinned tag is what makes this reproducible.
-          VULKAN_LOADER_TAG: v1.4.369
-        run: |
-          # libmpv hard-links vulkan-1.dll - the Khronos Vulkan loader - and
-          # Windows does not ship it; graphics drivers install it. On a PC
-          # whose driver predates Vulkan, in a VM, or on the basic display
-          # adapter there is none, LoadLibrary(mpv-2.dll) fails outright, and
-          # the app silently fell back to an external mpv (issue #19). The
-          # self-check never saw it: this runner has a loader of its own.
-          #
-          # Build the loader from source at a pinned tag and drop it beside
-          # mpv-2.dll. The spec ships every DLL in libmpv/, and a DLL's own
-          # directory comes first in the search order Windows uses for its
-          # dependencies, so the bundled copy is the one that loads on every
-          # PC and the driver no longer matters. It is only a loader: with no
-          # Vulkan driver it reports no devices, and the app renders through
-          # OpenGL anyway. Apache-2.0; its notice ships beside it.
-          # A tag can be moved; the commit the repository names for it, which
-          # the clone is checked against, cannot.
-          python tools/build_inputs.py clone vulkan-loader vulkan-loader --tag "${VULKAN_LOADER_TAG}"
-          cmake -S vulkan-loader -B vulkan-loader/build -A ${{ matrix.cmake_arch }} \
-            -D CMAKE_BUILD_TYPE=Release -D UPDATE_DEPS=ON -D BUILD_TESTS=OFF \
-            -D BUILD_WERROR=OFF
-          # Every core: MSBuild builds one project at a time without it.
-          cmake --build vulkan-loader/build --config Release --parallel
-          dll=$(find vulkan-loader/build -iname 'vulkan-1.dll' | head -1)
-          if [ -z "$dll" ]; then
-            echo "::error::Vulkan-Loader ${VULKAN_LOADER_TAG} built no vulkan-1.dll"
-            exit 1
-          fi
-          cp "$dll" libmpv/vulkan-1.dll
-          cp vulkan-loader/LICENSE.txt libmpv/LICENSE-Vulkan-Loader.txt
-          ls -la libmpv
+        run: echo "DOPEPLAYER_DIR=${GITHUB_WORKSPACE}/built/windows-${{ matrix.arch }}" >> "$GITHUB_ENV"
       - name: Build .ico from the app PNG
         shell: bash
         # windows-256.png, not the icons beside it: those carry the ~10%
@@ -1943,19 +1821,6 @@ jobs:
         id: v
         shell: bash
         run: echo "version=$(python -c 'import dopeiptv;print(dopeiptv.VERSION)')" >> "$GITHUB_OUTPUT"
-      - name: Fetch ffmpeg.exe
-        shell: bash
-        run: |
-          # The ffmpeg packaging/build-inputs.json names, by its SHA-256:
-          # FFmpeg 9.1 with its DASH reader (libxml2) and TLS. It records,
-          # decrypts a ClearKey channel into the rewind buffer and converts
-          # for a TV, as the other builds' own ffmpeg does - before 1.7.3
-          # Windows shipped none and those waited for one on the PATH. The
-          # ARM build ships the same x64 program: Windows 11 on ARM runs it
-          # emulated, and it copies streams rather than decoding them.
-          mkdir -p ffmpeg-win
-          python tools/build_inputs.py fetch ffmpeg-windows ffmpeg-win/ffmpeg.exe
-          echo "DOPEIPTV_FFMPEG=${GITHUB_WORKSPACE}/ffmpeg-win/ffmpeg.exe" >> "$GITHUB_ENV"
       - name: dopeiptv-wg, built by the wireguard job
         if: needs.wireguard.result == 'success'
         continue-on-error: true
@@ -1989,8 +1854,6 @@ jobs:
           echo "DOPEIPTV_WHISPER_DIR=$RUNNER_TEMP/whisper-prefix" >> "$GITHUB_ENV"
       - name: PyInstaller bundle
         shell: bash
-        env:
-          LIBMPV_DIR: ${{ github.workspace }}/libmpv
         run: pyinstaller --noconfirm dopeiptv-win.spec   # -> dist/dopeiptv/
       - name: dopeiptv-wg is in the bundle
         shell: bash
@@ -2019,25 +1882,26 @@ jobs:
       - name: Audit - what the shipped DLLs import
         shell: bash
         run: |
-          # Every DLL that mpv-2.dll, the loader and ffmpeg.exe import must
-          # be either Windows' own or in the bundle beside it. The self-check
-          # below cannot tell: mpv-2.dll loads on this runner whatever the
-          # image happens to have installed. Reading the import tables can.
-          python tools/win_dll_audit.py \
-            dist/dopeiptv/_internal/mpv-2.dll dist/dopeiptv/_internal/vulkan-1.dll \
-            dist/dopeiptv/_internal/ffmpeg.exe
-      - name: Smoke test - self-check the frozen exe (libmpv + languages + media controls)
+          # Every DLL the player imports must be either Windows' own or in
+          # the bundle beside it. The self-check below cannot tell: the
+          # player loads on this runner whatever the image happens to have
+          # installed. Reading the import tables can.
+          python tools/win_dll_audit.py dist/dopeiptv/_internal/dopeplayer.dll
+          if find dist/dopeiptv -iname '*mpv*.dll' -o -iname 'ffmpeg*' | grep .; then
+            echo "::error::mpv or FFmpeg is in the bundle"
+            exit 1
+          fi
+      - name: Smoke test - self-check the frozen exe (player + languages + media controls)
         shell: pwsh
         run: |
           # The exe is a windowed app, so PowerShell won't wait on its own -
-          # Start-Process -Wait does. Exit code 0 = bundled libmpv loads, the
-          # vulkan-1.dll it pulls in is the bundled copy (not the runner's),
+          # Start-Process -Wait does. Exit code 0 = the bundled player loads,
           # every shipped language registers from the bundle AND PyWinRT's
           # Windows.Media namespaces (the system's media controls) import.
           $p = Start-Process -FilePath "dist\dopeiptv\dopeiptv.exe" `
                  -ArgumentList "--self-check" -Wait -PassThru
           if ($p.ExitCode -ne 0) {
-            Write-Error "self-check failed (exit $($p.ExitCode)) - libmpv, languages or the media controls (PyWinRT) missing from the bundle"
+            Write-Error "self-check failed (exit $($p.ExitCode)) - the player, languages or the media controls (PyWinRT) missing from the bundle"
             exit 1
           }
           Write-Output "self-check OK"
@@ -2441,7 +2305,7 @@ jobs:
           flatpak info "$APP"
           flatpak info --show-runtime "$APP"
           echo "::endgroup::"
-          # 1) The self-check: every Qt module the app uses loads, libmpv,
+          # 1) The self-check: every Qt module the app uses loads, the player,
           #    the languages, the guide's parse process. No window.
           echo "::group::Self-check"
           if ! flatpak run --env=QT_QPA_PLATFORM=offscreen "$APP" --self-check \

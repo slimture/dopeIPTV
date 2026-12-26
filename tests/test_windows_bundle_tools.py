@@ -1,22 +1,15 @@
 """The Windows bundle is built on a runner that cannot show what a user's
-PC lacks, so two things are checked by reading files rather than running
-them: which libmpv archive the release picks (a substring test also
-matched the x86-64-v3/AVX2 build, and the listing order chose), and
-whether the DLLs we ship import anything Windows itself does not provide
-(issue #19: libmpv hard-links vulkan-1.dll, a driver-installed file that
-1.2.11 did not bundle, so PCs without a Vulkan driver had no in-app video).
+PC lacks, so the DLLs we ship are checked for importing anything Windows
+itself does not provide (issue #19: 1.2.11's player asked for vulkan-1.dll,
+a driver-installed file, so PCs without a Vulkan driver had no in-app video).
 
 The audit reads PE import tables itself, so it is exercised here on a
-hand-built PE: a real libmpv is 120 MB and Windows-only.
+hand-built PE.
 """
 from __future__ import annotations
 
 import importlib.util
-import io
-import json
-import re
 import struct
-import sys
 from pathlib import Path
 
 import pytest
@@ -35,51 +28,7 @@ def _tool(name: str):
     return mod
 
 
-pick_mpv_asset = _tool("pick_mpv_asset")
 win_dll_audit = _tool("win_dll_audit")
-
-
-# ------------------------------------------------------------ the picker ---
-
-_ASSETS = [
-    "mpv-dev-x86_64-v3-20260829-git-e8673660ab.7z",
-    "mpv-dev-x86_64-20260829-git-e8673660ab.7z",
-    "mpv-dev-lgpl-x86_64-20260829-git-e8673660ab.7z",
-    "mpv-dev-aarch64-20260829-git-e8673660ab.7z",
-    "mpv-x86_64-20260829-git-e8673660ab.7z",
-    "mpv-x86_64-v3-20260829-git-e8673660ab.7z",
-]
-
-
-def test_the_baseline_archive_is_picked_whatever_the_listing_order():
-    want = "mpv-dev-x86_64-20260829-git-e8673660ab.7z"
-    assert pick_mpv_asset.pick(_ASSETS, "x86_64") == want
-    assert pick_mpv_asset.pick(list(reversed(_ASSETS)), "x86_64") == want
-    assert (pick_mpv_asset.pick(_ASSETS, "aarch64")
-            == "mpv-dev-aarch64-20260829-git-e8673660ab.7z")
-
-
-def test_the_picker_refuses_to_guess():
-    with pytest.raises(LookupError):
-        pick_mpv_asset.pick([n for n in _ASSETS if "-v3-" in n], "x86_64")
-    with pytest.raises(LookupError):
-        pick_mpv_asset.pick(_ASSETS + [
-            "mpv-dev-x86_64-20260830-git-0123abcd.7z"], "x86_64")
-
-
-def test_the_picker_cli_prints_the_url_and_fails_loud_on_a_rate_limit(
-        monkeypatch, capsys):
-    release = {"assets": [
-        {"name": n, "browser_download_url": f"https://x/{n}"} for n in _ASSETS]}
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(release)))
-    assert pick_mpv_asset.main(["x86_64"]) == 0
-    assert capsys.readouterr().out.strip() == (
-        "https://x/mpv-dev-x86_64-20260829-git-e8673660ab.7z")
-
-    monkeypatch.setattr(sys, "stdin", io.StringIO(
-        '{"message": "API rate limit exceeded"}'))
-    assert pick_mpv_asset.main(["x86_64"]) == 1
-    assert "::error::" in capsys.readouterr().err
 
 
 # ------------------------------------------------------------- the audit ---
@@ -163,47 +112,29 @@ def test_a_non_pe_file_is_refused(tmp_path):
         win_dll_audit.imports_of(str(bogus))
 
 
-# What the 1.2.11 x64 mpv-2.dll (zhongfly mpv-winbuild 2026-08-29) imports,
-# read from its import table. Everything but vulkan-1.dll ships with Windows
-# 10, and the allowlist must keep saying so: an entry removed from INBOX
-# would turn the next release red for a DLL every PC has.
-_LIBMPV_1_2_11_IMPORTS = """
-    GDI32.dll ole32.dll USER32.dll VERSION.dll vulkan-1.dll ADVAPI32.dll
-    SHELL32.dll KERNEL32.dll OLEAUT32.dll api-ms-win-core-winrt-l1-1-0.dll
-    ntdll.dll AVRT.dll dwmapi.dll IMM32.dll api-ms-win-core-path-l1-1-0.dll
-    SHCORE.dll UxTheme.dll api-ms-win-core-winrt-error-l1-1-1.dll
-    OPENGL32.dll api-ms-win-crt-stdio-l1-1-0.dll
-    api-ms-win-crt-environment-l1-1-0.dll api-ms-win-crt-runtime-l1-1-0.dll
-    api-ms-win-crt-filesystem-l1-1-0.dll api-ms-win-crt-string-l1-1-0.dll
-    api-ms-win-crt-private-l1-1-0.dll api-ms-win-crt-locale-l1-1-0.dll
-    api-ms-win-crt-time-l1-1-0.dll api-ms-win-crt-convert-l1-1-0.dll
-    api-ms-win-crt-utility-l1-1-0.dll api-ms-win-crt-heap-l1-1-0.dll
-    api-ms-win-crt-math-l1-1-0.dll api-ms-win-crt-multibyte-l1-1-0.dll
-    bcrypt.dll SHLWAPI.dll WS2_32.dll DWrite.dll WLDAP32.dll CRYPT32.dll
-    api-ms-win-core-synch-l1-2-0.dll bcryptprimitives.dll AVICAP32.dll
-    WINMM.dll SETUPAPI.dll IPHLPAPI.DLL Secur32.dll Normaliz.dll d2d1.dll
+# What dopeplayer.dll imports, read from its import table: all of it ships
+# with Windows 10, and the allowlist must keep saying so.
+_PLAYER_IMPORTS = """
+    bcryptprimitives.dll api-ms-win-core-synch-l1-2-0.dll KERNEL32.dll
+    WS2_32.dll avrt.dll ole32.dll secur32.dll crypt32.dll ntdll.dll
+    api-ms-win-crt-runtime-l1-1-0.dll api-ms-win-crt-math-l1-1-0.dll
+    api-ms-win-crt-private-l1-1-0.dll api-ms-win-crt-string-l1-1-0.dll
+    api-ms-win-crt-stdio-l1-1-0.dll api-ms-win-crt-environment-l1-1-0.dll
+    api-ms-win-crt-heap-l1-1-0.dll
 """.split()
 
 
-def test_everything_the_shipped_libmpv_imports_is_inbox_except_the_loader(
-        tmp_path):
-    dll = tmp_path / "mpv-2.dll"
-    dll.write_bytes(_pe(_LIBMPV_1_2_11_IMPORTS))
-    assert win_dll_audit.unresolved(str(dll)) == ["vulkan-1.dll"]
+def test_everything_the_player_imports_is_inbox(tmp_path):
+    dll = tmp_path / "dopeplayer.dll"
+    dll.write_bytes(_pe(_PLAYER_IMPORTS))
+    assert win_dll_audit.unresolved(str(dll)) == []
 
 
 # ------------------------------------------------------- the release job ---
 
-def test_the_windows_release_job_picks_exactly_audits_and_pins_the_loader():
+def test_the_windows_player_is_audited_as_built_and_as_packed():
     """Read as text on purpose (PyYAML is not a test dependency)."""
     text = workflows.read("release.yml")
-    # libmpv is the build packaging/build-inputs.json names by its SHA-256
-    # (tools/build_inputs.py), never whatever a release API calls newest;
-    # tools/pick_mpv_asset.py picks the archive when that list is changed.
-    assert 'python tools/build_inputs.py fetch "libmpv-windows-${MPV_ARCH}" libmpv/mpv-2.dll' in text
+    assert "win_dll_audit.py built/windows-x64/dopeplayer.dll built/windows-arm64/dopeplayer.dll" in text
+    assert "win_dll_audit.py dist/dopeiptv/_internal/dopeplayer.dll" in text
     assert "releases/latest" not in text and "api.github.com" not in text
-    assert "python tools/win_dll_audit.py" in text
-    assert re.search(r"VULKAN_LOADER_TAG:\s*v\d+\.\d+\.\d+\s*$", text, re.M), (
-        "the Vulkan loader must be built from a pinned tag")
-    assert "in x['name']" not in text, (
-        "the substring asset match is back - it also matches the v3 build")
