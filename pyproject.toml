@@ -446,6 +446,7 @@ files = [
     "dopeiptv/media/subtitle_text.py",
     "dopeiptv/media/side_music.py",
     "dopeiptv/media/video_macos.py",
+    "dopeiptv/media/frame_pace.py",
 ]
 
 [tool.pytest.ini_options]

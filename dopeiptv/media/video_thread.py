@@ -67,6 +67,7 @@ from PyQt6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from ..core import video_mode
 from ..core.log import log
+from .frame_pace import FramePace
 from .players import _libmpv, _register_error_callback
 from .video_surface import (
     _MpvGLWidget, build_core, hwdec_choice, make_render_context, stop_at_exit,
@@ -546,6 +547,10 @@ _TOP_EVENTS = _DPR_EVENTS | frozenset(int(t) for t in (
     _E.Expose, _E.WindowStateChange, _E.Show, _E.Hide, _E.PlatformSurface))
 #: Looked at again this often while shown, whatever was said.
 PLACE_CHECK_MS = 1000
+#: macOS says a window is not seen through its whole way into or out of full
+#: screen (about half a second), though the person sees it all the time: the
+#: picture goes on this long after such a word.
+UNSEEN_S = 1.5
 
 
 class _Placement(QObject):
@@ -573,6 +578,12 @@ class _Placement(QObject):
         self._widgets: list[QWidget] = []
         self._top: QWindow | None = None
         self._top_exposed: bool | None = None
+        self._was_seen = False          # the window has been on screen
+        self._unseen_since = 0.0        # since when macOS says it is not (0: it is)
+        self._unseen_end = QTimer(self)
+        self._unseen_end.setSingleShot(True)
+        self._unseen_end.setInterval(int(UNSEEN_S * 1000) + 50)
+        self._unseen_end.timeout.connect(self._sync_and_tell)
         self._stale = True              # the watched widgets to be looked up again
         self._closed = False
         self.moved = False              # put on another view or raised: attach again
@@ -603,6 +614,7 @@ class _Placement(QObject):
             if self._top is not None and _alive(self._top):
                 self._top.removeEventFilter(self)
             self._top = top
+            self._was_seen, self._unseen_since = False, 0.0
             if top is not None:
                 top.installEventFilter(self)
 
@@ -698,12 +710,26 @@ class _Placement(QObject):
             if word in changes:
                 log.info("video: the picture's view %s", word)
 
+    def _seen(self, top: QWindow) -> bool:
+        """Whether *top* is on screen, or was until a moment ago (UNSEEN_S):
+        covered, it draws for nothing that long; on its way into full screen
+        the picture would stand still."""
+        if top.isExposed():
+            self._was_seen, self._unseen_since = True, 0.0
+            return True
+        if not self._was_seen or not top.isVisible():
+            return False
+        if not self._unseen_since:
+            self._unseen_since = time.monotonic()
+            self._unseen_end.start()
+        return time.monotonic() - self._unseen_since < UNSEEN_S
+
     def target(self, shown: bool) -> _Target:
         v = self.view
         if v.gone or self._closed:
             return _Target(None, 0, 0, False)
         box, top = self._box, self._top
-        on = bool(shown and v.shown and top is not None and top.isExposed()
+        on = bool(shown and v.shown and top is not None and self._seen(top)
                   and not top.windowStates() & Qt.WindowState.WindowMinimized)
         v.on_screen = on
         dpr = v.scale or 1.0
@@ -724,6 +750,7 @@ class _Placement(QObject):
             return
         self._closed = True
         self._soon.stop()
+        self._unseen_end.stop()
         self._tick.stop()
         for w in [*self._widgets, self._top]:
             if w is not None and _alive(w):
@@ -781,6 +808,7 @@ class _QtGL:
     it is), detach, close - nothing to do for Qt's."""
 
     render_args: dict = {}
+    measured = False
 
     def __init__(self, offscreen: QOffscreenSurface | None, fmt: QSurfaceFormat | None) -> None:
         self._off = offscreen
@@ -909,6 +937,8 @@ class _Renderer(QThread):
         self.frames = 0          # frames shown
         self.pending_since = 0.0  # a frame mpv has, not shown yet (monotonic)
         self.render_ms = 0.0     # the last render + swap
+        # macOS: uneven frames in the log, with where their time went.
+        self._pace = FramePace(name) if getattr(self._gl, "measured", False) else None
         self._glClear: Any = None
         self._glClearColor: Any = None
         self._proc_fn: Any = None
@@ -1065,6 +1095,9 @@ class _Renderer(QThread):
                     continue
             if current is None:
                 gl.keep()
+            pace = self._pace
+            if pace is not None:
+                pace.woken()
             with gl.section():
                 try:
                     frame = bool(rctx.update())
@@ -1073,6 +1106,8 @@ class _Renderer(QThread):
             if frame and not self.pending_since:
                 self.pending_since = time.monotonic()
             if target.window is None or not target.exposed:
+                if pace is not None:
+                    pace.rest()
                 if current is not None:
                     gl.idle()
                     current = None
@@ -1100,6 +1135,8 @@ class _Renderer(QThread):
                     continue
                 try:
                     if ok:
+                        if pace is not None:
+                            pace.begun()
                         current = target.window
                         failed_makes = 0
                         if blank:
@@ -1108,6 +1145,8 @@ class _Renderer(QThread):
                             rctx.render(flip_y=True, opengl_fbo={
                                 "fbo": gl.fbo(), "w": target.w, "h": target.h},
                                 **gl.render_args)
+                        if pace is not None:
+                            pace.drawn()
                         gl.present(target.window)
                 finally:
                     gl.end(ok)
@@ -1132,6 +1171,8 @@ class _Renderer(QThread):
             self.render_ms = (time.monotonic() - t0) * 1000.0
             self.pending_since = 0.0
             self.frames += 1
+            if pace is not None:
+                pace.shown(new=frame and not blank, size=(target.w, target.h))
             if self.frames == 1:
                 self._told.shown.emit()
             if self.frames % 1500 == 0:

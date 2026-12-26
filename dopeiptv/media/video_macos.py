@@ -327,6 +327,8 @@ class MacGL:
     #: mpv's render does not wait for the frame's display time while the
     #: CGL lock is held (see the module's docstring).
     render_args: dict[str, Any] = {"block_for_target_time": False}
+    #: Uneven frames are said in the log (media/frame_pace.py).
+    measured = True
 
     def __init__(self, appkit: Any = None, objc_mod: Any = None, lib: Any = None) -> None:
         self._appkit = appkit

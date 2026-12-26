@@ -32,6 +32,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   them off while casting, as for a Chromecast; the one remembered for a film
   goes along by itself. One that is a picture (DVB, PGS, VobSub) is drawn in.
 
+### Fixed
+
+- Mac: the picture stood still for about half a second on its way into full
+  screen. macOS calls the window unseen meanwhile, and the app stopped drawing.
+
 ### Removed
 
 - Formats the player cannot decode: Windows Media Video 8, Windows Media Audio

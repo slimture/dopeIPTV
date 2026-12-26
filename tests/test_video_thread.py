@@ -577,6 +577,41 @@ def test_on_macos_the_picture_view_follows_its_box(monkeypatch):
     assert pv.gone and v.sup is None
 
 
+def test_on_macos_the_picture_goes_on_while_the_window_is_said_unseen(monkeypatch):
+    """macOS calls a window unseen all the way into and out of full screen,
+    half a second in which the person sees it: the picture stood still."""
+    s, top, central, kit, log = _mac_surface(monkeypatch)
+    s._box.show()
+    s._window_changed()
+    assert log[-1][1].exposed
+    p, now = s._place, [100.0]
+    monkeypatch.setattr(video_thread.time, "monotonic", lambda: now[0])
+
+    class Top:
+        exposed, visible, states = False, True, video_thread.Qt.WindowState.WindowNoState
+        isExposed = lambda self: self.exposed            # noqa: E731
+        isVisible = lambda self: self.visible            # noqa: E731
+        windowStates = lambda self: self.states          # noqa: E731
+    real, p._top = p._top, Top()
+    assert p.target(True).exposed and p._unseen_end.isActive()
+    now[0] += 1.0
+    assert p.target(True).exposed                    # still on its way
+    p._top.states = video_thread.Qt.WindowState.WindowMinimized
+    assert not p.target(True).exposed                # minimized is seen by nobody
+    p._top.states = video_thread.Qt.WindowState.WindowNoState
+    now[0] += 0.6
+    assert not p.target(True).exposed                # covered for good: nothing drawn
+    p._top.exposed = True
+    assert p.target(True).exposed
+    p._top.exposed = p._top.visible = False
+    assert not p.target(True).exposed                # closed: at once
+    p._top.visible, p._was_seen = True, False
+    assert not p.target(True).exposed                # never on screen yet
+    p._top = real
+    monkeypatch.undo()
+    s.shutdown()
+
+
 def test_on_macos_the_same_target_is_handed_over_once(monkeypatch):
     s, top, central, kit, log = _mac_surface(monkeypatch)
     s._box.show()
