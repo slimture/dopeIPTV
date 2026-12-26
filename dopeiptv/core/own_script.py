@@ -28,8 +28,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
+from ..i18n import tr
 from . import own_settings, shortcut_keys
-from .own_words import did_you_mean, say
+from .own_words import did_you_mean, either, written
 
 MAX_CODE = 20_000
 MAX_NEST = 12
@@ -46,8 +47,7 @@ class ScriptError(Exception):
         self.line, self.column, self.text = line, column, text
 
     def __str__(self) -> str:
-        return say(f"Rad {self.line}, tecken {self.column}: {self.text}",
-                   f"Line {self.line}, column {self.column}: {self.text}")
+        return tr("own_line_column", line=self.line, column=self.column, text=self.text)
 
 
 # -- values -------------------------------------------------------------------------
@@ -68,7 +68,7 @@ class Term:
     id: str
 
     def __str__(self) -> str:
-        return say(*TERMS[self.id][:2])
+        return written(*TERMS[self.id][:2])
 
 
 #: Each word's Swedish and English, then its other forms.
@@ -92,7 +92,7 @@ VALUES: dict[str, tuple[tuple[str, ...], bool]] = {
     "source": (("källa", "källan", "source"), True),
     "kind": (("sort", "sorten", "kind"), False),
     "volume": (("volym", "volymen", "volume"), False),
-    "position": (("position", "positionen"), False),
+    "position": (("position", "positionen", "position"), False),
     "length": (("längd", "längden", "length"), False),
     "clock": (("klockan", "clock"), False),
     "hour": (("timme", "hour"), False),
@@ -191,22 +191,9 @@ COMMANDS = (
     Phrase("setting", (), "ställ in <setting> till <x>", "set <setting> to <x>", "setting"),
     Phrase("setting_reset", (), "återställ <setting>", "reset <setting>", "setting"),
 )
-#: What the person is told a script can do, before it is turned on.
-MAY: dict[str, tuple[str, str]] = {
-    "channel": ("byta kanal", "change the channel"),
-    "play": ("pausa, spela, stoppa och hoppa", "pause, play, stop and skip"),
-    "sound": ("ändra volym och ljudspår", "change the volume and the sound track"),
-    "text": ("ändra undertexter", "change the subtitles"),
-    "view": ("ändra helskärm och TV-läge", "change full screen and TV mode"),
-    "record": ("spela in det som visas, och stoppa inspelningen", "record what is shown, and stop the recording"),
-    "sleep": ("stoppa efter en stund", "stop after a while"),
-    "setting": ("ändra spelarens inställningar för det som spelas", "change the player's settings for what plays"),
-    "show": ("visa text", "show text"),
-    "watch": ("se vad du tittar på", "see what you watch"),
-    "alone": ("starta av sig själv på en tid", "start by itself at a time"),
-    "key": ("svara på en tangent", "answer a key"),
-    "menu": ("lägga ett val i spelarens meny", "put an item in the player's menu"),
-}
+#: What the person is told a script can do, before it is turned on, in this
+#: order: own_may_<id> in i18n.py.
+MAY = ("channel", "play", "sound", "text", "view", "record", "sleep", "setting", "show", "watch", "alone", "key", "menu")
 
 _WHEN, _EVERY, _IF = ("när", "when"), ("varje", "var", "every"), ("om", "if")
 _DO, _ELSE, _END = ("gör", "så", "do", "then"), ("annars", "else"), ("slut", "end")
@@ -253,18 +240,18 @@ def _tokens(code: str) -> list[Token]:
             m = _TOKEN.match(line, at)
             if m is None:
                 if line[at] in "\"”“":
-                    raise ScriptError(number, at + 1, say('Texten saknar " på slutet.', 'The text has no " at its end.'))
-                raise ScriptError(number, at + 1, say(f'Tecknet "{line[at]}" betyder inget här.', f'"{line[at]}" means nothing here.'))
+                    raise ScriptError(number, at + 1, tr("own_e_quote"))
+                raise ScriptError(number, at + 1, tr("own_e_sign", word=line[at]))
             kind, raw = str(m.lastgroup), m[0]
             value: Any = raw
             if kind == "text":
                 value = raw[1:-1]
                 if len(value) > MAX_TEXT:
-                    raise ScriptError(number, at + 1, say("Texten är för lång.", "The text is too long."))
+                    raise ScriptError(number, at + 1, tr("own_e_text_long"))
             elif kind == "clock":
                 hour, minute = map(int, raw.split(":"))
                 if hour > 23 or minute > 59:
-                    raise ScriptError(number, at + 1, say(f"{raw} är inget klockslag.", f"{raw} is no time of day."))
+                    raise ScriptError(number, at + 1, tr("own_e_clock", word=raw))
                 value = Clock(hour * 60 + minute)
             elif kind == "number":
                 value = float(raw.replace(",", "."))
@@ -274,7 +261,7 @@ def _tokens(code: str) -> list[Token]:
                 out.append(Token(kind, value, number, at + 1, raw))
                 parts += 1
                 if parts > MAX_PARTS:
-                    raise ScriptError(number, at + 1, say("Raden är för lång. Dela upp den.", "The line is too long. Split it."))
+                    raise ScriptError(number, at + 1, tr("own_e_line_long"))
             at = m.end()
         out.append(Token("end", "", number, len(line) + 1, ""))
     return out
@@ -319,16 +306,16 @@ class Program:
 
     def abilities(self) -> list[str]:
         """What it can do, in words, for the question before it is on."""
-        out = [say(*words) for id, words in MAY.items() if id in self.may]
+        out = [tr(f"own_may_{id}") for id in MAY if id in self.may]
         for h in self.handlers:
             if h.event in ("key", "menu"):
-                out.append(f'{say(*MAY[h.event])}: "{h.of[0]}"')
+                out.append(f'{tr(f"own_may_{h.event}")}: "{h.of[0]}"')
         return out
 
 
 class _No(Exception):
-    def __init__(self, at: int, wanted: str) -> None:
-        self.at, self.wanted = at, wanted
+    def __init__(self, at: int, wanted: str, why: str = "") -> None:
+        self.at, self.wanted, self.why = at, wanted, why
 
 
 def _pattern(text: str) -> list[tuple[str, Any, bool]]:
@@ -344,8 +331,8 @@ def _plain(text: str) -> str:
     """A phrase as shown to a person."""
     text = re.sub(r"\((\w+)\)", r"\1", text)
     text = re.sub(r"(\w+)\|(\w+)", r"\2", text)
-    names = {"x": "…", "number": "5", "clock": "20:00", "key": '"Ctrl+J"', "text": '"…"', "name": say("namn", "name"),
-             "setting": say("inställning", "setting")}
+    names = {"x": "…", "number": "5", "clock": "20:00", "key": '"Ctrl+J"', "text": '"…"', "name": written("namn", "name"),
+             "setting": written("inställning", "setting")}
     return re.sub(r"<(\w+)>", lambda m: names[m[1]], text)
 
 
@@ -392,15 +379,14 @@ class _Reader:
 
     def end_line(self) -> None:
         if not self.ended():
-            raise self.error(say(f'Jag förstår inte "{self.token.raw}" här. Raden borde vara slut.',
-                                 f'I do not understand "{self.token.raw}" here. The line should have ended.'))
+            raise self.error(tr("own_e_line_end", word=self.token.raw))
         while self.token.kind == "end":
             self.at += 1
 
     def deeper(self) -> None:
         self.nest += 1
         if self.nest > MAX_NEST:
-            raise self.error(say("För många nivåer inuti varandra.", "Too many levels inside each other."))
+            raise self.error(tr("own_e_nested"))
 
     # -- phrases -------------------------------------------------------------------
 
@@ -432,21 +418,23 @@ class _Reader:
             rest.append(self.token.raw)
             self.at += 1
         at, self.at = self.at, first
-        known = {_plain(say(p.sv, p.en)): p for p in table}
+        known = {_plain(written(p.sv, p.en)): p for p in table}
         known.update({_plain(p.en): p for p in table})
         known.update({_plain(p.sv): p for p in table})
         if best.at > first and best.wanted:
             where = self.tokens[min(best.at, at)]
             before = " ".join(t.raw for t in self.tokens[first:best.at])
-            found = "" if where.kind in ("end", "stop") or best.wanted.endswith((".", "?")) else say(f', inte "{where.raw}"', f', not "{where.raw}"')
-            raise self.error(say(f'Efter "{before}" väntade jag mig {best.wanted}{found}', f'After "{before}" I expected {best.wanted}{found}')
-                             + ("" if best.wanted.endswith((".", "?")) else "."), where)
+            if best.why or where.kind in ("end", "stop"):
+                said = tr("own_e_after", before=before, wanted=best.wanted)
+            else:
+                said = tr("own_e_after_not", before=before, wanted=best.wanted, found=where.raw)
+            raise self.error(f"{said} {best.why}".rstrip(), where)
         if best.at > first:
             where = self.tokens[min(best.at, at)]
-            raise self.error(say(f'Jag förstår inte "{where.raw}" här.', f'I do not understand "{where.raw}" here.')
+            raise self.error(tr("own_e_word", word=where.raw)
                              + did_you_mean(" ".join(rest), known), where)
         words = " ".join(rest)[:60]
-        raise self.error(say(f'Jag förstår inte "{words}". Här ska stå {what}.', f'I do not understand "{words}". Here goes {what}.')
+        raise self.error(tr("own_e_here", word=words, wanted=what)
                          + did_you_mean(words, known), token)
 
     def _follows(self) -> bool:
@@ -458,7 +446,7 @@ class _Reader:
         for kind, what, optional in pattern:
             if kind == "word":
                 if not self.take(what) and not optional:
-                    raise _No(self.at, say(" eller ", " or ").join(f'"{w}"' for w in what))
+                    raise _No(self.at, either(f'"{w}"' for w in what))
             else:
                 given.append(self._slot(what))
         return given
@@ -467,7 +455,7 @@ class _Reader:
         token = self.token
         if kind == "x":
             if self.ended():
-                raise _No(self.at, say("ett värde", "a value"))
+                raise _No(self.at, tr("own_w_value"))
             return self.sum()
         if kind == "number" and token.kind == "number":
             self.at += 1
@@ -480,11 +468,11 @@ class _Reader:
             return self._key(token) if kind == "key" else token.value.strip()[:60]
         if kind == "name" and token.kind == "word":
             if token.value in _KEYWORDS or token.value in _VALUE_OF or token.value in _TERM_OF or token.value in _FIXED:
-                raise self.error(say(f'"{token.raw}" betyder redan något. Välj ett annat namn.', f'"{token.raw}" means something already. Choose another name.'))
+                raise self.error(tr("own_e_taken", word=token.raw))
             self.at += 1
             self.names.add(token.value)
             if len(self.names) > MAX_NAMES:
-                raise self.error(say("För många egna namn.", "Too many names of your own."), token)
+                raise self.error(tr("own_e_names"), token)
             return token.value
         if kind == "setting" and token.kind == "word" and token.value not in _VALUE_OF:
             choice = own_settings.CHOICES.get(token.value)
@@ -493,24 +481,19 @@ class _Reader:
                     own_settings.checked(token.value, "")
                 except ValueError as e:
                     # "set the volume ..." fits here too: only a guess.
-                    raise _No(self.at, say("en inställning", "a setting") + ". " + str(e)) from None
+                    raise _No(self.at, tr("own_w_setting"), str(e)) from None
             elif not choice.now:
-                raise self.error(say(f"{choice.name} gäller först när nästa kanal öppnas, så ett skript kan inte ändra den.",
-                                     f"{choice.name} only counts when the next channel opens, so a script cannot change it."))
+                raise self.error(tr("own_e_next", name=choice.name))
             self.at += 1
             return token.value
-        wanted = {"number": ("ett tal", "a number"), "clock": ("ett klockslag som 20:00", "a time such as 20:00"),
-                  "key": ('en tangent som "Ctrl+J"', 'a key such as "Ctrl+J"'), "text": ('en text inom "…"', 'a text in "…"'),
-                  "name": ("ett eget namn", "a name of your own"), "setting": ("en inställning", "a setting")}[kind]
-        raise _No(self.at, say(*wanted))
+        raise _No(self.at, tr(f"own_w_{kind}", example={"clock": "20:00", "key": '"Ctrl+J"'}.get(kind, "")))
 
     def _key(self, token: Token) -> str:
         key = shortcut_keys.canon(token.value)
         if not key or ", " in key:
-            raise self.error(say(f'"{token.value}" är ingen tangent. Skriv till exempel "Ctrl+J" eller "F8".',
-                                 f'"{token.value}" is no key. Write "Ctrl+J" or "F8", for example.'), token)
+            raise self.error(tr("own_e_key", word=token.value), token)
         if shortcut_keys.blocked(key):
-            raise self.error(say(f"Appen behöver {key} själv. Välj en annan tangent.", f"The app needs {key} itself. Choose another key."), token)
+            raise self.error(tr("own_e_key_app", word=key), token)
         return key
 
     # -- expressions ------------------------------------------------------------------
@@ -551,7 +534,7 @@ class _Reader:
         parts = [left, self.sum()]
         if op == "between":
             if not self.take(_AND):
-                raise self.error(say('Skriv "är mellan … och …".', 'Write "is between … and …".'))
+                raise self.error(tr("own_e_write", example=written("är mellan … och …", "is between … and …")))
             parts.append(self.sum())
         return Expr(op, parts, token.line, token.column)
 
@@ -573,7 +556,7 @@ class _Reader:
         if self.sign("("):
             out = self.condition()
             if not self.sign(")"):
-                raise self.error(say("Parentesen saknar ) på slutet.", "The bracket has no ) at its end."))
+                raise self.error(tr("own_e_bracket"))
         else:
             out = self._word_or_value()
         return Expr("minus", out, token.line, token.column) if turned else out
@@ -585,9 +568,7 @@ class _Reader:
             return Expr("fixed", token.value, token.line, token.column)
         word = token.value
         if token.kind != "word" or word in _KEYWORDS:
-            found = say(f', inte "{token.raw}"', f', not "{token.raw}"') if token.raw else ""
-            raise self.error(say(f"Här ska stå ett värde: en text inom \"…\", ett tal eller ett namn{found}.",
-                                 f"Here goes a value: a text in \"…\", a number or a name{found}."))
+            raise self.error(tr("own_e_value_not", found=token.raw) if token.raw else tr("own_e_value"))
         self.at += 1
         if word in _VALUE_OF:
             id = _VALUE_OF[word]
@@ -628,17 +609,16 @@ class _Reader:
             if self.take(_REPEAT):
                 times = self.sum()
                 if not self.take(_TIMES_WORD):
-                    raise self.error(say('Skriv "upprepa 3 gånger".', 'Write "repeat 3 times".'))
+                    raise self.error(tr("own_e_write", example=written("upprepa 3 gånger", "repeat 3 times")))
                 self.end_line()
                 body = self.steps((*_END, *_ELSE, *_WHEN))
                 self._closed(token)
                 return Step("repeat", (times, body), token.line, token.column)
             if self.is_((*_ELSE, *_END, *_WHEN)):
-                raise self.error(say(f'Det finns inget "om" eller "när" som "{token.raw}" hör till.' if self.is_((*_ELSE, *_END))
-                                     else 'Ett nytt "när" börjar på en egen rad.',
-                                     f'There is no "if" or "when" that "{token.raw}" belongs to.' if self.is_((*_ELSE, *_END))
-                                     else 'A new "when" begins on a line of its own.'))
-            phrase, given = self.phrase(COMMANDS, say("något att göra", "something to do"))
+                if self.is_(_WHEN):
+                    raise self.error(tr("own_e_new_line", word=written(*_WHEN)))
+                raise self.error(tr("own_e_alone", one=written(*_IF), other=written(*_WHEN), word=token.raw))
+            phrase, given = self.phrase(COMMANDS, tr("own_w_command"))
             if phrase.may:
                 self.program.may.add(phrase.may)
             return Step(phrase.id, (*phrase.given, *given), token.line, token.column)
@@ -647,7 +627,7 @@ class _Reader:
 
     def _closed(self, opened: Token) -> None:
         if not self.take(_END):
-            raise self.error(say(f'"{opened.raw}" på rad {opened.line} saknar "slut".', f'"{opened.raw}" on line {opened.line} has no "end".'), opened)
+            raise self.error(tr("own_e_no_end", word=opened.raw, line=opened.line, end=written(*_END)), opened)
 
     def _if(self, token: Token) -> Step:
         condition = self.condition()
@@ -689,28 +669,27 @@ class _Reader:
             if self.take(_WHEN) or self.take(_EVERY):
                 out.handlers.append(self._handler(token))
                 if len(out.handlers) > MAX_HANDLERS:
-                    raise self.error(say('För många "när" i ett skript.', 'Too many "when" in one script.'), token)
+                    raise self.error(tr("own_e_many", word=written(*_WHEN)), token)
             else:
                 step = self.step() if self.is_(("låt", "let")) else None
                 if step is None:
-                    raise self.error(say(f'Börja med "när", till exempel "när kanalen byts", inte "{token.raw}".',
-                                         f'Begin with "when", such as "when the channel changes", not "{token.raw}".')
+                    raise self.error(tr("own_e_begin", word=written(*_WHEN), example=written("när kanalen byts", "when the channel changes"), found=token.raw)
                                      + did_you_mean(str(token.value), ("när", "varje", "låt", "when", "every", "let")))
                 out.start.append(step)
                 self.end_line()
         if not out.handlers:
-            raise ScriptError(1, 1, say('Skriptet har inget "när", så det skulle aldrig göra något.', 'The script has no "when", so it would never do anything.'))
+            raise ScriptError(1, 1, tr("own_e_never", word=written(*_WHEN)))
         for token in self.read:
             if token.value not in self.names:
-                raise self.error(say(f'Jag vet inte vad "{token.raw}" är. En text ska stå inom "…". Ett eget värde börjar med: låt {token.raw} vara 0',
-                                     f'I do not know what "{token.raw}" is. A text goes in "…". A value of your own begins with: let {token.raw} be 0')
+                raise self.error(tr("own_e_unknown", word=token.raw, example=written(f"låt {token.raw} vara 0", f"let {token.raw} be 0"))
                                  + did_you_mean(str(token.value), (*self.names, *_VALUE_OF, *_TERM_OF)), token)
         return out
 
     def _handler(self, token: Token) -> Handler:
         every = token.value in _EVERY
-        phrase, given = self.phrase(TIMES if every else EVENTS, say("en tid, som \"dag klockan 20:00\"", 'a time, such as "day at 20:00"') if every
-                                    else say("något som händer, som \"kanalen byts\"", 'something that happens, such as "the channel changes"'))
+        wanted = (tr("own_w_time", example=written("dag klockan 20:00", "day at 20:00")) if every
+                  else tr("own_w_event", example=written("kanalen byts", "the channel changes")))
+        phrase, given = self.phrase(TIMES if every else EVENTS, wanted)
         of: tuple[Any, ...] = tuple(given)
         if phrase.id == "daily":
             day = phrase.given[0]
@@ -718,7 +697,7 @@ class _Reader:
         elif phrase.id == "every":
             seconds = given[0] * phrase.given[0]
             if not LEAST_EVERY <= seconds <= 86_400:
-                raise self.error(say(f"Tiden ska vara från {LEAST_EVERY:.0f} sekunder till ett dygn.", f"The time must be from {LEAST_EVERY:.0f} seconds to a day."), token)
+                raise self.error(tr("own_e_every", seconds=f"{LEAST_EVERY:.0f}"), token)
             of = (seconds,)
         if phrase.id in ("daily", "every"):
             self.program.may.add("alone")
@@ -734,7 +713,7 @@ class _Reader:
             self.end_line()
             steps = self.steps((*_END, *_WHEN, *_EVERY, *_ELSE))
             if self.is_(_ELSE):
-                raise self.error(say('Det finns inget "om" som "annars" hör till.', 'There is no "if" that "else" belongs to.'))
+                raise self.error(tr("own_e_alone_if", one=written(*_IF), word=self.token.raw))
             if self.take(_END):
                 self.end_line()
         return Handler(phrase.id, of, only_if, steps, token.line)
@@ -742,5 +721,5 @@ class _Reader:
 
 def read(code: str) -> Program:
     if len(code) > MAX_CODE:
-        raise ScriptError(1, 1, say("Skriptet är för långt.", "The script is too long."))
+        raise ScriptError(1, 1, tr("own_e_script_long"))
     return _Reader(code).all()

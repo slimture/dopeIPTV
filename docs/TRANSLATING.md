@@ -70,6 +70,9 @@ QT_QPA_PLATFORM=offscreen python -m pytest tests/test_i18n.py tests/test_robustn
 - Keep product names as-is: **dopeIPTV**, **Xtream Codes**, **M3U**, **Trakt**,
   **TMDB**, **Chromecast**, **mpv**, **VLC**, **EPG**.
 - Prefer the natural term your users actually say over a literal gloss.
+- In the `own_…` strings (Player settings and Scripts) the `{placeholders}` are
+  often the script language's own words, such as `when` or `stretch`. Those are
+  English in every language, so never translate or inflect them.
 - When unsure about a UI string's context, `python tools/i18n_status.py <code>`
   prints the English original beside each key, and the key name itself is a
   strong hint (`btn_…` a button, `tab_…` a settings tab, `sc_…` a keyboard

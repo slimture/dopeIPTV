@@ -1,8 +1,10 @@
 # Player settings and scripts
 
 Two pages under Settings > Nerd, in place of mpv.conf, free mpv options and
-mpv scripts. Both are text, in English or Swedish, and count only while Nerd
-is on. The app's own help on each page is the full reference; it is made from
+mpv scripts. Both are text, written with English or Swedish words, and count
+only while Nerd is on. The pages, the help and the messages are in every
+language of the app; the words to write are shown in English there (in a
+Swedish app in Swedish), and both are always read. The app's own help on each page is the full reference; it is made from
 the same tables the code runs on (`core/own_settings.py`, `core/own_script.py`).
 
 ## Player settings

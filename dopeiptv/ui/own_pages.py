@@ -21,10 +21,10 @@ from PyQt6.QtWidgets import (
 
 from ..core import own_settings
 from ..core.own_script import Program, ScriptError, read
-from ..core.own_script_help import EXAMPLES, help_text
+from ..core.own_script_help import EXAMPLES, code_of, help_text, name_of
 from ..core.own_script_store import MAX_NAME, Script, ScriptStore
-from ..core.own_words import say
-from ..i18n import tr
+from ..core.own_words import written
+from ..i18n import english, tr
 from . import file_pick, message_box
 from .mw_scripts import _player_settings
 from .nerd_settings import text_box
@@ -40,12 +40,8 @@ def add(window: Any, page: Callable[..., SettingsPage], tint: str, page_commits:
     """The two pages, in the sidebar's order, each with its builder."""
     out = []
     for key, title, about, icon, build in (
-            (SETTINGS, say("Spelarens inställningar", "Player settings"),
-             say("Egna värden för spelaren: för allt, en källa, en kanal eller en sort.",
-                 "Your own values for the player: for everything, a source, a channel or a kind."), "knobs", _settings_page),
-            (SCRIPTS, say("Skript", "Scripts"),
-             say("När något händer, gör något. Egna små regler för appen.", "When something happens, do something. Small rules of your own."),
-             "keyboard", _scripts_page)):
+            (SETTINGS, tr("own_p_settings"), tr("own_p_settings_about"), "knobs", _settings_page),
+            (SCRIPTS, tr("own_p_scripts"), tr("own_p_scripts_about"), "keyboard", _scripts_page)):
         pg = page(key, title, about, icon, tint)
         pg.set_builder(lambda pg=pg, key=key, build=build: page_commits.update({key: build(window, pg)}))
         out.append(pg)
@@ -85,9 +81,9 @@ def _read_only(text: str, lines: int, name: str) -> QPlainTextEdit:
 
 def _settings_page(window: Any, page: SettingsPage) -> Callable[..., None]:
     settings = window.settings
-    card = page.card(say("Dina inställningar", "Your settings"))
-    edit = text_box(str(settings.value(own_settings.KEY, "") or ""), "text-size = 1.2\n\n" + say("[film]", "[movie]") + "\naudio-language = eng, swe", 12)
-    edit.setAccessibleName(say("Dina inställningar", "Your settings"))
+    card = page.card(tr("own_p_yours"))
+    edit = text_box(str(settings.value(own_settings.KEY, "") or ""), "text-size = 1.2\n\n" + written("[film]", "[movie]") + "\naudio-language = eng, swe", 12)
+    edit.setAccessibleName(tr("own_p_yours"))
     status = _status()
     card.widget(edit, "own_settings mpv.conf dopeplayer " + " ".join(own_settings.CHOICES))
     card.widget(status)
@@ -100,12 +96,11 @@ def _settings_page(window: Any, page: SettingsPage) -> Callable[..., None]:
         if found.problems:
             _tell(status, "\n".join(map(str, found.problems[:8])), bad=any(not p.mild for p in found.problems))
         elif old:
-            _tell(status, say(f"Spelaren här är äldre än appen och känner inte till: {', '.join(old)}.",
-                              f"The player here is older than the app and does not know: {', '.join(old)}."), bad=True)
+            _tell(status, tr("own_p_old", names=", ".join(old)), bad=True)
         elif count:
-            _tell(status, say(f"Allt stämmer. {count} inställningar gäller.", f"All is well. {count} settings count."))
+            _tell(status, tr("own_p_well", n=count))
         else:
-            _tell(status, say("Inget är satt. Spelaren gör som vanligt.", "Nothing is set. The player does as usual."))
+            _tell(status, tr("own_p_unset"))
     edit.textChanged.connect(_later(status, check))
     check()
 
@@ -119,22 +114,22 @@ def _settings_page(window: Any, page: SettingsPage) -> Callable[..., None]:
         edit.setFocus()
 
     # -- each choice there is
-    card = page.card(say("Allt som går att ställa in", "Everything that can be set"))
+    card = page.card(tr("own_p_all"))
     search = QLineEdit()
-    search.setPlaceholderText(say("Sök, till exempel undertext", "Search, such as subtitles"))
+    search.setPlaceholderText(tr("own_p_search"))
     search.setClearButtonEnabled(True)
-    card.row(say("Sök", "Search"), search)
+    card.row(tr("nav_search"), search)
     table = QTreeWidget()
-    table.setAccessibleName(say("Allt som går att ställa in", "Everything that can be set"))
-    table.setHeaderLabels([say("Namn", "Name"), say("Värden", "Values"), say("Vanligt", "Usual"), say("Vad det gör", "What it does")])
+    table.setAccessibleName(tr("own_p_all"))
+    table.setHeaderLabels([tr("playlist_name"), tr("own_p_values"), tr("own_p_usual"), tr("own_p_does")])
     table.setRootIsDecorated(False)
     table.setUniformRowHeights(True)
     table.setAlternatingRowColors(False)
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     table.setFixedHeight(280)
     for choice in own_settings.CHOICES.values():
-        about = choice.about + ("" if choice.now else say(" Gäller från nästa kanal.", " Counts from the next channel."))
-        row = QTreeWidgetItem([choice.name, say(*choice.values), say(*choice.usual), about])
+        about = choice.about + ("" if choice.now else " " + tr("own_p_next"))
+        row = QTreeWidgetItem([choice.name, own_settings.said(choice.values), own_settings.said(choice.usual), about])
         row.setData(0, Qt.ItemDataRole.UserRole, choice)
         row.setToolTip(3, about)
         table.addTopLevelItem(row)
@@ -151,9 +146,9 @@ def _settings_page(window: Any, page: SettingsPage) -> Callable[..., None]:
         for i in range(table.topLevelItemCount()):
             row = table.topLevelItem(i)
             c = row.data(0, Qt.ItemDataRole.UserRole)
-            row.setHidden(not all(w in f"{c.name} {c.sv} {c.en}".casefold() for w in words))
+            row.setHidden(not all(w in f"{c.name} {c.about} {english(c.key)}".casefold() for w in words))
     search.textChanged.connect(narrow)
-    put_in = QPushButton(say("Lägg till i texten", "Add to the text"))
+    put_in = QPushButton(tr("own_p_add"))
     put_in.setEnabled(False)
 
     def chosen() -> Any:
@@ -170,14 +165,14 @@ def _settings_page(window: Any, page: SettingsPage) -> Callable[..., None]:
     card.buttons(put_in)
 
     # -- from mpv
-    card = page.card(say("Från mpv", "From mpv"))
+    card = page.card(tr("own_p_mpv"))
     pasted = text_box("", "sub-scale=1.2\ndeinterlace=yes", 5)
-    pasted.setAccessibleName(say("mpv-val att översätta", "mpv options to translate"))
+    pasted.setAccessibleName(tr("own_p_mpv_box"))
     card.widget(pasted, "mpv.conf")
-    open_file = QPushButton(say("Öppna mpv.conf …", "Open mpv.conf …"))
+    open_file = QPushButton(tr("own_p_open", file="mpv.conf"))
     old = str(settings.value("nerd_mpv_options", "") or "").strip()
-    fetch = QPushButton(say("Hämta mina gamla mpv-val", "Fetch my old mpv options"))
-    turn = QPushButton(say("Översätt", "Translate"))
+    fetch = QPushButton(tr("own_p_fetch"))
+    turn = QPushButton(tr("own_p_translate"))
     if old:
         fetch.clicked.connect(lambda: pasted.setPlainText(old))
         card.buttons(turn, open_file, fetch)
@@ -186,8 +181,7 @@ def _settings_page(window: Any, page: SettingsPage) -> Callable[..., None]:
         card.buttons(turn, open_file)
     result = _status()
     card.widget(result)
-    _tell(result, say("Klistra in mpv-val eller öppna en mpv.conf. De som har en motsvarighet läggs i texten överst, resten räknas upp här med skäl.",
-                      "Paste mpv options or open an mpv.conf. Those with a counterpart go into the text at the top, the rest are listed here with the reason."))
+    _tell(result, tr("own_p_paste"))
 
     def pick() -> None:
         folder = Path.home() / ".config" / "mpv"
@@ -198,7 +192,7 @@ def _settings_page(window: Any, page: SettingsPage) -> Callable[..., None]:
             with open(path, encoding="utf-8", errors="replace") as f:
                 pasted.setPlainText(f.read(own_settings.MAX_TEXT))
         except OSError:
-            _tell(result, say("Filen gick inte att läsa.", "The file could not be read."), bad=True)
+            _tell(result, tr("own_p_unread"), bad=True)
     open_file.clicked.connect(pick)
 
     def translate() -> None:
@@ -206,14 +200,14 @@ def _settings_page(window: Any, page: SettingsPage) -> Callable[..., None]:
         if done.lines:
             # Above every heading: they are for everything.
             text = edit.toPlainText()
-            edit.setPlainText("\n".join(["# " + say("Från mpv", "From mpv"), *done.lines]) + ("\n\n" + text if text.strip() else "\n"))
-        said = [say(f"{len(done.lines)} val lades överst i texten.", f"{len(done.lines)} options were put at the top of the text.")]
+            edit.setPlainText("\n".join(["# " + tr("own_p_mpv"), *done.lines]) + ("\n\n" + text if text.strip() else "\n"))
+        said = [tr("own_p_put", n=len(done.lines))]
         said += [f"{left.name}: {left.why}" for left in done.left]
         _tell(result, "\n".join(said), bad=not done.lines)
     turn.clicked.connect(translate)
 
-    card = page.card(say("Så skriver du", "How to write"))
-    card.widget(_read_only(own_settings.help_text(), 17, say("Så skriver du", "How to write")))
+    card = page.card(tr("own_p_how"))
+    card.widget(_read_only(own_settings.help_text(), 17, tr("own_p_how")))
 
     def commit(put: Callable[..., bool], changed: set[str], final: bool) -> None:
         text = edit.toPlainText()[:own_settings.MAX_TEXT]
@@ -229,33 +223,32 @@ def _settings_page(window: Any, page: SettingsPage) -> Callable[..., None]:
 def _scripts_page(window: Any, page: SettingsPage) -> Callable[..., None]:
     scripts = window.scripts()
     store: ScriptStore = scripts.store
-    card = page.card(say("Dina skript", "Your scripts"))
+    card = page.card(tr("own_p_your_scripts"))
     listed = QListWidget()
     listed.setFixedHeight(150)
     listed.setStyleSheet(f"QListWidget::indicator:unchecked {{ width: 13px; height: 13px; border: 1px solid {P['muted']}; border-radius: 3px; }}")
-    listed.setAccessibleName(say("Dina skript", "Your scripts"))
+    listed.setAccessibleName(tr("own_p_your_scripts"))
     card.widget(listed, "script lua automation skript")
-    new, remove = QPushButton(say("Nytt …", "New …")), QPushButton(say("Ta bort", "Delete"))
+    new, remove = QPushButton(tr("sp_new") + " …"), QPushButton(tr("ctx_delete"))
     menu = QMenu(new)
     card.buttons(new, trailing=remove)
-    card.note(say("Bocka för ett skript för att slå på det. Du får först se vad det kan göra. Skript körs bara medan Nerd är på.",
-                  "Tick a script to turn it on. You first see what it can do. Scripts run only while Nerd is on."))
+    card.note(tr("own_p_tick"))
 
-    card = page.card(say("Skriv", "Write"))
+    card = page.card(tr("own_p_write"))
     name = QLineEdit()
     name.setMaxLength(MAX_NAME)
-    card.row(say("Namn", "Name"), name)
-    edit = text_box("", say("när kanalen byts\n  visa kanalen\nslut", "when the channel changes\n  show channel\nend"), 14)
-    edit.setAccessibleName(say("Skriptet", "The script"))
+    card.row(tr("playlist_name"), name)
+    edit = text_box("", written("när kanalen byts\n  visa kanalen\nslut", "when the channel changes\n  show channel\nend"), 14)
+    edit.setAccessibleName(tr("own_p_script"))
     card.widget(edit)
     status = _status()
     card.widget(status)
-    save = QPushButton(say("Spara", "Save"))
+    save = QPushButton(tr("common_save"))
     part = QComboBox()
-    part.setAccessibleName(say("Del att prova", "Part to try"))
+    part.setAccessibleName(tr("own_p_part"))
     part.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
     part.setMinimumContentsLength(18)
-    attempt = QPushButton(say("Prova nu", "Try now"))
+    attempt = QPushButton(tr("own_p_try"))
     line = QHBoxLayout()
     line.setSpacing(8)
     line.addWidget(save)
@@ -264,14 +257,14 @@ def _scripts_page(window: Any, page: SettingsPage) -> Callable[..., None]:
     line.addWidget(attempt)
     card.layout_row(line)
 
-    card = page.card(say("Logg", "Log"))
-    log = _read_only("", 8, say("Logg", "Log"))
-    log.setPlaceholderText(say("Här står vad skripten loggar, och vad som gick fel.", "What the scripts log, and what went wrong, is shown here."))
+    card = page.card(tr("own_p_log"))
+    log = _read_only("", 8, tr("own_p_log"))
+    log.setPlaceholderText(tr("own_p_log_empty"))
     card.widget(log)
-    clear = QPushButton(say("Töm", "Clear"))
+    clear = QPushButton(tr("btn_clear"))
     card.buttons(clear)
-    card = page.card(say("Språket", "The language"))
-    card.widget(_read_only(help_text(), 22, say("Språket", "The language")))
+    card = page.card(tr("own_p_language"))
+    card.widget(_read_only(help_text(), 22, tr("own_p_language")))
 
     shown: dict[str, Script | None] = {"script": None}
     good: dict[str, Program | None] = {"program": None}
@@ -312,17 +305,17 @@ def _scripts_page(window: Any, page: SettingsPage) -> Callable[..., None]:
     def check() -> None:
         program = None
         if shown["script"] is None:
-            _tell(status, say("Välj ett skript i listan eller gör ett nytt.", "Choose a script in the list or make a new one."))
+            _tell(status, tr("own_p_choose"))
         else:
             try:
                 program = read(edit.toPlainText())
-                able = program.abilities()
-                _tell(status, say("Skriptet går att köra. Det kan: ", "The script can run. It can: ")
-                      + (", ".join(able) if able else say("inget utanför sin egen logg", "do nothing outside its own log")) + ".")
+                able = ", ".join(program.abilities())
+                _tell(status, tr("own_p_can", what=able) if able else tr("own_p_can_log"))
             except ScriptError as e:
                 _tell(status, str(e), bad=True)
         good["program"] = program
-        parts = [say(f"Rad {h.line}: ", f"Line {h.line}: ") + edit.toPlainText().splitlines()[h.line - 1].strip()[:50] for h in program.handlers] if program else []
+        lines = edit.toPlainText().splitlines()
+        parts = [tr("own_line", line=h.line, text=lines[h.line - 1].strip()[:50]) for h in program.handlers] if program else []
         if parts != [part.itemText(i) for i in range(part.count())]:
             part.clear()
             part.addItems(parts)
@@ -337,15 +330,13 @@ def _scripts_page(window: Any, page: SettingsPage) -> Callable[..., None]:
         """Whether it may be on, having seen what it can do."""
         able = abilities(script.code)
         if able is None:
-            message_box.information(page.window(), script.name, say("Det finns ett fel i skriptet. Rätta det först, felet står under texten.",
-                                                                    "There is an error in the script. Put it right first, it is said under the text."))
+            message_box.information(page.window(), script.name, tr("own_p_error"))
             return False
-        what = "\n".join(f"•  {each}" for each in able) or say("•  skriva i sin egen logg", "•  write in its own log")
+        what = "\n".join(f"•  {each}" for each in able) or "•  " + tr("own_p_only_log")
         return message_box.confirm(
-            page.window(), say(f'Slå på "{script.name}"?', f'Turn on "{script.name}"?'),
-            say("Skriptet kan:\n", "The script can:\n") + what + "\n\n" + say("Det kan inte läsa filer, nå nätet eller se adresser och inloggningar.",
-                                                                                "It cannot read files, reach the network or see addresses and logins."),
-            default_yes=False, yes=say("Slå på", "Turn on"), no=tr("common_cancel"))
+            page.window(), tr("own_p_ask", name=script.name),
+            f"{tr('own_p_ask_can')}\n{what}\n\n{tr('own_p_ask_never')}",
+            default_yes=False, yes=tr("hwdec_struggle_on"), no=tr("common_cancel"))
 
     def ticked(item: QListWidgetItem) -> None:
         on = item.checkState() == _ON       # read first: keep() shows it as stored
@@ -392,15 +383,15 @@ def _scripts_page(window: Any, page: SettingsPage) -> Callable[..., None]:
         keep()
         script = store.add(title, code)
         if script is None:
-            message_box.information(page.window(), say("Skript", "Scripts"), say("Det finns redan så många skript som går.", "There are as many scripts as there can be."))
+            message_box.information(page.window(), tr("own_p_scripts"), tr("own_p_many"))
             return
         fill(script.id)
         edit.setFocus()
 
     def delete() -> None:
         script = shown["script"]
-        if script is None or not message_box.confirm(page.window(), say(f'Ta bort "{script.name}"?', f'Delete "{script.name}"?'),
-                                                     say("Skriptet går inte att få tillbaka.", "The script cannot be brought back."), default_yes=False, danger=True):
+        if script is None or not message_box.confirm(page.window(), tr("own_p_delete", name=script.name),
+                                                     tr("own_p_delete_body"), default_yes=False, danger=True):
             return
         store.remove(script.id)
         window._scripts_apply()
@@ -433,14 +424,14 @@ def _scripts_page(window: Any, page: SettingsPage) -> Callable[..., None]:
     scripts.changed.connect(follow)
     page.destroyed.connect(lambda: _let_go(scripts, follow))
 
-    blank = menu.addAction(say("Tomt skript", "Empty script"))
+    blank = menu.addAction(tr("own_p_empty"))
     if blank is not None:
-        blank.triggered.connect(lambda: make(say("Nytt skript", "New script"), ""))
+        blank.triggered.connect(lambda: make(tr("own_p_new_script"), ""))
     menu.addSeparator()
     for example in EXAMPLES:
-        entry = menu.addAction(say(*example.name))
+        entry = menu.addAction(name_of(example))
         if entry is not None:
-            entry.triggered.connect(lambda _c=False, e=example: make(say(*e.name), say(*e.code)))
+            entry.triggered.connect(lambda _c=False, e=example: make(name_of(e), code_of(e)))
     new.setMenu(menu)
     remove.clicked.connect(delete)
     save.clicked.connect(lambda: keep())

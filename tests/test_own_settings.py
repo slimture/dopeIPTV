@@ -95,8 +95,8 @@ def test_the_player_takes_what_the_table_takes(dopeplayer):
 
 def own_ends(choice):
     """The ends of its range, or each of its words, from the words shown."""
-    values = choice.values[1] if choice.name != "crop" else ""
-    if m := re.match(r"(-?[\d.]+)(?: \(\w+\))? to (-?[\d.]+)", values):
+    values = own.said(choice.values) if choice.name != "crop" else ""
+    if m := re.match(r"(-?[\d.]+)(?: \(\w+\))? till (-?[\d.]+)", values):
         return m.groups()
     return [v.strip() for v in values.split(",") if re.fullmatch(r"[a-z]+|\d+|\d+:\d+", v.strip())]
 

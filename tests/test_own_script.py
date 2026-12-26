@@ -1,5 +1,6 @@
 """dopeIPTV scripts: the language, and that running them never takes over."""
 import random
+import re
 import time
 from datetime import datetime, timedelta
 
@@ -9,7 +10,7 @@ from dopeiptv import i18n
 from dopeiptv.core import own_script as lang
 from dopeiptv.core import own_script_run as run
 from dopeiptv.core.own_script import ScriptError, Term, read
-from dopeiptv.core.own_script_help import _ABOUT, EXAMPLES, help_text
+from dopeiptv.core.own_script_help import EXAMPLES, code_of, help_text, name_of
 from dopeiptv.core.own_script_store import ON_KEY, ScriptStore
 
 
@@ -131,13 +132,27 @@ def test_rubbish_is_an_error_and_never_more():
 def test_the_examples_and_the_help_say_what_works():
     assert 5 <= len(EXAMPLES) <= 8
     for example in EXAMPLES:
-        sv, en = map(read, example.code)
+        both = []
+        for language in ("sv", "en"):
+            i18n.set_language(language)
+            both.append(read(code_of(example)))
+        sv, en = both
         assert [(h.event, h.of, len(h.steps)) for h in sv.handlers if h.event != "menu"] == [(h.event, h.of, len(h.steps)) for h in en.handlers if h.event != "menu"]
         assert sv.may == en.may
-    assert _ABOUT.keys() == lang.VALUES.keys()
-    for language in ("sv", "en"):
+    i18n.set_language("en")
+    said = {(e.id, name_of(e), code_of(e)) for e in EXAMPLES}
+    for language in i18n.LANGUAGES:
         i18n.set_language(language)
-        assert "<" not in help_text()
+        text = help_text()
+        assert not re.search(r"[<{}]|(?<!\w)\?own_", text), text
+        # The language's own words are English to all but a Swede.
+        assert ("when the channel changes" in text) == (language != "sv")
+        for example in EXAMPLES:
+            code = code_of(example)
+            read(code)
+            assert not re.search(r"[{}]|\?own_", code + name_of(example)), code
+            assert language == "en" or example.id == "text" or (example.id, name_of(example), code) not in said
+    i18n.set_language("sv")
     for table, frame in ((lang.EVENTS, "when {} do pause"), (lang.TIMES, "every {} do pause"), (lang.COMMANDS, "when the app starts do {}")):
         for phrase in table:
             for text in (phrase.sv, phrase.en):

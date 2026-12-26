@@ -29,7 +29,7 @@ from ..core.log import log
 from ..core.own_script import Program, ScriptError, Term, read
 from ..core.own_script_run import LOG_LINES, Engine, Trouble, number, shown
 from ..core.own_script_store import Script, ScriptStore
-from ..core.own_words import say
+from ..i18n import tr
 from .mw_scripts import _player_settings
 from .notices import hub_of
 
@@ -110,8 +110,7 @@ class Scripts(QObject):
             if name in taken:
                 for script, which in asked:
                     if which == name:
-                        self.said(script, "error", say(f"{name} används redan av appen, så den tangenten gör inget här.",
-                                                       f"{name} is already used by the app, so that key does nothing here."))
+                        self.said(script, "error", tr("own_d_key", word=name))
                 continue
             key = QShortcut(QKeySequence(name), self._w)
             key.setContext(Qt.ShortcutContext.ApplicationShortcut)
@@ -271,19 +270,19 @@ class Scripts(QObject):
 
     def do(self, command: str, given: tuple[Any, ...]) -> str | None:
         if getattr(self._w, "_profile_locked", lambda: False)():
-            return say("Vem som tittar är inte valt än.", "Who is watching is not chosen yet.")
+            return tr("own_d_who")
         try:
             return getattr(self, f"_do_{command}")(*given)
         except (_No, Trouble) as e:
             return str(e)
         except Exception:
             log.warning("scripts: %s went wrong", command, exc_info=True)
-            return say("Det gick inte.", "It did not work.")
+            return tr("own_d_failed")
 
     def _player(self) -> Any:
         player = getattr(self._w, "player", None)
         if player is None or not getattr(player, "current_url", None):
-            raise _No(say("Inget spelas.", "Nothing plays."))
+            raise _No(tr("phone_page_nothing"))
         return player
 
     def _do_show(self, what: Any) -> None:
@@ -303,7 +302,7 @@ class Scripts(QObject):
         self._w._start_channel_skip("a script")
         name = shown(what).strip()
         if not name:
-            raise _No(say("Kanalen har inget namn.", "The channel has no name."))
+            raise _No(tr("own_d_name"))
         if isinstance(what, float) and what % 1 == 0 and 0 < what < 100_000:
             self._w._play_channel_number(int(what))
         else:
@@ -311,11 +310,11 @@ class Scripts(QObject):
 
     def _do_step(self, way: int) -> None:
         if not self._w._play_channel_step(way):
-            raise _No(say("Ingen kanal spelas.", "No channel plays."))
+            raise _No(tr("own_d_no_channel"))
 
     def _do_last(self) -> None:
         if not getattr(self._w, "_prev_live_item", None):
-            raise _No(say("Det finns ingen kanal att gå tillbaka till.", "There is no channel to go back to."))
+            raise _No(tr("own_d_no_last"))
         self._w._last_channel()
 
     def _do_volume(self, to: Any) -> None:
@@ -348,7 +347,7 @@ class Scripts(QObject):
             found = next((t for t in tracks if same_language(t.get("lang"), [name])), None) \
                 or next((t for t in tracks if name and name in self._w._tv_track_name(t).casefold()), None)
         if found is None:
-            raise _No(say(f'Det finns inget spår som heter "{shown(what)[:40]}" här.', f'There is no track called "{shown(what)[:40]}" here.'))
+            raise _No(tr("own_d_no_track", name=shown(what)[:40]))
         return found.get("id")
 
     def _do_pause(self) -> None:
@@ -376,19 +375,19 @@ class Scripts(QObject):
     def _do_record(self, minutes: Any) -> None:
         minutes = number(minutes)
         if not 1 <= minutes <= 720:
-            raise _No(say("En inspelning är 1 till 720 minuter.", "A recording is 1 to 720 minutes."))
+            raise _No(tr("own_d_minutes", least=1, most=720))
         item = self._w._phone_rec_item()
         if item is None:
-            raise _No(say("Ingen kanal spelas som går att spela in.", "No channel plays that can be recorded."))
+            raise _No(tr("own_d_cannot_record"))
         if self._w._tv_rec_job() is not None:
-            raise _No(say("Det spelas redan in.", "It is being recorded already."))
+            raise _No(tr("own_d_recording"))
         # The player's own stream: the usual checks, and no second connection.
         self._w._record_now(item, int(minutes))
 
     def _do_record_stop(self) -> None:
         job = self._w._tv_rec_job()
         if job is None:
-            raise _No(say("Inget spelas in.", "Nothing is being recorded."))
+            raise _No(tr("own_d_not_recording"))
         if job.get("server"):
             self._w._rnow_stop(str(job.get("id")))
         else:
@@ -397,7 +396,7 @@ class Scripts(QObject):
     def _do_sleep(self, minutes: Any) -> None:
         minutes = number(minutes)
         if not 0 <= minutes <= 1440:
-            raise _No(say("Det går att somna inom ett dygn.", "Sleep comes within a day."))
+            raise _No(tr("own_d_sleep"))
         self._player()._start_sleep_timer(int(minutes))
 
     def _do_setting(self, name: str, what: Any) -> None:
@@ -415,7 +414,7 @@ class Scripts(QObject):
     def _ours() -> Any:
         ours = _player_settings()
         if ours is None:
-            raise _No(say("Spelaren finns inte.", "The player is not here."))
+            raise _No(tr("own_d_no_player"))
         return ours
 
     # -- the engine's Host: its words ----------------------------------------------------------
@@ -439,7 +438,7 @@ class Scripts(QObject):
         if script != TRY:
             self.store.turn(script, False)
             self._loaded.pop(script, None)
-            hub_of(self._w).post(why, title=say(f'Skriptet "{name}" stängdes av', f'The script "{name}" was turned off'), level="error")
+            hub_of(self._w).post(why, title=tr("own_d_off", name=name), level="error")
         # Not here and now: the engine is in the middle of its turn.
         QTimer.singleShot(0, self._wire)
         self.changed.emit()

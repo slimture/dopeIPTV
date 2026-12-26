@@ -1,21 +1,27 @@
-"""The words of the player's own settings and scripts, in Swedish and
-English: each said where it is used, ``say("svenska", "English")``. They are
-long and still changing; the app's other languages show the English until
-the words settle and move to i18n.py.
+"""The words that the headings of the player's settings and the scripts'
+language are written in: Swedish or English, whatever language the app
+speaks (``written``) - a text or a script means the same everywhere. All that
+explains them is i18n.py's, in every language.
 """
 from __future__ import annotations
 
 from typing import Iterable
 
-from ..i18n import current_language
+from ..i18n import current_language, tr
 
 
-def swedish() -> bool:
-    return current_language() == "sv"
+def written(sv: str, en: str) -> str:
+    """How something a person writes is shown: in Swedish to one who has the
+    app in Swedish, else in English. Never for words that explain."""
+    return sv if current_language() == "sv" else en
 
 
-def say(sv: str, en: str) -> str:
-    return sv if swedish() else en
+def either(words: Iterable[str]) -> str:
+    """*words* with "or" between."""
+    first, *rest = words
+    for word in rest:
+        first = tr("own_or", one=first, other=word)
+    return first
 
 
 def nearest(word: str, known: Iterable[str]) -> str:
@@ -27,4 +33,4 @@ def nearest(word: str, known: Iterable[str]) -> str:
 
 def did_you_mean(word: str, known: Iterable[str]) -> str:
     near = nearest(word, known)
-    return say(f' Menade du "{near}"?', f' Did you mean "{near}"?') if near else ""
+    return " " + tr("own_near", word=near) if near else ""

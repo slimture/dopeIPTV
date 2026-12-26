@@ -35,28 +35,29 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from ..i18n import tr
 from .channel_prefs import all_spellings
-from .own_words import did_you_mean, say
+from .own_words import did_you_mean, either, written
 
 #: Where the text is kept.
 KEY = "own_settings"
 MAX_TEXT = 64 * 1024
 MAX_LINES = 2000
 
-#: The player's own names that are not the person's to set here, and why
-#: (Swedish, English).
-_NET = ("Det ställs in under Nerd › Nätverk, där adresser och skydd hålls ihop.",
-        "It is set under Nerd › Network, where addresses and protection are kept together.")
-_KEYS = ("Nycklar hör till kanalen i spellistan och kan inte skrivas här.",
-         "Keys belong to the channel in the playlist and cannot be written here.")
-_APP = ("Appen sköter det själv.", "The app looks after it by itself.")
-NOT_HERE: dict[str, tuple[str, str]] = {
+#: The player's own names that are not the person's to set here, and why.
+_NET, _KEYS, _APP = "own_no_net", "own_no_keys", "own_no_app"
+NOT_HERE: dict[str, str] = {
     "user-agent": _NET, "proxy": _NET, "tls-verify": _NET, "tls-ca-file": _NET, "header:": _NET,
     "clearkey": _KEYS, "memory": _APP, "relay": _APP, "relay-reason": _APP,
     "audio-address": _APP, "timeshift-folder": _APP, "start": _APP, "follow-schemes": _NET,
-    "simulate": ("Det väljs i menyn Simulera, i testversionen.", "It is chosen in the menu Simulate, in the test version."),
-    "reconnect": ("Det ställs in med Återanslut live-streamar automatiskt.", "It is set with Reconnect live streams automatically."),
+    "simulate": "own_no_simulate", "reconnect": "own_no_reconnect",
 }
+
+
+def _reason(key: str) -> str:
+    """Why something is not set here, with the names of where it is."""
+    return tr(key, page=f"{tr('nerd_page')} › {tr('nerd_pg_net')}", menu=tr("sim_menu"), setting=tr("setting_auto_reconnect"))
+
 
 #: The kinds of playback a heading may name: ours, then how it is written.
 KINDS: dict[str, tuple[str, ...]] = {
@@ -83,13 +84,19 @@ def _short(number: float) -> str:
     return f"{number:.6f}".rstrip("0").rstrip(".") if number % 1 else str(int(number))
 
 
+class _Must(ValueError):
+    """What a value must be: ``checked`` puts the setting's name in."""
+
+    def __init__(self, key: str, near: str = "", **of: str) -> None:
+        super().__init__(key)
+        self.key, self.near, self.of = key, near, of
+
+
 def _number(least: float, most: float, whole: bool = False) -> Check:
     def check(text: str) -> str:
         number = float(text.replace(",", ".")) if _NUMBER.fullmatch(text) else math.nan
         if not least <= number <= most or (whole and number % 1):
-            kind = say("ett heltal", "a whole number") if whole else say("ett tal", "a number")
-            raise ValueError(say(f"ska vara {kind} från {_short(least)} till {_short(most)}",
-                                 f"must be {kind} from {_short(least)} to {_short(most)}"))
+            raise _Must("own_must_whole" if whole else "own_must_number", least=_short(least), most=_short(most))
         return _short(number)
     return check
 
@@ -103,40 +110,38 @@ def _words(*known: str) -> Check:
         word = text.lower()
         word = word if word in known else _YES.get(word, word)
         if word not in known:
-            raise ValueError(say("ska vara ", "must be ") + say(" eller ", " or ").join(known)
-                             + "." + did_you_mean(word, known))
+            raise _Must("own_must_words", did_you_mean(word, known), words=either(known))
         return word
     return check
 
 
 def _colour(text: str) -> str:
     if not re.fullmatch(r"#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})", text):
-        raise ValueError(say("ska vara en färg som #FFCC00, eller #80FFCC00 där 80 är hur mycket den täcker",
-                             "must be a colour such as #FFCC00, or #80FFCC00 where 80 is how much it covers"))
+        raise _Must("own_must_colour", colour="#FFCC00", clear="#80FFCC00", part="80")
     return text.upper()
 
 
 def _languages(text: str) -> str:
     codes = [c.strip().lower() for c in text.split(",") if c.strip()]
     if not codes or len(codes) > 20 or not all(re.fullmatch(r"[a-z]{2,3}(-[a-z0-9]{2,8})?", c) for c in codes):
-        raise ValueError(say("ska vara språkkoder med komma mellan, till exempel swe, eng",
-                             "must be language codes with commas between, such as swe, eng"))
+        raise _Must("own_must_languages", example="swe, eng")
     return ",".join(all_spellings(codes))
+
+
+_FORMATS = ("ac3", "eac3", "dts", "dts-hd", "truehd")
 
 
 def _untouched(text: str) -> str:
     kinds = [k.strip().lower() for k in text.split(",") if k.strip()]
-    if not kinds or not set(kinds) <= {"ac3", "eac3", "dts", "dts-hd", "truehd"}:
-        raise ValueError(say("ska vara ac3, eac3, dts, dts-hd eller truehd, med komma mellan",
-                             "must be ac3, eac3, dts, dts-hd or truehd, with commas between"))
+    if not kinds or not set(kinds) <= set(_FORMATS):
+        raise _Must("own_must_list", words=", ".join(_FORMATS))
     return ",".join(kinds)
 
 
 def _bands(text: str) -> str:
     parts = [p.strip() for p in text.split(",")]
     if len(parts) != 10 or not all(_NUMBER.fullmatch(p) and -12 <= float(p) <= 12 for p in parts):
-        raise ValueError(say("ska vara tio tal från -12 till 12 med komma mellan, för 31 till 16000 Hz",
-                             "must be ten numbers from -12 to 12 with commas between, for 31 to 16000 Hz"))
+        raise _Must("own_must_bands", least="-12", most="12")
     return ",".join(_short(float(p)) for p in parts)
 
 
@@ -146,8 +151,7 @@ def _aspect(text: str) -> str:
         return word
     parts = [_NUMBER.fullmatch(p) and float(p.replace(",", ".")) for p in word.split(":")]
     if len(parts) not in (1, 2) or not all(p and 0.001 <= p <= 100_000 for p in parts):
-        raise ValueError(say("ska vara en form som 16:9, ett tal eller stretch",
-                             "must be a shape such as 16:9, a number or stretch"))
+        raise _Must("own_must_aspect", word="stretch")
     return ":".join(_short(float(p or 0)) for p in parts)
 
 
@@ -156,52 +160,62 @@ def _zoom(text: str) -> str:
         return "fill"
     try:
         return _number(0.1, 10)(text)
-    except ValueError as e:
-        raise ValueError(f"{e}{say(', eller fill', ', or fill')}") from None
+    except _Must as e:
+        raise _Must("own_must_zoom", word="fill", **e.of) from None
 
 
 def _crop(text: str) -> str:
     parts = [p.strip() for p in text.split(",")]
     if len(parts) != 4 or not all(re.fullmatch(r"\d{1,5}", p) for p in parts) or "0" in {p.lstrip("0") or "0" for p in parts[2:]}:
-        raise ValueError(say("ska vara vänster, överkant, bredd, höjd i bildpunkter, till exempel 0, 60, 1920, 960",
-                             "must be left, top, width, height in pixels, such as 0, 60, 1920, 960"))
+        raise _Must("own_must_crop", example="0, 60, 1920, 960")
     return ",".join(str(int(p)) for p in parts)
 
 
 def _output(text: str) -> str:
     text = text.removeprefix("alsa/")
     if not text.isprintable() or len(text) > 255 or len(text.encode()) > 255:
-        raise ValueError(say("ska vara en ljudutgångs id", "must be a sound output's id"))
+        raise _Must("own_must_output")
     return text
 
 
 # -- the settings ---------------------------------------------------------------
 
+#: Words of a table: as they are, or a key of i18n.py's and what goes in it.
+Words = str | tuple[str, dict[str, str]]
+
+
+def _say(key: str, **of: str) -> Words:
+    return key, of
+
+
+def said(words: Words) -> str:
+    return words if isinstance(words, str) else words[1].get("before", "") + tr(words[0], **words[1])
+
+
+#: Values named where a setting is described: the same in every language.
+_NAMED_VALUES = {word: word for word in ("no", "always", "stereo", "surround", "stretch", "fill", "auto")} | {"rate": "display-rate"}
+
+
 @dataclass(frozen=True)
 class Choice:
     """One setting: how its value is checked, what may be written (for the
-    list), the player's usual, whether it takes while something plays, a
-    value to show and try, and what it does."""
+    list), the player's usual, a value to show and try, and whether it takes
+    while something plays. What it does is own_set_<name> in i18n.py."""
 
     name: str
     check: Check
-    values: tuple[str, str]
-    usual: tuple[str, str]
-    now: bool
+    values: Words
+    usual: Words
     example: str
-    sv: str
-    en: str
+    now: bool = True
+
+    @property
+    def key(self) -> str:
+        return f"own_set_{self.name.replace('-', '_')}"
 
     @property
     def about(self) -> str:
-        return say(self.sv, self.en)
-
-
-def _one(name: str, check: Check, values: str | tuple[str, str], usual: str | tuple[str, str],
-         example: str, sv: str, en: str, now: bool = True) -> Choice:
-    def both(x: str | tuple[str, str]) -> tuple[str, str]:
-        return (x, x) if isinstance(x, str) else x
-    return Choice(name, check, both(values), both(usual), now, example, sv, en)
+        return tr(self.key, **_NAMED_VALUES)
 
 
 def _peak(text: str) -> str:
@@ -215,101 +229,48 @@ def _rate(text: str) -> str:
 _YES_NO = _words("yes", "no")
 _LEVEL = _number(-100, 100)
 CHOICES: dict[str, Choice] = {c.name: c for c in (
-    _one("speed", _number(0.25, 4), ("0.25 till 4", "0.25 to 4"), "1", "1.25",
-         "Hur fort det spelas, med samma tonhöjd.", "How fast it plays, at the same pitch."),
-    _one("audio-delay", _number(-10, 10), ("-10 till 10 sekunder", "-10 to 10 seconds"), "0", "0.15",
-         "Ljudet så många sekunder senare. Under noll är tidigare.", "The sound this many seconds later. Below zero is earlier."),
-    _one("audio-language", _languages, ("språkkoder", "language codes"), ("appens val", "the app's choice"), "swe, eng",
-         "Språk på ljudet, det du helst vill ha först.", "The sound's language, the one you want most first."),
-    _one("audio-output", _output, ("en utgångs id", "an output's id"), ("systemets", "the system's"), "default",
-         "Vilken ljudutgång som används.", "Which sound output is used."),
-    _one("audio-channels", _words("auto", "stereo", "surround"), "auto, stereo, surround", "auto", "stereo",
-         "Hur många högtalare ljudet är för. Stereo blandar ned, surround skickar 5.1 eller 7.1.",
-         "How many speakers the sound is for. Stereo mixes down, surround sends 5.1 or 7.1."),
-    _one("loudness", _YES_NO, "yes, no", "no", "yes",
-         "Gör kanaler lika starka med det sändaren säger om sitt ljud.",
-         "Makes channels equally loud by what the broadcaster says of its sound."),
-    _one("audio-compression", _YES_NO, "yes, no", ("på i Dolby", "on in Dolby"), "yes",
-         "Sändarens egen utjämning av starkt och svagt.", "The broadcaster's own evening out of loud and quiet."),
-    _one("passthrough", _untouched, "ac3, eac3, dts, dts-hd, truehd", ("inget", "none"), "ac3, eac3",
-         "Ljud som skickas orört till en förstärkare. Kan utgången inte ta emot det avkodas ljudet som vanligt.",
-         "Sound sent untouched to an amplifier. When the output cannot take it, it is decoded as usual."),
-    _one("equalizer", _bands, ("tio tal, -12 till 12 dB", "ten numbers, -12 to 12 dB"), ("av", "off"), "6, 5, 4, 2, 0, 0, 0, 0, 0, 0",
-         "Höjer och sänker 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000 och 16000 Hz. Rör inte ljud som skickas orört.",
-         "Raises and lowers 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000 and 16000 Hz. Sound sent untouched is left alone."),
-    _one("night-mode", _YES_NO, "yes, no", "no", "yes",
-         "Sänker det som är starkt, så att det går att lyssna lågt. Rör inte ljud som skickas orört.",
-         "Brings down what is loud, to listen quietly. Sound sent untouched is left alone."),
-    _one("replaygain", _words("no", "track", "album"), "no, track, album", "no", "track",
-         "Gör låtar eller hela album lika starka med det som står i filerna. Rör inte ljud som skickas orört.",
-         "Makes songs or whole albums equally loud by what their files say. Sound sent untouched is left alone."),
-    _one("video", _YES_NO, "yes, no", "yes", "no", "no spelar bara ljudet, och bilden avkodas inte.",
-         "no plays the sound alone, and the picture is not decoded.", now=False),
-    _one("text-language", _languages, ("språkkoder", "language codes"), ("appens val", "the app's choice"), "swe, eng",
-         "Språk på undertexter, det du helst vill ha först.", "The subtitles' language, the one you want most first."),
-    _one("text-forced", _YES_NO, "yes, no", "no", "yes",
-         "Väljer av sig själv bara undertexter som är märkta som nödvändiga.", "Chooses only subtitles marked as needed by itself."),
-    _one("text-delay", _number(-60, 60), ("-60 till 60 sekunder", "-60 to 60 seconds"), "0", "0.5",
-         "Undertexter så många sekunder senare. Under noll är tidigare.", "Subtitles this many seconds later. Below zero is earlier."),
-    _one("text-size", _number(0.25, 4), ("0.25 till 4 gånger", "0.25 to 4 times"), "1", "1.2",
-         "Undertexternas storlek.", "The subtitles' size."),
-    _one("text-position", _number(0, 100), ("0 (överst) till 100 (underst)", "0 (top) to 100 (bottom)"), "100", "90",
-         "Var undertexter står, när de inte har en egen plats.", "Where subtitles are, when they have no place of their own."),
-    _one("text-color", _colour, ("en färg", "a colour"), ("textens egen", "the text's own"), "#FFFF00",
-         "Undertexternas färg, när de inte har en egen.", "The subtitles' colour, when they have none of their own."),
-    _one("text-background", _colour, ("en färg", "a colour"), ("textens egen", "the text's own"), "#80000000",
-         "Färgen bakom undertexter.", "The colour behind subtitles."),
-    _one("deinterlace", _words("yes", "always", "no"), "yes, always, no", "yes", "always",
-         "Gör sammanflätad bild till hela bilder. always gör det också när kanalen säger att bilden redan är hel.",
-         "Makes whole pictures of an interlaced one. always does so too when the channel says the picture is whole already."),
-    _one("sharpen", _number(0, 3), ("0 till 3", "0 to 3"), "0", "1", "Skärpa. 1 är måttligt.", "Sharpness. 1 is moderate."),
-    _one("tone-mapping", _words("auto", "bt.2390", "clip", "mobius", "reinhard", "hable"), "auto, bt.2390, clip, mobius, reinhard, hable",
-         "auto", "hable", "Hur HDR trycks ihop på en vanlig skärm.", "How HDR is pressed together for an ordinary screen."),
-    _one("target-peak", _peak, ("auto, 50 till 2000 cd/m²", "auto, 50 to 2000 cd/m²"), "auto", "300",
-         "Hur ljust skärmens vita är, när HDR visas på en vanlig skärm.", "How bright the screen's white is, when HDR is shown on an ordinary one."),
-    _one("display-rate", _rate, ("0 (av), 10 till 1000 Hz", "0 (off), 10 to 1000 Hz"), "0", "60",
-         "Skärmens bildfrekvens. Bilderna läggs då efter skärmens byten.", "The screen's refresh rate. Pictures are then timed to its changes."),
-    _one("display-adapt", _YES_NO, "yes, no", "no", "yes",
-         "Låter farten ändras upp till 0,2 % så att bilden går jämnt upp i display-rate.",
-         "Lets the speed change by up to 0.2 % so that pictures fit display-rate evenly."),
-    _one("visualizer", _words("no", "bars", "freqs", "wave", "spectrum", "scope"), "no, bars, freqs, wave, spectrum, scope", "no", "bars",
-         "Ritar musiken när det inte finns någon bild.", "Draws the music when there is no picture."),
-    _one("visualizer-color", _colour, ("en färg", "a colour"), "#4DA3FF", "#FFCC00", "Färgen på den ritade musiken.", "The colour of the drawn music."),
-    _one("aspect", _aspect, ("16:9, ett tal, stretch", "16:9, a number, stretch"), ("bildens egen", "the picture's own"), "16:9",
-         "Bildens form. stretch fyller fönstret.", "The picture's shape. stretch fills the window."),
-    _one("zoom", _zoom, ("0.1 till 10, fill", "0.1 to 10, fill"), "1", "1.1",
-         "Förstorar bilden. fill tar bort det svarta runt om.", "Enlarges the picture. fill removes the black around it."),
-    _one("crop", _crop, ("vänster, överkant, bredd, höjd", "left, top, width, height"), ("hela bilden", "the whole picture"),
-         "0, 60, 1920, 960", "Visar bara en del av bilden.", "Shows only a part of the picture."),
-    _one("rotate", _words("0", "90", "180", "270"), "0, 90, 180, 270", "0", "90",
-         "Vrider bilden medurs.", "Turns the picture clockwise."),
-    *(_one(name, _LEVEL, ("-100 till 100", "-100 to 100"), "0", "10", sv, en) for name, sv, en in (
-        ("brightness", "Ljusstyrka.", "Brightness."), ("contrast", "Kontrast.", "Contrast."),
-        ("saturation", "Hur starka färgerna är.", "How strong the colours are."),
-        ("gamma", "Hur ljusa de mörka delarna är.", "How light the dark parts are."))),
-    _one("max-behind", _number(0, 30), ("0 till 30 sekunder", "0 to 30 seconds"), "30", "5",
-         "Hur långt efter sändningen spelaren högst får ligga.", "How far behind the broadcast the player may be at most."),
-    _one("hwdec", _words("no", "auto", "yes", "direct"), "no, auto, yes, direct", ("appens val", "the app's choice"), "auto",
-         "Låter grafikkortet avkoda bilden när det går. Programvaran tar alltid över.",
-         "Lets the graphics card decode the picture when it can. The processor always takes over.", now=False),
-    _one("video-memory", _number(64, 65_536, whole=True), ("64 till 65536 MB", "64 to 65536 MB"), "3072", "1024",
-         "Så mycket minne programvaran får ta till bilder. Räcker det inte till en mycket stor bild sägs det, och ljudet spelar vidare.",
-         "How much memory the processor's decoding may take for pictures. If a very large picture does not fit it is said, and the sound plays on.",
-         now=False),
-    _one("max-bitrate", _number(1000, 999_999_999, whole=True), ("bitar per sekund", "bits a second"), ("inget tak", "no limit"),
-         "4000000", "Högsta kvaliteten som hämtas, när kanalen har flera.",
-         "The highest quality fetched, when the channel has several.", now=False),
-    _one("max-height", _number(1, 99_999, whole=True), ("antal rader", "a number of lines"), ("inget tak", "no limit"), "720",
-         "Högsta bilden som hämtas, när kanalen har flera storlekar.",
-         "The tallest picture fetched, when the channel has several.", now=False),
-    _one("rtsp-transport", _words("auto", "tcp", "udp"), "auto, tcp, udp", "auto", "tcp",
-         "Hur en RTSP-ström skickas. auto är TCP, och UDP när servern inte kan det.",
-         "How an RTSP stream is sent. auto is TCP, and UDP when the server cannot.", now=False),
-    _one("timeshift-minutes", _number(1, 100_000), ("1 till 100000 minuter", "1 to 100000 minutes"), ("ingen gräns", "no limit"), "30",
-         "Så många minuter som mest av det timeshift sparar.", "So many minutes at most of what timeshift keeps.", now=False),
-    _one("timeshift", _number(0, 8192, whole=True), ("0 till 8192 MB", "0 to 8192 MB"), "0", "200",
-         "Så mycket av en sändning som sparas i minnet, för att pausa och spola. Utöver appens eget.",
-         "How much of a broadcast is kept in memory, to pause and go back. Beside the app's own.", now=False),
+    Choice("speed", _number(0.25, 4), _say("own_val_range", least="0.25", most="4"), "1", "1.25"),
+    Choice("audio-delay", _number(-10, 10), _say("own_val_seconds", least="-10", most="10"), "0", "0.15"),
+    Choice("audio-language", _languages, _say("own_val_languages"), _say("own_usual_app"), "swe, eng"),
+    Choice("audio-output", _output, _say("own_val_output"), _say("own_usual_system"), "default"),
+    Choice("audio-channels", _words("auto", "stereo", "surround"), "auto, stereo, surround", "auto", "stereo"),
+    Choice("loudness", _YES_NO, "yes, no", "no", "yes"),
+    Choice("audio-compression", _YES_NO, "yes, no", _say("own_usual_dolby"), "yes"),
+    Choice("passthrough", _untouched, "ac3, eac3, dts, dts-hd, truehd", _say("own_usual_none"), "ac3, eac3"),
+    Choice("equalizer", _bands, _say("own_val_bands", least="-12", most="12"), _say("own_usual_off"), "6, 5, 4, 2, 0, 0, 0, 0, 0, 0"),
+    Choice("night-mode", _YES_NO, "yes, no", "no", "yes"),
+    Choice("replaygain", _words("no", "track", "album"), "no, track, album", "no", "track"),
+    Choice("video", _YES_NO, "yes, no", "yes", "no", now=False),
+    Choice("text-language", _languages, _say("own_val_languages"), _say("own_usual_app"), "swe, eng"),
+    Choice("text-forced", _YES_NO, "yes, no", "no", "yes"),
+    Choice("text-delay", _number(-60, 60), _say("own_val_seconds", least="-60", most="60"), "0", "0.5"),
+    Choice("text-size", _number(0.25, 4), _say("own_val_times", least="0.25", most="4"), "1", "1.2"),
+    Choice("text-position", _number(0, 100), _say("own_val_position"), "100", "90"),
+    Choice("text-color", _colour, _say("own_val_colour"), _say("own_usual_text"), "#FFFF00"),
+    Choice("text-background", _colour, _say("own_val_colour"), _say("own_usual_text"), "#80000000"),
+    Choice("deinterlace", _words("yes", "always", "no"), "yes, always, no", "yes", "always"),
+    Choice("sharpen", _number(0, 3), _say("own_val_range", least="0", most="3"), "0", "1"),
+    Choice("tone-mapping", _words("auto", "bt.2390", "clip", "mobius", "reinhard", "hable"), "auto, bt.2390, clip, mobius, reinhard, hable",
+           "auto", "hable"),
+    Choice("target-peak", _peak, _say("own_val_range", before="auto, ", least="50", most="2000 cd/m²"), "auto", "300"),
+    Choice("display-rate", _rate, _say("own_val_rate", least="10", most="1000"), "0", "60"),
+    Choice("display-adapt", _YES_NO, "yes, no", "no", "yes"),
+    Choice("visualizer", _words("no", "bars", "freqs", "wave", "spectrum", "scope"), "no, bars, freqs, wave, spectrum, scope", "no", "bars"),
+    Choice("visualizer-color", _colour, _say("own_val_colour"), "#4DA3FF", "#FFCC00"),
+    Choice("aspect", _aspect, _say("own_val_aspect", word="stretch"), _say("own_usual_picture"), "16:9"),
+    Choice("zoom", _zoom, _say("own_val_range", least="0.1", most="10, fill"), "1", "1.1"),
+    Choice("crop", _crop, _say("own_val_crop"), _say("own_usual_whole"), "0, 60, 1920, 960"),
+    Choice("rotate", _words("0", "90", "180", "270"), "0, 90, 180, 270", "0", "90"),
+    *(Choice(name, _LEVEL, _say("own_val_range", least="-100", most="100"), "0", "10") for name in ("brightness", "contrast", "saturation", "gamma")),
+    Choice("max-behind", _number(0, 30), _say("own_val_seconds", least="0", most="30"), "30", "5"),
+    Choice("hwdec", _words("no", "auto", "yes", "direct"), "no, auto, yes, direct", _say("own_usual_app"), "auto", now=False),
+    Choice("video-memory", _number(64, 65_536, whole=True), _say("own_val_range", least="64", most="65536 MB"), "3072", "1024", now=False),
+    Choice("max-bitrate", _number(1000, 999_999_999, whole=True), _say("own_val_bits"), _say("own_usual_limit"),
+           "4000000", now=False),
+    Choice("max-height", _number(1, 99_999, whole=True), _say("own_val_lines"), _say("own_usual_limit"), "720", now=False),
+    Choice("rtsp-transport", _words("auto", "tcp", "udp"), "auto, tcp, udp", "auto", "tcp", now=False),
+    Choice("timeshift-minutes", _number(1, 100_000), _say("own_val_minutes", least="1", most="100000"), _say("own_usual_limit"), "30", now=False),
+    Choice("timeshift", _number(0, 8192, whole=True), _say("own_val_range", least="0", most="8192 MB"), "0", "200", now=False),
 )}
 
 
@@ -328,20 +289,17 @@ def checked(name: str, value: str) -> tuple[str, str]:
     if choice is None:
         base = "header:" if name.startswith("header:") else name
         if base in NOT_HERE:
-            raise ValueError(f'"{base.rstrip(":")}" ' + say("går inte att sätta här. ", "cannot be set here. ") + say(*NOT_HERE[base]))
+            raise ValueError(tr("own_not_here", name=base.rstrip(":"), why=_reason(NOT_HERE[base])))
         if name in _FROM_MPV and _FROM_MPV[name][0]:
-            ours = _FROM_MPV[name][0]
-            raise ValueError(say(f'"{name}" är mpv:s namn. Här heter det "{ours}".', f'"{name}" is mpv\'s name. Here it is "{ours}".'))
-        raise ValueError(say(f'Det finns ingen inställning som heter "{name[:60]}".', f'There is no setting called "{name[:60]}".')
-                         + did_you_mean(name, CHOICES))
+            raise ValueError(tr("own_mpv_name", name=name, ours=_FROM_MPV[name][0]))
+        raise ValueError(tr("own_no_setting", name=name[:60]) + did_you_mean(name, CHOICES))
     value = value.strip()
     if len(value) > 500:
-        raise ValueError(say(f"{name} är för långt.", f"{name} is too long."))
+        raise ValueError(tr("own_value_long", name=name))
     try:
         return name, choice.check(value) if value else ""
-    except ValueError as e:
-        text = f"{name} {e}"
-        raise ValueError(text if text.endswith((".", "?")) else text + ".") from None
+    except _Must as e:
+        raise ValueError(tr(e.key, name=name, **e.of) + e.near) from None
 
 
 # -- the text ---------------------------------------------------------------------
@@ -354,7 +312,7 @@ class Problem:
     mild: bool = False
 
     def __str__(self) -> str:
-        return say(f"Rad {self.line}: {self.text}", f"Line {self.line}: {self.text}")
+        return tr("own_line", line=self.line, text=self.text)
 
 
 @dataclass(frozen=True)
@@ -418,10 +376,9 @@ def _heading(text: str) -> tuple[str, str]:
         if name:
             return ("source" if named[1].lower() in ("källa", "kalla", "source") else "channel"), name
     known = [n for names in KINDS.values() for n in names[:2]]
-    raise ValueError(say(f"[{inner[:60]}] är ingen rubrik. Skriv [allt], [direktsänt], [film], [avsnitt], [lokal fil], "
-                         "[radio], [källa: namn] eller [kanal: namn].",
-                         f"[{inner[:60]}] is no heading. Write [all], [live], [movie], [episode], [local file], "
-                         "[radio], [source: name] or [channel: name].") + did_you_mean(low, known))
+    headings = written("[allt], [direktsänt], [film], [avsnitt], [lokal fil], [radio], [källa: namn], [kanal: namn]",
+                       "[all], [live], [movie], [episode], [local file], [radio], [source: name], [channel: name]")
+    raise ValueError(tr("own_no_heading", heading=f"[{inner[:60]}]", headings=headings) + did_you_mean(low, known))
 
 
 def _uncommented(line: str) -> str:
@@ -435,12 +392,12 @@ def parse(text: str) -> Settings:
     out = Settings()
     if len(text) > MAX_TEXT:
         text = text[:MAX_TEXT]
-        out.problems.append(Problem(text.count("\n") + 1, say("Texten är för lång. Resten räknas inte.", "The text is too long. The rest does not count.")))
+        out.problems.append(Problem(text.count("\n") + 1, tr("own_text_long")))
     here: dict[str, str] | None = out.sections.setdefault(("", ""), {})
     seen: dict[tuple[int, str], int] = {}
     lines = text.splitlines()
     if len(lines) > MAX_LINES:
-        out.problems.append(Problem(MAX_LINES, say("För många rader. Resten räknas inte.", "Too many lines. The rest do not count.")))
+        out.problems.append(Problem(MAX_LINES, tr("own_lines_many")))
     for at, raw in enumerate(lines[:MAX_LINES], 1):
         line = _uncommented(raw)
         if not line:
@@ -449,20 +406,19 @@ def parse(text: str) -> Settings:
             if line.startswith("["):
                 here = None                 # what follows a heading nobody can read is for nothing
                 if not line.endswith("]"):
-                    raise ValueError(say("Rubriken saknar ] på slutet.", "The heading has no ] at its end."))
+                    raise ValueError(tr("own_no_bracket"))
                 here = out.sections.setdefault(_heading(line[1:-1]), {})
                 continue
             name, sign, value = line.partition("=")
             if not sign:
-                raise ValueError(say("Skriv namn = värde.", "Write name = value.") + did_you_mean(line.split()[0], CHOICES))
+                raise ValueError(tr("own_write_pair") + did_you_mean(line.split()[0], CHOICES))
             name, value = checked(name, value)
             if here is None:
-                out.problems.append(Problem(at, say("Räknas inte, för rubriken ovanför är fel.", "Does not count: the heading above it is wrong.")))
+                out.problems.append(Problem(at, tr("own_bad_heading")))
                 continue
             before = seen.get((id(here), name))
             if before:
-                out.problems.append(Problem(at, say(f"{name} står redan på rad {before}. Den här gäller.",
-                                                    f"{name} is on line {before} already. This one counts."), mild=True))
+                out.problems.append(Problem(at, tr("own_twice", name=name, line=before), mild=True))
             seen[id(here), name] = at
             here[name] = value
         except ValueError as e:
@@ -575,23 +531,23 @@ _FROM_MPV: dict[str, tuple[str, Turn]] = {
     "video-crop": ("crop", _mpv_crop), "hls-bitrate": ("max-bitrate", _mpv_bitrate),
     "demuxer-max-back-bytes": ("timeshift", _mpv_bytes),
 }
-#: Why the others have no counterpart, by how they begin (Swedish, English).
-_LEFT: tuple[tuple[tuple[str, ...], tuple[str, str]], ...] = (
+#: Why the others have no counterpart, by how they begin.
+_LEFT: tuple[tuple[tuple[str, ...], str], ...] = (
     (("user-agent", "referrer", "http-", "tls-", "cookies", "proxy", "ytdl", "stream-lavf-o", "rtsp-", "network-"), _NET),
     (("script", "load-scripts", "osc", "osd-", "input-", "no-input"),
-     ("Skriv ett eget skript i stället: Inställningar › Nerd › Skript.", "Write a script of your own instead: Settings › Nerd › Scripts.")),
+     "own_left_script"),
     (("glsl-shader", "vf", "scale", "cscale", "dscale", "deband", "dither", "tone-mapping-", "target-", "hdr-", "icc-",
       "interpolation", "tscale", "video-sync", "correct-downscaling", "linear-", "sigmoid", "hue"),
-     ("Vår spelare ritar bilden själv och har inte det här valet.", "Our player draws the picture itself and does not have this choice.")),
+     "own_left_picture"),
     (("volume", "mute", "replaygain", "gapless", "af", "audio-exclusive"),
-     ("Det ställs in med appens egna reglage för ljudet.", "It is set with the app's own controls for the sound.")),
+     "own_left_sound"),
     (("vo", "wid", "gpu-", "force-window", "fullscreen", "fs", "border", "ontop", "geometry", "autofit", "window", "screen", "title",
       "keep-open", "idle", "terminal", "msg-", "log-file", "config", "include", "profile", "save-position", "player-operation", "cursor-"),
-     ("Fönstret och starten är appens.", "The window and the start are the app's.")),
+     "own_left_window"),
     (("cache", "demuxer", "vd-", "ad-", "stream-", "framedrop", "opengl", "vulkan", "ao", "audio-buffer", "untimed"),
-     ("Vår spelare sköter det själv och har inget sådant val.", "Our player looks after it by itself and has no such choice.")),
+     "own_left_player"),
     (("sub-", "secondary-"),
-     ("Vår spelare har inte det valet för undertexter.", "Our player does not have that choice for subtitles.")),
+     "own_left_subtitles"),
 )
 
 
@@ -612,7 +568,7 @@ class Translated:
         """Ours, and what did not come along as comments."""
         out = list(self.lines)
         if self.left:
-            out += ["", "# " + say("Följde inte med:", "Did not come along:"),
+            out += ["", "# " + tr("own_left_title"),
                     *(f"# {each.name}: {each.why}" for each in self.left)]
         return "\n".join(out)
 
@@ -620,8 +576,10 @@ class Translated:
 def _why(name: str) -> str:
     for starts, why in _LEFT:
         if any(name == s or (name.startswith(s) and (s.endswith("-") or len(s) > 3)) for s in starts):
-            return say(*why)
-    return say("Vi känner inte till det valet.", "We do not know that option.")
+            if why == "own_left_script":
+                return tr(why, page=f"{tr('settings_title')} › {tr('nerd_page')} › {tr('own_p_scripts')}")
+            return _reason(why)
+    return tr("own_left_unknown")
 
 
 def translate(text: str) -> Translated:
@@ -638,8 +596,7 @@ def translate(text: str) -> Translated:
             name = line.strip("[] ").lower()
             profile = name != "default"
             if profile:
-                out.left.append(Left(at, f"[{name[:60]}]", say("Profiler finns inte. Använd en rubrik för källa, kanal eller sort.",
-                                                               "There are no profiles. Use a heading for a source, a channel or a kind.")))
+                out.left.append(Left(at, f"[{name[:60]}]", tr("own_left_profiles")))
             continue
         if profile:
             continue
@@ -649,7 +606,7 @@ def translate(text: str) -> Translated:
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", name):
-            out.left.append(Left(at, say(f"rad {at}", f"line {at}"), say("Raden går inte att läsa.", "The line cannot be read.")))
+            out.left.append(Left(at, tr("own_left_line", line=at), tr("own_left_unread")))
             continue
         if not sign and name.startswith("no-") and name[3:] in _FROM_MPV:
             name, value = name[3:], "no"
@@ -662,7 +619,7 @@ def translate(text: str) -> Translated:
         except _Usual:
             continue
         except (ValueError, OverflowError):
-            out.left.append(Left(at, name, say("Värdet har ingen motsvarighet.", "The value has no counterpart.")))
+            out.left.append(Left(at, name, tr("own_left_value")))
             continue
         # The languages as they were written, not each spelling of them.
         found[ours] = ", ".join(value.replace(",", " ").split()) if ours.endswith("-language") else good
@@ -673,27 +630,15 @@ def translate(text: str) -> Translated:
 # -- the help ----------------------------------------------------------------------------
 
 def help_text() -> str:
-    return say("""Skriv en inställning per rad: namn = värde. Allt efter # är en kommentar.
-
-Rader utan rubrik gäller allt. Under en rubrik gäller de bara det rubriken säger:
-  [direktsänt]  [film]  [avsnitt]  [lokal fil]  [radio]
-  [källa: Min tjänst]
-  [kanal: SVT1 HD]
-
-Den mest precisa vinner: kanal, sedan källa, sedan sort, sedan allt.
-Ett tomt värde betyder som vanligt: text-size =
-
-Ändrar du något i spelaren medan det spelar gäller det tills nästa kanal eller film.
-Adresser, inloggning, nycklar och proxy går inte att sätta här.""",
-               """Write one setting a line: name = value. Everything after # is a comment.
-
-Lines without a heading are for everything. Under a heading they are only for what it says:
-  [live]  [movie]  [episode]  [local file]  [radio]
-  [source: My provider]
-  [channel: SVT1 HD]
-
-The most exact wins: channel, then source, then kind, then everything.
-An empty value is the usual one: text-size =
-
-What you change in the player while it plays counts until the next channel or film.
-Addresses, logins, keys and the proxy cannot be set here.""")
+    provider = tr("own_help_provider")
+    return "\n".join([
+        tr("own_help_line"), "",
+        tr("own_help_headings"),
+        "  " + written("[direktsänt]  [film]  [avsnitt]  [lokal fil]  [radio]", "[live]  [movie]  [episode]  [local file]  [radio]"),
+        "  " + written(f"[källa: {provider}]", f"[source: {provider}]"),
+        "  " + written("[kanal: SVT1 HD]", "[channel: SVT1 HD]"), "",
+        tr("own_help_exact"),
+        tr("own_help_empty", example="text-size ="), "",
+        tr("own_help_while"),
+        tr("own_help_never"),
+    ])

@@ -29,8 +29,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
+from ..i18n import tr
 from .own_script import Clock, Expr, Handler, Program, Step, Term, MAX_TEXT, TERMS
-from .own_words import say
+from .own_words import written
 
 SLICE = 0.001
 REST = 0.012
@@ -117,7 +118,7 @@ def shown(value: Any) -> str:
     if value is None:
         return ""
     if isinstance(value, bool):
-        return say("på", "on") if value else say("av", "off")
+        return written("på", "on") if value else written("av", "off")
     if isinstance(value, (int, float)):
         return str(int(value)) if value % 1 == 0 else f"{value:.3f}".rstrip("0").rstrip(".")
     return str(value)[:MAX_TEXT]
@@ -129,15 +130,14 @@ def _is_number(value: Any) -> bool:
 
 def number(value: Any) -> float:
     if not _is_number(value):
-        raise Trouble(say(f'"{shown(value)[:40]}" är inget tal.', f'"{shown(value)[:40]}" is not a number.'))
+        raise Trouble(tr("own_r_number", value=shown(value)[:40]))
     return float(value)
 
 
 def _true(value: Any) -> bool:
     if isinstance(value, bool):
         return value
-    raise Trouble(say(f'"{shown(value)[:40]}" är varken på eller av. Jämför det med något, till exempel: är "…"',
-                      f'"{shown(value)[:40]}" is neither on nor off. Compare it with something, such as: is "…"'))
+    raise Trouble(tr("own_r_on_off", value=shown(value)[:40], on=shown(True), off=shown(False), example=written('är "…"', 'is "…"')))
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -237,7 +237,7 @@ class Engine:
 
     def _begin(self, script: _Script, handler: Handler, chain: tuple[str, ...]) -> bool:
         if len(self._runs) >= MAX_RUNS and id_(handler) not in self._runs:
-            self._host.said(script.id, "error", say("För mycket pågår. Det här hoppades över.", "Too much is going on. This was skipped."))
+            self._host.said(script.id, "error", tr("own_r_busy"))
             return False
         run = _Run(script, handler, iter(()), self._clock(), chain)
         run.work = self._steps(run, handler.steps, handler.only_if)
@@ -249,8 +249,7 @@ class Engine:
         again = [i for i in dict.fromkeys(chain) if chain.count(i) > 1 and i in self._scripts]
         names = ", ".join(f'"{self._scripts[i].name}"' for i in again)
         for each in again:
-            self._off(each, say(f"Det gick runt i en cirkel ({names}): det som görs får samma sak att hända igen. Lägg till ett villkor med om.",
-                                f"It went round in a circle ({names}): what is done makes the same thing happen again. Add a condition with if."))
+            self._off(each, tr("own_r_circle", names=names, word=written("om", "if")))
 
     def _cause_of(self, name: str) -> tuple[str, ...]:
         now = self._clock()
@@ -346,7 +345,7 @@ class Engine:
             self._trouble(run, e)
         except RecursionError:
             self._forget(key, run)
-            self._off(run.script.id, say("Skriptet är för djupt.", "The script is too deep."))
+            self._off(run.script.id, tr("own_r_deep"))
         return False
 
     def _forget(self, key: int, run: _Run) -> None:
@@ -360,13 +359,11 @@ class Engine:
             return
         script.commands.append(now)
         if len(script.commands) > MOST_COMMANDS and now - script.commands[0] < COMMANDS_IN:
-            self._off(script.id, say(f"Det gjorde mer än {MOST_COMMANDS} saker på {COMMANDS_IN:.0f} sekunder. Lägg in vänta.",
-                                     f"It did more than {MOST_COMMANDS} things in {COMMANDS_IN:.0f} seconds. Put in a wait."))
+            self._off(script.id, tr("own_r_commands", most=MOST_COMMANDS, seconds=f"{COMMANDS_IN:.0f}", word=written("vänta", "wait")))
             return
         if name in _CHANNELS:
             if len(self._channels) == MOST_CHANNELS and now - self._channels[0] < 60:
-                self._off(script.id, say(f"Skripten bytte kanal mer än {MOST_CHANNELS} gånger på en minut. Tjänsten kan stänga av den som gör det.",
-                                         f"Scripts changed channel more than {MOST_CHANNELS} times in a minute. A provider may shut out who does that."))
+                self._off(script.id, tr("own_r_channels", most=MOST_CHANNELS))
                 return
             self._channels.append(now)
         caused = _CAUSES.get(name)
@@ -375,13 +372,13 @@ class Engine:
             del self._causes[:-50]
         why = self._host.do(name, given)
         if why:
-            self._host.said(script.id, "error", say(f"Rad {run.handler.line} och framåt: ", f"Line {run.handler.line} on: ") + why)
+            self._host.said(script.id, "error", tr("own_r_from", line=run.handler.line, why=why))
 
     def _trouble(self, run: _Run, e: Trouble) -> None:
         run.script.errors += 1
         self._host.said(run.script.id, "error", str(e))
         if run.script.errors >= MOST_ERRORS:
-            self._off(run.script.id, say(f"Det blev fel {MOST_ERRORS} gånger i rad. Det senaste: {e}", f"It went wrong {MOST_ERRORS} times in a row. The last: {e}"))
+            self._off(run.script.id, tr("own_r_errors", most=MOST_ERRORS, why=e))
 
     def _off(self, id: str, why: str) -> None:
         if id in self._scripts:
@@ -394,7 +391,7 @@ class Engine:
     def _count(self, run: _Run) -> None:
         run.steps += 1
         if run.steps > MAX_STEPS:
-            self._off(run.script.id, say("Det räknade för länge utan att vänta och stoppades.", "It worked for too long without a wait and was stopped."))
+            self._off(run.script.id, tr("own_r_endless", word=written("vänta", "wait")))
             raise _Over
 
     def _steps(self, run: _Run, steps: list[Step], only_if: Expr | None = None) -> Iterator[Any]:
@@ -430,7 +427,7 @@ class Engine:
                 elif step.op == "repeat":
                     times = number(self._worth(run, step.of[0]))
                     if times > MAX_REPEAT:
-                        raise Trouble(say(f"Högst {MAX_REPEAT} gånger.", f"{MAX_REPEAT} times at most."))
+                        raise Trouble(tr("own_r_times", most=MAX_REPEAT))
                     for _ in range(int(times)):
                         self._count(run)
                         yield None
@@ -444,7 +441,7 @@ class Engine:
                     if step.op == "wait":
                         seconds = given[0] * number(given[1])
                         if not 0 <= seconds <= MAX_WAIT:
-                            raise Trouble(say("Det går att vänta högst ett dygn.", "A wait is a day at most."))
+                            raise Trouble(tr("own_r_wait"))
                         yield "wait", seconds
                     else:
                         yield step.op, given
@@ -465,7 +462,7 @@ class Engine:
             return own() if own is not None else _kept(self._host.value(of))
         if op == "name":
             if of not in run.script.names:
-                raise Trouble(say(f'"{of}" har inget värde än. Skriv överst: låt {of} vara 0', f'"{of}" has no value yet. Write at the top: let {of} be 0'))
+                raise Trouble(tr("own_r_no_value", name=of, example=written(f"låt {of} vara 0", f"let {of} be 0")))
             return run.script.names[of]
         if op == "any":
             return any(_true(self._worth(run, x)) for _s, x in of)
@@ -499,7 +496,7 @@ class Engine:
 
 def _placed(line: int, e: Trouble) -> Trouble:
     """*e* with the line it happened on."""
-    out = Trouble(say(f"Rad {line}: {e}", f"Line {line}: {e}"))
+    out = Trouble(tr("own_line", line=line, text=e))
     out.placed = True                       # type: ignore[attr-defined]
     return out
 
@@ -524,12 +521,12 @@ def _reckon(sign: str, a: Any, b: Any) -> Any:
     if sign == "+" and (isinstance(a, (str, Term)) or isinstance(b, (str, Term))):
         text = shown(a) + shown(b)
         if len(text) > MAX_TEXT:
-            raise Trouble(say("Texten blev för lång.", "The text grew too long."))
+            raise Trouble(tr("own_r_text"))
         return text
     x, y = number(a), number(b)
     if sign == "/" and y == 0:
-        raise Trouble(say("Det går inte att dela med noll.", "Nothing can be divided by zero."))
+        raise Trouble(tr("own_r_zero"))
     out = x + y if sign == "+" else x - y if sign == "-" else x * y if sign == "*" else x / y
     if not abs(out) <= 1e12:
-        raise Trouble(say("Talet blev för stort.", "The number grew too big."))
+        raise Trouble(tr("own_r_big"))
     return out
