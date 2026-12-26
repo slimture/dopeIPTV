@@ -576,8 +576,6 @@ def main(argv: list[str] | None = None) -> int:
     # Nothing to dopeiptv.org until the sources are known to check it against.
     from .core import site_out
     site_out.require_settings()
-    from .core import host_libs
-    host_libs.report()
     log.info("%s starting %s, without a window", BUILD_VERSION,
              "from the terminal" if terminal else "as a server")
     # Official, modified or from source (core/build_check.py): worked out on

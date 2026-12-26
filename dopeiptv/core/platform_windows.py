@@ -1,4 +1,4 @@
-"""Windows platform support: libmpv discovery, OpenGL context, wakelock.
+"""Windows platform support: OpenGL context, wakelock.
 
 Mirrors ``platform_macos`` for the Windows target. Everything here is only
 reached when ``sys.platform == "win32"``; the module is import-safe on other
@@ -11,30 +11,6 @@ import os
 import sys
 
 from .player_exec import system_program
-
-
-def loaded_module_path(name: str) -> str | None:
-    """Full path of the DLL *name* as loaded in THIS process, or None if it
-    is not loaded (or this is not Windows). Lets the self-check prove that
-    a dependency came from the bundle rather than from the build machine."""
-    if sys.platform != "win32":
-        return None
-    import ctypes
-    try:
-        k32 = ctypes.windll.kernel32
-        k32.GetModuleHandleW.restype = ctypes.c_void_p
-        k32.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
-        k32.GetModuleFileNameW.argtypes = [
-            ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint]
-        handle = k32.GetModuleHandleW(name)
-        if not handle:
-            return None
-        buf = ctypes.create_unicode_buffer(32768)
-        if not k32.GetModuleFileNameW(handle, buf, len(buf)):
-            return None
-        return buf.value
-    except Exception:
-        return None
 
 
 def setup_opengl() -> None:

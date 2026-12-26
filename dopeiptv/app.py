@@ -101,15 +101,9 @@ def _authorities_missing() -> str:
 
 
 def _media_readers_missing() -> str:
-    """Why this package's player or ffmpeg cannot read every kind of stream
-    the app opens (core/media_check.py), "" when both can. A package's own
-    ffmpeg - the frozen builds' and the Flatpak's - must be there: Windows
-    shipped none and Apple Silicon one without DASH (Homebrew's), and each
-    played less than the rest without a word. One made without mpv and
-    FFmpeg has none, and is to have none."""
+    """Why this package's player cannot read every kind of stream the app
+    opens (core/media_check.py), "" when it can."""
     from .core import media_check
-    from .core.player_exec import without_mpv
-    from .core.recording import RecordingManager
     from .media.players import throwaway_mpv
     problems = []
     core = throwaway_mpv()
@@ -124,15 +118,6 @@ def _media_readers_missing() -> str:
         missing = media_check.mpv_lacks(names) if names else []
         if missing:
             problems.append("the player cannot read " + ", ".join(missing))
-    packaged = getattr(sys, "frozen", False) or bool(os.environ.get("FLATPAK_ID"))
-    exe = RecordingManager.ffmpeg()
-    if exe is None:
-        if packaged and not without_mpv():
-            problems.append("this package has no ffmpeg")
-    else:
-        lacks = media_check.ffmpeg_lacks(exe)
-        if lacks:
-            problems.append(f"its ffmpeg ({exe}) has no " + ", ".join(lacks))
     return "; ".join(problems)
 
 
@@ -556,10 +541,6 @@ def main() -> int:
     # Nothing to dopeiptv.org until the sources are known to check it against.
     from .core import site_out
     site_out.require_settings()
-    # What the player's libraries were taken from, said now the log is up
-    # (dopeiptv.py and media/players.py chose them before it was).
-    from .core import host_libs
-    host_libs.report()
     # One unconditional startup line so packaging smoke tests can prove
     # Python + our package imported cleanly before any GL/Qt init runs.
     log.info("%s starting", BUILD_VERSION)
@@ -583,49 +564,20 @@ def main() -> int:
             log.error("self-check: embedded playback DISABLED: %s", reason)
             return 1
         log.info("self-check: embedded playback OK")
-        if getattr(sys, "frozen", False) and not host_libs.own_library():
+        from .core.host_libs import own_library
+        if getattr(sys, "frozen", False) and not own_library():
             log.error("self-check: dopeplayer's library is not in this bundle")
             return 1
         problem = _media_readers_missing()
         if problem:
             log.error("self-check: %s", problem)
             return 1
-        from .core.player_exec import without_mpv
-        log.info("self-check: the player%s read%s DASH, HLS, MP4 and MPEG-TS",
-                 *(("", "s") if without_mpv() else (" and ffmpeg", "")))
+        log.info("self-check: the player reads DASH, HLS, MP4 and MPEG-TS")
         problem = _authorities_missing()
         if problem:
             log.error("self-check: %s", problem)
             return 1
         log.info("self-check: the list of certificate authorities is in the package")
-        if sys.platform == "win32" and getattr(sys, "frozen", False) and not without_mpv():
-            # libmpv hard-links vulkan-1.dll, which Windows does not ship:
-            # graphics drivers do. The build machine has one, so the load
-            # above succeeds there whether or not the bundle carries its own
-            # copy - which is how 1.2.11 shipped without one and had no
-            # in-app video on any PC whose driver predates Vulkan (#19).
-            # The bundle dir is first in the DLL search order, so if the
-            # loaded copy is not the bundled one, the bundle has none.
-            from .core.platform_windows import loaded_module_path
-            bundle = getattr(sys, "_MEIPASS", "") or ""
-            loaded = loaded_module_path("vulkan-1.dll")
-
-            def _same(a: str, b: str) -> bool:
-                return (os.path.normcase(os.path.realpath(a))
-                        == os.path.normcase(os.path.realpath(b)))
-            if loaded is None:
-                # A static import is loaded with the DLL, so not loaded
-                # means this libmpv build does not link it at all.
-                log.info("self-check: libmpv does not link vulkan-1.dll")
-            elif not _same(os.path.dirname(loaded), bundle):
-                log.error("self-check: vulkan-1.dll must come from the "
-                          "bundle (%s) but was loaded from %s - libmpv "
-                          "will not load on a PC without a Vulkan driver",
-                          bundle, loaded)
-                return 1
-            else:
-                log.info("self-check: vulkan-1.dll loaded from the bundle "
-                         "(%s)", loaded)
         if sys.platform == "darwin" and getattr(sys, "frozen", False):
             # The app updates itself with the .dmg for its own CPU; a build
             # that cannot tell which (a universal2 Python's "universal2"

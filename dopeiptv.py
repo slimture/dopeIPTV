@@ -40,11 +40,9 @@ from dopeiptv.core._alloc import maybe_preload_allocator  # noqa: E402
 
 maybe_preload_allocator()
 
-# A frozen Linux build: VA-API's libraries from the host, before libmpv or
-# the bundle's ffmpeg loads them (dopeiptv/core/host_libs.py, issue #56).
-from dopeiptv.core.host_libs import own_library, settle  # noqa: E402
+# The package's own player, named before anything imports its binding.
+from dopeiptv.core.host_libs import own_library  # noqa: E402
 
-settle()
 own_library()
 
 # A stream in a window of its own (dopeiptv/ui/own_window.py): the app started

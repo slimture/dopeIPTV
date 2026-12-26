@@ -256,13 +256,11 @@ def system_lines() -> list[str]:
         lines.append(qt_line(qVersion(), QT_VERSION_STR, PYQT_VERSION_STR))
     except Exception:
         pass
-    from . import host_libs, player_info, video_mode
+    from . import player_info, video_mode
     # The player that plays, what decodes the picture now, Sharpen when it
     # is on - as Nerd > Diagnostics says them (core/player_info).
     lines += player_info.lines()
     lines.append(video_mode.line())
-    if host_libs.line():
-        lines.append(host_libs.line())
     from .hwdec import gpu_line
     graphics = gpu_line()
     if graphics:

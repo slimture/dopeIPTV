@@ -140,11 +140,6 @@ def cell_mpv_opts() -> dict:
     return {"hwdec": CELL_HWDEC}
 
 
-def extra_player_candidates(player: str) -> list[str]:
-    """Where Homebrew puts the recorder's mpv on macOS."""
-    return [f"/opt/homebrew/bin/{player}", f"/usr/local/bin/{player}"]
-
-
 def fix_app_name(name: str) -> None:
     """Set the macOS application-menu name so it reads 'dopeIPTV' instead of
     'python' when the app is run from source. Needs pyobjc; if it isn't

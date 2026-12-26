@@ -2044,11 +2044,9 @@ def diagnostics(settings: Any) -> str:
         pass
     # The player that plays, what decodes the picture now, Sharpen when it
     # is on (core/player_info: read from the player's core, nothing set).
-    from ..core import host_libs, player_info, video_mode
+    from ..core import player_info, video_mode
     lines += player_info.lines()
     lines.append(video_mode.line())
-    if host_libs.line():
-        lines.append(host_libs.line())
     n = nerd.Nerd(settings)
     lines.append(f"Nerd: {'on' if n.on else 'off'}")
     safe = {"nerd_ip_family", "nerd_net_timeout", "nerd_reconnect_max", "nerd_spdif", "nerd_video_sync",
