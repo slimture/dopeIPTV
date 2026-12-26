@@ -13,6 +13,8 @@
 
 - **Sync:** adding a source by hand on a second computer no longer removes its favorites and history on the others, updating one computer no longer removes settings chosen on another, and what you remove stays removed.
 - **Channels come back by themselves** in more cases: from a portal that was briefly away, and with "Switch source if live TV stops" on for a channel only one source has.
+- **Channels that never started:** some HLS channels (addresses ending in .m3u8) kept loading for ever with a newer version of FFmpeg. They start now.
+- **A paused film stays paused** when its connection is lost, instead of starting by itself.
 - **Multiview:** a channel watched behind live no longer freezes after about half an hour.
 - **TV mode:** the next episode plays on instead of stopping after a couple of seconds, lists load when opened again after a source did not answer, and Stop and Pause on the remote control a running cast.
 - **Casting:** Stop works while a cast is starting, moving to another TV stops the first one, a search for devices no longer cuts off a cast, and the next episode follows on the TV, on a Kodi too.
@@ -27,4 +29,5 @@
 
 ### Thanks
 
+- @fishingpvalues for the report on the channels that never started (#83), and Luca Merega for a contributed fix (#82).
 - Everyone who wrote to us about what did not work.

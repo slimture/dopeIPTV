@@ -82,7 +82,7 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="2.0.4" date="2026-12-24">
+    <release version="2.0.4" date="2026-12-26">
       <description>
         <p>Sync no longer takes away favorites, history or settings when a source is added on another computer - update every computer that syncs. Casting stops when you say stop, and channels, multiview and TV mode come back by themselves in more cases.</p>
         <p>Also: posters and logos that were missing on some paired devices are shown, the app works better by keyboard and with a screen reader, it starts faster and uses less memory, and every translation has been read through.</p>
