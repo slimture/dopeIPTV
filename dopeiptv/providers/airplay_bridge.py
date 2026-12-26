@@ -332,7 +332,9 @@ def shown_subtitle(master: bytes) -> bytes:
     for line in master.decode("utf-8", "replace").splitlines(keepends=True):
         if line.startswith("#EXT-X-MEDIA:TYPE=SUBTITLES"):
             line = line.replace(",FORCED=YES", ",FORCED=NO")
-            line = re.sub(r',LANGUAGE="([^"]*)"', lambda m: f',LANGUAGE="{_apple_language(m.group(1))}"', line)
+            tag = re.search(r',LANGUAGE="([^"]*)"', line)
+            if tag is not None:
+                line = line.replace(tag[0], f',LANGUAGE="{_apple_language(str(tag[1]))}"')
         out.append(line)
     return "".join(out).encode()
 
