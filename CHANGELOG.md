@@ -5,6 +5,40 @@ All notable changes to dopeIPTV, newest first. This project loosely follows
 [Semantic Versioning](https://semver.org/). Each release is also published, with
 downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/releases).
 
+## [2.1.0]
+
+### Changed
+
+- **The app has a player of its own.** Playing, recording, downloading,
+  converting and casting are all done by dopeplayer, written for dopeIPTV in
+  Rust with nothing but Rust's standard library. Its source is in `player/`,
+  under the GPL-3 like the app. mpv, FFmpeg and pychromecast are no longer in
+  any package, nor used where they are installed.
+- The Chromecast protocol and the search for devices are the app's own. A
+  picture a Chromecast does not take is made H.264 on the way.
+- "Open externally" in mpv or VLC is now "Open in its own window": the app's
+  player in a window that lives on when the app is closed, over the same one
+  connection.
+- Deinterlacing is Automatic unless you chose otherwise.
+- Hardware decoding on Linux goes through Vulkan Video, no longer VA-API,
+  NVDEC or VDPAU.
+
+### Added
+
+- Settings > Nerd > Player settings and Scripts, in place of mpv.conf and mpv
+  scripts. Options from an mpv.conf can be pasted and are translated.
+
+### Removed
+
+- Hardware decoding on Windows, for now: the processor decodes.
+- Formats the player cannot decode: Windows Media Video 8, Windows Media Audio
+  Pro, Lossless and Voice, AC-4, VVC (H.266), MPEG-H and AVS2/AVS3.
+
+### Known limits
+
+- Without a graphics card the new player asks more of the processor than mpv
+  did, most of all in small windows and with HEVC in full screen.
+
 ## [2.0.4]
 
 ### Changed
