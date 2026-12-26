@@ -33,6 +33,10 @@ from dopeiptv.ui.main_window import MainWindow
 from dopeiptv.ui.settings_ui import ReorderList, SettingsShell, ToggleSwitch
 
 app = QApplication.instance() or QApplication([])
+# As the app does: an automatic collection in the middle of a new theme frees
+# widgets Qt is about to restyle, and the process ends in a segfault.
+from dopeiptv.core.gcguard import GcGuard
+guard = GcGuard()
 s = QSettings("dopeiptv-test", "settings-window")
 s.clear()
 PRESET = {
