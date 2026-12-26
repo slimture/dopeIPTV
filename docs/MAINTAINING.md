@@ -69,6 +69,11 @@ starts the app with its log in `.venv/dopeiptv.log`. To try a fix on a Mac that
 way without a nightly for each, push it with `[skip ci]` in the commit's
 message.
 
+`git config dopeiptv.logto user@host:path/to/file` in a checkout sends the log
+there over SSH as well while `run.sh`'s app runs, so a Mac's log can be followed
+from another computer at home. It needs a key (never asks for a password), is
+kept in that clone alone, and is not part of the app.
+
 The quality gate - CI runs exactly this, so run it before every push:
 
 ```bash

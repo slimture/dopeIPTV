@@ -53,7 +53,28 @@ main() {
     fi
 
     export DOPEIPTV_LOG="${DOPEIPTV_LOG:-debug}" DOPEIPTV_LOG_FILE="${DOPEIPTV_LOG_FILE:-$PWD/.venv/dopeiptv.log}"
-    exec .venv/bin/python dopeiptv.py "$@"
+    # git config dopeiptv.logto user@host:path/to/file - the log goes there over
+    # SSH too while the app runs (with a key, never asking for a password). Kept
+    # in this clone alone; without it nothing is sent.
+    local to tail="" code=0
+    to=$(git config --local dopeiptv.logto || true)
+    [ -n "$to" ] || exec .venv/bin/python dopeiptv.py "$@"
+    (umask 077 && touch "$DOPEIPTV_LOG_FILE")
+    (
+        trap '' INT             # Ctrl+C ends the app first: its last lines go too
+        exec tail -n 0 -F "$DOPEIPTV_LOG_FILE" 2>/dev/null
+    ) > >(
+        trap '' INT
+        ssh -o BatchMode=yes -o ConnectTimeout=5 -- "${to%%:*}" "umask 077; cat > $(printf %q "${to#*:}")" \
+            || echo "The log is not sent to ${to%%:*} (the lines above say why)." >&2
+    ) &
+    tail=$!
+    trap : INT
+    .venv/bin/python dopeiptv.py "$@" || code=$?
+    echo "run.sh: the app ended with code $code" >> "$DOPEIPTV_LOG_FILE"
+    sleep 1
+    kill "$tail" 2>/dev/null || true
+    return "$code"
 }
 
 main "$@"
