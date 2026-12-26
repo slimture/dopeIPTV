@@ -131,7 +131,8 @@ change a playlist file on its web server.
 - A list chooses where its pictures come from: [below](#a-list-chooses-where-its-pictures-come-from).
 - What a TV that fetches a stream itself, a source at home's stream and a web page through yt-dlp open: [below](#what-the-in-app-player-opens-itself).
 - A provider on plain http: [below](#a-provider-on-plain-http).
-- A stream's own bytes are decoded by the app's own player: [below](#bugs-in-the-player-are-ours).
+- A stream's own bytes are decoded by the app's own player:
+  [below](#bugs-in-the-player-are-ours).
 
 ### A device on the home network
 
@@ -352,7 +353,9 @@ provider.
 **What is left.**
 
 - A provider on plain http: [below](#a-provider-on-plain-http).
-- A source the person let play without its certificate checked, and a server at home, whose certificate is not checked unless Nerd's strict check asks for it: [below](#every-internet-streams-certificate-is-checked-since-1611).
+- A source the person let play without its certificate checked, and a server
+  at home, whose certificate is not checked unless Nerd's strict check asks
+  for it: [below](#every-internet-streams-certificate-is-checked-since-1611).
 - The app's servers speak plain http on the home network: [below](#the-home-networks-servers-speak-plain-http).
 - A Chromecast is spoken to over TLS, but its certificate is made by itself
   and names nobody, so the connection cannot show which device answers: a
@@ -541,28 +544,28 @@ Left out either way: the remote API's, the phone remote's and server
 mode's tokens, the media servers' device id, where the windows sit,
 caches.
 
-**A backup someone else made** is outside input. Before it is put back,
-the window names what would run something, let others in or send the
-connections elsewhere (`backup.risky`, `risky_sources`,
-`ui/backup_dialogs.RestoreBackupDialog`): the command after a recording in full, a proxy, headers, udpxy, webhooks, an
-MQTT broker and a DNS server (`RISKY`); the remote API, sharing, MQTT's
-commands and server mode switched on, and adult channels through it
-(`RISKY_ON`); a sync code to join; and each playlist's proxy, headers,
-rewrite, udpxy, catch-up address, backup addresses, own DNS, trusted
-certificate, connections at once and whether its recordings may use
-another connection - each changes when the app asks before one more
+**A backup someone else made** is outside input. Before it is put back, the
+window names what would run something, let others in or send the connections
+elsewhere (`backup.risky`, `risky_sources`,
+`ui/backup_dialogs.RestoreBackupDialog`): the command after a recording in
+full, a proxy, headers, udpxy, webhooks, an MQTT broker and a DNS server
+(`RISKY`); the remote API, sharing, MQTT's commands and server mode switched
+on, and adult channels through it (`RISKY_ON`); a sync code to join; and each
+playlist's proxy, headers, rewrite, udpxy, catch-up address, backup addresses,
+own DNS, trusted certificate, connections at once and whether its recordings
+may use another connection - each changes when the app asks before one more
 connection - and whether its addresses may lead into the home network
-(`RISKY_SOURCE`). A playlist's option counts whatever its form - text, a
-list of rules, true, a number (`_risky_keys`), as the readers take it. Since 1.6.11 none of these is brought
-unless the person ticks it - one box each, none ticked, over everything or
-as playlists beside the ones here (`backup.risky_choices`, `without`): a
-setting not ticked stays as it is on this computer, with what is one
-setting with it (server mode's reach with its switch, a sync's own with its
-code, a watch history's whole sign-in with its token - `_WITH`;
-`Backup.keep`, kept in a staged restore), and a playlist not ticked comes
-without those options and their companions. A restore over everything
-waits for the next start (`stage`, `apply_pending`). A colour from it is used only as
-`#rrggbb`.
+(`RISKY_SOURCE`). A playlist's option counts whatever its form - text, a list
+of rules, true, a number (`_risky_keys`), as the readers take it. Since 1.6.11
+none of these is brought unless the person ticks it - one box each, none
+ticked, over everything or as playlists beside the ones here
+(`backup.risky_choices`, `without`): a setting not ticked stays as it is on
+this computer, with what is one setting with it (server mode's reach with its
+switch, a sync's own with its code, a watch history's whole sign-in with its
+token - `_WITH`; `Backup.keep`, kept in a staged restore), and a playlist not
+ticked comes without those options and their companions. A restore over
+everything waits for the next start (`stage`, `apply_pending`). A colour from
+it is used only as `#rrggbb`.
 
 **The sync code** reads and writes the household's copy: favorites,
 settings from the allow-list (how the app looks and plays - never Nerd's,
@@ -1071,16 +1074,17 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   said. While the server is out of reach the computer asks the network it
   is on for it, at most once a minute and also away from home: whoever is
   on that network can see that dopeIPTV looks for a server, not which one.
-- **The server's recordings through the relay.** The player cannot pin a key, so a recording of the server plays through the app's relay on loopback,
-  whose address holds a key of its own (never the token); another program
-  of the same user could read that address from the process and fetch the
-  recording while the relay runs - a recording the person could open
-  anyway. The relay ends itself ten minutes after the last connection -
-  but not while the in-app player has one of its addresses loaded (a long
-  pause), and as soon as that playback ends. A live channel watched
-  through the server is read the same way by the rewind buffer, under an
-  alias of the relay's own: the same program could read that channel while
-  it plays - a channel the person watches anyway.
+- **The server's recordings through the relay.** The player cannot pin a key,
+  so a recording of the server plays through the app's relay on loopback,
+  whose address holds a key of its own (never the token); another program of
+  the same user could read that address from the process and fetch the
+  recording while the relay runs - a recording the person could open anyway.
+  The relay ends itself ten minutes after the last connection - but not while
+  the in-app player has one of its addresses loaded (a long pause), and as
+  soon as that playback ends. A live channel watched through the server is
+  read the same way by the rewind buffer, under an alias of the relay's own:
+  the same program could read that channel while it plays - a channel the
+  person watches anyway.
 - **Watching through the server tells it what this computer plays.** The
   server learns which of its channels this computer watches, and of what
   this computer plays of a served source by itself - a film, an episode,
@@ -1415,17 +1419,17 @@ While *WireGuard* is on (docs/design/remote-access.md, section 8):
   login. What crosses the tunnel is WireGuard's to keep private; at home
   the plain http stays as before.
 - **Built with a Go pinned by its hash.** release.yml builds `dopeiptv-wg`
-  from source with Go 1.27.5 - Go's own toolchain module from Google's
-  module proxy, only the bytes `packaging/build-inputs.json` names by SHA-256, as Rust's are (never a toolchain go.mod's line
-  would fetch) - and the modules go.sum names. Beside the app in each package, it is - like the player's library -
-  outside the build manifest, which lists the package's own
-  files: the release's signed checksums and, on macOS, the app's signature
-  cover it. The Flatpak builds it from the same source in its own build,
-  without the network: Flathub's Go extension for its runtime, and the
-  modules go.sum names as sources whose sha256 the manifest pins - each
-  checked against go.sum by tools/flatpak_go_sources.py as the lines are
-  written, and by Go again as it builds (no checksum server asked: go.sum
-  names them all).
+  from source with Go 1.27.5 - Go's own toolchain module from Google's module
+  proxy, only the bytes `packaging/build-inputs.json` names by SHA-256, as
+  Rust's are (never a toolchain go.mod's line would fetch) - and the modules
+  go.sum names. Beside the app in each package, it is - like the player's
+  library - outside the build manifest, which lists the package's own files:
+  the release's signed checksums and, on macOS, the app's signature cover it.
+  The Flatpak builds it from the same source in its own build, without the
+  network: Flathub's Go extension for its runtime, and the modules go.sum
+  names as sources whose sha256 the manifest pins - each checked against
+  go.sum by tools/flatpak_go_sources.py as the lines are written, and by Go
+  again as it builds (no checksum server asked: go.sum names them all).
 
 ### The tuner without its token, when the person lets a device in
 
@@ -1643,28 +1647,28 @@ the person chose to cast to; the app says which device a name stands for
 
 ### Every internet stream's certificate is checked (since 1.6.11)
 
-The player and the recorder check the certificate of every https stream on
-the internet against certifi's authorities, as the app's own requests
-always did, whether Nerd is on or not (`nerd.checks_certificate`,
-`nerd._apply_tls` before every stream - the docked player and each
-multiview cell -, and each recording and download alike -; what reads an alias has the bridge make the TLS connection to the
-stream's server itself, checked the same way - `net_bridge.Alias.trust`:
-`CHECKED` with the authorities the player is given, `PINNED` by the pin,
-`UNCHECKED` only where the player and the recorder would not check either,
-the player's own trust). Someone on
-the network path who answers with a certificate of their own gets nothing - the login in an Xtream address
-least of all. A server at home is not checked - its certificate is often its own -
-unless Nerd's strict check asks for it too (Nerd > Network, "Check every
-stream's certificate", `nerd_tls_strict`). A host whose certificate the
-source pins is the bridge's to check (below).
+The player and the recorder check the certificate of every https stream on the
+internet against certifi's authorities, as the app's own requests always did,
+whether Nerd is on or not (`nerd.checks_certificate`, `nerd._apply_tls` before
+every stream - the docked player and each multiview cell -, and each recording
+and download alike -; what reads an alias has the bridge make the TLS
+connection to the stream's server itself, checked the same way -
+`net_bridge.Alias.trust`: `CHECKED` with the authorities the player is given,
+`PINNED` by the pin, `UNCHECKED` only where the player and the recorder would
+not check either, the player's own trust). Someone on the network path who
+answers with a certificate of their own gets nothing - the login in an Xtream
+address least of all. A server at home is not checked - its certificate is
+often its own - unless Nerd's strict check asks for it too (Nerd > Network,
+"Check every stream's certificate", `nerd_tls_strict`). A host whose
+certificate the source pins is the bridge's to check (below).
 
-**A player that cannot check it.** Where the certificate is to be checked
-and the player's core does not take the check - `tls-verify` or
-`tls-ca-file` refused, or `tls-verify` not on when read back - the stream
-is not opened at all, the one before it stops, and the video says why
-("This player cannot check this stream's certificate, so it was not
-opened"): `nerd.CertificateUnchecked`, `EmbeddedPlayer.refusal`, a
-multiview cell's title. Such a stream is never opened in a window of its own instead.
+**A player that cannot check it.** Where the certificate is to be checked and
+the player's core does not take the check - `tls-verify` or `tls-ca-file`
+refused, or `tls-verify` not on when read back - the stream is not opened at
+all, the one before it stops, and the video says why ("This player cannot
+check this stream's certificate, so it was not opened"):
+`nerd.CertificateUnchecked`, `EmbeddedPlayer.refusal`, a multiview cell's
+title. Such a stream is never opened in a window of its own instead.
 
 **One that does not check out.** The stream plays nothing, its diagnosis
 says why (`diagnostics._probe_url`: "the provider's certificate could not
@@ -1676,42 +1680,40 @@ It is a connection setting like a proxy: sync never takes it unasked and a
 restored backup names it first (`backup.RISKY_SOURCE`).
 
 *What stays:* a person who answers "Play without checking" accepts the risk
-for that source; a cast's receiver checks as it does itself; and a stream on plain http has no
-certificate to check ([below](#a-provider-on-plain-http)).
+for that source; a cast's receiver checks as it does itself; and a stream on
+plain http has no certificate to check ([below](#a-provider-on-plain-http)).
 
-**What Nerd's trusted certificate does.** For one source and one server
-(host and port), the person sees the certificate first and pins exactly
-that one by its SHA-256 (`core/cert_pin.py`, `ui/cert_trust.py`). The
-app's own requests to it accept that certificate and no other
-(`core/net_adapter.py`). The player, a multiview cell and a recording read that server through an alias of the loopback bridge (`nerd.opened_for`,
-`net_bridge.Bridge.alias`): the bridge makes the TLS connection itself and
-compares the fingerprint on that very connection, every time, and refuses
-it when it differs (`net_bridge.Bridge._upstream`) - never a check of its
-own on one connection that vouches for the next. An HLS playlist or a
-redirect that names an address in full - on the pinned server or another
-host - is handed on with that address in a form the bridge reads itself,
-one alias per host however many segments (`Bridge._host_alias`,
-`core/hls_rewrite.py`), so that connection too is the bridge's: the pin
-for the pinned server, the authorities for another https host. A tunnel
-to the pinned server is refused (`_pinned_tunnel`): in a tunnel the TLS is
-the player's, and the bridge cannot see the certificate there. Every
-other https host a stream reaches by a tunnel is checked by the player
-itself against the authorities (`nerd._apply_tls`: tls-verify on), a
-recording's the same. A changed
-certificate is noted and offered for review (`cert_pin.PinMismatch`,
-`cert_trust.offer_review`). Its limits: it holds only while Nerd is on
-(`net_route.route_for`); it covers https, not rtmp, rtsp or udp; an address
-on the pinned server named in full anywhere but an HLS playlist, a DASH
-manifest's addresses or a redirect - a manifest over 2 MB or sent
-compressed, an MPD in another encoding than UTF-8 - is a tunnel, so it does not play, and what reads an alias for a cast, a download or
-server mode is refused a tunnel to another https host
-(`_sealed_tunnel`); behind a proxy - Nerd's or the
-source's own - the player reads the pinned host through the route's
-bridge going on through that proxy, as a recording does, so the pin is
+**What Nerd's trusted certificate does.** For one source and one server (host
+and port), the person sees the certificate first and pins exactly that one by
+its SHA-256 (`core/cert_pin.py`, `ui/cert_trust.py`). The app's own requests
+to it accept that certificate and no other (`core/net_adapter.py`). The
+player, a multiview cell and a recording read that server through an alias of
+the loopback bridge (`nerd.opened_for`, `net_bridge.Bridge.alias`): the bridge
+makes the TLS connection itself and compares the fingerprint on that very
+connection, every time, and refuses it when it differs
+(`net_bridge.Bridge._upstream`) - never a check of its own on one connection
+that vouches for the next. An HLS playlist or a redirect that names an address
+in full - on the pinned server or another host - is handed on with that
+address in a form the bridge reads itself, one alias per host however many
+segments (`Bridge._host_alias`, `core/hls_rewrite.py`), so that connection too
+is the bridge's: the pin for the pinned server, the authorities for another
+https host. A tunnel to the pinned server is refused (`_pinned_tunnel`): in a
+tunnel the TLS is the player's, and the bridge cannot see the certificate
+there. Every other https host a stream reaches by a tunnel is checked by the
+player itself against the authorities (`nerd._apply_tls`: tls-verify on), a
+recording's the same. A changed certificate is noted and offered for review
+(`cert_pin.PinMismatch`, `cert_trust.offer_review`). Its limits: it holds only
+while Nerd is on (`net_route.route_for`); it covers https, not rtmp, rtsp or
+udp; an address on the pinned server named in full anywhere but an HLS
+playlist, a DASH manifest's addresses or a redirect - a manifest over 2 MB or
+sent compressed, an MPD in another encoding than UTF-8 - is a tunnel, so it
+does not play, and what reads an alias for a cast, a download or server mode
+is refused a tunnel to another https host (`_sealed_tunnel`); behind a proxy -
+Nerd's or the source's own - the player reads the pinned host through the
+route's bridge going on through that proxy, as a recording does, so the pin is
 compared there too (`nerd.player_route`, `net_bridge.route_bridge`'s
-*upstream*), but the proxy finds the server's address, not the route's
-DNS; and a cast cannot carry it - the app asks first
-(`ui/mw_cast._cast_pin_ok`).
+*upstream*), but the proxy finds the server's address, not the route's DNS;
+and a cast cannot carry it - the app asks first (`ui/mw_cast._cast_pin_ok`).
 
 ### A provider on plain http
 
@@ -1747,52 +1749,53 @@ Since 1.6.9 a source on the internet names no device of the home network
 either - a private or unique local address, a name without a dot or with a
 home ending - for its streams, its pictures or its guide
 (`core/stream_address.HOME`, `providers/client._pictures_kept`), unless the
-person let that source in (its own option `home_addresses`: a list of
-their own, on the internet, of their boxes). The one shape still taken is a
+person let that source in (its own option `home_addresses`: a list of their
+own, on the internet, of their boxes). The one shape still taken is a
 multicast group through a relay at home (udpxy: `/udp/<group>`), which an
-operator's list names - since 1.6.11 only as udpxy has it: a private
-address written as one, its port, `/udp/` or `/rtp/`, a multicast group and
-its port, and nothing after it, no query, login or escape
-(`stream_address._RELAY`), so a list cannot reach another page of the
-device that answers there. A source of the home network's, or a playlist file,
-names what it likes - but a network share only on a host at home
-(`stream_address.share_refusal`, from the M3U reader and `make_client`'s
-wrappers): on Windows opening `smb://host/...`, `\\host\share\...` (and
-`\\?\UNC\host\...`, `\??\UNC\host\...`, `\\?\GLOBALROOT\Device\Mup\host\...`,
-`//host/share`, a WebDAV `\\host@SSL\...`) or `file://host/...` signs in
-to that host with the person's account, a login hash handed over - also inside protocols that wrap a path (`appending://`, `mf://`,
-`archive://`, a disc's device after `dvd://`, `bd://`, `bluray://`,
-`cdda://`: `_WRAPS`), each judged as the path it wraps. A host is read
-with the full stops Windows takes for a dot (U+3002, U+FF0E, U+FF61), and
-one in another script is never at home. At home is an address in the ranges
-`core/home_net.is_home_client` counts - RFC 1918, the shared range
-100.64/10 that carrier NAT and Tailscale hand out, link-local, IPv6's
-unique local, this computer - or a name of the home (one label, a home
-ending such as .local, .lan, .home.arpa, Tailscale's .ts.net), read as
-written in every spelling the other rules read and never looked up;
-anything else is refused and said once in the log. Every address the
-other networks at home take is in those ranges already, so a VPN on another
-address cannot be let in there. The player's last look and an address
-the person opens by hand are not judged so: a share they open themselves
-is theirs. `ytdl://` in a playlist file stays the person's. A public name that resolves to a home address is not caught for the player where no bridge stands before it (it looks
-names up itself). The app's own requests
-are caught for this computer and link-local hosts whatever the name
-(`dest_guard`), and since 1.6.11 a name a source on the internet named for
-its pictures or its guide (`dest_guard.note_outside`, from
+operator's list names - since 1.6.11 only as udpxy has it: a private address
+written as one, its port, `/udp/` or `/rtp/`, a multicast group and its port,
+and nothing after it, no query, login or escape (`stream_address._RELAY`), so
+a list cannot reach another page of the device that answers there. A source of
+the home network's, or a playlist file, names what it likes - but a network
+share only on a host at home (`stream_address.share_refusal`, from the M3U
+reader and `make_client`'s wrappers): on Windows opening `smb://host/...`,
+`\\host\share\...` (and `\\?\UNC\host\...`, `\??\UNC\host\...`,
+`\\?\GLOBALROOT\Device\Mup\host\...`, `//host/share`, a WebDAV
+`\\host@SSL\...`) or `file://host/...` signs in to that host with the person's
+account, a login hash handed over - also inside protocols that wrap a path
+(`appending://`, `mf://`, `archive://`, a disc's device after `dvd://`,
+`bd://`, `bluray://`, `cdda://`: `_WRAPS`), each judged as the path it wraps.
+A host is read with the full stops Windows takes for a dot (U+3002, U+FF0E,
+U+FF61), and one in another script is never at home. At home is an address in
+the ranges `core/home_net.is_home_client` counts - RFC 1918, the shared range
+100.64/10 that carrier NAT and Tailscale hand out, link-local, IPv6's unique
+local, this computer - or a name of the home (one label, a home ending such as
+.local, .lan, .home.arpa, Tailscale's .ts.net), read as written in every
+spelling the other rules read and never looked up; anything else is refused
+and said once in the log. Every address the other networks at home take is in
+those ranges already, so a VPN on another address cannot be let in there. The
+player's last look and an address the person opens by hand are not judged so:
+a share they open themselves is theirs. `ytdl://` in a playlist file stays the
+person's. A public name that resolves to a home address is not caught for the
+player where no bridge stands before it (it looks names up itself). The app's
+own requests are caught for this computer and link-local hosts whatever the
+name (`dest_guard`), and since 1.6.11 a name a source on the internet named
+for its pictures or its guide (`dest_guard.note_outside`, from
 `client._pictures_kept` and `M3UClient._guide_ok`) never reaches a home
 address either, checked on the socket after it connects: the source's own
-server names (`note_own`, from `make_client`: its server, list, guide,
-portal and backup addresses - split-horizon DNS for one's own server is
-common) and Plex's `*.plex.direct` (a home address by design) excepted.
-Whoever runs a source's own name's DNS - its provider - can point it home
-as well, and the app's requests to that name (its lists, and the pictures
-and guide it names there) then reach a device at home: a GET of its
-choosing whose answer it never sees, never this computer or a link-local
-host. That is not narrowed: a server at home by its public name looks the
-same in every way the app could tell - its port, its paths, the moment its
-answer changes (a laptop coming home flips it too, and the rewind buffer's
-connection is one of these requests). At most `OUTSIDE_MAX` names are kept; a list that names more makes every
-public name count as an outsider's until the app closes (`dest_guard._FULL`)
+server names (`note_own`, from `make_client`: its server, list, guide, portal
+and backup addresses - split-horizon DNS for one's own server is common) and
+Plex's `*.plex.direct` (a home address by design) excepted. Whoever runs a
+source's own name's DNS - its provider - can point it home as well, and the
+app's requests to that name (its lists, and the pictures and guide it names
+there) then reach a device at home: a GET of its choosing whose answer it
+never sees, never this computer or a link-local host. That is not narrowed: a
+server at home by its public name looks the same in every way the app could
+tell - its port, its paths, the moment its answer changes (a laptop coming
+home flips it too, and the rewind buffer's connection is one of these
+requests). At most `OUTSIDE_MAX` names are kept; a list that names more makes
+every public name count as an outsider's until the app closes
+(`dest_guard._FULL`)
 - it fails closed rather than let an early name go and reach home.
 
 *Why:* a box's picons and a media server's artwork are at home addresses,
@@ -1903,19 +1906,20 @@ one, run by the MetaBrainz Foundation, and takes no more than this.
 
 ### Subtitles from the sound: Hugging Face serves the model
 
-"Make subtitles from the sound…" (the player's Subtitles menu while a file
-of the person's own plays; Local files', Recordings' and Downloaded's menus
-for a video) writes down what is said in a video file with whisper.cpp's
+"Make subtitles from the sound…" (the player's Subtitles menu while a file of
+the person's own plays; Local files', Recordings' and Downloaded's menus for a
+video) writes down what is said in a video file with whisper.cpp's
 `whisper-cli`, on this computer (`core/whisper.py`, `ui/mw_whisper.py`).
 Nothing of the file, its sound or its words leaves it: the app's own player
-reads the file alone (`core/own_convert.py`, by its absolute path) into a 16 kHz WAV in a folder of this user's (0700, the file 0600, gone when
-the run ends and swept at the next), whisper-cli reads that and writes an
-.srt beside the video - never over a file there, else in the app's
-subtitles cache, said where. Only a file of this computer by its absolute
-path (`looks_local`, `is_local_file`); never an address, a share's `\\`
-path or what plays privately (`privacy.playback_private`, asked as the entry
-is offered and again as it starts); private viewing turned on stops a run.
-Its programs get an argument list, each path the value of its option.
+reads the file alone (`core/own_convert.py`, by its absolute path) into a 16
+kHz WAV in a folder of this user's (0700, the file 0600, gone when the run
+ends and swept at the next), whisper-cli reads that and writes an .srt beside
+the video - never over a file there, else in the app's subtitles cache, said
+where. Only a file of this computer by its absolute path (`looks_local`,
+`is_local_file`); never an address, a share's `\\` path or what plays
+privately (`privacy.playback_private`, asked as the entry is offered and again
+as it starts); private viewing turned on stops a run. Its programs get an
+argument list, each path the value of its option.
 
 The speech model is downloaded once, only when the person said yes to its
 size, never while offline mode is on: from `huggingface.co`, which answers
@@ -1931,14 +1935,14 @@ used, and removed. The model chosen (`whisper_model`) is this computer's:
 never synced, never in a backup.
 
 *What stays:* Hugging Face, and the CDN it sends the download to, see this
-computer's address ask for that model file - that someone downloaded a
-speech model, not what it is used for. A model whose file Hugging Face
-itself replaced would not match its SHA-256 and is refused; a model that is
-itself bad, the one the SHA-256 names, is not seen - it is read by
-whisper.cpp as data, never run. whisper-cli is built from the pinned
-commit (`packaging/whisper/build.sh`, the Flatpak's module), for every
-processor (`GGML_NATIVE=OFF`, the CPU variants loaded at run time), with
-no network code of its own (`WHISPER_CURL=OFF`); a whisper-cli on the PATH is the system's.
+computer's address ask for that model file - that someone downloaded a speech
+model, not what it is used for. A model whose file Hugging Face itself
+replaced would not match its SHA-256 and is refused; a model that is itself
+bad, the one the SHA-256 names, is not seen - it is read by whisper.cpp as
+data, never run. whisper-cli is built from the pinned commit
+(`packaging/whisper/build.sh`, the Flatpak's module), for every processor
+(`GGML_NATIVE=OFF`, the CPU variants loaded at run time), with no network code
+of its own (`WHISPER_CURL=OFF`); a whisper-cli on the PATH is the system's.
 
 *Why:* subtitles where none can be found, in any language, made where the
 film is; a model to download is how speech recognition works without a
@@ -1999,39 +2003,39 @@ does not read itself to the app's bridge (`core/net_bridge.py`):
   or an Apple TV's converter, the reader of a cast's archive and rewind
   buffer - reads an alias through it (`net_bridge.hand_over`); with no
   bridge it is not started.
-* **What a playlist names in full.** What reads an alias would make the TLS connection itself to every https
-  host a playlist names in full - a segment, a key, a variant on a CDN -
-  through a tunnel. Since 1.7.4 the bridge reads
+* **What a playlist names in full.** What reads an alias would make the TLS
+  connection itself to every https host a playlist names in full - a segment,
+  a key, a variant on a CDN - through a tunnel. Since 1.7.4 the bridge reads
   every HLS playlist it hands on through an alias and puts each absolute
   http(s) address in it, and a redirect's `Location`, in a form it reads
-  itself (`Bridge._host_alias`, `core/hls_rewrite.py`: a line ends at a newline, a carriage return or a
-  NUL and is cut at 4095 bytes; a tag's `URI=` attribute quoted
-  or not, after a comma and blanks; a scheme-relative `//host/...`, which
-  the client would resolve against the alias's plain http, on the real
-  address's scheme - in a redirect's `Location` too; no regular expression, at most
-  `PICK_MAX` read, one alias per host and `HOSTS_MAX` hosts a stream at once, one
-  neither named nor read for ten minutes giving its place to a new one) -
-  and every DASH manifest the same way (`core/dash_rewrite.py`: every BaseURL's text at any level
-  and Location's, and the media, initialization, sourceURL and index of a
-  segment's elements, names in any case and with any prefix; read by
-  expat with no DTD and so no entity of its own, UTF-8 alone, bounded in
-  size, depth and elements, each value put back escaped where it was,
-  every other byte the server's own): the
-  bridge makes that connection, judged where it lands (`Policy`), with
-  that host's own trust - the pin, the authorities as the player would
-  check them, or unchecked where the player would not check either; to
-  another host than the stream's own - however deep a playlist names it,
-  through another host's alias or the stream's own (`Alias.home`) - only
-  the source's headers that open nothing (`SAFE_HEADERS`). And it fails closed: a bridge handed to what checks no certificate
-  itself - a cast's converter, server mode's copy (`hand_over`, `guard_for`'s
-  *sealed*) - refuses a tunnel to any https host whose certificate is to
-  be checked (`_sealed_tunnel`), so an address the rewrite did not put in
-  its form - in a compressed or too large manifest, an MPD in another
-  encoding or past a bound, an attribute the player reads that it does not know of,
-  past `HOSTS_MAX` - is refused, never fetched unchecked; a home server or a
-  source let play unchecked is tunnelled to as before. The player's own bridge tunnels: the player checks every tunnel's
-  certificate itself.
-  A stream that played only because a segment's certificate went
+  itself (`Bridge._host_alias`, `core/hls_rewrite.py`: a line ends at a
+  newline, a carriage return or a NUL and is cut at 4095 bytes; a tag's `URI=`
+  attribute quoted or not, after a comma and blanks; a scheme-relative
+  `//host/...`, which the client would resolve against the alias's plain http,
+  on the real address's scheme - in a redirect's `Location` too; no regular
+  expression, at most `PICK_MAX` read, one alias per host and `HOSTS_MAX`
+  hosts a stream at once, one neither named nor read for ten minutes giving
+  its place to a new one) - and every DASH manifest the same way
+  (`core/dash_rewrite.py`: every BaseURL's text at any level and Location's,
+  and the media, initialization, sourceURL and index of a segment's elements,
+  names in any case and with any prefix; read by expat with no DTD and so no
+  entity of its own, UTF-8 alone, bounded in size, depth and elements, each
+  value put back escaped where it was, every other byte the server's own): the
+  bridge makes that connection, judged where it lands (`Policy`), with that
+  host's own trust - the pin, the authorities as the player would check them,
+  or unchecked where the player would not check either; to another host than
+  the stream's own - however deep a playlist names it, through another host's
+  alias or the stream's own (`Alias.home`) - only the source's headers that
+  open nothing (`SAFE_HEADERS`). And it fails closed: a bridge handed to what
+  checks no certificate itself - a cast's converter, server mode's copy
+  (`hand_over`, `guard_for`'s *sealed*) - refuses a tunnel to any https host
+  whose certificate is to be checked (`_sealed_tunnel`), so an address the
+  rewrite did not put in its form - in a compressed or too large manifest, an
+  MPD in another encoding or past a bound, an attribute the player reads that
+  it does not know of, past `HOSTS_MAX` - is refused, never fetched unchecked;
+  a home server or a source let play unchecked is tunnelled to as before. The
+  player's own bridge tunnels: the player checks every tunnel's certificate
+  itself. A stream that played only because a segment's certificate went
   unchecked now fails there.
 * **A playlist a stream answers with.** A channel's address may answer with
   an M3U, PLS or ASX list that only names another address, and the player
@@ -2042,27 +2046,26 @@ does not read itself to the app's bridge (`core/net_bridge.py`):
   encrypted forms too, which it asks the bridge for - never srt, udp or
   rtp, which go past it, and never a file. Another is refused, and said.
 
-Every connection the player makes there - each segment, key and
-redirect hop - is judged by its host as written and on its socket before a
-byte is sent (`Policy`), so a public name whose DNS answer is 127.0.0.1, a
-redirect there, or a playlist whose segments or key are on this computer,
-a link-local host or - for a source on the internet - the home network,
-gets a 502 and nothing is sent. Nerd's proxy, where it takes streams, is
-chained behind the bridge (an http proxy: `upstream`; with a socks or
-an https one, which no bridge can go through, nothing is opened or recorded
-at all, `cannot_take`), and without one the environment's `http_proxy`, but for
-the hosts `no_proxy` names (`system_proxy`): the
-way out stays the person's. A connection the client has left is closed at
-once, so a stalled provider's is not held against the account's one
-connection (`pipe`). The app's own player reads no `no_proxy` of the
-environment: with a proxy set every connection it makes goes through it,
-so no host named there is reached past the bridge. A client that keeps its connection to the bridge and
-asks again on it has each request read on
-its own - its key checked, judged and sent on a connection of its own -
-and nothing it sends past a request goes on as it came (`relay`): before
-1.7.4 only the first was read, and the next went to the server whole, the
-bridge's key and an alias's token in it. With no bridge to be had the
-player plays as before and says so once in the log - never no playback.
+Every connection the player makes there - each segment, key and redirect hop -
+is judged by its host as written and on its socket before a byte is sent
+(`Policy`), so a public name whose DNS answer is 127.0.0.1, a redirect there,
+or a playlist whose segments or key are on this computer, a link-local host or
+- for a source on the internet - the home network, gets a 502 and nothing is
+sent. Nerd's proxy, where it takes streams, is chained behind the bridge (an
+http proxy: `upstream`; with a socks or an https one, which no bridge can go
+through, nothing is opened or recorded at all, `cannot_take`), and without one
+the environment's `http_proxy`, but for the hosts `no_proxy` names
+(`system_proxy`): the way out stays the person's. A connection the client has
+left is closed at once, so a stalled provider's is not held against the
+account's one connection (`pipe`). The app's own player reads no `no_proxy` of
+the environment: with a proxy set every connection it makes goes through it,
+so no host named there is reached past the bridge. A client that keeps its
+connection to the bridge and asks again on it has each request read on its own
+- its key checked, judged and sent on a connection of its own - and nothing it
+sends past a request goes on as it came (`relay`): before 1.7.4 only the first
+was read, and the next went to the server whole, the bridge's key and an
+alias's token in it. With no bridge to be had the player plays as before and
+says so once in the log - never no playback.
 
 *What is left:*
 
@@ -2277,25 +2280,24 @@ cut: a pause or a cut starts it again.
 ### Offline mode keeps the app off the internet - not the system
 
 While offline mode is on (`core/offline.py`) the app's own requests, the
-connections the bridge opens for the programs it starts, webhooks, MQTT,
-Test connection and Nerd's checks go only to this computer, a link-local
-host, the home network or a multicast group: judged by the host as
-written in any spelling and again on the socket, before a byte is sent; a
-public name is refused without being looked up, unless the person gave it
-(a source's own server), which is then judged by every address it
-resolves to (`tests/test_security_rules.py` holds every way out, and every
-program the app starts). What a program opens itself is judged before it
-starts: a web page before yt-dlp is looked for or run, a window of its own by the address it is handed, a stream's address with every address
-written inside it (ytdl://, lavf://, edl://, concat:), and
-a playlist or a stream's manifest on this computer - known by its name or
-its first bytes, read at most 1 MiB - by the addresses it names; one that
-names another list on this computer, is longer than that or spells an
-address in XML's character references is refused, as it cannot be judged.
-The sidecar
-now keeps a category's own name too (a kids profile's lists judge it
-offline), and a series' known episodes are kept in the app's cache - id,
-season, number and title - for a series' page offline, never while
-viewing privately.
+connections the bridge opens for the programs it starts, webhooks, MQTT, Test
+connection and Nerd's checks go only to this computer, a link-local host, the
+home network or a multicast group: judged by the host as written in any
+spelling and again on the socket, before a byte is sent; a public name is
+refused without being looked up, unless the person gave it (a source's own
+server), which is then judged by every address it resolves to
+(`tests/test_security_rules.py` holds every way out, and every program the app
+starts). What a program opens itself is judged before it starts: a web page
+before yt-dlp is looked for or run, a window of its own by the address it is
+handed, a stream's address with every address written inside it (ytdl://,
+lavf://, edl://, concat:), and a playlist or a stream's manifest on this
+computer - known by its name or its first bytes, read at most 1 MiB - by the
+addresses it names; one that names another list on this computer, is longer
+than that or spells an address in XML's character references is refused, as it
+cannot be judged. The sidecar now keeps a category's own name too (a kids
+profile's lists judge it offline), and a series' known episodes are kept in
+the app's cache - id, season, number and title - for a series' page offline,
+never while viewing privately.
 
 Not covered: a home name (one without a dot, or with a home ending) is
 looked up by the system's resolver, which may ask a DNS server outside;
@@ -2439,11 +2441,12 @@ is not made at all (`core/memory_safe.py`):
   the player opens the provider's address), the player's own rewind is in
   its memory for every stream, a cast
   that needs converting is refused with the reason (`cast_err_private_memory`
-  - the converter of the stream before goes first), a subtitle reaches the player as bytes (`hex://`), no file. A copy of a subtitle without
-  stray right-to-left marks is not made. A subtitle search opened while
-  what plays is private asks nothing as it opens: the words in its box -
-  the title playing, filled in - go to OpenSubtitles only when the person
-  presses Search, and on each search after (`ui/subtitle_search.py`,
+  - the converter of the stream before goes first), a subtitle reaches the
+  player as bytes (`hex://`), no file. A copy of a subtitle without stray
+  right-to-left marks is not made. A subtitle search opened while what plays
+  is private asks nothing as it opens: the words in its box - the title
+  playing, filled in - go to OpenSubtitles only when the person presses
+  Search, and on each search after (`ui/subtitle_search.py`,
   `subs_private_ask`): what the person asks for right then goes (rule 3).
   Otherwise it searches at once, as it always did.
 - **Turned on midway.** Private viewing turned on while a channel plays
@@ -2489,12 +2492,13 @@ has no rewind buffer and a private cast is not converted. Their swap is
 encrypted by the system (macOS always; Windows with BitLocker), but the
 app does not count on it.
 
-*What is left.* The player's own memory - what it has read ahead, the decoded picture - is the process's memory, which the system may swap like any
-other; that is protected only as the system's swap is. A hibernation image
-or a crash dump the system writes is the same. A media server the person
-watches from (Jellyfin, Emby, Plex) is told, as private viewing begins,
-that what played before has stopped and where it got to, as Stop would
-tell it (`ui/mw_media._ms_leave`); nothing of what then plays privately.
+*What is left.* The player's own memory - what it has read ahead, the decoded
+picture - is the process's memory, which the system may swap like any other;
+that is protected only as the system's swap is. A hibernation image or a crash
+dump the system writes is the same. A media server the person watches from
+(Jellyfin, Emby, Plex) is told, as private viewing begins, that what played
+before has stopped and where it got to, as Stop would tell it
+(`ui/mw_media._ms_leave`); nothing of what then plays privately.
 
 ### Any program on the session bus can drive the app
 
