@@ -1633,7 +1633,7 @@ class WelcomeOverlay(QWidget):
         the page (a menu, a dialog or another window keeps them)."""
         if new is None or not self.isVisible():
             return
-        if new is self or self.isAncestorOf(new) or new.window() is not self.window():
+        if new is self or self.isAncestorOf(new) or QWidget.window(new) is not self.window():
             return
         if isinstance(new, (QMenu, QMenuBar)):
             return

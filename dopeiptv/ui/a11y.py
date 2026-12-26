@@ -469,7 +469,9 @@ class FocusRing(QObject):
         panel = self._panel = self._panel_of(new)
         if panel is None and isinstance(new, QPushButton) and QApplication.mouseButtons():
             self._when_let_go(new, _old)
-        self._listen(panel.window().windowHandle() if panel is not None else None)
+        # Qt's own window(), never the dialog's: many keep the main window
+        # in an attribute of that name (the cast window, the reminders').
+        self._listen(QWidget.window(panel).windowHandle() if panel is not None else None)
         if panel is not None:
             # What came last in this very dialog, else in the one it was
             # opened from.
@@ -510,7 +512,7 @@ class FocusRing(QObject):
         if sip.isdeleted(button) or button.isDown() or button.window().focusWidget() is not button:
             return
         if (was is not None and not sip.isdeleted(was) and was.isVisible() and was.isEnabled()
-                and was.window() is button.window() and not isinstance(was, QPushButton)):
+                and QWidget.window(was) is button.window() and not isinstance(was, QPushButton)):
             was.setFocus(Qt.FocusReason.MouseFocusReason)
         else:
             button.clearFocus()

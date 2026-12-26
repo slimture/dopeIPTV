@@ -385,3 +385,20 @@ def test_a_clicked_button_in_a_dialog_looks_as_it_did(ring):
         assert b.hasFocus() and ring.ring() is None
         assert b.grab().toImage() == before
     d.close()
+
+
+def test_a_dialog_that_keeps_the_main_window_as_window_has_the_ring(ring):
+    """The cast window's way: self.window is the main window, which hides
+    Qt's window() - the keyboard coming to it was an error, and no ring."""
+    d, (field, check, _rows, _ok) = _dialog()
+    d.window = QWidget()
+    d.show()
+    d.activateWindow()
+    assert QTest.qWaitForWindowActive(d)
+    field.setFocus()
+    QTest.keyClick(d.windowHandle(), Key.Key_Tab)
+    QApplication.processEvents()
+    assert check.hasFocus() and ring.ring() is not None
+    d.window.deleteLater()
+    d.close()
+    d.deleteLater()
