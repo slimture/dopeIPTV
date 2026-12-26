@@ -1,6 +1,6 @@
 //! Ritar bilden med OpenGL i någon annans fönster. Kräver OpenGL 3.0 eller
 //! OpenGL ES 3.0. Alla anrop ska göras i tråden där sammanhanget är aktivt.
-use crate::draw::view::{SHARPEST, Subject, View};
+use crate::draw::view::{Place, SHARPEST, Subject, View};
 use crate::draw::{figure::{Figure, SHADER}, font::Fonts, subtitles::Subtitles};
 use crate::text::Cue;
 use crate::video::dolby::{self, Dolby};
@@ -13,8 +13,13 @@ use std::time::Instant;
 
 mod ease;
 mod figure;
+mod curves;
+mod flat;
+mod outlet;
 mod overlays;
 mod share;
+use flat::Flat;
+use outlet::{Outlet, Way};
 pub use overlays::{Overlay, Overlays};
 use ease::{Ease, Watch};
 use share::Share;
@@ -59,6 +64,12 @@ functions! {
     generate_mipmap = c"glGenerateMipmap"(u32);
     bind_buffer = c"glBindBuffer"(u32, u32);
     bind_framebuffer = c"glBindFramebuffer"(u32, u32);
+    gen_framebuffers = c"glGenFramebuffers"(i32, *mut u32);
+    delete_framebuffers = c"glDeleteFramebuffers"(i32, *const u32);
+    framebuffer_texture = c"glFramebufferTexture2D"(u32, u32, u32, u32, i32);
+    blit_framebuffer = c"glBlitFramebuffer"(i32, i32, i32, i32, i32, i32, i32, i32, u32, u32);
+    get_error = c"glGetError"() -> u32;
+    finish = c"glFinish"();
     gen_arrays = c"glGenVertexArrays"(i32, *mut u32);
     delete_arrays = c"glDeleteVertexArrays"(i32, *const u32);
     bind_array = c"glBindVertexArray"(u32);
@@ -89,9 +100,11 @@ static EMPTY: [u8; 2] = [0; 2];
 const CURVES: usize = 3;
 const TEXT: usize = 4;
 const DOLBY: usize = 5;
+const FLAT: usize = 6;
 
 const TEXTURE: u32 = 0x0de1;
 const FRAMEBUFFER: u32 = 0x8d40;
+const READ: u32 = 0x8ca8;
 const UNPACK: u32 = 0x88ec;
 const NEAREST: i32 = 0x2600;
 const BYTE: u32 = 0x1401;
@@ -374,6 +387,15 @@ void main() {
     if (wide > 0.5 && color.a > 0.0) color.rgb = to_pq(gamut * pow(color.rgb / color.a, vec3(2.4))) * color.a;
 }";
 
+/// Bilden är redan färdig, punkt för punkt. Så kort att Mesa har en egen snabb väg för det.
+const FINISHED: &str = "
+in vec2 at;
+out vec4 color;
+uniform sampler2D plane0;
+void main() {
+    color = texture(plane0, at);
+}";
+
 /// Skärpan, för både OpenGL och Metal.
 pub(crate) const SHARPEN: &str = "
 // En mjuk kurva genom samma fyra grannar (kubisk B-spline).
@@ -430,13 +452,21 @@ pub struct Renderer {
     /// Ett svagt grafikkort får det lika enkelt, när det visar sig behövas.
     ease: Ease,
     watch: Option<Watch>,
+    /// Bilden som processorn själv har räknat färdig, och hur den som ligger i texturen gjordes.
+    flat: Flat,
+    flat_shown: Option<(Arc<Picture>, Place, View, bool)>,
+    /// Texturens storlek och hur den ligger, vägen därifrån till ytan, och bufferten den kopieras ur.
+    flat_kept: Option<([i32; 2], Way)>,
+    outlet: Outlet,
+    from: u32,
+    finished: u32,
     /// Ritprogrammen för båda, efter vilka av `CHOICES` som är på.
     ready: Vec<(u32, u32)>,
     /// Lägger undertexterna ovanpå.
     overlay: u32,
     array: u32,
-    /// Bildens tre plan, kurvorna för HDR, undertexterna, och Dolby Vision.
-    textures: [u32; 6],
+    /// Bildens tre plan, kurvorna för HDR, undertexterna, Dolby Vision, och den färdiga bilden.
+    textures: [u32; 7],
     /// Den omräkning som ligger i den sista.
     dolby: Option<Arc<Dolby>>,
     /// Bilden som ritas, var den än kom ifrån.
@@ -494,14 +524,16 @@ impl Renderer {
                 "#version 130\n"
             };
             let mut this = Self {
-                gl, program: 0, software: SOFTWARE.iter().any(|word| name.contains(word)), ease: Ease::default(), watch: None, ready: Vec::new(), overlay: 0, array: 0, textures: [0; 6], dolby: None, source: Source { format: VideoFormat::default(), textures: [0; 3], pack: [[0.0; 2]; 3], direct: false }, share: None, recipe: None, wide: false, view: (View::default(), 0), loaded: None, uploaded: None, painter: None, written: None,
+                gl, program: 0, software: SOFTWARE.iter().any(|word| name.contains(word)), ease: Ease::default(), watch: None, flat: Flat::default(), flat_shown: None, flat_kept: None, outlet: Outlet::new(head.contains(" es")), from: 0, finished: 0, ready: Vec::new(), overlay: 0, array: 0, textures: [0; 7], dolby: None, source: Source { format: VideoFormat::default(), textures: [0; 3], pack: [[0.0; 2]; 3], direct: false }, share: None, recipe: None, wide: false, view: (View::default(), 0), loaded: None, uploaded: None, painter: None, written: None,
                 overlays: Arc::default(), on_card: BTreeMap::new(), overlay_uploads: 0,
                 head, figure: None, figures: 0, figure_texture: 0,
             };
             this.program = this.build(head, FRAGMENT)?;
             this.overlay = this.build(head, OVERLAY)?;
+            this.finished = this.build(head, FINISHED)?;
             (this.gl.gen_arrays)(1, &mut this.array);
-            (this.gl.gen_textures)(6, this.textures.as_mut_ptr());
+            (this.gl.gen_framebuffers)(1, &mut this.from);
+            (this.gl.gen_textures)(7, this.textures.as_mut_ptr());
             this.share = Share::new(get);
             let es = head.contains(" es");
             this.watch = Watch::new(get, es, if es { share::has(get, c"GL_EXT_disjoint_timer_query") } else { number(&version) >= (3, 3) || share::has(get, c"GL_ARB_timer_query") });
@@ -718,8 +750,8 @@ impl Renderer {
     }
 
     /// Räknar ut hur bildens färger ska visas, när uppgifterna är nya.
-    fn adapt(&mut self) {
-        let (format, mapping) = (&self.source.format, self.view.0.mapping);
+    fn adapt(&mut self, format: &VideoFormat) {
+        let mapping = self.view.0.mapping;
         if self.recipe.as_ref().is_some_and(|r| r.fits(format, self.wide, mapping)) {
             return;
         }
@@ -842,15 +874,19 @@ impl Renderer {
             (gl.color_mask)(1, 1, 1, 1);
             (gl.viewport)(0, 0, width, height);
             (gl.clear_color)(0.0, 0.0, 0.0, 1.0);
-            (gl.clear)(0x4000);
+            // Utan grafikkort kostar det, så där väntar det tills det syns att det behövs.
+            if picture.is_none() || !self.software {
+                (gl.clear)(0x4000);
+            }
             if picture.is_none() {
                 self.release(); // Så att kortet får tillbaka sitt när inget spelas.
+                self.flat_shown = None;
             }
             if width <= 0 || height <= 0 {
                 return;
             }
             if let Some(picture) = picture {
-                self.paint(picture, text, width, height, turned);
+                self.paint(picture, text, framebuffer, width, height, turned);
             } else if let Some(figure) = self.figure.clone() {
                 self.paint_figure(&figure, width, height, turned);
             }
@@ -866,12 +902,107 @@ impl Renderer {
         }
     }
 
+    /// Utan grafikkort: räknar bilden färdig här och låter OpenGL lägga ut den. Ger var den
+    /// hamnade, eller `None` när OpenGL måste räkna själv.
+    unsafe fn finish(&mut self, picture: &Arc<Picture>, framebuffer: u32, width: i32, height: i32, turned: bool) -> Option<[i32; 4]> {
+        let (view, own) = &self.view;
+        let recipe = self.recipe.as_ref()?;
+        if !self.software || self.wide || view.sharpness > 0.0 || matches!(picture.pixels, Pixels::Card { .. }) {
+            return None;
+        }
+        let format = &picture.format;
+        let place = view.place(Subject { size: (format.width, format.height), aspect: format.aspect, turn: *own }, width, height);
+        let [x, top, w, h] = place.area;
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let area = [x, if turned { height - top - h } else { top }, w, h];
+        let tone = view.tone(recipe.weights[0], recipe.weights[1]);
+        let same = |(old, at, seen, up): &(Arc<Picture>, Place, View, bool)| Arc::ptr_eq(old, picture) && *at == place && seen == view && *up == turned;
+        let (way, measured) = self.outlet.next(framebuffer);
+        let kept = self.flat_kept == Some(([w, h], way));
+        let gl = &self.gl;
+        let mut begun = Instant::now();
+        // SAFETY: sammanhanget är aktivt, och `pixels` rymmer ytan.
+        unsafe {
+            if !kept || !self.flat_shown.as_ref().is_some_and(same) {
+                let pixels = self.flat.paint(picture, recipe, tone, &place, &Placing::new(format, &place), turned, way.blue_first())?;
+                if measured {
+                    (gl.finish)();
+                    while (gl.get_error)() != 0 {} // Någon annans.
+                    begun = Instant::now();
+                }
+                (gl.bind_buffer)(UNPACK, 0);
+                (gl.bind_texture)(TEXTURE, self.textures[FLAT]);
+                for (what, value) in [(0x0cf5, 4), (0x0cf2, 0), (0x0cf3, 0), (0x0cf4, 0)] {
+                    (gl.pixel_store)(what, value);
+                }
+                if kept {
+                    (gl.tex_sub_image)(TEXTURE, 0, 0, 0, w, h, way.order, BYTE, pixels.as_ptr().cast());
+                } else {
+                    (gl.tex_image)(TEXTURE, 0, way.inside, w, h, 0, way.order, BYTE, pixels.as_ptr().cast());
+                    for (what, value) in [(0x2800, NEAREST), (0x2801, NEAREST), (0x2802, CLAMP), (0x2803, CLAMP)] {
+                        (gl.tex_parameter)(TEXTURE, what, value);
+                    }
+                    self.flat_kept = Some(([w, h], way));
+                }
+                self.flat_shown = Some((picture.clone(), place, *view, turned));
+                // Den gamla vägens bild ska inte ligga kvar i minnet.
+                self.release();
+                self.loaded = None;
+            }
+            let gl = &self.gl;
+            if area != [0, 0, width, height] {
+                (gl.clear)(0x4000);
+            }
+            if way.copy {
+                (gl.bind_framebuffer)(READ, self.from);
+                (gl.framebuffer_texture)(READ, 0x8ce0, TEXTURE, self.textures[FLAT], 0);
+                (gl.blit_framebuffer)(0, 0, w, h, area[0], area[1], area[0] + w, area[1] + h, 0x4000, NEAREST as u32);
+                (gl.bind_framebuffer)(READ, framebuffer);
+            } else {
+                (gl.viewport)(area[0], area[1], w, h);
+                (gl.bind_texture)(TEXTURE, self.textures[FLAT]);
+                let place = |name: &CStr| (gl.uniform_location)(self.finished, name.as_ptr());
+                (gl.use_program)(self.finished);
+                (gl.uniform_int)(place(c"plane0"), 0);
+                (gl.uniform_float)(place(c"turn"), 0.0);
+                (gl.uniform_vector)(place(c"across"), 1.0, 0.0, 0.0);
+                (gl.uniform_vector)(place(c"down"), 0.0, 1.0, 0.0);
+                (gl.bind_array)(self.array);
+                (gl.draw_arrays)(5, 0, 4);
+            }
+            if measured {
+                (gl.finish)();
+                // Gick det inte alls provas nästa väg med samma bild.
+                let good = (gl.get_error)() == 0;
+                self.outlet.took(good.then(|| begun.elapsed()));
+                if !good && way.copy {
+                    return self.finish(picture, framebuffer, width, height, turned);
+                }
+            }
+        }
+        // Undertexterna ritas ovanpå, också efter en kopia.
+        // SAFETY: som ovan.
+        unsafe { (self.gl.bind_array)(self.array) };
+        Some(area)
+    }
+
     /// Ritar bilden med text, på en yta som redan är svart.
-    unsafe fn paint(&mut self, picture: &Arc<Picture>, text: Option<&Arc<Vec<Cue>>>, width: i32, height: i32, turned: bool) {
+    unsafe fn paint(&mut self, picture: &Arc<Picture>, text: Option<&Arc<Vec<Cue>>>, framebuffer: u32, width: i32, height: i32, turned: bool) {
         // SAFETY: sammanhanget är aktivt.
         unsafe {
+            self.adapt(&picture.format);
+            if let Some(area) = self.finish(picture, framebuffer, width, height, turned) {
+                if let Some(text) = text {
+                    self.overlay(text, area, turned);
+                }
+                return;
+            }
+            if self.software {
+                (self.gl.clear)(0x4000);
+            }
             self.upload(picture);
-            self.adapt();
             // Oftast är omräkningen samma för många bilder i rad.
             if let Some(own) = picture.dolby.as_ref().filter(|own| self.dolby.as_ref().is_none_or(|old| !Arc::ptr_eq(old, own))) {
                 self.table(DOLBY, &own.table(), dolby::TABLE.0);
@@ -984,14 +1115,16 @@ impl Drop for Renderer {
                 share.end();
             }
             self.on_card.values().for_each(|old| (self.gl.delete_textures)(1, &old.texture));
-            (self.gl.delete_textures)(6, self.textures.as_ptr());
+            (self.gl.delete_textures)(7, self.textures.as_ptr());
             (self.gl.delete_arrays)(1, &self.array);
+            (self.gl.delete_framebuffers)(1, &self.from);
             self.forget(usize::MAX);
             if let Some(watch) = &self.watch {
                 watch.close();
             }
             (self.gl.delete_program)(self.program);
             (self.gl.delete_program)(self.overlay);
+            (self.gl.delete_program)(self.finished);
             (self.gl.delete_program)(self.figures);
             (self.gl.delete_textures)(1, &self.figure_texture);
         }

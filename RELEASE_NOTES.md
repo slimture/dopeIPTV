@@ -17,5 +17,4 @@
 
 ### Good to know
 
-- Without a graphics card the new player uses more of the processor than before.
 - A few rare formats no longer play: Windows Media Video 8, Windows Media Audio Pro, Lossless and Voice, AC-4, H.266, MPEG-H and AVS2/AVS3.

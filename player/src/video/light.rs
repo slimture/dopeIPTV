@@ -192,7 +192,12 @@ impl Plan {
         // Varje färg för sig gör starkt ljus vitare, och alla lika mycket
         // behåller nyansen. Hälften av varje ser naturligast ut.
         let shown = shown.map(|v| v * 0.5 * (self.less(top) + self.less(v)));
-        shown.map(|v| if self.wide { to_pq(v * WHITE) } else { v.min(1.0).powf(1.0 / GAMMA) })
+        shown.map(|v| self.screen(v))
+    }
+
+    /// Ljuset som skärmens värde.
+    pub fn screen(&self, light: f64) -> f64 {
+        if self.wide { to_pq(light * WHITE) } else { light.min(1.0).powf(1.0 / GAMMA) }
     }
 }
 
@@ -253,6 +258,11 @@ impl Recipe {
 
     fn key(format: &VideoFormat, wide: bool, mapping: Mapping) -> (Colour, Sampling, (u8, u8), bool, bool, Mapping) {
         (format.colour, format.sampling, format.depth, format.height >= 720, wide, mapping)
+    }
+
+    /// Räknar de två likadant?
+    pub fn same(&self, other: &Self) -> bool {
+        self.made_for == other.made_for
     }
 
     /// Gäller receptet också för det här formatet?
