@@ -308,12 +308,14 @@ def test_every_language_has_the_waiting_lists_words():
     en = json.load(open(os.path.join(ROOT, "site", "lang", "en.json"), encoding="utf-8"))
     for code in langs:
         words = json.load(open(os.path.join(ROOT, "site", "lang", code + ".json"), encoding="utf-8"))
+        for k in [k for k in en if k.startswith(("android_", "wla_"))]:
+            assert str(words.get(k) or "").strip(), (code, k)
         for k in KEYS:
             assert str(words.get(k) or "").strip(), (code, k)
             assert ("{email}" in words[k]) == ("{email}" in en[k]), (code, k)
         # A player for the service people have: no channels, no free TV,
         # no date, no price.
-        text = " ".join(words[k] for k in KEYS).lower()
+        text = " ".join(words[k] for k in KEYS + [k for k in words if k.startswith("wla_")]).lower()
         assert not re.search(r"\b(free tv|channels?|gratis|kanal|202\d)\b", text), code
 
 

@@ -390,7 +390,7 @@ def test_the_texts_marks_are_whole_in_every_language():
         for k, v in words.items():
             marked = isinstance(v, str) and ("[beta]" in v or "[/beta]" in v or "[store]" in v)
             assert marked == (k in BETA_KEYS + ANDROID_BETA_KEYS), (f, k)
-        for k in BETA_KEYS + [k for k in ANDROID_BETA_KEYS if k in words]:
+        for k in BETA_KEYS + ANDROID_BETA_KEYS:
             v = words[k]
             assert (v.count("[beta]"), v.count("[/beta]")) == (1, 1), (f, k)
             assert v.index("[beta]") < v.index("[/beta]"), (f, k)
