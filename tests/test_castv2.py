@@ -175,7 +175,8 @@ def test_letting_go_leaves_the_tv_playing(tv, cc):
     cc.wait(5)
     assert until(lambda: cc.media_controller._listeners and cc._transport)
     cc.media_controller.stop()
-    assert tv.media is None
+    # The TV says it has stopped a moment before it forgets what it played.
+    assert until(lambda: tv.media is None)
 
 
 # -- as a real one behaves on a bad day ----------------------------------------------------
