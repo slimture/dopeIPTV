@@ -1349,8 +1349,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 # it is, its pictures, what it does, that it is private, what you need and
 # the waiting list for its test. Its words are android_* and wla_* in
 # site/lang/ (and the Apple page's where they are the same); whether it is on
-# Google Play yet, and its pictures, site/android.json. The hidden page for
-# testers, public/android/test/, is never named here.
+# Google Play yet, and its pictures, site/android.json. The testers' own
+# hidden page is linked from nowhere (donate/test_android_test_page.py).
   def android_shot_path:
     if type == "string" and test("^/android/shots/[A-Za-z0-9_-][A-Za-z0-9._-]{0,80}\\.(png|jpe?g|webp)$")
        and (test("\\.\\.") | not) then . else null end;

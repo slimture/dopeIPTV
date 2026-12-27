@@ -155,17 +155,17 @@ def test_who_came_from_the_site_gets_the_whole_sites_header_and_footer(release, 
         html = site_part(_render(release, tmp_path, page, lang))
         assert re.search(r'<a class="brand" href="/"', html), page
         bar = _part(html, '<nav class="links">', '<details class="langpick"')
-        assert _links(bar) == ["/#features", "/apple/", "/help/", "/support/", "/support/"], page
+        assert _links(bar) == ["/#features", "/apple/", "/android/", "/help/", "/support/", "/support/"], page
         assert re.search(r'class="navlink ap-site" href="/apple/" aria-current="page"', bar)
         menu = _part(html, '<details class="navmenu"', "</details>")
-        for there in ("/#features", "/#download", "/help/", "/apple/", "/server/", "/support/",
+        for there in ("/#features", "/#download", "/help/", "/apple/", "/android/", "/server/", "/support/",
                       "/privacy/", "/transparency/", "/terms/"):
             assert f'href="{there}"' in menu, (page, there)
         assert "/apple/support/" not in menu and "/apple/source/" not in menu
         assert 'class="btn primary ap-site" href="/#download"' in html
         foot = _part(html, "<footer>", "</footer>")
         assert '<a class="foot-mark" href="/">' in foot and 'class="foot-ver ap-site">v2.0.2<' in foot
-        for there in ("/#features", "/#download", "/help/", "/server/", "/apple/", "/about/",
+        for there in ("/#features", "/#download", "/help/", "/server/", "/apple/", "/android/", "/about/",
                       "/privacy/", "/transparency/", "/terms/", "/payments/", "/support/"):
             assert f'href="{there}"' in foot, (page, there)
         assert "/apple/source/" not in foot
