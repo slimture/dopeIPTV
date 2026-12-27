@@ -153,12 +153,40 @@ def normalize_mac(mac: str) -> str:
 
 def strip_cmd(cmd: Any) -> str:
     """A portal cmd as a plain address: it names the player to use first
-    ("ffmpeg http://...", "auto http://...")."""
+    ("ffmpeg http://...", "auto http://..."), and a box's options may
+    follow it ("... position:0")."""
     s = str(cmd or "").strip()
     head, _, rest = s.partition(" ")
     if rest and "://" not in head:
         s = rest.strip()
-    return s
+    return _MAG_OPTIONS.sub("", s).strip()
+
+
+def _refused_inside(js: Any) -> bool:
+    """A refused token said where the answer should be: {"js": {"error":
+    "Authorization failed"}}, or the words alone - never beside an answer."""
+    if isinstance(js, dict) and not ({"data", "cmd", "token", "id"} & js.keys()):
+        js = js.get("error") or js.get("msg") or js.get("text")
+    return isinstance(js, str) and bool(_AUTH_FAILED.search(js[:300]))
+
+
+def _keep_the_box(session: Any) -> None:
+    """A portal that moves to https, or to another port, keeps its box: the
+    requests library drops the Cookie header - the MAC, the whole login - at
+    every redirect. It goes on with the token to the same host alone, and
+    never from https to http."""
+    usual = session.rebuild_auth
+
+    def rebuild(prepared: Any, response: Any) -> None:
+        usual(prepared, response)
+        before = response.request
+        a, b = urlsplit(before.url), urlsplit(prepared.url)
+        if a.hostname != b.hostname or (a.scheme, b.scheme) == ("https", "http"):
+            return
+        for name in ("Cookie", "Authorization"):
+            if before.headers.get(name):
+                prepared.headers[name] = before.headers[name]
+    session.rebuild_auth = rebuild
 
 
 def _direct_url(s: str) -> bool:
@@ -327,7 +355,7 @@ def archive_address(answer: Any) -> str:
     archive link begins at the programme's start either way."""
     got = answer.get("cmd") if isinstance(answer, dict) else answer
     s = strip_cmd(got if isinstance(got, str) else "")
-    s = _MAG_OPTIONS.sub("", s).strip().replace(" ", "%20")
+    s = s.replace(" ", "%20")
     return s if _is_address(s) else ""
 
 
@@ -466,6 +494,7 @@ class StalkerClient(Mirrored, ListCache):
         register_secrets(self.mac, self.mac.lower(), quote(self.mac, safe=""))
         self.on_session(lambda s: s.headers.update({"User-Agent": USER_AGENT,
                                                      "X-User-Agent": X_USER_AGENT}))
+        self.on_session(_keep_the_box)
         super().__init__(cache_path)
         self._endpoints = portal_endpoints(self.server)
         self._endpoint: str | None = None
@@ -595,6 +624,8 @@ class StalkerClient(Mirrored, ListCache):
         if (isinstance(data, dict) and "js" not in data
                 and _AUTH_FAILED.search(str(data.get("text")
                                             or data.get("error") or ""))):
+            return None, True
+        if isinstance(data, dict) and _refused_inside(data.get("js")):
             return None, True
         log.debug("stalker %s @ %s: HTTP 200 (%.0f ms, %d bytes)", what,
                   self.server, ms, len(r.content))
@@ -913,7 +944,9 @@ class StalkerClient(Mirrored, ListCache):
         for src, key in ((main, "end_date"), (main, "expire_billing_date"),
                          (prof, "expire_billing_date"), (prof, "end_date"),
                          (main, "phone")):
-            exp = _expiry(src.get(key))
+            said = src.get(key)
+            # Digits alone in "phone" are a phone number, not a date.
+            exp = None if key == "phone" and _digits(str(said or "").strip()) else _expiry(said)
             if exp:
                 break
         info: dict[str, Any] = {

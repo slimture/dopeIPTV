@@ -131,6 +131,11 @@ class Handler(BaseHTTPRequestHandler):
         with srv.lock:
             srv.calls.append((parts.path, q,
                               {k.lower(): v for k, v in self.headers.items()}))
+        if srv.opts.get("moved_to"):
+            self.send_response(301)
+            self.send_header("Location", srv.opts["moved_to"] + self.path)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         if parts.path != srv.api:
             return self._send(404, b"not here")
         kind, action = q.get("type"), q.get("action")
@@ -146,6 +151,8 @@ class Handler(BaseHTTPRequestHandler):
         if srv.expire and action != "get_profile":
             srv.expire -= 1
             srv.tokens.clear()
+            if srv.opts.get("expire_inside"):
+                return self._js({"error": "Authorization failed"})
             if srv.opts.get("expire_text"):
                 return self._send(200, b"Authorization failed.")
             return self._send(401, b"")
@@ -169,7 +176,8 @@ class Handler(BaseHTTPRequestHandler):
         self._js(prof)
 
     def _account_info_get_main_info(self, q: dict) -> None:
-        self._js({"mac": MAC, "phone": "January 31, 2030, 12:00 am"})
+        self._js({"mac": MAC, "phone": self.server.opts.get(
+            "phone", "January 31, 2030, 12:00 am")})
 
     def _itv_get_genres(self, q: dict) -> None:
         self._js([{"id": "*", "title": "All"}, {"id": "1", "title": "News"},
@@ -195,7 +203,8 @@ class Handler(BaseHTTPRequestHandler):
             srv.links += 1
             n = srv.links
         self._js({"id": n, "cmd": f"ffmpeg {srv.url}/play/{q['type']}?"
-                  f"n={n}&mac={MAC}&play_token=PT{n}"})
+                  f"n={n}&mac={MAC}&play_token=PT{n}"
+                  + srv.opts.get("box_options", "")})
 
     _itv_create_link = _create_link
     _vod_create_link = _create_link
@@ -539,6 +548,46 @@ def test_an_account_that_says_no_connection_limit(portal):
     c = client(portal())
     assert "max_connections" not in c.account_info()["user_info"]
     assert c.max_connections is None
+
+
+def test_a_phone_number_is_no_end_date(portal):
+    c = client(portal(phone="0123456789"))
+    assert c.account_info()["user_info"]["exp_date"] is None
+
+
+def test_a_token_refused_inside_the_answer_is_renewed(portal):
+    p = portal(expire_inside=True)
+    c = client(p)
+    c.live_categories()
+    p.expire = 1
+    assert c.account_info()["user_info"]["exp_date"]
+    assert p.handshakes == 2
+
+
+def test_a_portal_that_moved_on_the_same_host_still_gets_the_box(portal):
+    new = portal()
+    old = portal(moved_to=new.url)
+    assert client(old).live_categories()
+    seen = [h for _p, _q, h in new.calls]
+    assert seen and all(h.get("cookie", "").startswith(f"mac={MAC}") for h in seen)
+    assert any(h.get("authorization") for h in seen)
+
+
+def test_a_portal_that_sends_elsewhere_does_not_send_the_box_along(portal):
+    new = portal()
+    old = portal(moved_to=new.url.replace("127.0.0.1", "localhost"))
+    with pytest.raises(Exception):
+        client(old).live_categories()
+    seen = [h for _p, _q, h in new.calls]
+    assert seen and not any("mac=" in h.get("cookie", "") or h.get("authorization")
+                            for h in seen)
+
+
+@pytest.mark.parametrize("options", (" position:0", " position:0 media_len:3600 "))
+def test_a_boxs_options_after_a_live_link_are_taken_off(portal, options):
+    c = client(portal(box_options=options))
+    url = c.live_url(c.live_streams()[0]["stream_id"])
+    assert "/play/itv?" in url and " " not in url and "position" not in url
 
 
 # -- channels -----------------------------------------------------------------
