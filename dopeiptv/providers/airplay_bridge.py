@@ -728,7 +728,7 @@ class AirPlayBridge:
                         continue
                     if free >= DISK_FLOOR or self._proc is None or self._proc.poll() is not None:
                         continue
-                    log.warning("airplay bridge: %d MB free on the disk - ffmpeg stopped", free >> 20)
+                    log.warning("airplay bridge: %d MB free on the disk - the conversion stopped", free >> 20)
                     self.error = "the disk is nearly full"
                 elif folder_bytes(self.folder) <= self._private_cap:
                     continue

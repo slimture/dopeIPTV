@@ -684,13 +684,13 @@ def apply_options(mpv: Any, pairs: list[tuple[str, str]]) -> list[str]:
     took: list[str] = []
     for key, value in pairs:
         if key.replace("_", "-") == "curl-enabled":
-            log.info("nerd: mpv option %s left out: streams are read through the bridge", key)
+            log.info("nerd: player option %s left out: streams are read through the bridge", key)
             continue
         try:
             mpv[key] = value
             took.append(key)
         except Exception as e:
-            log.info("nerd: mpv option %s=%r skipped: %s", key, value, e)
+            log.info("nerd: player option %s=%r skipped: %s", key, value, e)
     return took
 
 

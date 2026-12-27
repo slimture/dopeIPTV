@@ -31,7 +31,7 @@ def test_the_note_says_what_plays_in_technical_words():
     assert lines == [
         "Playing: a live channel, through the app's bridge",
         "Stream: container hls; video h264 1920x1080; sound aac",
-        "Hardware decoding: asked of mpv auto-safe,auto-copy-safe; "
+        "Hardware decoding: asked for auto-safe,auto-copy-safe; "
         "now the graphics card, directly (vaapi)",
         "Picture: own thread; Qt platform wayland",
         "Beside it: music (sound only)",

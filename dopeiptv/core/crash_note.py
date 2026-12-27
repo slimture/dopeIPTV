@@ -86,7 +86,7 @@ def words(*, group: str, route: str = "", container: Any = "", video: Any = "",
                           word(audio) and f"sound {word(audio)}") if p]
     if stream:
         out.append("Stream: " + "; ".join(stream))
-    decode = [p for p in (word(asked) and f"asked of mpv {word(asked)}",
+    decode = [p for p in (word(asked) and f"asked for {word(asked)}",
                           word(decoding, 80) and f"now {word(decoding, 80)}") if p]
     if decode:
         out.append("Hardware decoding: " + "; ".join(decode))

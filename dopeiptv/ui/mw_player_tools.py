@@ -201,7 +201,7 @@ class _PlayerToolsMixin:
         corner, and a message with Open folder."""
         if not ok:
             snapshot.drop(path)
-            log.warning("picture: mpv did not save it")
+            log.warning("picture: the player did not save it")
             self._picture_failed()
             return
         folder = os.path.dirname(path)

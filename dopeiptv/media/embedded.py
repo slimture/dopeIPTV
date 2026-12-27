@@ -2009,7 +2009,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             except Exception as e:
                 self._deint_core = (_weak(m), False)
                 takes = False
-                log.info("deinterlace: this libmpv does not take automatic deinterlacing - "
+                log.info("deinterlace: this player does not take automatic deinterlacing - "
                          "off unless Always is chosen (%s)", type(e).__name__)
         try:
             m["deinterlace"] = deinterlace.mpv_value(choice, takes is not False)
@@ -2055,7 +2055,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 if player._deint_said >= player.DEINT_SAID_MAX:
                     return
                 player._deint_said += 1
-                log.warning("deinterlace: mpv's %s says (%s): %s - the picture plays on",
+                log.warning("deinterlace: the player's %s says (%s): %s - the picture plays on",
                             prefix, level, text)
             try:
                 m.event_callback("log-message")(heard)

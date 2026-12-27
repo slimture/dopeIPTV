@@ -2659,9 +2659,10 @@ class RecordingManager(QObject):
             if path:
                 self._drop_empty(path)
             log.warning("record: dopeplayer did not begin (%s)", for_log(e))
-            said = int(getattr(e, "reason", 0) or 0)
+            said = getattr(e, "reason", None)       # None: not the player's word
             j["status"] = "failed"
-            j["error"] = f"{PLAYER_SAID}{said}" if said else str(e)
+            # Its number, never its own words: those are in the log.
+            j["error"] = str(e) if said is None else f"{PLAYER_SAID}{int(said or 0)}"
             return
         log.info("record: %s - recorded by dopeplayer, over a connection of its own", for_log(j.get("title")))
         j.update(path=path, status="recording", error="", _own=connections_network(url))

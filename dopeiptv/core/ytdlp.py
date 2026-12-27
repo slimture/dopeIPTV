@@ -650,7 +650,7 @@ def _hasher(env: dict[str, str]) -> list[str] | None:
             found = [exe, *cmd[1:]]
             break
     if found is None:
-        log.info("yt-dlp: nothing here hashes the app's copy before mpv runs it - "
+        log.info("yt-dlp: nothing here hashes the app's copy before the player runs it - "
                  "it is hashed before each page the app opens")
     _HASHER[where] = found
     return found

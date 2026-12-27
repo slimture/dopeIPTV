@@ -174,14 +174,14 @@ class _DisplayFpsMixin:
             try:
                 core[name] = rate
             except Exception as e:
-                log.debug("display fps: mpv refused %s (%s)", name, e)
+                log.debug("display fps: the player refused %s (%s)", name, e)
                 continue
             try:
                 self._dfps_core = weakref.ref(core)
             except TypeError:
                 self._dfps_core = None
             self._dfps_rate, self._dfps_name = rate, name
-            log.info("display fps: mpv told the screen's %.3f Hz (Nerd's display sync)", rate)
+            log.info("display fps: the player told the screen's %.3f Hz (Nerd's display sync)", rate)
             return
 
     def _dfps_put_back(self) -> None:
@@ -195,6 +195,6 @@ class _DisplayFpsMixin:
             return
         try:
             core[name] = UNSET
-            log.info("display fps: back to mpv's own (Nerd's display sync off)")
+            log.info("display fps: back to the player's own (Nerd's display sync off)")
         except Exception as e:
             log.debug("display fps: not put back (%s)", e)
