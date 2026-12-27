@@ -514,7 +514,7 @@
   "cast_title": "Транслировать на телевизор",
   "cast_scanning": "Поиск телевизоров и Chromecast…",
   "cast_rescan": "Повторить поиск",
-  "cast_more_choices": "Другие устройства и параметры…",
+  "cast_more_choices": "Звук, субтитры и другое…",
   "cast_cast": "Транслировать",
   "cast_stop": "Остановить трансляцию",
   "cast_devices_found": "Найдено устройств: {n}.",

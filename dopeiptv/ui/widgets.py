@@ -727,7 +727,7 @@ class _SidebarLogo(QWidget):
 
 #: The glyphs ``paint_strip_glyph`` draws.
 STRIP_GLYPHS = ("minus", "plus", "pause", "play", "stop", "volume", "muted", "airplay",
-                "rewind", "back", "forward", "cast", "tracks")
+                "rewind", "back", "forward", "cast", "tracks", "screen", "speaker")
 
 
 def paint_strip_glyph(pr: QPainter, kind: str, s: float, col: QColor,
@@ -794,6 +794,21 @@ def paint_strip_glyph(pr: QPainter, kind: str, s: float, col: QColor,
         pr.setPen(Qt.PenStyle.NoPen)
         pr.setBrush(col)
         pr.drawEllipse(QPointF(s * 0.10, s * 0.82), s * 0.06, s * 0.06)
+    elif kind == "screen":                  # a TV on its foot
+        pen.setWidthF(s * 0.09)
+        pr.setPen(pen)
+        pr.setBrush(Qt.BrushStyle.NoBrush)
+        pr.drawRoundedRect(QRectF(s * 0.08, s * 0.16, s * 0.84, s * 0.54), s * 0.08, s * 0.08)
+        pr.drawLine(QPointF(s * 0.34, s * 0.86), QPointF(s * 0.66, s * 0.86))
+    elif kind == "speaker":                 # a box, its two cones
+        pen.setWidthF(s * 0.09)
+        pr.setPen(pen)
+        pr.setBrush(Qt.BrushStyle.NoBrush)
+        pr.drawRoundedRect(QRectF(s * 0.22, s * 0.08, s * 0.56, s * 0.84), s * 0.10, s * 0.10)
+        pr.drawEllipse(QPointF(s * 0.5, s * 0.62), s * 0.14, s * 0.14)
+        pr.setPen(Qt.PenStyle.NoPen)
+        pr.setBrush(col)
+        pr.drawEllipse(QPointF(s * 0.5, s * 0.29), s * 0.07, s * 0.07)
     elif kind in ("minus", "plus"):
         pr.drawLine(QPointF(s * 0.22, s * 0.5), QPointF(s * 0.78, s * 0.5))
         if kind == "plus":

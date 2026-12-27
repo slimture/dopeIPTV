@@ -514,7 +514,7 @@
   "cast_title": "TV로 전송",
   "cast_scanning": "TV와 Chromecast를 찾는 중…",
   "cast_rescan": "다시 검색",
-  "cast_more_choices": "기기 및 옵션 더 보기…",
+  "cast_more_choices": "오디오, 자막 등…",
   "cast_cast": "전송",
   "cast_stop": "전송 정지",
   "cast_devices_found": "{n}개의 기기를 찾았습니다.",

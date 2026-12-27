@@ -563,6 +563,10 @@ def test_what_an_answer_may_be():
     d = castv2.from_instance(inst(txt={"fn": "a\nb\x1b" + "c" * 200, "id": "nonsense"}))
     assert d.name == ("ab" + "c" * 200)[:80] and d.uuid is None
     assert castv2.from_instance(inst()).name == "x"
+    # What it can do, in bits: a speaker has no picture.
+    said = {ca: castv2.from_instance(inst(txt={"ca": ca})).cast_info.sound_only
+            for ca in ("4101", "2052", "", "x", "-4", "9" * 5000)}
+    assert said == {"4101": False, "2052": True, "": False, "x": False, "-4": False, "9" * 5000: False}
 
 
 def test_no_damaged_message_does_worse_than_a_valueerror():

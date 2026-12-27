@@ -264,6 +264,11 @@ class CastHub:
         devices = getattr(self.chromecast, "devices", None)
         return {c.name: c for c in list(devices)} if isinstance(devices, list) else None
 
+    def speakers(self) -> set[str]:
+        """The names listed now that say they have no screen."""
+        return {n for n, c in (self._cc_labels() or {}).items()
+                if getattr(getattr(c, "cast_info", None), "sound_only", False)}
+
     # -- which device it is -----------------------------------------------------
 
     def _found(self, name: str | None) -> tuple[str, str, str]:

@@ -45,8 +45,7 @@ from datetime import datetime
 from functools import partial
 from typing import Any
 
-from PyQt6.QtCore import QEventLoop, QPoint, QTimer
-from PyQt6.QtGui import QCursor
+from PyQt6.QtCore import QEventLoop, QTimer
 from PyQt6.QtWidgets import QDialog, QMenu, QPushButton
 
 from ..core import connections, privacy, stream_address
@@ -57,6 +56,7 @@ from ..i18n import LocalizedError, tr
 from ..media.tracks import shown_title
 from ..providers import cast_choice, cast_feed
 from .cast_dialog import CastDialog, last_device, last_first
+from .cast_quick import CastList
 from .mw_cast_moment import _CastMomentMixin
 from .mw_privacy import note_titles
 from .cast_add_dialogs import _AddressDialog, _KodiAddDialog
@@ -83,6 +83,7 @@ def _live_hls(win, sid) -> str:
 #: The devices the short list of "Cast to TV..." shows at most.
 QUICK_MAX = 8
 
+
 class _CastMixin(_CastMomentMixin):
     """MainWindow mixin: casting to a Chromecast or a DLNA TV."""
 
@@ -103,37 +104,48 @@ class _CastMixin(_CastMomentMixin):
             own = str(getattr(rx, "OFFERED", "") or "")
             if own and own not in names:
                 names.append(own)
-        return last_first(names, last_device(self.settings, live))[:QUICK_MAX]
+        last, sound = last_device(self.settings, live), self._cast_speakers()
+        names.sort(key=lambda n: n in sound)        # a speaker shows no picture: last
+        return last_first(names, last)[:QUICK_MAX]
+
+    def _cast_speakers(self) -> set[str]:
+        return {n for n in str(self.settings.value("cast_speakers", "") or "").split("\n") if n}
+
+    def _cast_device_kind(self, name: str) -> str:
+        own = {str(getattr(rx, "OFFERED", "") or "") for rx in getattr(self.cast, "added", None) or ()}
+        return "airplay" if name in own else "speaker" if name in self._cast_speakers() else "screen"
 
     def _cast_pick(self, it, source_id: str | None = None) -> None:
         """"Cast to TV..." - a short list of the devices, one click and it
         plays there, with the sound and subtitle the cast window would have
-        opened on; its last row opens that window. Straight to the window
-        where no device is known yet, and for the title a TV shows already."""
+        opened on; that window is its last row's, and the way for the title a
+        TV shows already."""
         ctx = self._cast_ctx or {}
         kind = it.get("_kind")
-        names = self._cast_names(kind == "live" if kind else self._content_kind() in ("live", "fav"))
-        if not names or (getattr(self.cast, "active", None) is not None and ctx.get("key") is not None
-                         and ctx.get("key") == self._item_key(it)):
+        if (getattr(self.cast, "active", None) is not None and ctx.get("key") is not None
+                and ctx.get("key") == self._item_key(it)):
             self._open_cast_dialog(it, source_id)
             return
-        menu = QMenu(self)
-        rows = {menu.addAction(name.replace("&", "&&")): name for name in names}
-        menu.addSeparator()
-        more = menu.addAction(tr("cast_more_choices"))
-        menu.setActiveAction(next(iter(rows)))
-        got = menu.exec(self._cast_menu_at())
-        menu.deleteLater()
-        if got is more:
-            self._open_cast_dialog(it, source_id)
-        elif got in rows:
-            self._open_cast_dialog(it, source_id, quick=rows[got])
+        live = kind == "live" if kind else self._content_kind() in ("live", "fav")
+        while True:
+            got = CastList(self, partial(self._cast_names, live), self._cast_device_kind,
+                           lambda: self.cast.scan(), self._cast_found).choose()
+            if got != CastList.ADD:
+                break
+            label = self.add_cast_device(self)
+            if label:
+                names = str(self.settings.value("cast_devices", "") or "").split("\n")
+                if label not in names:
+                    self.settings.setValue("cast_devices", "\n".join(n for n in [*names, label] if n))
+        if got:
+            self._open_cast_dialog(it, source_id, quick="" if got == CastList.MORE else got)
 
-    def _cast_menu_at(self) -> QPoint:
-        """Where the short list opens: at the pointer - or, for a key or the
-        command palette with the pointer elsewhere, in the window's middle."""
-        at = QCursor.pos()
-        return at if self.frameGeometry().contains(at) else self.mapToGlobal(self.rect().center())
+    def _cast_found(self, names: list[str]) -> None:
+        """What a search found, kept for the next list."""
+        self.settings.setValue("cast_devices", "\n".join(names))
+        speakers = getattr(self.cast, "speakers", None)
+        if callable(speakers):
+            self.settings.setValue("cast_speakers", "\n".join(sorted(speakers())))
 
     def _open_cast_dialog(self, it, source_id: str | None = None, quick: str = "") -> None:
         # source_id: the source *it* is from when not the one in use (what

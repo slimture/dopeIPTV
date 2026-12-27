@@ -72,8 +72,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - AirPlay: a jump in a film no longer looks the whole film over first, so it is on the
   Apple TV sooner.
 - The cast card's button for sound and subtitles has a clearer icon.
-- Casting in one click: the cast button lists your TVs, the last one used on top. "More
-  devices and choices…" opens the cast window as before.
+- Casting in one click: the cast button lists your TVs, the last one used on top, over
+  the button. A new search and a device added by its address are in the list too; "Audio,
+  subtitles and more…" opens the cast window.
 - AirPlay: no window of the app's any more, Apple's list of Apple TVs alone, at the player,
   gone by itself once you have picked one.
 - AirPlay: a channel whose picture comes in long pieces (some HEVC channels) no longer

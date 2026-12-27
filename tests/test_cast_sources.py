@@ -58,6 +58,7 @@ class FakeClient(DemoClient):
 
 
 mw_cast.CastDialog = FakeDialog
+mw_cast.CastList.choose = lambda self: self.MORE        # the list, then the window
 w.client = FakeClient()
 
 

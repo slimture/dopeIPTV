@@ -239,6 +239,8 @@ class CastInfo:
     host: str
     port: int
     model_name: str
+    #: It says itself that it has no screen: a speaker.
+    sound_only: bool = False
 
 
 def _media_status(old: MediaStatus, got: dict) -> MediaStatus:
@@ -832,8 +834,12 @@ def from_instance(inst: mdns.Instance, tries: int | None = None) -> Device | Non
         own: UUID | None = UUID(inst.txt.get("id", "").replace("-", ""))
     except ValueError:
         own = None
-    return Device(_clean(inst.txt.get("fn", "")) or _clean(inst.name) or inst.host,
-                  inst.host, inst.port, own, _clean(inst.txt.get("md", "")), tries)
+    can = inst.txt.get("ca", "")        # what it can do, in bits: the first is a picture
+    out = Device(_clean(inst.txt.get("fn", "")) or _clean(inst.name) or inst.host,
+                 inst.host, inst.port, own, _clean(inst.txt.get("md", "")), tries)
+    if can.isascii() and can.isdigit() and len(can) < 10 and not int(can) & 1:
+        out.cast_info = replace(out.cast_info, sound_only=True)
+    return out
 
 
 def discover(timeout: float = 4.0, addr: tuple[str, int] | None = None,

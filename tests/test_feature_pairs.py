@@ -938,7 +938,7 @@ n = len(looked)
 w._start_playback(w.client.vod_url(902), "Film 2", None, 902,
                   "movie", item={"stream_id": 902, "name": "Film 2", "_kind": "movie"})
 assert spin(lambda: ap.casts and ap.casts[-1][2] == "Film 2"), ap.casts
-assert len(looked) == n and casts[-1][3][2] is None
+assert len(looked) == n and casts[-1][3][2]["index"] is None      # chosen by the receiver, from what it finds
 
 # A subtitle remembered goes along too: its number, which the receiver looks
 # up in the stream itself - and what it found there is the strip's menu.
@@ -949,7 +949,7 @@ w.settings.setValue("track_prefs", json.dumps({"movie:903": {"sid": 2}}))
 w._start_playback(w.client.vod_url(903), "Film 3", None, 903,
                   "movie", item={"stream_id": 903, "name": "Film 3", "_kind": "movie"})
 assert spin(lambda: casts[-1][2] == "Film 3"), casts
-assert len(looked) == n and casts[-1][3][2] == {"index": 1}, casts[-1]
+assert len(looked) == n and casts[-1][3][2]["choose"](held)[1] == held["subtitle"][1], casts[-1]
 assert spin(lambda: w._cast_ctx.get("subs") == held["subtitle"][1])
 assert spin(lambda: not w.cast_bar.tracks.isHidden())
 subs_added, checked = [], []
@@ -1162,6 +1162,17 @@ def _two_source_caster(monkeypatch, pin_a: bool, pin_b: bool):
             return 0
 
     monkeypatch.setattr(mw_cast, "CastDialog", Dialog)
+
+    class List:                         # the short list, its last row picked
+        MORE, ADD = "more", "add"
+
+        def __init__(self, *a):
+            pass
+
+        def choose(self):
+            return self.MORE
+
+    monkeypatch.setattr(mw_cast, "CastList", List)
 
     def options(host, pinned, ua):
         base = cert_pin.pin_options(host, 443, "ab" * 32) if pinned else {}
@@ -1548,6 +1559,17 @@ def test_a_cast_is_counted_against_the_source_it_is_from(monkeypatch):
             return 0
 
     monkeypatch.setattr(mw_cast, "CastDialog", Dialog)
+
+    class List:                         # the short list, its last row picked
+        MORE, ADD = "more", "add"
+
+        def __init__(self, *a):
+            pass
+
+        def choose(self):
+            return self.MORE
+
+    monkeypatch.setattr(mw_cast, "CastList", List)
 
     class W(_CastMixin, _ConnectionsMixin, _SourceLabelMixin):
         mode, _fav_section, series_ctx = "live", None, None

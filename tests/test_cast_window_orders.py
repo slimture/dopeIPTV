@@ -135,6 +135,7 @@ def settled():
 """
 
 _LIST = r"""
+from dopeiptv.ui import cast_quick
 seen, windows = [], []
 
 
@@ -142,7 +143,7 @@ def pick(what):
     def menu(self, at=None):
         seen.append([a.text() for a in self.actions() if a.text()])
         return next((a for a in self.actions() if a.text() == what), None)
-    mw_cast.QMenu.exec = menu
+    cast_quick.CastList.exec = menu
 
 
 _shown = cast_dialog.CastDialog.exec
@@ -153,6 +154,8 @@ def shown(self):
 cast_dialog.CastDialog.exec = shown
 from dopeiptv.i18n import tr
 MORE = tr("cast_more_choices")
+HEAD = tr("cast_title")
+REST = [tr("cast_rescan"), tr("cast_add_by_address"), MORE]
 
 
 def none_left():
@@ -169,14 +172,14 @@ cast_dialog.remember_device(s, False, "Living room")
 pick("Kitchen")
 w._cast_pick(film(1))
 until(lambda: world.on.get("Kitchen") and settled())
-assert seen == [["Living room", "Kitchen", MORE]] and not windows, (seen, windows)
+assert seen == [[HEAD, "Living room", "Kitchen", *REST]] and not windows, (seen, windows)
 assert w._cast_device == "Kitchen" and w._cast_ctx["key"] == w._item_key(film(1))
 none_left()
 # Used last, so first now; another title on another TV.
 pick("Living room")
 w._cast_pick(channel(2))
 until(lambda: world.on.get("Living room") and settled())
-assert seen[-1][0] == "Kitchen" and not windows and w._cast_device == "Living room"
+assert seen[-1][1] == "Kitchen" and not windows and w._cast_device == "Living room"
 none_left()
 # Esc: nothing happens. The last row: the window, as before the list.
 on = dict(world.on)
@@ -211,14 +214,46 @@ none_left()
 assert w._cast_ctx is None or not hub.active
 """,
     "the_window_where_there_is_no_list": _LIST + r"""
-pick("Kitchen")
-w._cast_pick(film(1))               # no TV known yet: the window searches
-assert not seen and len(windows) == 1
+# No TV known yet: the list searches by itself, open meanwhile.
+pick("nothing")
+w._cast_pick(film(1))
+assert seen == [[HEAD, tr("cast_scanning"), *REST[1:]]] and not windows, seen
+until(lambda: s.value("cast_devices"))
+assert "Kitchen" in s.value("cast_devices").split("\n")
+l = cast_quick.CastList(w, lambda: w._cast_names(False), w._cast_device_kind, lambda: ["Kitchen", "Attic"], w._cast_found)
+l.search()
+assert not l._again.isEnabled()
+until(lambda: l._again.isEnabled())
+assert [a.text() for a in l._rows_of_devices()] == ["Kitchen", "Attic"]
+# A device added by its address is in the list at once.
+def add_then_leave(self, at=None):
+    seen.append([a.text() for a in self.actions() if a.text()])
+    return self.actions()[-2] if len(seen) == 2 else None
+cast_quick.CastList.exec = add_then_leave
+w.add_cast_device = lambda parent, current=None: "Den"
+w._cast_pick(film(1))
+assert "Den" in seen[-1] and len(seen) == 3 and not windows
 s.setValue("cast_devices", "")
 hub.added = [NS(OFFERED="AirPlay (Apple TV)", KIND="airplay")]
 assert w._cast_names(True) == ["AirPlay (Apple TV)"]
 s.setValue("cast_devices", "Kitchen")
 assert w._cast_names(True) == ["Kitchen", "AirPlay (Apple TV)"]
+# A speaker has a picture of its own and comes last, unless used last.
+s.setValue("cast_devices", "Hall\nKitchen")
+s.setValue("cast_speakers", "Hall")
+assert w._cast_names(False) == ["Kitchen", "AirPlay (Apple TV)", "Hall"]
+assert [w._cast_device_kind(n) for n in w._cast_names(False)] == ["screen", "airplay", "speaker"]
+cast_dialog.remember_device(s, False, "Hall")
+assert w._cast_names(False)[0] == "Hall"
+# Over the button pressed, never on it, and inside the window.
+from PyQt6.QtCore import QPoint, QSize
+from PyQt6.QtWidgets import QPushButton
+b = QPushButton("x", w)
+b.setGeometry(w.width() - 60, w.height() - 60, 40, 30)
+b.show()
+size, corner = QSize(200, 220), b.mapToGlobal(QPoint(0, 0))
+at = cast_quick.place(w, b, size)
+assert at.y() + size.height() < corner.y() and at.x() + size.width() <= w.mapToGlobal(QPoint(w.width(), 0)).x(), at
 """,
     "tv_modes_stop_and_pause_are_the_casts": r"""
 # Nothing plays here and a cast runs: a remote's Pause and Stop in TV mode

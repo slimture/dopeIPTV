@@ -448,6 +448,7 @@ SETTINGS_DENY = frozenset({
     "password", "parental_pin_hash", "parental_salt", "hwdec_mode", "hwdec_suggested", "volume",
     "volume_music", "volume_radio",
     "live_rewind_space_gb", "cast_pause_gb", "recording_jobs", "cast_devices",
+    "cast_speakers",
     "cast_last_device",
     # Cast to this computer (ui/mw_cast_rx.py): this computer's to turn on,
     # its own name and id, and the devices at its home let in.

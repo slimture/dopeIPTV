@@ -686,8 +686,9 @@ class CastDialog(QDialog):
         def done(names):
             try:
                 self.rescan_btn.setEnabled(True)
-                self.window.settings.setValue(
-                    "cast_devices", "\n".join(names or []))
+                keep = getattr(self.window, "_cast_found", None)
+                if callable(keep):
+                    keep(list(names or []))
                 self.list.clear()
                 names = list(names or [])
                 # A device that answers to a name cast to before but is not
