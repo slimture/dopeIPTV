@@ -120,6 +120,8 @@ UPDATE_SAY_S = 2.0
 NS_WINDOW_ABOVE = 1
 
 SET, UPDATE = "set", "update"
+#: A picture held this long by the window's thread is said: one is lost.
+HELD_SAY_MS = 15.0
 
 class _OneAtATime:
     """The player's lock for all contexts, which its own thread takes round
@@ -146,14 +148,22 @@ class _ShowGate:
 
     def __init__(self, show: Any) -> None:
         self._show = show
+        self._since = 0.0
 
     def acquire(self, timeout: float = 1.0) -> bool:
         show = self._show
-        return show is None or show.pause(max(1, round(timeout * 1000)))
+        got = show is None or show.pause(max(1, round(timeout * 1000)))
+        self._since = time.monotonic() if got else 0.0
+        return got
 
     def release(self) -> None:
-        if self._show is not None:
-            self._show.resume()
+        if self._show is None:
+            return
+        self._show.resume()
+        # The player leaves such a stop out of its own numbers.
+        held = (time.monotonic() - self._since) * 1000
+        if held > HELD_SAY_MS:
+            log.info("video: the picture was held %.0f ms for a change of its window", held)
 
     def end(self) -> None:
         self._show = None

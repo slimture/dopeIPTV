@@ -285,3 +285,17 @@ def test_a_window_change_holds_the_player_s_thread():
     finally:
         gl.shown_by(None)
         gl.close()
+
+
+def test_a_picture_held_long_by_a_window_change_is_said(monkeypatch):
+    gl, _log, show = _mac()
+    said = []
+    monkeypatch.setattr(vm, "log", NS(info=lambda *a: said.append(a), warning=lambda *a: None))
+    with vm.window_change():
+        pass
+    assert not said
+    with vm.window_change():
+        time.sleep(0.03)
+    assert len(said) == 1 and said[0][1] >= 30 and show.names()[-1] == "resume"
+    gl.shown_by(None)
+    gl.close()
