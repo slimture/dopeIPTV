@@ -567,7 +567,7 @@ def test_a_server_stopped_while_it_records_leaves_the_rest_to_its_next_run(serve
     served.rec.after_close()
     assert spin(lambda: p.open_now == 0)
     note = json.loads(Path(first + ".info.json").read_text()).get("description") or ""
-    assert "window" not in note
+    assert "server was stopped" in note
     served.settings.sync()
     kept = QSettings(served.settings.fileName(), QSettings.Format.IniFormat)
     again = RecordingManager(kept, claims=rc.Claims(rc.folder_for(kept), rc.WINDOW))

@@ -2011,6 +2011,7 @@ def test_multiview_asks_before_it_ends_the_recording_of_what_plays_docked():
     w = W()
     assert not w._mv_recording_may_end("http://a.invalid/1.ts", "Same")
     assert not w._mv_recording_may_end("http://a.invalid/2.ts", "Other")
-    assert w.asked == [(True, "Same"), (True, "Other")]
+    assert not w._mv_recording_may_end("udp://@239.0.0.1:1", "Net")
+    assert w.asked == [(True, "Same"), (True, "Other"), (True, "Net")]
     w.rec = SimpleNamespace(jobs=[{"background": True, "status": "recording"}])
-    assert w._mv_recording_may_end("http://a.invalid/2.ts", "Other") and len(w.asked) == 2
+    assert w._mv_recording_may_end("http://a.invalid/2.ts", "Other") and len(w.asked) == 3

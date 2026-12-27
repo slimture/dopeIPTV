@@ -180,6 +180,7 @@ class _GuideMixin:
         if not self._guide_page_showing():
             return
         if self._guide_covers(self.cat_list.currentItem()):
+            self._guide_tuned = False       # the person's own pick
             self._guide_follow_list()
             return
         self._close_guide_page()

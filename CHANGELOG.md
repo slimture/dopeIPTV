@@ -43,6 +43,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- An M3U channel that says only how many days its archive holds is asked for it the
+  common way first.
+- A saved Multiview set asks once about a recording, before the grid there is closes.
 - A recording of a channel that is mostly padding is saved as MP4 too.
 - The home server stopped or restarted while it records goes on with the rest when
   it runs again, in a second file.

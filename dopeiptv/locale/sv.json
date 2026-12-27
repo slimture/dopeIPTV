@@ -4382,6 +4382,7 @@
   "rec_reason_yielded": "en inspelning med högre prioritet tog anslutningen",
   "rec_priority_note": "Stoppades {time} så att en inspelning med högre prioritet kunde använda anslutningen. Resten spelas in som en egen inspelning om en anslutning blir ledig i tid.",
   "rec_priority_rest_note": "Fortsätter från {time}, där en inspelning med högre prioritet tog anslutningen; delen före är inspelningen ”{part}”.",
+  "rec_restart_note": "dopeIPTV:s server stoppades {time}. Resten blir en egen inspelning, som görs när servern eller appen är igång igen.",
   "rec_drop_note": "Fortsätter från {time}, där strömmen bröts; delen före är inspelningen ”{part}”.",
   "rec_retry": "strömmen bröts; nya försök görs till inspelningens slut",
   "series_keep": "Behåll",

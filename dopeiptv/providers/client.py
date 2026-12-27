@@ -1917,8 +1917,8 @@ class M3UClient(OfflineClient):
         sep = "&" if "?" in base else "?"
         query = f"{base}{sep}utc={start}&lutc={now}"
         mode = catchup.normal_mode(ch.get("catchup"))
-        if mode == "shift":
-            cands.append(query)
+        if mode == "shift" or (not src and mode in ("auto", "default")):
+            cands.append(query)     # days alone mean it (archive_is_guess)
         elif mode == "flussonic":
             cands.append(subst(catchup.flussonic_template(base) or ""))
         # flussonic path forms.

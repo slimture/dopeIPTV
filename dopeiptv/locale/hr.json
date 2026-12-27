@@ -4370,6 +4370,7 @@
   "rec_reason_yielded": "snimka višeg prioriteta preuzela je vezu",
   "rec_priority_note": "Zaustavljeno u {time} kako bi snimka višeg prioriteta mogla koristiti vezu. Ostatak se snima kao zasebna snimka ako se veza na vrijeme oslobodi.",
   "rec_priority_rest_note": "Nastavlja se od {time}, gdje je snimka višeg prioriteta preuzela vezu; dio prije toga je snimka „{part}”.",
+  "rec_restart_note": "Poslužitelj dopeIPTV-a zaustavljen je u {time}. Ostatak je zasebna snimka koja nastaje kad poslužitelj ili aplikacija ponovno radi.",
   "rec_drop_note": "Nastavlja se od {time}, gdje je prijenos prekinut; dio prije toga je snimka „{part}”.",
   "rec_retry": "prijenos je prekinut; pokušava se ponovno do kraja snimanja",
   "series_keep": "Zadrži",

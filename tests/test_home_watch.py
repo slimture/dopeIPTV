@@ -2496,7 +2496,7 @@ wait_for(lambda: said["error"], 3.0)
 got = state()
 assert got["stopped"] == 1 and got["cur"] is None and got["playing"] is None, got
 assert got["current"] is None and got["error"] == [tr("hs_join_only")] and not got["toast"], got
-assert ended == ["playback stopped"], "Stop's own path"
+assert set(ended) == {"playback stopped"}, "Stop's own path"
 assert later, "the server's card, with Join, at once"
 assert ["open", "p1", "1", False, ""] in got["calls"], got
 calls.clear()

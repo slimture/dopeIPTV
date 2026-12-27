@@ -4370,6 +4370,7 @@
   "rec_reason_yielded": "nagranie o wyższym priorytecie przejęło połączenie",
   "rec_priority_note": "Zatrzymano o {time}, aby nagranie o wyższym priorytecie mogło użyć połączenia. Reszta zostanie nagrana jako osobne nagranie, jeśli połączenie zwolni się na czas.",
   "rec_priority_rest_note": "Ciąg dalszy od {time}, gdzie połączenie przejęło nagranie o wyższym priorytecie; wcześniejsza część to nagranie „{part}”.",
+  "rec_restart_note": "Serwer dopeIPTV zatrzymano o {time}. Reszta to osobne nagranie, które powstaje, gdy serwer lub aplikacja znów działa.",
   "rec_drop_note": "Ciąg dalszy od {time}, gdzie strumień się urwał; wcześniejsza część to nagranie „{part}”.",
   "rec_retry": "strumień się urwał; próby trwają do końca nagrania",
   "series_keep": "Zachowaj",

@@ -520,6 +520,8 @@ class _MultiviewMixin:
         if not any(j.get("inplayer") and j.get("status") == "recording" for j in jobs):
             return True
         same = url == getattr(getattr(self, "player", None), "current_url", None)
+        if not url.startswith(("http", "rtsp")):
+            url = "http:" + url         # a file or a udp stream ends the recording too
         return self._guard_rec_switch(url + "#" if same else url, title)
 
     def _stop_docked_for_multiview(self) -> None:
@@ -776,6 +778,9 @@ class _MultiviewMixin:
             ok_set = getattr(self, "_conn_ok_set", None)
             agreed = ok_set(sorted(hits)) if callable(ok_set) else set()
             if agreed is None:
+                return
+            if self.settings.value("mv_stop_docked", "true") == "true" \
+                    and not self._mv_recording_may_end("set:", name):
                 return
             if self._multiview_win is not None:
                 self._close_multiview()

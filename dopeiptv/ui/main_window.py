@@ -3118,6 +3118,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # The parental lock's PIN before anything is asked of anyone: the
         # home server ends what plays for the channel it opens.
         if not self._lock_may(kind, item, key):
+            self._kids_may_play(kind, item, key)    # never asked for a PIN: told why
             return
         # A source the paired home server serves (mw_home_watch): a live
         # channel through its session, anything else told as a direct hold -

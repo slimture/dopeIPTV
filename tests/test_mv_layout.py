@@ -92,6 +92,7 @@ def _owner(monkeypatch, win=None, rows=()):
         return o._multiview_win
     o._ensure_multiview_window = ensure
     o._add_channel_to_multiview = lambda it, cell=None: added.append((it["name"], cell))
+    o._mv_recording_may_end = lambda *_a: True
     for name in ("_mv_sets", "_mv_sets_menu", "_mv_save_set", "_mv_remove_set", "_mv_open_set"):
         setattr(o, name, getattr(mm._MultiviewMixin, name).__get__(o))
     monkeypatch.setattr(mm, "run_async", lambda pool, fn, done, fail=None: done(fn()))

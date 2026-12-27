@@ -623,6 +623,7 @@ class RecordingManager(QObject):
         self._shut = False
         #: The carried jobs whose claims wait for let_go_carried().
         self._carried: list[str] = []
+        self._carried_parts: list[str] = []
         self._remuxed.connect(self._remux_done, Qt.ConnectionType.QueuedConnection)  # type: ignore[call-arg]
         self._retained.connect(self._retained_in, Qt.ConnectionType.QueuedConnection)  # type: ignore[call-arg]
         # The wake before the next recording (core/rec_wake.py), moved a
@@ -1364,7 +1365,11 @@ class RecordingManager(QObject):
                 j.pop("_was_elsewhere", None)
                 j.pop("_held", None)
                 j["status"] = "scheduled"
-                if j.get("stop") is None or not (j.get("url") or self.address_later(j)):
+                if self.claims.stop_asked(j["id"]):
+                    # Asked to stop there as it ended: cancelled, not begun anew.
+                    j["status"] = "cancelled"
+                    self._cancel_claim(j)
+                elif j.get("stop") is None or not (j.get("url") or self.address_later(j)):
                     # Until stopped, it ends with its recorder (_to_list).
                     j["status"], j["error"] = "failed", "recorder stopped unexpectedly"
                 log.info("record: %s - %s", for_log(j.get("title")),
@@ -3365,14 +3370,15 @@ class RecordingManager(QObject):
         path = str(j.get("path") or "")
         part = {**j, "status": "done"}
         again = self.claims is not None and self.claims.who == "server"
-        if path and not again:
-            self._note(path, self._words("rec_carried_note", time=_clock(at)))
+        if path:
+            self._note(path, self._words("rec_restart_note" if again else "rec_carried_note", time=_clock(at)))
+            self._carried_parts.append(path)
         for key in ("proc", "recorder", "inplayer", "background", "_feed", "_own", "_since",
                     "_classic", "_go_ahead", "_held",
                     "_after_ran"):
             j.pop(key, None)
         j.update(status="scheduled", path="", error="", proc=None, _carrying=True, edited=at)
-        j[self.CARRY] = {"at": at, "part": os.path.basename(path)[:255], **({"drop": True} if again else {})}
+        j[self.CARRY] = {"at": at, "part": os.path.basename(path)[:255], **({"restart": True} if again else {})}
         log.info("record: %s - carried on by %s: its connection here ended, the rest goes "
                  "into a recording of its own", for_log(j.get("title")),
                  "the server's next run, or the window" if again
@@ -3385,6 +3391,12 @@ class RecordingManager(QObject):
         next look and opens its own connection, the window's ended by now -
         and every lock left held for them. Never raises."""
         ids, self._carried = self._carried, []
+        parts, self._carried_parts = self._carried_parts, []
+        for path in parts:              # stopped before anything came: no recording
+            with contextlib.suppress(OSError):
+                if os.path.getsize(path) == 0:
+                    os.remove(path)
+                    os.remove(self.info_path(path))
         if self.claims is None:
             return
         for jid in ids:
@@ -3438,7 +3450,8 @@ class RecordingManager(QObject):
             cut = (j.get(self.CARRY) or {}).get("cut") is True
             yielded = (j.get(self.CARRY) or {}).get("priority") is True
             dropped = (j.get(self.CARRY) or {}).get("drop") is True
-            key = ("rec_drop_note" if dropped else "rec_crash_note" if cut else "rec_priority_rest_note" if yielded
+            restarted = (j.get(self.CARRY) or {}).get("restart") is True
+            key = ("rec_restart_note" if restarted else "rec_drop_note" if dropped else "rec_crash_note" if cut else "rec_priority_rest_note" if yielded
                    else "rec_carry_note")
             self._note(str(j["path"]), self._words(key, time=_clock(at), part=part or "?"))
 

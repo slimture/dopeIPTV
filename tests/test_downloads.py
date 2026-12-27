@@ -253,6 +253,19 @@ def test_a_passing_refusal_after_a_cut_is_waited_out(tmp_path, provider, monkeyp
         m.close()
 
 
+def test_a_refusal_that_never_passes_is_told_by_its_number(tmp_path, provider, monkeypatch):
+    from dopeiptv.core import downloads
+    monkeypatch.setattr(downloads, "BACKOFF", 0.01)
+    provider.cuts, provider.refuse = 1, [403] * 50
+    m, _s = _manager(tmp_path, provider.url())
+    try:
+        _film(m)
+        assert _until(lambda: any(j.state == "failed" for j in m.jobs()), 20), m.jobs()
+        assert (m.jobs()[0].why, m.jobs()[0].detail) == ("status", "403")
+    finally:
+        m.close()
+
+
 @pytest.mark.parametrize("number, why", [("EFBIG", "folder"), ("ENOSPC", "disk")])
 def test_a_file_that_cannot_be_written_is_the_disks_fault(tmp_path, provider, monkeypatch, number, why):
     import errno
@@ -266,6 +279,7 @@ def test_a_file_that_cannot_be_written_is_the_disks_fault(tmp_path, provider, mo
         def __enter__(self): return self
         def __exit__(self, *_a): self.fh.close()
         def flush(self): self.fh.flush()
+        def close(self): self.fh.close()
         def write(self, _data): raise OSError(getattr(errno, number), "no")
     monkeypatch.setattr(downloads.os, "fdopen", lambda fd, mode="r", *a, **k: (
         Full(real(fd, mode)) if mode in ("ab", "wb") else real(fd, mode, *a, **k)))

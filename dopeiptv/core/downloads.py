@@ -87,6 +87,7 @@ lists' row of it - what offline mode will show.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import json
@@ -99,7 +100,7 @@ import threading
 import time
 import uuid
 from collections import deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -909,6 +910,37 @@ class _Stopped(Exception):
         self.reason = reason
 
 
+class _Refused(ConnectionError):
+    """A passing refusal: *status*, told where it never passed."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"refused for now ({status})")
+        self.status = status
+
+
+def _gave_up(e: BaseException) -> _Failed:
+    """The tries over: a refusal by its number, else the drops."""
+    if isinstance(e, _Refused):
+        return _Failed(WHY_STATUS, str(e.status))
+    return _Failed(WHY_DROPS, type(e).__name__)
+
+
+@contextlib.contextmanager
+def _writing(fd: int, mode: str) -> Iterator[Any]:
+    """*fd* as a file: its last bytes written or their fault told, and a
+    close that fails never told in place of what went wrong before it."""
+    fh = os.fdopen(fd, mode)
+    try:
+        yield fh
+        try:
+            fh.flush()
+        except OSError as e:
+            raise _no_room(e) from e
+    finally:
+        with contextlib.suppress(OSError):
+            fh.close()
+
+
 def _no_room(e: Exception) -> _Failed:
     """A write that failed: the disk full or past its quota, or a file that
     cannot be written there (too big for its file system)."""
@@ -1672,12 +1704,12 @@ class Downloads:
             raise _Failed(*why)
         self._tries += 1
         if self._tries > MAX_CONNECTIONS:
-            raise _Failed(WHY_DROPS, type(e).__name__)
+            raise _gave_up(e)
         if wrote:
             return 0
         fails += 1
         if fails > MAX_TRIES:
-            raise _Failed(WHY_DROPS, type(e).__name__)
+            raise _gave_up(e)
         log.info("downloads: the connection dropped - try %d of %d (%s)", fails, MAX_TRIES,
                  type(e).__name__)
         self._halted.wait(min(16.0, BACKOFF * (2 ** (fails - 1))))
@@ -1815,7 +1847,7 @@ class Downloads:
             self._truncate(part)
             raise _Again()
         if have and status in PASSING:
-            raise ConnectionError(f"refused for now ({status})")
+            raise _Refused(status)
         if status >= 400 or status not in (200, 206):
             raise _Failed(WHY_STATUS, str(status))
         total: int | None
@@ -1891,7 +1923,7 @@ class Downloads:
         done = have
         since = 0
         pace = self._pace_for(job, total)
-        with os.fdopen(fd, "ab" if have else "wb") as fh:
+        with _writing(fd, "ab" if have else "wb") as fh:
             for chunk in _chain(first, chunks):
                 self._check()
                 if not chunk:
@@ -1998,7 +2030,13 @@ class Downloads:
                     recorder.wait(5)
                 except subprocess.TimeoutExpired:
                     pass
-            fh.close()
+            try:
+                fh.close()
+            except OSError as e:
+                trouble.append(_no_room(e))
+        if trouble:
+            _drop(part)
+            raise trouble[0]
         if recorder.returncode or not _size(part):
             log.info("downloads: dopeplayer could not (%s)", for_log(recorder.error))
             _drop(part)

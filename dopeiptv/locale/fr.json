@@ -4370,6 +4370,7 @@
   "rec_reason_yielded": "un enregistrement de priorité plus haute a pris la connexion",
   "rec_priority_note": "Arrêté à {time} pour qu'un enregistrement de priorité plus haute puisse utiliser la connexion. La suite est enregistrée à part si une connexion se libère à temps.",
   "rec_priority_rest_note": "Reprend à {time}, là où un enregistrement de priorité plus haute a pris la connexion ; la partie précédente est l'enregistrement « {part} ».",
+  "rec_restart_note": "Le serveur de dopeIPTV a été arrêté à {time}. Le reste est un enregistrement à part, fait dès que le serveur ou l'application tourne à nouveau.",
   "rec_drop_note": "Reprend à {time}, là où le flux s'est interrompu ; la partie précédente est l'enregistrement « {part} ».",
   "rec_retry": "le flux s'est interrompu ; nouveaux essais jusqu'à la fin de l'enregistrement",
   "series_keep": "Conserver",
