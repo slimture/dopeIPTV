@@ -5,6 +5,8 @@ pub mod bits;
 pub mod cabac;
 mod ctu;
 mod deblock;
+#[cfg(target_arch = "aarch64")]
+mod deblock_neon;
 mod decoder;
 mod dpb;
 pub mod frame;
@@ -13,6 +15,8 @@ pub mod hash;
 mod inter;
 mod intra;
 mod mc;
+#[cfg(target_arch = "aarch64")]
+mod mc_neon;
 mod nal;
 pub mod picture;
 mod playback;
@@ -20,9 +24,15 @@ pub mod pps;
 mod residual;
 mod rows;
 mod sao;
+#[cfg(target_arch = "aarch64")]
+mod sao_neon;
 pub mod sei;
 pub mod slice;
 pub mod sps;
+#[cfg(feature = "steg")]
+pub mod step;
+#[cfg(not(feature = "steg"))]
+mod step;
 mod tables;
 mod transform;
 pub mod vps;

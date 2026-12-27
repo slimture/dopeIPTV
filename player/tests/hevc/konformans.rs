@@ -151,3 +151,41 @@ fn avkodar_provstrommarna() {
     println!("{} strömmar, {wrong} fel", lines.len());
     assert_eq!(wrong, 0, "provströmmar som inte stämmer");
 }
+
+/// Skriver summor för varje ström, för att se att en ändring ger samma bilder
+/// som före på varje väg. HEVC_KONFORMANS pekar ut strömmarna, HEVC_VAG väljer
+/// väg (0 är den enkla koden) och HEVC_AVKODARE hur många trådar. Först den
+/// hela strömmen, sedan HEVC_OMGANGAR omgångar med trasiga.
+#[test]
+#[ignore = "behöver strömmar: se HEVC_KONFORMANS"]
+fn summor() {
+    let number = |name: &str| std::env::var(name).ok().map(|n| n.parse::<usize>().expect("ett tal"));
+    let ways = dopeplayer::video::lanes::Path::all();
+    ways[number("HEVC_VAG").unwrap_or(ways.len() - 1)].choose();
+    let rounds = number("HEVC_OMGANGAR").unwrap_or(10) as u64;
+    let split = |data: &[u8]| -> Vec<Vec<u8>> { crate::tools::units(data).into_iter().map(<[u8]>::to_vec).collect() };
+    let all: Vec<_> = streams().iter().map(|(name, data)| (name.clone(), split(data))).collect();
+    let others: Vec<_> = all.iter().map(|(_, units)| units.clone()).collect();
+    let line = |name: &str, units: &[Vec<u8>]| {
+        let stream = crate::tools::stream(units.iter().map(Vec::as_slice));
+        let (frames, decoder) = decode(&[packet(&stream)]);
+        let mut sum = Md5::new();
+        for frame in &frames {
+            sum.update(&bytes(frame));
+            sum.update(&[u8::from(frame.damaged)]);
+        }
+        let damaged = frames.iter().filter(|frame| frame.damaged).count();
+        println!("{name}: {} bilder {damaged} skadade {} rätt {} fel {}", frames.len(), decoder.hash_matches, decoder.hash_mismatches, hex(sum.finish()));
+    };
+    for (name, units) in &all {
+        line(name, units);
+        for round in 0..rounds {
+            let mut r = crate::tools::Random::round(0x7375_6d6d, round);
+            let mut units = units.clone();
+            for _ in 0..1 + r.below(4) {
+                crate::trasigt::damage(&mut r, &mut units, &others);
+            }
+            line(&format!("{name} trasig {round}"), &units);
+        }
+    }
+}

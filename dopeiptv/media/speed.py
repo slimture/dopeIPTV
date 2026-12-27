@@ -25,7 +25,7 @@ from PyQt6.QtWidgets import QLabel
 from ..core import play_speed
 from ..core.log import log
 from ..i18n import tr
-from ..ui.widgets import submenu
+from .menus import submenu
 
 
 class SpeedMixin:

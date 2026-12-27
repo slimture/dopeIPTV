@@ -19,6 +19,8 @@ required-features = ["prov"]
 default = ["prov"]
 # Provfönstret kräver SDL3 och finns bara för Linux. Biblioteket behöver det inte.
 prov = []
+# Avkodaren för HEVC säger vilket steg den är i, för mätning (tests/hevc_steg.rs).
+steg = []
 
 [dependencies]
 

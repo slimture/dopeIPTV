@@ -135,6 +135,13 @@ impl Path {
         best
     }
 
+    /// Är vägen NEON? Då får kärnor som bara finns där användas.
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    pub fn neon(self) -> bool {
+        self.0 == Kind::Neon
+    }
+
     /// Låter hela programmet gå den här vägen, för prov och mätning.
     pub fn choose(self) {
         CHOSEN.store(self.0 as u8, Ordering::Relaxed);

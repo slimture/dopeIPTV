@@ -4,10 +4,12 @@ use super::cabac::Cabac;
 use super::ctu::{CU_INTRA, Dec, Info, Reference};
 use super::frame::{ColMv, FrameBuf, Pixel};
 use super::picture::Picture;
+use super::step::{self, Step};
 
 impl<P: Pixel> Dec<'_, P> {
     /// Trädet är avkodat.
     pub(super) fn ctb_done(&mut self) {
+        let _step = step::enter(Step::Rows);
         let size = 1usize << self.log2_ctb;
         let (x0, y0) = (self.ctb_x << self.log2_ctb, self.ctb_y << self.log2_ctb);
         // Nedersta raden sparas ofiltrerad åt intraprediktionen i raden under.
@@ -128,8 +130,12 @@ impl<P: Pixel> Dec<'_, P> {
 /// Avkodar en bild till `frame`. `refs` är bilderna i `Picture::refs`, i
 /// samma ordning.
 pub(super) fn decode<P: Pixel>(pic: &Picture, frame: &FrameBuf, refs: &[&FrameBuf], info: &mut Info, cabac: &mut Cabac) {
-    info.reset(&pic.sps);
-    info.build_scaling(&pic.sps, &pic.pps);
+    let _step = step::enter(Step::Syntax);
+    {
+        let _step = step::enter(Step::Reset);
+        info.reset(&pic.sps);
+        info.build_scaling(&pic.sps, &pic.pps);
+    }
     let refs = refs.iter().map(|&frame| Reference { frame, planes: [0, 1, 2].map(|i| frame.plane::<P>(i)) }).collect();
     let mut dec = Dec::<P>::new(pic, frame, refs, info, cabac);
     for segment in 0..pic.slices.len() {

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from ..core.optional_tools import enabled
 from ..i18n import tr
-from ..ui.widgets import submenu
+from .menus import submenu
 
 _TEXT = ("subrip", "srt", "webvtt", "mov_text", "text")
 

@@ -5,10 +5,13 @@
 //! trädet innan de skrivs över.
 use super::ctu::{CU_NO_FILTER, Dec};
 use super::frame::Pixel;
+use super::step::{self, Step};
+#[cfg(target_arch = "aarch64")]
+use super::sao_neon;
 use crate::video::lanes::{Lanes, Work};
 
 /// Största träd med en punkt runt om.
-const SIDE: usize = 66;
+pub(super) const SIDE: usize = 66;
 
 /// Tillägg för ett träd, från `source` (med `SIDE` mellan raderna) till bilden.
 struct Shift<'a, P> {
@@ -25,7 +28,7 @@ struct Shift<'a, P> {
 }
 
 #[derive(Clone, Copy)]
-enum Kind {
+pub(super) enum Kind {
     /// Fyra band från det här (8-414 och 8-415).
     Band(usize),
     /// Kanter (8-411 till 8-413), med steget till de två grannarna.
@@ -58,6 +61,15 @@ impl<P: Pixel> Work for Shift<'_, P> {
 
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
+        #[cfg(target_arch = "aarch64")]
+        if self.depth == 8 && P::BYTES == 1 {
+            let offsets = match self.kind {
+                Kind::Band(_) => std::array::from_fn(|i| self.offsets.get(i).map_or(0, |&offset| offset as i8)),
+                Kind::Edge(_) => self.by_edge().map(|offset| offset as i8),
+            };
+            let (source, to) = (P::bytes(self.source).unwrap_or(&[]), P::bytes_mut(&mut self.to[self.x..]).unwrap_or(&mut []));
+            return sao_neon::shift(to, self.stride, [self.w, self.h], source, self.kind, offsets);
+        }
         let Self { stride, x, w, h, source, depth, .. } = self;
         assert!(w > 0 && h > 0 && w <= 64 && h <= 64 && x + w <= stride && (h - 1) * stride + x + w <= self.to.len());
         if let Kind::Edge(steps) = self.kind {
@@ -148,6 +160,7 @@ impl<P: Pixel> Dec<'_, P> {
 
     /// SAO för alla träd i en rad. Raden och den under ska vara avblockade.
     pub(super) fn sao_row(&mut self, row: usize) {
+        let _step = step::enter(Step::SaoAround);
         let (wctb, hctb) = (self.info.wctb, self.info.hctb);
         let exempt = self.sps.pcm.is_some_and(|pcm| pcm.loop_filter_disabled) || self.pps.transquant_bypass_enabled;
         for c in 0..if self.chroma != 0 { 3 } else { 1 } {
@@ -178,11 +191,13 @@ impl<P: Pixel> Dec<'_, P> {
                 let x0 = cx * ctb_w;
                 let w = ctb_w.min(pw - x0);
                 // Trädet med en punkt runt om, så som det såg ut före SAO.
+                let (before, after) = (x0.saturating_sub(1), (x0 + w).min(pw - 1));
                 if row > 0 {
-                    for i in 0..w + 2 {
-                        let x = (x0 + i).saturating_sub(1).min(pw - 1);
-                        source[i] = P::from_i32(i32::from(above[x]));
+                    for (to, &from) in source[1..=w].iter_mut().zip(&above[x0..x0 + w]) {
+                        *to = P::from_i32(i32::from(from));
                     }
+                    source[0] = P::from_i32(i32::from(above[before]));
+                    source[w + 1] = P::from_i32(i32::from(above[after]));
                 }
                 for j in 0..h {
                     let line = self.planes[c].row(y0 + j);
@@ -199,9 +214,9 @@ impl<P: Pixel> Dec<'_, P> {
                 left_valid = true;
                 if y0 + h < ph {
                     let line = self.planes[c].row(y0 + h);
-                    for i in 0..w + 2 {
-                        source[(h + 1) * SIDE + i] = line[(x0 + i).saturating_sub(1).min(pw - 1)];
-                    }
+                    let to = &mut source[(h + 1) * SIDE..][..w + 2];
+                    to[1..=w].copy_from_slice(&line[x0..x0 + w]);
+                    (to[0], to[w + 1]) = (line[before], line[after]);
                 }
                 // Träden runt om som får läsas, med det egna i mitten.
                 let mut reach = [[true; 3]; 3];
@@ -229,7 +244,10 @@ impl<P: Pixel> Dec<'_, P> {
                 };
                 let path = self.path;
                 let out = self.planes[c].rows_mut(y0, h);
-                path.run(Shift { to: out, stride, x: x0, w, h, source: &source, kind, offsets: sao.offset[c], depth });
+                {
+                    let _step = step::enter(Step::SaoShift);
+                    path.run(Shift { to: out, stride, x: x0, w, h, source: &source, kind, offsets: sao.offset[c], depth });
+                }
                 if !band {
                     // Punkter vars grannar ligger i ett träd som inte får
                     // läsas, eller utanför bilden, lämnas som de var.

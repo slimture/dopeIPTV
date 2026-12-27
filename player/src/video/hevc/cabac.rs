@@ -1,5 +1,6 @@
 //! Den aritmetiska avkodaren (ITU-T H.265, 9.3). Tabellerna är tagna ur
 //! standardens text med ett skript, inte skrivna för hand.
+use std::hint::select_unpredictable;
 
 /// Var varje syntaxelements kontexter börjar.
 pub const SAO_MERGE: usize = 0;
@@ -298,6 +299,20 @@ const fn transitions() -> [[u8; 2]; 128] {
 static LPS: [u8; 512] = lps_ranges();
 static NEXT: [[u8; 2]; 128] = transitions();
 
+/// Det motorn slår upp i varje steg, ett tal per tillstånd: rangeTabLps för de
+/// fyra delarna av ivlCurrRange i var sin byte, sedan nästa tillstånd efter den
+/// otroliga symbolen och sist efter den troliga. Dubbelt så lång som den
+/// behöver vara, så att varje byte är en plats i den.
+static STEPS: [u64; 256] = {
+    let mut t = [0; 256];
+    let mut i = 0;
+    while i < 128 {
+        t[i] = u32::from_le_bytes(RANGE_LPS[i >> 1]) as u64 | (NEXT[i][1] as u64) << 32 | (NEXT[i][0] as u64) << 40;
+        i += 1;
+    }
+    t
+};
+
 /// Kontexterna och det som följer med dem när de sparas och läses
 /// tillbaka (9.3.2.4): också StatCoeff.
 #[derive(Clone)]
@@ -359,84 +374,97 @@ static SHARES: [u32; 256] = {
 };
 
 impl Engine {
+    /// Ser till att minst `least` bitar är lästa i förväg, högst 40.
     #[inline(always)]
-    fn refill(&mut self, data: &[u8]) {
-        if self.bits < 24 {
-            let next = match data.get(self.pos..self.pos + 4) {
-                Some(bytes) => u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
-                None => tail(data, self.pos),
-            };
-            self.value = self.value << 32 | u64::from(next);
-            self.bits += 32;
-            self.pos += 4;
+    fn refill(&mut self, data: &[u8], least: u32) {
+        if self.bits < least {
+            // Hela byte, så många som ryms bredvid ivlOffset i 64 bitar.
+            let more = (64 - 9 - self.bits) & !7;
+            self.value = self.value.wrapping_shl(more) | next(data, self.pos).wrapping_shr(64 - more);
+            self.pos += (more / 8) as usize;
+            self.bits += more;
         }
     }
 
-    /// 9.3.4.3.2: en symbol med kontext.
+    /// 9.3.4.3.2: en symbol med kontext. Det blir inget hopp på utfallet, för
+    /// det går inte att gissa. Båda utfallen flyttas på plats medan jämförelsen
+    /// görs: varje symbol väntar på den förra, så det är kedjan som tar tid.
     #[inline(always)]
     pub fn bin(&mut self, data: &[u8], contexts: &mut Contexts, ctx: usize) -> u32 {
+        // Den otroliga symbolens bredd är minst två: sju steg.
+        self.refill(data, 8);
         let slot = &mut contexts.state[ctx & 255];
-        let state = usize::from(*slot & 127);
-        let lps = u32::from(LPS[state << 2 | (self.range >> 6 & 3) as usize]);
-        let range = self.range - lps;
-        let scaled = u64::from(range) << self.bits;
-        let bin;
-        if self.value < scaled {
-            *slot = NEXT[state][0];
-            bin = state as u32 & 1;
-            let shift = u32::from(range < 256);
-            self.range = range << shift;
-            self.bits -= shift;
-        } else {
-            self.value -= scaled;
-            *slot = NEXT[state][1];
-            bin = !state as u32 & 1;
-            let shift = lps.leading_zeros() - 23;
-            self.range = lps << shift;
-            self.bits -= shift;
-        }
-        self.refill(data);
-        bin
+        let old = *slot;
+        let entry = STEPS[usize::from(old)];
+        let lps = u32::from(entry.wrapping_shr(self.range >> 3 & 0x18) as u8);
+        let mps = self.range.wrapping_sub(lps);
+        let (rest, usual) = self.value.overflowing_sub(u64::from(mps).wrapping_shl(self.bits));
+        self.value = select_unpredictable(usual, self.value, rest);
+        *slot = (entry >> 32).wrapping_shr(8 * u32::from(usual)) as u8;
+        let (few, many) = ((mps >> 8) ^ 1, lps.leading_zeros().wrapping_sub(23));
+        self.range = select_unpredictable(usual, mps.wrapping_shl(few), lps.wrapping_shl(many));
+        self.bits = self.bits.wrapping_sub(select_unpredictable(usual, few, many));
+        u32::from((old ^ u8::from(!usual)) & 1)
     }
 
     /// 9.3.4.3.4: en symbol utan kontext.
     #[inline(always)]
     pub fn bypass(&mut self, data: &[u8]) -> u32 {
+        self.refill(data, 8);
         self.bits -= 1;
-        let scaled = u64::from(self.range) << self.bits;
-        let bin = self.value >= scaled;
-        if bin {
-            self.value -= scaled;
-        }
-        self.refill(data);
-        u32::from(bin)
+        let (rest, less) = self.value.overflowing_sub(u64::from(self.range).wrapping_shl(self.bits));
+        self.value = select_unpredictable(less, self.value, rest);
+        u32::from(!less)
     }
 
-    /// Flera symboler utan kontext, den första överst. Högst 32. Varje symbol
-    /// är en siffra i en binär division med bredden, så många tas på en gång.
+    /// De sexton symboler utan kontext som kommer härnäst, den första överst,
+    /// utan att de räknas som lästa. Varje symbol är en siffra i en binär
+    /// division med bredden, så alla tas på en gång. I trasiga data kan talen
+    /// vara för stora, och då får svaret bli vad som helst.
+    #[inline(always)]
+    pub fn peek(&mut self, data: &[u8]) -> u32 {
+        self.refill(data, 16);
+        let top = self.value >> (self.bits - 16);
+        (top.wrapping_mul(SHARES[(self.range & 255) as usize].into()) >> 34) as u32 & 0xffff
+    }
+
+    /// Läser de `count` första av symbolerna från `peek`. Högst sexton.
+    #[inline(always)]
+    pub fn take(&mut self, seen: u32, count: u32) -> u32 {
+        let share = seen >> (16 - count);
+        self.bits -= count;
+        self.value = self.value.wrapping_sub((u64::from(share) * u64::from(self.range)).wrapping_shl(self.bits));
+        share
+    }
+
+    /// Flera symboler utan kontext, den första överst. Högst 32.
     #[inline(always)]
     pub fn bypass_bits(&mut self, data: &[u8], mut count: u32) -> u32 {
         let mut value = 0;
         while count > 0 {
             let some = count.min(16);
-            // Det finns alltid minst 24 bitar i förväg. I trasiga data kan
-            // talen vara för stora, och då får svaret bli vad som helst.
-            self.bits -= some;
-            let top = self.value >> self.bits;
-            let share = top.wrapping_mul(SHARES[(self.range & 255) as usize].into()) >> 34 & ((1 << some) - 1);
-            self.value = self.value.wrapping_sub(share * u64::from(self.range) << self.bits);
-            self.refill(data);
-            value = value << some | share as u32;
+            let seen = self.peek(data);
+            value = value << some | self.take(seen, some);
             count -= some;
         }
         value
     }
 }
 
+/// De åtta byten från `pos`.
+#[inline(always)]
+fn next(data: &[u8], pos: usize) -> u64 {
+    match data.get(pos..).and_then(|rest| rest.first_chunk::<8>()) {
+        Some(bytes) => u64::from_be_bytes(*bytes),
+        None => tail(data, pos),
+    }
+}
+
 /// Efter slutet kommer nollor.
 #[cold]
-fn tail(data: &[u8], pos: usize) -> u32 {
-    (0..4).fold(0, |all, i| all << 8 | u32::from(data.get(pos + i).copied().unwrap_or(0)))
+#[inline(never)]
+fn tail(data: &[u8], pos: usize) -> u64 {
+    (0..8).fold(0, |all, i| all << 8 | u64::from(data.get(pos + i).copied().unwrap_or(0)))
 }
 
 pub struct Cabac {
@@ -459,10 +487,7 @@ impl Cabac {
 
     /// 9.3.2.6: börjar om vid byte `at` i `data`.
     pub fn start(&mut self, at: usize) {
-        self.engine = Engine { pos: at, value: 0, range: 510, bits: 0 };
-        self.engine.refill(&self.data);
-        self.engine.bits -= 9;
-        self.engine.refill(&self.data);
+        self.engine = Engine { pos: at + 7, value: next(&self.data, at) >> 8, range: 510, bits: 56 - 9 };
     }
 
     #[inline(always)]
@@ -495,8 +520,8 @@ impl Cabac {
         }
         if self.engine.range < 256 {
             self.engine.range <<= 1;
+            self.engine.refill(&self.data, 8);
             self.engine.bits -= 1;
-            self.engine.refill(&self.data);
         }
         false
     }

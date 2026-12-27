@@ -67,6 +67,9 @@ pub trait Pixel: Copy + Default + PartialEq + Send + Sync + 'static {
     fn from_i32(value: i32) -> Self;
     fn to_i32(self) -> i32;
     fn to_sum(self) -> Self::Sum;
+    /// Punkterna som byte, när de är det.
+    fn bytes(from: &[Self]) -> Option<&[u8]>;
+    fn bytes_mut(from: &mut [Self]) -> Option<&mut [u8]>;
 }
 
 impl Pixel for u8 {
@@ -84,6 +87,14 @@ impl Pixel for u8 {
     fn to_sum(self) -> i16 {
         i16::from(self)
     }
+    #[inline(always)]
+    fn bytes(from: &[Self]) -> Option<&[u8]> {
+        Some(from)
+    }
+    #[inline(always)]
+    fn bytes_mut(from: &mut [Self]) -> Option<&mut [u8]> {
+        Some(from)
+    }
 }
 
 impl Pixel for u16 {
@@ -100,6 +111,14 @@ impl Pixel for u16 {
     #[inline(always)]
     fn to_sum(self) -> i32 {
         i32::from(self)
+    }
+    #[inline(always)]
+    fn bytes(_: &[Self]) -> Option<&[u8]> {
+        None
+    }
+    #[inline(always)]
+    fn bytes_mut(_: &mut [Self]) -> Option<&mut [u8]> {
+        None
     }
 }
 

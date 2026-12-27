@@ -312,7 +312,7 @@ impl Client {
                 }
                 200..=299 => return Ok((head, url)),
                 code => {
-                    let page = self.page();
+                    let page = Cause::from_page(&self.page());
                     // Går vi genom en proxy är det den som vill ha inloggning.
                     let cause = if code == 407 && self.options.proxy.is_some() { Some(Cause::Login) } else { page };
                     self.settle();
@@ -324,12 +324,13 @@ impl Client {
         Err(Error::from(Kind::Redirects).at(first))
     }
 
-    /// Vad sidan säger om varför det blev nej. Den får bara ta en liten stund.
-    fn page(&mut self) -> Option<Cause> {
+    /// Början av sidan som kom, för vad den säger om varför. Den får bara ta en liten stund.
+    pub(super) fn page(&mut self) -> Vec<u8> {
         let deadline = Instant::now() + PAGE_TIME;
         let (mut page, mut part) = (Vec::new(), [0; 1024]);
         while page.len() < 4096 {
-            match self.connection.as_mut()?.read(&mut part, deadline) {
+            let Some(connection) = &mut self.connection else { break };
+            match connection.read(&mut part, deadline) {
                 Ok(0) => break,
                 Ok(count) => page.extend_from_slice(&part[..count]),
                 Err(_) => {
@@ -338,7 +339,7 @@ impl Client {
                 }
             }
         }
-        Cause::from_page(&page)
+        page
     }
 
     /// Behåller förbindelsen om resten av svaret redan har kommit, annars

@@ -34,7 +34,7 @@ const REPLAYED: u64 = 16 << 20;
 const REPLAY_TIME: Duration = Duration::from_secs(3);
 /// Så mycket av det senast lästa sparas, för att känna igen en fil som har fått ett nytt märke.
 const KNOWN: usize = 4 << 10;
-/// Så länge får frågan om filen har vuxit ta, i varje steg.
+/// Så länge får en fråga ta i varje steg, när det går att klara sig utan svaret.
 const MORE_TIME: Duration = Duration::from_secs(2);
 /// Så mycket ska ha kommit innan en förbindelse räknas som en som fungerar.
 const PROGRESS: u64 = 64 << 10;
@@ -71,6 +71,8 @@ struct File {
     known: Known,
     /// Servern ger filen ett nytt märke när den växer.
     renames: bool,
+    /// Adressen vi skickas till gäller bara en gång, så den första frågas direkt.
+    once: bool,
 }
 
 /// Det senast lästa, och var i filen det slutar.
@@ -775,16 +777,58 @@ impl Feed {
             Some((0, total)) if head.status == 206 => total,
             _ => head.length.filter(|_| head.ranges),
         };
-        Ok(match total {
-            Some(total) => {
-                Source::File(File { url, total, etag: head.etag, offset: 0, skip: 0, open: true, since: 0, known: Known::default(), renames: false })
+        if let Some(total) = total {
+            let file = File { url, total, etag: head.etag, offset: 0, skip: 0, open: true, since: 0, known: Known::default(), renames: false, once: false };
+            // Hela filen kom fast vi bad om en del av den, så löftet om delar är oprövat.
+            if head.status == 206 || total <= NEAR {
+                return Ok(Source::File(file));
             }
-            None => {
+            return self.prove(file, format);
+        }
+        let mut given = Given::default();
+        given.add(&self.head);
+        Ok(Source::Live { open: true, finite: head.length.is_some(), format, given })
+    }
+
+    /// Ger servern delar av filen? Det märks genom att fråga efter resten av den, innan någon har
+    /// hoppat. Kommer allt från början igen går den bara att spela rakt igenom.
+    fn prove(&mut self, mut file: File, format: Format) -> Result<Source, Error> {
+        let usual = hurry(&mut self.client.options);
+        self.client.close();
+        let from = self.head.len() as u64;
+        let mut result = part(&mut self.client, &file, &file.url, from);
+        if result.as_ref().is_err_and(is_gone) && file.url != self.url {
+            self.client.close();
+            result = part(&mut self.client, &file, &self.url, from);
+            file.once = result.is_ok();
+        }
+        let mut begins = Vec::new();
+        if result.as_ref().is_ok_and(|part| part.whole) {
+            let (mut quiet, mut data) = (Quiet::new(&self.client.options), vec![0; LOOK]);
+            while begins.len() < self.head.len() && let Ok(count @ 1..) = quiet.read(&mut self.client, &mut data) {
+                begins.extend_from_slice(&data[..count]);
+            }
+        }
+        rest(&mut self.client.options, usual);
+        self.quiet = Quiet::new(&self.client.options);
+        if self.client.cancel().is_cancelled() {
+            return Err(Kind::Cancelled.into());
+        }
+        match result {
+            Ok(part) if part.whole && self::format(&begins) == Some(format) => {
                 let mut given = Given::default();
-                given.add(&self.head);
-                Source::Live { open: true, finite: head.length.is_some(), format, given }
+                given.add(&begins);
+                self.head = begins;
+                return Ok(Source::Live { open: true, finite: true, format, given });
             }
-        })
+            Ok(part) if !part.whole && part.total == file.total && !part.etag.as_ref().zip(file.etag.as_ref()).is_some_and(|(a, b)| a != b) => file.url = part.url,
+            // Det gick inte att få veta, eller så har filen ändrats. Det reds ut när den läses.
+            _ => {
+                self.client.close();
+                file.open = false;
+            }
+        }
+        Ok(Source::File(file))
     }
 
     /// En sändning i ett stycke. Bryts den hämtas den på nytt, hur länge det
@@ -969,22 +1013,17 @@ impl Feed {
             return true;
         }
         let before = file.total;
-        let options = &mut self.client.options;
-        let usual = (options.connect_timeout, options.response_timeout, options.silence);
-        for time in [&mut options.connect_timeout, &mut options.response_timeout, &mut options.silence] {
-            *time = MORE_TIME.min(*time);
-        }
-        let mut quiet = Quiet::new(options);
+        let usual = hurry(&mut self.client.options);
+        let mut quiet = Quiet::new(&self.client.options);
         let url = file.url.clone();
         let mut result = reopen(&mut self.client, &mut quiet, file, &url);
         // Adressen vi skickades till kan ha gått ut under filmen.
-        if matches!(&result, Err(e) if matches!(e.kind, Kind::Status { code: 401 | 403 | 404 | 410, .. })) && url != self.url {
+        if result.as_ref().is_err_and(is_gone) && url != self.url {
             self.client.close();
             result = reopen(&mut self.client, &mut quiet, file, &self.url);
         }
-        let options = &mut self.client.options;
-        (options.connect_timeout, options.response_timeout, options.silence) = usual;
-        self.quiet = Quiet::new(options);
+        rest(&mut self.client.options, usual);
+        self.quiet = Quiet::new(&self.client.options);
         let more = result.is_ok() && file.total > before;
         if !more {
             self.client.close();
@@ -995,6 +1034,8 @@ impl Feed {
 
     fn file(&mut self, out: &mut [u8]) -> Result<Chunk, Error> {
         let Source::File(file) = &mut self.source else { return Ok(Chunk::End) };
+        // Adressen vi skickades till sade nej, så nu är det den första som gäller.
+        let mut turned = false;
         loop {
             if file.offset >= file.total {
                 file.open = false;
@@ -1005,9 +1046,18 @@ impl Feed {
             } else {
                 self.quiet = Quiet::new(&self.client.options);
                 // Adressen vi skickades till kan ha gått ut, men sparar en fråga.
-                let url = if self.backoff.failures() % 2 == 0 { file.url.clone() } else { self.url.clone() };
+                let first = turned || (self.backoff.failures() % 2 == 0) == file.once;
+                let url = if first { self.url.clone() } else { file.url.clone() };
                 match reopen(&mut self.client, &mut self.quiet, file, &url) {
-                    Ok(()) => continue,
+                    Ok(()) => {
+                        file.once |= std::mem::take(&mut turned);
+                        continue;
+                    }
+                    Err(error) if is_gone(&error) && url != self.url && self.backoff.failures() == 0 => {
+                        self.client.close();
+                        turned = true;
+                        continue;
+                    }
                     Err(error) => Err(error),
                 }
             };
@@ -1033,6 +1083,9 @@ impl Feed {
             };
             self.client.close();
             (file.open, file.skip, file.since) = (false, 0, 0);
+            if std::mem::take(&mut turned) {
+                self.backoff.again(); // Båda sade nej, och det är två försök.
+            }
             let wait = self.backoff.refused(&error);
             let hopeless = error.is_final() && !matches!(error.kind, Kind::Status { .. });
             if hopeless || self.client.gives_up(&error) || self.backoff.failures() >= FILE_TRIES {
@@ -1044,28 +1097,52 @@ impl Feed {
     }
 }
 
+/// Kortare tidsgränser än vanligt. Ger de vanliga, för `rest`.
+fn hurry(options: &mut Options) -> [Duration; 3] {
+    [&mut options.connect_timeout, &mut options.response_timeout, &mut options.silence].map(|time| std::mem::replace(time, MORE_TIME.min(*time)))
+}
+
+fn rest(options: &mut Options, usual: [Duration; 3]) {
+    [options.connect_timeout, options.response_timeout, options.silence] = usual;
+}
+
+/// Svaret från en adress som har gått ut.
+fn is_gone(error: &Error) -> bool {
+    matches!(error.kind, Kind::Status { code: 401 | 403 | 404 | 410, .. })
+}
+
 /// Ett svar med filen från en plats till slutet.
 struct Part {
     from: u64,
     total: u64,
     etag: Option<String>,
     url: Url,
+    /// Hela filen kom, fast vi bad om en del.
+    whole: bool,
 }
 
 fn part(client: &mut Client, file: &File, url: &Url, from: u64) -> Result<Part, Error> {
     let (head, url) = client.get(url, Some((from, None)))?;
-    let (from, total) = match head.range {
+    let (from, total, whole) = match head.range {
         Some((given, _)) if head.status == 206 && given != from => {
             return Err(Error::from(Kind::Malformed("fel del av filen")).at(&url));
         }
-        Some((_, total)) if head.status == 206 => (from, total),
+        Some((_, total)) if head.status == 206 => (from, total, false),
+        // En sida om att något är fel, fast svaret säger att allt är bra. Det kan gå över.
+        _ if head.length != Some(file.total) && head.content_type.contains("html") => {
+            return Err(Error::from(Kind::NotMedia).because(Cause::from_page(&client.page())).at(&url));
+        }
         // Hela filen i stället för en del.
         _ if from > NEAR => {
+            let page = if head.length == Some(file.total) { Vec::new() } else { client.page() };
+            if matches!(page.trim_ascii_start().first(), Some(b'<' | b'{')) {
+                return Err(Error::from(Kind::NotMedia).because(Cause::from_page(&page)).at(&url));
+            }
             return Err(Error::from(Kind::Unsupported("servern ger inte delar av filer")).at(&url));
         }
-        _ => (0, head.length),
+        _ => (0, head.length, true),
     };
-    Ok(Part { from, total: total.unwrap_or(file.total), etag: head.etag, url })
+    Ok(Part { from, total: total.unwrap_or(file.total), etag: head.etag, url, whole })
 }
 
 /// Står det vi redan har läst kvar på samma plats? Efteråt är svaret framme där det slutar.
@@ -1100,7 +1177,8 @@ fn reopen(client: &mut Client, quiet: &mut Quiet, file: &mut File, url: &Url) ->
         if known.data.is_empty() {
             return other(&found.url);
         }
-        if found.from > known.start() {
+        // Läste vi slutet senast kan det vara långt dit, och då är en egen fråga fortare.
+        if found.from > known.start() || !found.whole && known.start() - found.from > NEAR {
             client.close();
             found = part(client, file, url, known.start())?;
             if found.total <= file.total {

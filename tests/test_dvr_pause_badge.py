@@ -17,11 +17,11 @@ from dopeiptv.ui.main_window import MainWindow  # noqa: E402
 def _host(dvr: bool):
     badges: list = []
     player = SimpleNamespace(
-        set_live_badge=badges.append,
+        set_live_badge=badges.append, current_url=None,
         local_buffer_window=lambda: object() if dvr else None,
         ts_timeline=SimpleNamespace(isVisible=lambda: False))
     h = SimpleNamespace(
-        player=player, _playing_catchup=False, _pause_started=None,
+        rec=SimpleNamespace(active_count=lambda: 1), player=player, _playing_catchup=False, _pause_started=None,
         _last_playback={"kind": "live", "item": {"stream_id": 1}},
         _timeshift_days=lambda it: 3, _apply_play_icon=lambda: None,
         _update_ts_timeline=lambda: None, _ts_live_offset=0.0)
@@ -58,7 +58,7 @@ def _timeline_host(behind, catchup=False):
         update_timeshift_position=lambda off, title, paused=False:
             shown.append((off, paused)))
     h = SimpleNamespace(
-        player=player, _playing_catchup=catchup, _pause_started=None,
+        rec=SimpleNamespace(active_count=lambda: 1), player=player, _playing_catchup=catchup, _pause_started=None,
         _ts_segment_start=time.time() - 600 if catchup else None,
         _last_playback={"kind": "live", "item": {"stream_id": 1}},
         _ts_depth_min=120, _ts_live_offset=0.0,

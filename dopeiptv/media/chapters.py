@@ -18,7 +18,7 @@ from ..core import chapters
 from ..core.log import log
 from ..i18n import tr
 from .seek_slider import _format_time
-from ..ui.widgets import submenu
+from .menus import submenu
 
 
 class ChaptersMixin:

@@ -5,7 +5,10 @@
 //! kompilatorn gör vektorkod av dem. De snabba är skrivna med `lanes`.
 use super::ctu::{Dec, MvField};
 use super::frame::{Pixel, PlaneRef, Wide};
-use crate::video::lanes::{Lanes, Path, Work};
+use super::step::{self, Step};
+#[cfg(target_arch = "aarch64")]
+use super::mc_neon;
+use crate::video::lanes::{Bytes, Lanes, Path, Work};
 
 /// (8-224) till (8-226): filtren för kvarts, halv och trekvarts punkt.
 static LUMA: [[i8; 8]; 4] =
@@ -30,13 +33,13 @@ pub(super) struct Scratch<P> {
     pred: [[i16; PRED * 64]; 2],
     /// Raderna efter det vågräta filtret.
     middle: [i16; PRED * TALL],
-    /// Blocket ur referensbilden när det sticker ut över kanten.
-    edge: [P; EDGE * TALL],
+    /// Blocken ur referensbilderna när de sticker ut över kanten.
+    edge: [[P; EDGE * TALL]; 2],
 }
 
 impl<P: Pixel> Scratch<P> {
     pub fn new() -> Box<Self> {
-        Box::new(Self { pred: [[0; PRED * 64]; 2], middle: [0; PRED * TALL], edge: [P::default(); EDGE * TALL] })
+        Box::new(Self { pred: [[0; PRED * 64]; 2], middle: [0; PRED * TALL], edge: [[P::default(); EDGE * TALL]; 2] })
     }
 }
 
@@ -378,25 +381,57 @@ unsafe fn down_words<V: Lanes, H: Lanes, const N: usize>(
     }
 }
 
-/// Prediktionen för ett block ur ett plan i en referensbild (8.5.3.3.3).
-/// ( x, y ) är blockets plats i planet, och `mv` pekar i bråkdelar om
-/// `1 << fraction`. Bredden räknas upp till hela åttor.
+/// Ett block ur ett plan i en referensbild, med det som filtren behöver runt om.
+#[derive(Clone, Copy)]
+struct Cut<'a, P, const N: usize> {
+    source: &'a [P],
+    /// Punkten uppe till vänster bland dem som läses.
+    at: usize,
+    stride: usize,
+    across: Option<&'static [i8; N]>,
+    down: Option<&'static [i8; N]>,
+}
+
+impl<'a, P: Pixel, const N: usize> Cut<'a, P, N> {
+    fn whole(&self) -> bool {
+        self.across.is_none() && self.down.is_none()
+    }
+
+    /// Samma block åt kärnorna för åtta bitar.
+    #[cfg(target_arch = "aarch64")]
+    fn bytes(self, w: usize, h: usize) -> mc_neon::Block<'a, N> {
+        let Self { source, at, stride, across, down } = self;
+        mc_neon::Block { source: P::bytes(source).unwrap_or(&[]), at, stride, w, h, across, down }
+    }
+
+    /// Steget som mäts, se `step.rs`.
+    fn step(&self) -> Step {
+        match (N, self.across.is_some(), self.down.is_some()) {
+            (8, false, false) => Step::LumaWhole,
+            (8, true, false) => Step::LumaAcross,
+            (8, false, true) => Step::LumaDown,
+            (8, true, true) => Step::LumaBoth,
+            (_, false, false) => Step::ChromaWhole,
+            (_, true, false) => Step::ChromaAcross,
+            (_, false, true) => Step::ChromaDown,
+            (_, true, true) => Step::ChromaBoth,
+        }
+    }
+}
+
+/// Letar upp blocket (8.5.3.3.3). ( x, y ) är dess plats i planet, och `mv`
+/// pekar i bråkdelar om `1 << fraction`. Raderna går att läsa i hela åttor.
 #[allow(clippy::too_many_arguments)]
-fn fetch<P: Pixel, const N: usize>(
-    path: Path,
-    plane: &PlaneRef<P>,
-    filters: &[[i8; N]],
+#[inline(always)]
+fn cut<'a, P: Pixel, const N: usize>(
+    plane: &PlaneRef<'a, P>,
+    filters: &'static [[i8; N]],
     fraction: u32,
-    x: usize,
-    y: usize,
-    w: usize,
-    h: usize,
+    [x, y]: [usize; 2],
+    [w, h]: [usize; 2],
     mv: [i32; 2],
-    depth: u32,
-    out: &mut [i16],
-    middle: &mut [i16],
-    edge: &mut [P],
-) {
+    edge: &'a mut [P],
+) -> Cut<'a, P, N> {
     let mask = (1i32 << fraction) - 1;
     let (fx, fy) = ((mv[0] & mask) as usize, (mv[1] & mask) as usize);
     let (x0, y0) = (x as isize + (mv[0] >> fraction) as isize, y as isize + (mv[1] >> fraction) as isize);
@@ -407,29 +442,24 @@ fn fetch<P: Pixel, const N: usize>(
     let (pw, ph) = (plane.width as isize, plane.height as isize);
     let (wide, tall) = (width + left + right, h + top + bottom);
     let (x1, y1) = (x0 - left as isize, y0 - top as isize);
-    let inside = x1 >= 0 && y1 >= 0 && x1 + wide as isize <= pw && y1 + tall as isize <= ph;
-    // `at` är punkten uppe till vänster bland dem som läses.
-    let (source, at, stride) = if inside {
-        (plane.rows(y1 as usize, tall), x1 as usize, plane.stride)
-    } else {
-        // (8-222) och (8-223): utanför bilden gäller närmaste punkt i den.
-        // Först så många som ligger till vänster om bilden, sedan i den.
-        let outside = (-x1).clamp(0, wide as isize) as usize;
-        let within = (pw - x1).clamp(outside as isize, wide as isize) as usize;
-        for (j, line) in edge.chunks_mut(EDGE).take(tall).enumerate() {
-            let row = plane.row((y1 + j as isize).clamp(0, ph - 1) as usize);
-            line[..outside].fill(row[0]);
-            if outside < within {
-                let from = (x1 + outside as isize) as usize;
-                line[outside..within].copy_from_slice(&row[from..from + within - outside]);
-            }
-            line[within..wide].fill(row[plane.width - 1]);
+    let (across, down) = ((fx != 0).then(|| &filters[fx]), (fy != 0).then(|| &filters[fy]));
+    if x1 >= 0 && y1 >= 0 && x1 + wide as isize <= pw && y1 + tall as isize <= ph {
+        return Cut { source: plane.rows(y1 as usize, tall), at: x1 as usize, stride: plane.stride, across, down };
+    }
+    // (8-222) och (8-223): utanför bilden gäller närmaste punkt i den.
+    // Först så många som ligger till vänster om bilden, sedan i den.
+    let outside = (-x1).clamp(0, wide as isize) as usize;
+    let within = (pw - x1).clamp(outside as isize, wide as isize) as usize;
+    for (j, line) in edge.chunks_mut(EDGE).take(tall).enumerate() {
+        let row = plane.row((y1 + j as isize).clamp(0, ph - 1) as usize);
+        line[..outside].fill(row[0]);
+        if outside < within {
+            let from = (x1 + outside as isize) as usize;
+            line[outside..within].copy_from_slice(&row[from..from + within - outside]);
         }
-        (&*edge, 0, EDGE)
-    };
-    let across = (fx != 0).then(|| &filters[fx]);
-    let down = (fy != 0).then(|| &filters[fy]);
-    path.run(Sharpen { source, at, stride, width, rows: h, across, down, depth, out, middle });
+        line[within..wide].fill(row[plane.width - 1]);
+    }
+    Cut { source: edge, at: 0, stride: EDGE, across, down }
 }
 
 /// Hur prediktionerna blir bildpunkter (8.5.3.3.4).
@@ -598,9 +628,191 @@ unsafe fn mix<P: Pixel, V: Lanes>(a: *const i16, b: *const i16, depth: u32, how:
     if P::BYTES == 1 { value } else { value.within(V::all(0), V::all((1 << depth) - 1)) }
 }
 
+/// Två hela block utan vikter. (8-264) blir då bara medelvärdet, avrundat
+/// uppåt: båda är skiftade lika långt upp, och det som läggs till är hälften
+/// av det som skiftas bort.
+struct Average<'a, P> {
+    /// Börjar på blockets första rad.
+    rows: &'a mut [P],
+    stride: usize,
+    x: usize,
+    w: usize,
+    h: usize,
+    /// Blocken, med platsen för den första punkten och radlängden.
+    from: [(&'a [P], usize, usize); 2],
+}
+
+impl<P: Pixel> Work for Average<'_, P> {
+    type Out = ();
+
+    fn plain(self) {
+        let [(a, a0, a_stride), (b, b0, b_stride)] = self.from;
+        for (y, row) in self.rows.chunks_mut(self.stride).take(self.h).enumerate() {
+            let (a, b) = (&a[a0 + y * a_stride..][..self.w], &b[b0 + y * b_stride..][..self.w]);
+            for ((to, a), b) in row[self.x..self.x + self.w].iter_mut().zip(a).zip(b) {
+                *to = P::from_i32((a.to_i32() + b.to_i32() + 1) >> 1);
+            }
+        }
+    }
+
+    #[inline(always)]
+    unsafe fn run<V: Lanes, H: Lanes>(self) {
+        let Self { rows, stride, x, w, h, from } = self;
+        assert!(w > 0 && h > 0 && x + w <= stride && (h - 1) * stride + x + w <= rows.len());
+        for (source, at, stride) in from {
+            assert!(at + (h - 1) * stride + w <= source.len());
+        }
+        /// # Safety
+        /// `COUNT` byte ska gå att läsa och skriva.
+        #[inline(always)]
+        unsafe fn few<const COUNT: usize, B: Bytes>([a, b]: [*const u8; 2], to: *mut u8) {
+            // SAFETY: lovat av den som anropar.
+            unsafe {
+                let mut dots = [[0u8; 8]; 3];
+                dots[0].as_mut_ptr().copy_from_nonoverlapping(a, COUNT);
+                dots[1].as_mut_ptr().copy_from_nonoverlapping(b, COUNT);
+                B::read::<true>(dots[0].as_ptr()).mean(B::read::<true>(dots[1].as_ptr())).write::<true>(dots[2].as_mut_ptr());
+                to.copy_from_nonoverlapping(dots[2].as_ptr(), COUNT);
+            }
+        }
+        // SAFETY: processorn är lovad av den som anropar, och gränserna är
+        // prövade ovan: varje rad har `w` punkter.
+        unsafe {
+            let [mut a, mut b] = from.map(|(source, at, _)| source.as_ptr().add(at));
+            let mut to = rows.as_mut_ptr().add(x);
+            for _ in 0..h {
+                let mut i = 0;
+                if P::BYTES == 1 {
+                    let (a, b, to) = (a.cast::<u8>(), b.cast::<u8>(), to.cast::<u8>());
+                    while i + 16 <= w {
+                        V::Bytes::read::<false>(a.add(i)).mean(V::Bytes::read::<false>(b.add(i))).write::<false>(to.add(i));
+                        i += 16;
+                    }
+                    if w & 8 != 0 {
+                        V::Bytes::read::<true>(a.add(i)).mean(V::Bytes::read::<true>(b.add(i))).write::<true>(to.add(i));
+                        i += 8;
+                    }
+                    if w & 4 != 0 {
+                        few::<4, V::Bytes>([a.add(i), b.add(i)], to.add(i));
+                        i += 4;
+                    }
+                    if w & 2 != 0 {
+                        few::<2, V::Bytes>([a.add(i), b.add(i)], to.add(i));
+                        i += 2;
+                    }
+                    if w & 1 != 0 {
+                        few::<1, V::Bytes>([a.add(i), b.add(i)], to.add(i));
+                    }
+                } else {
+                    while i + V::N <= w {
+                        V::read_dots(a.add(i)).mean(V::read_dots(b.add(i))).write_dots(to.add(i));
+                        i += V::N;
+                    }
+                    while i + 8 <= w {
+                        H::read_dots(a.add(i)).mean(H::read_dots(b.add(i))).write_dots(to.add(i));
+                        i += 8;
+                    }
+                    for i in i..w {
+                        *to.add(i) = P::from_i32(((*a.add(i)).to_i32() + (*b.add(i)).to_i32() + 1) >> 1);
+                    }
+                }
+                (a, b, to) = (a.wrapping_add(from[0].2), b.wrapping_add(from[1].2), to.wrapping_add(stride));
+            }
+        }
+    }
+}
+
+/// Var blocket ska in i bilden.
+struct Place<'a, P> {
+    /// Börjar på blockets första rad.
+    rows: &'a mut [P],
+    stride: usize,
+    x: usize,
+    w: usize,
+    h: usize,
+}
+
+/// En hel kopia av blocket.
+fn copy<P: Pixel>(place: Place<P>, source: &[P], at: usize, stride: usize) {
+    let Place { rows, stride: to_stride, x, w, h } = place;
+    /// Med känd bredd blir det några få instruktioner i stället för ett anrop.
+    #[inline(always)]
+    fn fixed<P: Copy, const W: usize>(rows: &mut [P], stride: usize, from: &[P], from_stride: usize) {
+        for (to, from) in rows.chunks_mut(stride).zip(from.chunks(from_stride)) {
+            to[..W].copy_from_slice(&from[..W]);
+        }
+    }
+    let (rows, source) = (&mut rows[x..(h - 1) * to_stride + x + w], &source[at..at + (h - 1) * stride + w]);
+    match w {
+        4 => fixed::<P, 4>(rows, to_stride, source, stride),
+        8 => fixed::<P, 8>(rows, to_stride, source, stride),
+        16 => fixed::<P, 16>(rows, to_stride, source, stride),
+        32 => fixed::<P, 32>(rows, to_stride, source, stride),
+        64 => fixed::<P, 64>(rows, to_stride, source, stride),
+        _ => {
+            for (to, from) in rows.chunks_mut(to_stride).zip(source.chunks(stride)) {
+                to[..w].copy_from_slice(&from[..w]);
+            }
+        }
+    }
+}
+
+/// Blocket i bilden ur en eller två listor (8.5.3.3.3 och 8.5.3.3.4). Med en
+/// lista står den först.
+fn build<P: Pixel, const N: usize>(
+    path: Path,
+    place: Place<P>,
+    cuts: [Option<Cut<P, N>>; 2],
+    how: Blend,
+    depth: u32,
+    pred: &mut [[i16; PRED * 64]; 2],
+    middle: &mut [i16],
+) {
+    let [Some(first), second] = cuts else { return };
+    let Place { rows, stride, x, w, h } = place;
+    let ready = match how {
+        Blend::One { .. } if first.whole() => {
+            let _step = step::enter(Step::Copy);
+            return copy(Place { rows, stride, x, w, h }, first.source, first.at, first.stride);
+        }
+        Blend::One { .. } | Blend::WeightedOne { .. } => true,
+        Blend::Two { .. } => {
+            if let Some(second) = second.filter(|second| first.whole() && second.whole()) {
+                let _step = step::enter(if N == 8 { Step::MixLuma } else { Step::MixChroma });
+                let from = [(first.source, first.at, first.stride), (second.source, second.at, second.stride)];
+                return path.run(Average { rows, stride, x, w, h, from });
+            }
+            true
+        }
+        _ => false,
+    };
+    #[cfg(target_arch = "aarch64")]
+    if ready && path.neon() && P::BYTES == 1 {
+        let _step = step::enter(second.as_ref().unwrap_or(&first).step());
+        let spot = mc_neon::Spot { rows: P::bytes_mut(rows).unwrap_or(&mut []), stride, x };
+        return match second {
+            None if let Blend::WeightedOne { weight, offset, log2 } = how => {
+                mc_neon::weighed(first.bytes(w, h), [weight, offset], log2, middle, spot);
+            }
+            None => mc_neon::one(first.bytes(w, h), middle, spot),
+            Some(second) => mc_neon::two(first.bytes(w, h), second.bytes(w, h), &mut pred[0], middle, spot),
+        };
+    }
+    let _ = ready;
+    let width = w.next_multiple_of(8);
+    for (cut, out) in [Some(first), second].into_iter().flatten().zip(pred.iter_mut()) {
+        let _step = step::enter(cut.step());
+        let Cut { source, at, stride, across, down } = cut;
+        path.run(Sharpen { source, at, stride, width, rows: h, across, down, depth, out, middle });
+    }
+    let _step = step::enter(if N == 8 { Step::MixLuma } else { Step::MixChroma });
+    path.run(Mix { rows, stride, x, w, h, first: &pred[0], second: &pred[1], depth, how });
+}
+
 impl<P: Pixel> Dec<'_, P> {
     /// 8.5.3.3: prediktionen för ett block ur dess rörelse, skriven i bilden.
     pub(super) fn predict(&mut self, x: usize, y: usize, w: usize, h: usize, motion: &MvField) {
+        let _step = step::enter(Step::Motion);
         let used = [motion.ref_idx[0] >= 0, motion.ref_idx[1] >= 0];
         let both = used[0] && used[1];
         let weights = self.header.weights.as_deref().filter(|_| self.slice_refs.weighted);
@@ -612,48 +824,12 @@ impl<P: Pixel> Dec<'_, P> {
                 self.refs[usize::from(motion.pic[list])].frame.wait(reach.clamp(1, self.height as isize) as usize);
             }
         }
+        // Listorna som används, den första först.
+        let lists = [usize::from(!used[0]), 1];
         for c in 0..if self.chroma != 0 { 3 } else { 1 } {
             let (sx, sy) = if c == 0 { (0, 0) } else { (self.sx, self.sy) };
             let depth = if c == 0 { self.depth_luma } else { self.depth_chroma };
             let (xc, yc, wc, hc) = (x >> sx, y >> sy, w >> sx, h >> sy);
-            // (8-210) och (8-211): färgen räknar i åttondelar av en punkt.
-            let fraction = if c == 0 { 2 } else { 3 };
-            let vector = |list: usize| {
-                let mv = motion.mv[list].map(i32::from);
-                if c == 0 { mv } else { [mv[0] << (1 - sx), mv[1] << (1 - sy)] }
-            };
-            let stride = self.planes[c].stride;
-            if !both && weights.is_none() {
-                // En lista och hela punkter: blocket som det är.
-                let list = usize::from(used[1]);
-                let mv = vector(list);
-                let mask = (1 << fraction) - 1;
-                let (x0, y0) = (xc as isize + (mv[0] >> fraction) as isize, yc as isize + (mv[1] >> fraction) as isize);
-                let plane = &self.refs[usize::from(motion.pic[list])].planes[c];
-                let inside = x0 >= 0 && y0 >= 0 && x0 as usize + wc <= plane.width && y0 as usize + hc <= plane.height;
-                if (mv[0] | mv[1]) & mask == 0 && inside {
-                    let from = plane.rows(y0 as usize, hc);
-                    let rows = self.planes[c].rows_mut(yc, hc);
-                    for (to, from) in rows.chunks_mut(stride).zip(from.chunks(plane.stride)) {
-                        to[xc..xc + wc].copy_from_slice(&from[x0 as usize..x0 as usize + wc]);
-                    }
-                    continue;
-                }
-            }
-            let path = self.path;
-            let scratch = &mut *self.scratch;
-            for list in 0..2 {
-                if !used[list] {
-                    continue;
-                }
-                let plane = &self.refs[usize::from(motion.pic[list])].planes[c];
-                let out = &mut scratch.pred[list];
-                if c == 0 {
-                    fetch(path, plane, &LUMA, 2, xc, yc, wc, hc, vector(list), depth, out, &mut scratch.middle, &mut scratch.edge);
-                } else {
-                    fetch(path, plane, &CHROMA, 3, xc, yc, wc, hc, vector(list), depth, out, &mut scratch.middle, &mut scratch.edge);
-                }
-            }
             let shift1 = 14 - depth;
             let how = match weights {
                 None if both => Blend::Two { shift: shift1 + 1 },
@@ -673,15 +849,37 @@ impl<P: Pixel> Dec<'_, P> {
                         let ((w0, o0), (w1, o1)) = (weight(0), weight(1));
                         Blend::WeightedTwo { weights: [w0, w1], offset: o0 + o1 + 1, log2 }
                     } else {
-                        let (weight, offset) = weight(usize::from(used[1]));
+                        let (weight, offset) = weight(lists[0]);
                         Blend::WeightedOne { weight, offset, log2 }
                     }
                 }
             };
-            let (first, second) = scratch.pred.split_at(1);
-            let first = if used[0] { &first[0] } else { &second[0] };
-            let rows = self.planes[c].rows_mut(yc, hc);
-            path.run(Mix { rows, stride, x: xc, w: wc, h: hc, first, second: &second[0], depth, how });
+            let scratch = &mut *self.scratch;
+            let [edge0, edge1] = &mut scratch.edge;
+            let stride = self.planes[c].stride;
+            let place = Place { rows: self.planes[c].rows_mut(yc, hc), stride, x: xc, w: wc, h: hc };
+            let (refs, path) = (&self.refs, self.path);
+            let plane = |list: usize| &refs[usize::from(motion.pic[list])].planes[c];
+            // (8-210) och (8-211): färgen räknar i åttondelar av en punkt.
+            macro_rules! build {
+                ($filters:expr, $fraction:expr, $vector:expr) => {{
+                    let vector = $vector;
+                    let cuts = [
+                        Some(cut(plane(lists[0]), $filters, $fraction, [xc, yc], [wc, hc], vector(lists[0]), edge0)),
+                        both.then(|| cut(plane(1), $filters, $fraction, [xc, yc], [wc, hc], vector(1), edge1)),
+                    ];
+                    build(path, place, cuts, how, depth, &mut scratch.pred, &mut scratch.middle);
+                }};
+            }
+            let mv = |list: usize| motion.mv[list].map(i32::from);
+            if c == 0 {
+                build!(&LUMA, 2, mv);
+            } else {
+                build!(&CHROMA, 3, |list: usize| {
+                    let mv = mv(list);
+                    [mv[0] << (1 - sx), mv[1] << (1 - sy)]
+                });
+            }
         }
     }
 }
@@ -722,7 +920,7 @@ mod prov {
     /// Ett block ur två slumpade bilder genom filtren och sammanvägningen,
     /// mot standardens formler räknade med stora heltal. `worst` lägger
     /// punkterna så att filtren ger sitt största tal.
-    fn compare<P: Pixel, const N: usize>(r: &mut Random, depth: u32, filters: &[[i8; N]], worst: bool) {
+    fn compare<P: Pixel, const N: usize>(r: &mut Random, depth: u32, filters: &'static [[i8; N]], worst: bool) {
         let (width, rows, at) = (8 * (1 + r.below(8)), 1 + r.below(64), r.below(9));
         let w = width - r.below(8);
         let most = (1i64 << depth) - 1;
@@ -754,6 +952,7 @@ mod prov {
             sources.push(source);
             taps.push(chosen);
         }
+        let taps: [[Option<&'static [i8; N]>; 2]; 2] = [taps[0], taps[1]];
         // Vikterna i 8.5.3.3.4.3, och ibland inga.
         let shift1 = 14 - depth;
         let log2 = shift1 + r.below(8) as u32;
@@ -777,6 +976,18 @@ mod prov {
             }
             let mut picture = vec![P::default(); rows * STRIDE];
             path.run(Mix { rows: &mut picture, stride: STRIDE, x: 3, w, h: rows, first: &pred[0], second: &pred[1], depth, how });
+            // Och hela vägen, där en del steg slås ihop eller hoppas över.
+            let blocks: Vec<Vec<P>> = sources.iter().map(|source| source.iter().map(|&sample| P::from_i32(sample as i32)).collect()).collect();
+            let one = matches!(how, Blend::One { .. } | Blend::WeightedOne { .. });
+            let cuts = [0, 1].map(|i| {
+                (i == 0 || !one).then(|| Cut { source: &blocks[i], at, stride: STRIDE, across: taps[i][0], down: taps[i][1] })
+            });
+            let mut built = vec![P::default(); (rows - 1) * STRIDE + 3 + w];
+            let place = Place { rows: &mut built, stride: STRIDE, x: 3, w, h: rows };
+            let mut dirty = [[r.next() as i16; PRED * 64]; 2];
+            build(path, place, cuts, how, depth, &mut dirty, &mut vec![r.next() as i16; PRED * TALL]);
+            built.resize(picture.len(), P::default());
+            assert!(built == picture, "djup {depth} väg {path:?} värst {worst} bredd {w} rader {rows} filter {taps:?}");
             // Bredvid blocket får inget skrivas.
             assert!(picture.chunks(STRIDE).all(|row| row[..3].iter().chain(&row[3 + w..]).all(|&dot| dot == P::default())));
             for y in 0..rows {
@@ -804,7 +1015,7 @@ mod prov {
     #[test]
     fn interpolationen_mot_standardens_formler() {
         let mut r = Random(0x2545_f491_4f6c_dd1d);
-        for round in 0..800 {
+        for round in 0..2400 {
             let worst = round % 8 == 7;
             match round % 4 {
                 0 => {

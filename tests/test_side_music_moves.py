@@ -76,6 +76,9 @@ message_box.choose = lambda *a, **k: (asked.append(a[1]), 1)[1]
 class Cell:
     url = CHANNEL[0]
 
+    def moving(self):
+        return True
+
 
 class Grid:
     cells = [Cell()]

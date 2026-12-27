@@ -57,6 +57,7 @@ from .speed import SpeedMixin
 from .stats_overlay import StatsOverlayMixin, _StatsLabel, aspect_name, on_off  # noqa: F401
 from .stream_info import StreamInfoMixin
 from .teletext_subs import TeletextSubsMixin
+from .menus import submenu
 from .thumbs import ThumbsMixin
 from .tracks import TracksMixin, _delay_key, _set_forced_only, _subtitle_to_load
 # The window-thread surface the pop-out's mirror builds on stays importable
@@ -64,7 +65,6 @@ from .tracks import TracksMixin, _delay_key, _set_forced_only, _subtitle_to_load
 from .video_surface import _MpvGLWidget  # noqa: F401
 from .video_thread import make_video_surface, swap_for_fallback
 from ..ui.theme import P
-from ..ui.widgets import submenu
 
 
 def _mpv_api() -> tuple[int, int] | None:

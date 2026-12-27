@@ -1,10 +1,12 @@
 //! Koefficienterna i ett transformblock (ITU-T H.265, 7.3.8.11) och
 //! skalningen av dem (8.6.3).
 use super::bits::{Fault, Res};
-use super::cabac::{self, Engine};
+use super::cabac::{self, Contexts, Engine};
 use super::ctu::Dec;
 use super::frame::Pixel;
+use super::step::{self, Step};
 use super::tables::{COEFF_INDEX, COEFF_SCAN, QPC, SUB_BLOCK_INDEX, SUB_BLOCK_SCAN};
+use std::array::from_fn;
 
 /// Det som behövs för att göra en rest av koefficienterna.
 #[derive(Clone, Copy)]
@@ -18,35 +20,133 @@ pub(super) struct Block {
 }
 
 /// Tabell 9-50: ctxIdxMap.
-static CTX_IDX_MAP: [u8; 16] = [0, 1, 4, 5, 2, 3, 4, 5, 6, 6, 8, 8, 7, 7, 8, 0];
+const CTX_IDX_MAP: [u8; 16] = [0, 1, 4, 5, 2, 3, 4, 5, 6, 6, 8, 8, 7, 7, 8, 0];
 
-/// 9.3.4.2.5: sigCtx inom ett delblock, efter vilka grannar som är kodade
-/// (bit 0 till höger, bit 1 under) och platsen y * 4 + x.
-static SIG_PATTERN: [[u8; 16]; 4] = {
-    let mut table = [[0u8; 16]; 4];
-    let mut i = 0;
-    while i < 16 {
-        let (x, y) = (i & 3, i >> 2);
-        table[0][i] = if x + y == 0 { 2 } else if x + y < 3 { 1 } else { 0 };
-        table[1][i] = if y == 0 { 2 } else if y == 1 { 1 } else { 0 };
-        table[2][i] = if x == 0 { 2 } else if x == 1 { 1 } else { 0 };
-        table[3][i] = 2;
-        i += 1;
+/// 9.3.4.2.5: sigCtx för varje plats i avsökningsordningen, för de tre
+/// ordningarna. Först inom ett delblock efter vilka grannar som är kodade (bit 0
+/// till höger, bit 1 under), sedan i ett block om 4x4, och sist när alla platser
+/// har samma.
+static SIG_CTX: [[[u8; 16]; 6]; 3] = {
+    let mut table = [[[0u8; 16]; 6]; 3];
+    let mut scan = 0;
+    while scan < 3 {
+        let mut n = 0;
+        while n < 16 {
+            let place = COEFF_SCAN[scan][n] as usize;
+            let (x, y) = (place & 3, place >> 2);
+            table[scan][0][n] = if x + y == 0 { 2 } else if x + y < 3 { 1 } else { 0 };
+            table[scan][1][n] = if y == 0 { 2 } else if y == 1 { 1 } else { 0 };
+            table[scan][2][n] = if x == 0 { 2 } else if x == 1 { 1 } else { 0 };
+            table[scan][3][n] = 2;
+            table[scan][4][n] = CTX_IDX_MAP[place];
+            n += 1;
+        }
+        scan += 1;
     }
     table
 };
 
 const LEVEL_SCALE: [i64; 6] = [40, 45, 51, 57, 64, 72];
 
-/// 9.3.3.11
+/// sig_coeff_flag för platserna före `start`, sista först, utom den allra
+/// första. De som är satta läggs i `found` efter de `count` som redan finns.
+/// Varje plats skrivs, men räknas bara när flaggan är satt: då blir det inget
+/// hopp att gissa. Ett eget anrop, så att avkodaren får ligga i registren.
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn significant(
+    mut engine: Engine,
+    data: &[u8],
+    contexts: &mut Contexts,
+    near: &[u8; 16],
+    base: usize,
+    start: usize,
+    mut count: usize,
+    found: &mut [u8; 16],
+) -> (Engine, usize) {
+    for n in (1..start.min(16)).rev() {
+        found[count & 15] = n as u8;
+        count += engine.bin(data, contexts, base + usize::from(near[n])) as usize;
+    }
+    (engine, count)
+}
+
+/// coeff_abs_level_greater1_flag för de `count` första nivåerna, från kontexten
+/// `base` (9.3.4.2.6). Svaret har en bit för varje nivå som är större än ett, och
+/// om någon var det.
+#[inline(never)]
+fn greater_than_one(mut engine: Engine, data: &[u8], contexts: &mut Contexts, base: usize, count: usize) -> (Engine, u32) {
+    let (mut context, mut greater) = (1usize, 0u32);
+    for k in 0..count.min(8) {
+        let more = engine.bin(data, contexts, base + context);
+        greater |= more << k;
+        // Efter en större är det alltid noll, och annars ett mer, till tre.
+        context = 0x3320 >> (4 * context) & 3 & (more as usize).wrapping_sub(1);
+    }
+    (engine, greater)
+}
+
+/// Platserna i avsökningsordningen, för varje blockstorlek: `y * size + x` i de
+/// tio understa bitarna, och `y * 4 + x` i de fyra översta.
+static PLACES: [[[u16; 16]; 3]; 4] = {
+    let mut table = [[[0; 16]; 3]; 4];
+    let mut i = 0;
+    while i < 4 * 3 * 16 {
+        let (size, scan, n) = (i / 48, i / 16 % 3, i % 16);
+        let place = COEFF_SCAN[scan][n] as u16;
+        table[size][scan][n] = place << 12 | (place >> 2) << (size + 2) | place & 3;
+        i += 1;
+    }
+    table
+};
+
+/// Lägger nivåerna i ett delblock på sina platser från `corner`, med tecknen ur
+/// `signs`, den första överst. Utan listor får alla samma skalning (8.6.3):
+/// `( nivån * scale + round ) >> shift`. Svaret har en bit för varje plats
+/// `y * 4 + x` som fick en nivå.
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn put_levels(
+    coeffs: &mut [i16; 1024],
+    corner: usize,
+    places: &[u16; 16],
+    found: &[u8],
+    levels: &[i32; 16],
+    mut signs: u32,
+    [scale, round]: [i64; 2],
+    shift: u32,
+) -> u32 {
+    let mut taken = 0u32;
+    for (&n, &level) in found.iter().zip(levels) {
+        let place = places[usize::from(n & 15)];
+        taken |= 1 << (place >> 12);
+        let minus = signs as i32 >> 31;
+        signs <<= 1;
+        let level = ((level ^ minus) - minus).clamp(-32768, 32767);
+        let value = (i64::from(level) * scale + round).wrapping_shr(shift);
+        coeffs[(corner + usize::from(place & 0x3ff)) & 1023] = value.clamp(-32768, 32767) as i16;
+    }
+    taken
+}
+
+/// 9.3.3.11. Hela koden tas ur symbolerna som `peek` ser, när den ryms där.
 #[inline(always)]
 fn remaining(engine: &mut Engine, data: &[u8], rice: u32) -> Res<i32> {
-    let mut prefix = 0;
-    while prefix < 4 && engine.bypass(data) == 1 {
-        prefix += 1;
+    let seen = engine.peek(data);
+    let prefix = (seen << 16).leading_ones();
+    if prefix < 4 && rice <= 4 {
+        let count = prefix + 1 + rice;
+        let low = engine.take(seen, count) & ((1 << rice) - 1);
+        return Ok(((prefix << rice) + low) as i32);
     }
-    if prefix < 4 {
-        return Ok(((prefix << rice) + engine.bypass_bits(data, rice)) as i32);
+    if prefix >= 4 && rice <= 4 {
+        // Fyra ettor och sedan en Exp-Golomb-kod.
+        let more = prefix - 4;
+        let bits = rice + 1 + more;
+        if prefix + 1 + bits <= 16 {
+            let low = engine.take(seen, prefix + 1 + bits) & ((1 << bits) - 1);
+            return Ok(((4 << rice) + (((1 << more) - 1) << (rice + 1)) + low) as i32);
+        }
     }
     long_remaining(engine, data, rice)
 }
@@ -54,6 +154,13 @@ fn remaining(engine: &mut Engine, data: &[u8], rice: u32) -> Res<i32> {
 #[cold]
 #[inline(never)]
 fn long_remaining(engine: &mut Engine, data: &[u8], rice: u32) -> Res<i32> {
+    let mut prefix = 0;
+    while prefix < 4 && engine.bypass(data) == 1 {
+        prefix += 1;
+    }
+    if prefix < 4 {
+        return Ok(((prefix << rice) + engine.bypass_bits(data, rice)) as i32);
+    }
     if rice > 16 {
         return Err(Fault::Invalid("coeff_abs_level_remaining"));
     }
@@ -94,6 +201,7 @@ impl<P: Pixel> Dec<'_, P> {
     /// Läser koefficienterna för ett block till `self.coeffs`, skalade
     /// (utom när kodenheten går förbi kvantiseringen).
     pub(super) fn residual_coding(&mut self, log2: usize, c: usize, mode: usize) -> Res<Block> {
+        let _step = step::enter(Step::Coefficients);
         let cu = self.cu;
         let size = 1usize << log2;
         let chroma = usize::from(c > 0);
@@ -115,12 +223,18 @@ impl<P: Pixel> Dec<'_, P> {
         if implicit {
             rdpcm = if mode == 10 { 1 } else { 2 };
         }
+        let qp = self.qp(c);
+        let matrix = self.scaling_offset(log2, if cu.intra { c } else { 3 + c });
+        // Avkodaren hålls lokalt, så att den kan ligga i register.
+        let mut engine = self.cabac.engine;
+        let (data, contexts) = (&self.cabac.data[..], &mut self.cabac.contexts);
+
         // last_sig_coeff_x_prefix och last_sig_coeff_y_prefix (9.3.4.2.3).
         let (offset, shift) = if c == 0 { (3 * (log2 - 2) + ((log2 - 1) >> 2), (log2 + 1) >> 2) } else { (15, log2 - 2) };
         let most = (log2 << 1) - 1;
         let mut prefix = [0usize; 2];
         for (value, first) in prefix.iter_mut().zip([cabac::LAST_X_PREFIX, cabac::LAST_Y_PREFIX]) {
-            while *value < most && self.cabac.flag(first + offset + (*value >> shift)) {
+            while *value < most && engine.bin(data, contexts, first + offset + (*value >> shift)) != 0 {
                 *value += 1;
             }
         }
@@ -129,7 +243,7 @@ impl<P: Pixel> Dec<'_, P> {
             *last = prefix;
             if prefix > 3 {
                 let bits = (prefix >> 1) - 1;
-                *last = (1 << bits) * (2 + (prefix & 1)) + self.cabac.bypass_bits(bits as u32) as usize;
+                *last = (1 << bits) * (2 + (prefix & 1)) + engine.bypass_bits(data, bits as u32) as usize;
             }
         }
         // 7.4.9.11: ordningen följer intraläget i små block.
@@ -150,18 +264,16 @@ impl<P: Pixel> Dec<'_, P> {
             return Err(Fault::Invalid("last_sig_coeff"));
         }
         let sub_scan = &SUB_BLOCK_SCAN[log2 - 2][scan];
-        let pos_scan = &COEFF_SCAN[scan];
+        let places = &PLACES[log2 - 2][scan];
         let last_sub = usize::from(SUB_BLOCK_INDEX[log2 - 2][scan][(last_y >> 2) * 8 + (last_x >> 2)]);
         let last_pos = usize::from(COEFF_INDEX[scan][(last_y & 3) * 4 + (last_x & 3)]);
 
         // Skalningen (8.6.3).
         let depth = if c == 0 { self.depth_luma } else { self.depth_chroma };
-        let qp = self.qp(c);
         let scale = LEVEL_SCALE[qp.rem_euclid(6) as usize] << (qp.max(0) / 6);
         let bd_shift = depth + log2 as u32 - 5;
         let round = 1i64 << (bd_shift - 1);
         let lists = self.sps.scaling_list_enabled && !(transform_skip && size > 4);
-        let matrix = self.scaling_offset(log2, if cu.intra { c } else { 3 + c });
 
         let simple_context = extension.transform_skip_context_enabled && (transform_skip || cu.bypass);
         let sig_base = cabac::SIG_COEFF + 27 * chroma;
@@ -169,10 +281,6 @@ impl<P: Pixel> Dec<'_, P> {
             && !(cu.bypass || (cu.intra && extension.implicit_rdpcm_enabled && transform_skip && (mode == 10 || mode == 26)) || explicit);
         let persistent = extension.persistent_rice_adaptation_enabled;
         let sb_type = 2 * usize::from(c == 0) + usize::from(transform_skip || cu.bypass);
-
-        // Avkodaren hålls lokalt, så att den kan ligga i register.
-        let mut engine = self.cabac.engine;
-        let (data, contexts) = (&self.cabac.data[..], &mut self.cabac.contexts);
 
         // coded_sub_block_flag med en tom kant till höger och under.
         let mut coded = [0u8; 81];
@@ -189,120 +297,103 @@ impl<P: Pixel> Dec<'_, P> {
                 infer_dc = true;
             }
             coded[ys * 9 + xs] = 1;
-            // sig_coeff_flag: platserna i den ordning de avkodas.
-            let mut places = [0u8; 16];
+            // sig_coeff_flag: platserna i den ordning de avkodas, sista först.
+            // Varje plats skrivs, men räknas bara när flaggan är satt.
+            let mut found = [0u8; 16];
             let mut count = 0;
-            let mut highest = 15;
             let mut start = 16;
             if i == last_sub {
-                places[0] = pos_scan[last_pos];
+                found[0] = last_pos as u8;
                 count = 1;
-                highest = last_pos;
                 start = last_pos;
             }
-            let pattern = &SIG_PATTERN[neighbours];
-            let sub_base = if c == 0 {
+            let near = &SIG_CTX[scan][if simple_context { 5 } else if log2 == 2 { 4 } else { neighbours }];
+            let base = if simple_context {
+                cabac::SIG_COEFF + 42 + chroma
+            } else if log2 == 2 {
+                sig_base
+            } else if c == 0 {
                 sig_base + if i > 0 { 3 } else { 0 } + if log2 == 3 { if scan == 0 { 9 } else { 15 } } else { 21 }
             } else {
                 sig_base + if log2 == 3 { 9 } else { 12 }
             };
-            let mut lowest = highest;
-            for n in (0..start).rev() {
-                let place = pos_scan[n];
-                let significant = if n > 0 || !infer_dc {
-                    let ctx = if simple_context {
-                        cabac::SIG_COEFF + 42 + chroma
-                    } else if log2 == 2 {
-                        sig_base + usize::from(CTX_IDX_MAP[usize::from(place)])
-                    } else if n == 0 && i == 0 {
-                        sig_base
-                    } else {
-                        sub_base + usize::from(pattern[usize::from(place)])
-                    };
-                    engine.bin(data, contexts, ctx) != 0
-                } else {
-                    true
+            (engine, count) = significant(engine, data, contexts, near, base, start, count, &mut found);
+            if start > 0 {
+                // Delblocket har minst en: är ingen funnen är det den sista.
+                let significant = (infer_dc && count == 0) || {
+                    let context = if i == 0 && !simple_context { sig_base } else { base + usize::from(near[0]) };
+                    engine.bin(data, contexts, context) != 0
                 };
-                if significant {
-                    if count == 0 {
-                        highest = n;
-                    }
-                    places[count] = place;
-                    count += 1;
-                    lowest = n;
-                    infer_dc = false;
-                }
+                found[count & 15] = 0;
+                count += usize::from(significant);
             }
             if count == 0 {
                 continue;
             }
             // coeff_abs_level_greater1_flag och coeff_abs_level_greater2_flag (9.3.4.2.6, 9.3.4.2.7).
             let set = if i == 0 || c > 0 { 0 } else { 2 } + usize::from(i != last_sub && greater1_zero);
-            let mut context = 1usize;
-            let mut levels = [1i32; 16];
-            let mut first_greater = usize::MAX;
-            for (k, level) in levels.iter_mut().enumerate().take(count.min(8)) {
-                if engine.bin(data, contexts, cabac::GREATER1 + 16 * chroma + 4 * set + context.min(3)) != 0 {
-                    *level = 2;
-                    context = 0;
-                    if first_greater == usize::MAX {
-                        first_greater = k;
-                    }
-                } else if context > 0 {
-                    context += 1;
-                }
+            // En bit för varje nivå som är större än ett.
+            let greater;
+            (engine, greater) = greater_than_one(engine, data, contexts, cabac::GREATER1 + 16 * chroma + 4 * set, count);
+            greater1_zero = greater != 0;
+            // Nivåerna, så långt flaggorna säger dem.
+            let mut levels: [i32; 16] = from_fn(|k| 1 + (greater >> k & 1) as i32);
+            // De som har mer att läsa: större än ett, och alla efter de åtta första.
+            // Den första större har en flagga till, som avgör.
+            let mut rest = greater | (0xffff << 8);
+            if greater != 0 {
+                let first = greater.trailing_zeros();
+                let more = engine.bin(data, contexts, cabac::GREATER2 + 4 * chroma + set);
+                levels[first as usize & 15] += more as i32;
+                rest ^= (more ^ 1) << first;
             }
-            greater1_zero = context == 0;
-            if first_greater != usize::MAX && engine.bin(data, contexts, cabac::GREATER2 + 4 * chroma + set) != 0 {
-                levels[first_greater] = 3;
-            }
-            let hidden = hiding && highest - lowest > 3;
-            let signed = count - usize::from(hidden);
-            let signs = engine.bypass_bits(data, signed as u32) << (16 - signed);
+            rest &= (1 << count) - 1;
+            let hidden = hiding && found[0] - found[count - 1] > 3;
+            let signed = (count - usize::from(hidden)) as u32;
+            let mut signs = engine.bypass_bits(data, signed) << (32 - signed);
             let mut rice = if persistent { u32::from(contexts.stat_coeff[sb_type]) / 4 } else { 0 };
             let mut first_remaining = true;
-            let mut sum = 0;
-            for k in 0..count {
-                let mut level = levels[k];
-                let threshold = if k >= 8 {
-                    1
-                } else if k == first_greater {
-                    3
-                } else {
-                    2
-                };
-                if level == threshold {
-                    let remaining = remaining(&mut engine, data, rice)?;
-                    level += remaining;
-                    if level > 3 * (1 << rice) {
-                        rice = if persistent { rice + 1 } else { (rice + 1).min(4) };
+            while rest != 0 {
+                let level = &mut levels[rest.trailing_zeros() as usize & 15];
+                rest &= rest - 1;
+                let remaining = remaining(&mut engine, data, rice)?;
+                *level += remaining;
+                rice += u32::from(*level > 3 << rice);
+                if !persistent {
+                    rice = rice.min(4);
+                } else if first_remaining {
+                    let stat = &mut contexts.stat_coeff[sb_type];
+                    if remaining >= 3 << (*stat / 4) {
+                        *stat += 1;
+                    } else if 2 * remaining < 1 << (*stat / 4) && *stat > 0 {
+                        *stat -= 1;
                     }
-                    if persistent && first_remaining {
-                        let stat = &mut contexts.stat_coeff[sb_type];
-                        if remaining >= 3 << (*stat / 4) {
-                            *stat += 1;
-                        } else if 2 * remaining < 1 << (*stat / 4) && *stat > 0 {
-                            *stat -= 1;
-                        }
-                    }
-                    first_remaining = false;
                 }
-                sum += level;
-                let mut negative = signs >> (15 - k) & 1 != 0;
-                if hidden && k == count - 1 {
-                    negative = sum & 1 != 0;
-                }
-                let level = i64::from(if negative { -level } else { level }.clamp(-32768, 32767));
-                let (x, y) = (xs * 4 + usize::from(places[k] & 3), ys * 4 + usize::from(places[k] >> 2));
-                (max_x, max_y) = (max_x.max(x), max_y.max(y));
-                let at = y * size + x;
-                self.coeffs[at] = if cu.bypass {
-                    level as i16
-                } else {
-                    let factor = if lists { i64::from(self.info.scaling[matrix + at]) } else { 16 };
-                    ((level * factor * scale + round) >> bd_shift).clamp(-32768, 32767) as i16
-                };
+                first_remaining = false;
             }
+            if hidden {
+                // Är summan udda är den sista negativ (7.3.8.11).
+                let sum = levels[..count].iter().fold(0, |sum, level| sum ^ level);
+                signs |= ((sum & 1) as u32) << (31 - signed);
+            }
+            let corner = ys * 4 * size + xs * 4;
+            let taken = if cu.bypass {
+                put_levels(&mut self.coeffs, corner, places, &found[..count], &levels, signs, [1, 0], 0)
+            } else if !lists {
+                put_levels(&mut self.coeffs, corner, places, &found[..count], &levels, signs, [16 * scale, round], bd_shift)
+            } else {
+                // Varje plats har sin egen skalning.
+                let mut taken = 0;
+                for (k, &n) in found[..count].iter().enumerate() {
+                    let factor = self.info.scaling[matrix + corner + usize::from(places[usize::from(n & 15)] & 0x3ff)];
+                    let one = [i64::from(factor) * scale, round];
+                    taken |= put_levels(&mut self.coeffs, corner, places, &[n], &[levels[k]; 16], signs << k, one, bd_shift);
+                }
+                taken
+            };
+            let columns = (taken | taken >> 4 | taken >> 8 | taken >> 12) & 15;
+            max_x = max_x.max(xs * 4 + columns.ilog2() as usize);
+            max_y = max_y.max(ys * 4 + (taken.ilog2() >> 2) as usize);
         }
         self.cabac.engine = engine;
         Ok(Block { transform_skip, rdpcm, max_x, max_y })

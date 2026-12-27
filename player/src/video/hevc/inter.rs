@@ -3,6 +3,7 @@
 use super::bits::{Fault, Res};
 use super::ctu::{CU_INTRA, Dec, MvField, PART_2NXN, PART_2NXND, PART_2NXNU, PART_NLX2N, PART_NRX2N, PART_NX2N, PuSyntax};
 use super::frame::Pixel;
+use super::step::{self, Step};
 use super::slice::{MAX_REFS, SliceType};
 
 /// Skivans referenslistor, uppslagna en gång.
@@ -319,6 +320,7 @@ impl<P: Pixel> Dec<'_, P> {
     /// Rörelsen för ett prediktionsblock, och prediktionen ur den.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn inter_pu(&mut self, x: usize, y: usize, w: usize, h: usize, part: usize, pu: &PuSyntax) -> Res<()> {
+        let _step = step::enter(Step::Vectors);
         if self.slice_refs.count[0] == 0 {
             return Err(Fault::Invalid("ingen bild att bygga på"));
         }

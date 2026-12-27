@@ -9,6 +9,7 @@ use super::picture::Picture;
 use super::pps::Pps;
 use super::slice::{SliceHeader, SliceType};
 use super::sps::Sps;
+use super::step::{self, Step};
 use crate::video::lanes::Path;
 
 /// Märken för varje ruta om 4x4 i `Info::flags`.
@@ -18,6 +19,8 @@ pub(super) const PU_LEFT: u8 = 4;
 pub(super) const PU_TOP: u8 = 8;
 /// Lumablocket som täcker rutan har koefficienter.
 pub(super) const CODED: u8 = 16;
+/// Rutan hör till ett kodblock med intraprediktion, som `CU_INTRA`.
+pub(super) const INTRA: u8 = 32;
 
 /// Märken för varje minsta kodblock i `Info::cu`.
 pub(super) const CU_SKIP: u8 = 1;
@@ -413,7 +416,10 @@ impl<'a, P: Pixel> Dec<'a, P> {
         }
         self.cu_qp_offset = [0; 2];
         self.prepare_slice()?;
-        unescape(&pic.data[slice.nal.clone()], &mut self.cabac.data, None);
+        {
+            let _step = step::enter(Step::Unescape);
+            unescape(&pic.data[slice.nal.clone()], &mut self.cabac.data, None);
+        }
         let start = 2 + (header.header_bits / 8) as usize;
         if start >= self.cabac.data.len() {
             return Err(Fault::End);
@@ -652,6 +658,13 @@ impl<'a, P: Pixel> Dec<'a, P> {
             self.derive_qp();
         }
         let mut flags = (depth as u8) << CU_DEPTH | if bypass { CU_NO_FILTER } else { 0 };
+        // Ett träd som gick fel kan komma en gång till, och då står det gamla kvar.
+        if self.damaged {
+            let w4 = self.info.w4;
+            for row in self.info.flags[(y0 >> 2) * w4..].chunks_mut(w4).take(size >> 2) {
+                row[x0 >> 2..(x0 + size) >> 2].iter_mut().for_each(|unit| *unit &= !INTRA);
+            }
+        }
         // Kodblockets kant är både transformkant och prediktionskant.
         self.mark_edges(x0, y0, size, size, TU_LEFT | PU_LEFT, TU_TOP | PU_TOP);
         let mut pcm = false;
@@ -674,6 +687,10 @@ impl<'a, P: Pixel> Dec<'a, P> {
             }
             self.set_cu(x0, y0, log2, flags);
             if intra {
+                let w4 = self.info.w4;
+                for row in self.info.flags[(y0 >> 2) * w4..].chunks_mut(w4).take(size >> 2) {
+                    row[x0 >> 2..(x0 + size) >> 2].iter_mut().for_each(|unit| *unit |= INTRA);
+                }
                 let pcm_sizes = self.sps.pcm.as_ref().filter(|_| self.cu.part == PART_2NX2N);
                 if pcm_sizes.is_some_and(|pcm| (usize::from(pcm.log2_min_cb)..=usize::from(pcm.log2_max_cb)).contains(&log2)) {
                     pcm = self.cabac.terminate();

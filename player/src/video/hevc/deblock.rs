@@ -1,8 +1,12 @@
 //! Avblockningsfiltret (ITU-T H.265, 8.7.2), en trädrad i taget.
-use super::ctu::{CODED, CU_INTRA, CU_NO_FILTER, Dec, MvField, PU_LEFT, PU_TOP, TU_LEFT, TU_TOP};
+use super::ctu::{CODED, CU_NO_FILTER, Dec, INTRA, MvField, PU_LEFT, PU_TOP, TU_LEFT, TU_TOP};
+#[cfg(target_arch = "aarch64")]
+use super::deblock_neon;
 use super::frame::Pixel;
+use super::step::{self, Step};
 use super::tables::QPC;
 use crate::video::lanes::{Lanes, Work};
+use std::array::from_fn;
 
 /// Tabell 8-12: β′ för Q från 0 till 51.
 static BETA: [u8; 52] = [
@@ -16,33 +20,45 @@ static TC: [u8; 54] = [
     9, 10, 11, 13, 14, 16, 18, 20, 22, 24,
 ];
 
+/// Märkena för de åtta första rutorna, en byte var med den första lägst.
+/// Finns det färre är resten noll.
+#[inline(always)]
+fn marked(flags: &[u8]) -> u64 {
+    match flags.first_chunk::<8>() {
+        Some(eight) => u64::from_le_bytes(*eight),
+        None => flags.iter().rev().fold(0, |all, &flag| all << 8 | u64::from(flag)),
+    }
+}
+
+/// bS för åtta kanter i rad (8.7.2.4), så långt märkena räcker, en byte var.
+/// `p` och `q` är märkena på var sin sida, `open` har en etta för varje kant som
+/// får filtreras, och `edges` är märkena för en transformkant och för en
+/// prediktionskant. Det andra svaret har en etta där rörelsen får avgöra.
+#[inline(always)]
+fn strengths(p: u64, q: u64, open: u64, [transform, prediction]: [u8; 2]) -> (u64, u64) {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    let has = |all: u64, mark: u8| all >> mark.trailing_zeros() & ONES;
+    let transform = has(q, transform) & open;
+    let edge = transform | has(q, prediction) & open;
+    let intra = has(p | q, INTRA) & edge;
+    let coded = has(p | q, CODED) & transform & !intra;
+    (intra << 1 | coded, edge & !(intra | coded))
+}
+
 /// Skiljer rörelsen i två block så mycket att kanten ska filtreras (8.7.2.4)?
+#[inline]
 fn motion_differs(a: &MvField, b: &MvField) -> bool {
-    let used = |m: &MvField| [m.ref_idx[0] >= 0, m.ref_idx[1] >= 0];
-    let (ua, ub) = (used(a), used(b));
-    let count = |u: [bool; 2]| u8::from(u[0]) + u8::from(u[1]);
-    if count(ua) != count(ub) {
-        return true;
+    // En lista som inte används har alltid samma bild, 255, och vektorn noll.
+    // Då räcker det att para ihop listorna, rakt eller korsvis.
+    let straight = a.pic == b.pic;
+    // Det vanliga: båda sidor hör till samma block.
+    if straight && a.mv == b.mv {
+        return false;
     }
-    let far = |x: [i16; 2], y: [i16; 2]| (i32::from(x[0]) - i32::from(y[0])).abs() >= 4 || (i32::from(x[1]) - i32::from(y[1])).abs() >= 4;
-    if count(ua) == 2 {
-        let same = a.pic[0] == b.pic[0] && a.pic[1] == b.pic[1];
-        let crossed = a.pic[0] == b.pic[1] && a.pic[1] == b.pic[0];
-        if !same && !crossed {
-            return true;
-        }
-        let straight = far(a.mv[0], b.mv[0]) || far(a.mv[1], b.mv[1]);
-        let across = far(a.mv[0], b.mv[1]) || far(a.mv[1], b.mv[0]);
-        if a.pic[0] != a.pic[1] {
-            if same { straight } else { across }
-        } else {
-            straight && across
-        }
-    } else {
-        let one = |m: &MvField, u: [bool; 2]| if u[0] { (m.pic[0], m.mv[0]) } else { (m.pic[1], m.mv[1]) };
-        let ((pa, ma), (pb, mb)) = (one(a, ua), one(b, ub));
-        pa != pb || far(ma, mb)
-    }
+    let crossed = a.pic == [b.pic[1], b.pic[0]];
+    let far = |x: i16, y: i16| (i32::from(x) - i32::from(y) + 3) as u32 > 6;
+    let apart = |x: [i16; 2], y: [i16; 2]| far(x[0], y[0]) | far(x[1], y[1]);
+    (!straight | apart(a.mv[0], b.mv[0]) | apart(a.mv[1], b.mv[1])) & (!crossed | apart(a.mv[0], b.mv[1]) | apart(a.mv[1], b.mv[0]))
 }
 
 /// 8.7.2.5.3, 8.7.2.5.4, 8.7.2.5.6 och 8.7.2.5.7 för fyra linjer tvärs
@@ -255,11 +271,7 @@ impl<P: Pixel> Edge<'_, P> {
         // SAFETY: lovat av den som anropar.
         unsafe {
             let left = self.data.as_mut_ptr().add(self.at + line * stride).sub(4);
-            let mut rows = [L::all(0); 8];
-            for (y, row) in rows.iter_mut().enumerate() {
-                *row = L::read_dots(left.add(y * stride));
-            }
-            let mut rows = L::turn8(rows);
+            let mut rows = Self::read_turned::<L>(left, stride);
             if self.luma {
                 if !self.luma_lines(&mut rows, line) {
                     return;
@@ -269,8 +281,45 @@ impl<P: Pixel> Edge<'_, P> {
                 self.chroma_lines(&mut middle, line);
                 (rows[3], rows[4]) = (middle[1], middle[2]);
             }
+            Self::write_turned(rows, left, stride);
+        }
+    }
+
+    /// Åtta punkter på åtta rader, spegelvända.
+    ///
+    /// # Safety
+    /// De ska gå att läsa, och `L::N` är 8.
+    #[inline(always)]
+    unsafe fn read_turned<L: Lanes>(from: *const P, stride: usize) -> [L; 8] {
+        // SAFETY: lovat av den som anropar.
+        unsafe {
+            #[cfg(target_arch = "aarch64")]
+            if P::BYTES == 1 {
+                let columns = deblock_neon::columns(from.cast(), stride);
+                return from_fn(|x| L::read(columns[x].as_ptr()));
+            }
+            L::turn8(from_fn(|y| L::read_dots(from.add(y * stride))))
+        }
+    }
+
+    /// Skriver tillbaka det som `read_turned` läste.
+    ///
+    /// # Safety
+    /// Som `read_turned`, för att skriva.
+    #[inline(always)]
+    unsafe fn write_turned<L: Lanes>(rows: [L; 8], to: *mut P, stride: usize) {
+        // SAFETY: lovat av den som anropar.
+        unsafe {
+            #[cfg(target_arch = "aarch64")]
+            if P::BYTES == 1 {
+                let mut columns = [[0i16; 8]; 8];
+                for (row, column) in rows.into_iter().zip(&mut columns) {
+                    row.write(column.as_mut_ptr());
+                }
+                return deblock_neon::put_columns(&columns, to.cast(), stride);
+            }
             for (y, row) in L::turn8(rows).into_iter().enumerate() {
-                row.write_dots(left.add(y * stride));
+                row.write_dots(to.add(y * stride));
             }
         }
     }
@@ -377,22 +426,6 @@ impl<P: Pixel> Edge<'_, P> {
 }
 
 impl<P: Pixel> Dec<'_, P> {
-    /// bS för kanten mellan rutorna `p` och `q` om 4x4 (8.7.2.4), när
-    /// kanten ska filtreras alls.
-    #[inline]
-    fn strength(&self, p: (usize, usize), q: (usize, usize), transform_edge: bool) -> u8 {
-        let w4 = self.info.w4;
-        let (cu_p, cu_q) = (self.cu_at(p.0 << 2, p.1 << 2), self.cu_at(q.0 << 2, q.1 << 2));
-        if (cu_p | cu_q) & CU_INTRA != 0 {
-            return 2;
-        }
-        let (at_p, at_q) = (p.1 * w4 + p.0, q.1 * w4 + q.0);
-        if transform_edge && (self.info.flags[at_p] | self.info.flags[at_q]) & CODED != 0 {
-            return 1;
-        }
-        u8::from(motion_differs(&self.info.mvf[at_p], &self.info.mvf[at_q]))
-    }
-
     #[inline]
     fn qp_at(&self, x: usize, y: usize) -> i32 {
         i32::from(self.info.qp[(y >> self.log2_min_cb) * self.info.wcb + (x >> self.log2_min_cb)])
@@ -415,6 +448,7 @@ impl<P: Pixel> Dec<'_, P> {
     /// vågräta, med radens överkant. Alla träd i raden och raden ovanför
     /// ska vara avkodade.
     pub(super) fn deblock_row(&mut self, row: usize) {
+        let _step = step::enter(Step::Strengths);
         let pic = self.pic;
         let tiles = &self.pps.tiles;
         let ctb = 1usize << self.log2_ctb;
@@ -451,31 +485,49 @@ impl<P: Pixel> Dec<'_, P> {
             let top_open = row > 0 && open(rs - wctb);
             let x0 = cx << self.log2_ctb;
             let x1 = (x0 + ctb).min(width);
-            for x in (x0..x1).step_by(8) {
-                if x == x0 && !left_open {
-                    continue;
+            let (first, last) = (x0 >> 2, x1 >> 2);
+            let (flags, mvf) = (&self.info.flags[..], &self.info.mvf[..]);
+            // Rutorna där rörelsen avgör, en i taget. `other` är hur långt
+            // bort rutan på andra sidan kanten ligger.
+            let moved = |mut bs: u64, mut rest: u64, at: usize, other: usize| {
+                while rest != 0 {
+                    let bit = rest.trailing_zeros();
+                    let unit = at + bit as usize / 8;
+                    bs |= u64::from(motion_differs(&mvf[unit - other], &mvf[unit])) << bit;
+                    rest &= rest - 1;
                 }
-                for j in 0..rows4 {
-                    let (x4, y4) = (x >> 2, (y0 >> 2) + j);
-                    let marks = self.info.flags[y4 * w4 + x4] & (TU_LEFT | PU_LEFT);
-                    if marks != 0 {
-                        let bs = self.strength((x4 - 1, y4), (x4, y4), marks & TU_LEFT != 0);
-                        vertical[j * w8 + (x >> 3)] = bs;
-                        any |= bs != 0;
+                bs
+            };
+            for j in 0..rows4 {
+                let line = ((y0 >> 2) + j) * w4;
+                for part in (first..last).step_by(8) {
+                    let q = marked(&flags[line + part..line + last]);
+                    // Varannan ruta kan ha en kant till vänster som ska filtreras.
+                    let (p, open) = if part > first || left_open {
+                        (q << 8 | u64::from(flags[line + part - 1]), 0x0001_0001_0001_0001)
+                    } else {
+                        (q << 8, 0x0001_0001_0001_0000)
+                    };
+                    let (bs, rest) = strengths(p, q, open, [TU_LEFT, PU_LEFT]);
+                    let bs = moved(bs, rest, line + part, 1);
+                    if bs != 0 {
+                        any = true;
+                        for (i, to) in vertical[j * w8 + part / 2..][..((last - part) / 2).min(4)].iter_mut().enumerate() {
+                            *to = (bs >> (16 * i)) as u8;
+                        }
                     }
                 }
             }
-            for j in 0..rows8 {
-                if j == 0 && !top_open {
-                    continue;
-                }
-                let y4 = (y0 >> 2) + 2 * j;
-                for x4 in x0 >> 2..x1 >> 2 {
-                    let marks = self.info.flags[y4 * w4 + x4] & (TU_TOP | PU_TOP);
-                    if marks != 0 {
-                        let bs = self.strength((x4, y4 - 1), (x4, y4), marks & TU_TOP != 0);
-                        horizontal[j * w4 + x4] = bs;
-                        any |= bs != 0;
+            for j in usize::from(!top_open)..rows8 {
+                let line = ((y0 >> 2) + 2 * j) * w4;
+                for part in (first..last).step_by(8) {
+                    let (above, q) = (line - w4, marked(&flags[line + part..line + last]));
+                    let (bs, rest) = strengths(marked(&flags[above + part..above + last]), q, 0x0101_0101_0101_0101, [TU_TOP, PU_TOP]);
+                    let bs = moved(bs, rest, line + part, w4);
+                    if bs != 0 {
+                        any = true;
+                        let count = (last - part).min(8);
+                        horizontal[j * w4 + part..][..count].copy_from_slice(&bs.to_le_bytes()[..count]);
                     }
                 }
             }
@@ -502,10 +554,15 @@ impl<P: Pixel> Dec<'_, P> {
         let (y0, y1) = (row << self.log2_ctb, ((row + 1) << self.log2_ctb).min(self.height));
         let (w8, rows4, rows8) = (width / 8, (y1 - y0) / 4, (y1 - y0) / 8);
         let depth = self.depth_luma;
-        // beta och tC, och vilka sidor som ska lämnas.
-        let limits = |dec: &Self, p: (usize, usize), q: (usize, usize), bs: u8| {
+        // beta och tC, och vilka sidor som ska lämnas. Skivans tal gäller
+        // hela trädet, och slås upp när kanten går in i nästa.
+        let (mut tree, mut offsets) = (usize::MAX, (0, 0));
+        let mut limits = |dec: &Self, p: (usize, usize), q: (usize, usize), bs: u8| {
             let qp = (dec.qp_at(q.0, q.1) + dec.qp_at(p.0, p.1) + 1) >> 1;
-            let (beta_offset, tc_offset) = dec.offsets(q.0, q.1);
+            if tree != q.0 >> dec.log2_ctb {
+                (tree, offsets) = (q.0 >> dec.log2_ctb, dec.offsets(q.0, q.1));
+            }
+            let (beta_offset, tc_offset) = offsets;
             let beta = i16::from(BETA[(qp + beta_offset).clamp(0, 51) as usize]) << (depth - 8);
             let tc = i16::from(TC[(qp + 2 * (i32::from(bs) - 1) + tc_offset).clamp(0, 53) as usize]) << (depth - 8);
             let skip = |x: usize, y: usize| -i16::from(exempt && dec.cu_at(x, y) & CU_NO_FILTER != 0);
@@ -514,6 +571,7 @@ impl<P: Pixel> Dec<'_, P> {
         };
         let (path, stride) = (self.path, self.planes[0].stride);
         // Lodräta kanter åtta rader i taget, och vågräta sexton punkter.
+        let step = step::enter(Step::EdgeUpright);
         for j in (0..rows4).step_by(2) {
             let y = y0 + 4 * j;
             for x8 in 0..w8 {
@@ -532,6 +590,8 @@ impl<P: Pixel> Dec<'_, P> {
                 path.run(Edge { data, at: x, stride, level: false, luma: true, lines: 8, beta, tc, keep_p, keep_q, depth });
             }
         }
+        drop(step);
+        let _step = step::enter(Step::EdgeLevel);
         for j in 0..rows8 {
             let y = y0 + 8 * j;
             for (i, bs) in horizontal[j * w4..(j + 1) * w4].chunks(4).enumerate() {
@@ -554,6 +614,7 @@ impl<P: Pixel> Dec<'_, P> {
 
     /// Färgen filtreras bara där bS är 2, på ett rutnät om åtta färgpunkter.
     fn deblock_chroma(&mut self, row: usize, vertical: &[u8], horizontal: &[u8], exempt: bool) {
+        let _step = step::enter(Step::EdgeChroma);
         let (w4, width) = (self.info.w4, self.width);
         let (sx, sy) = (self.sx, self.sy);
         let (y0, y1) = (row << self.log2_ctb, ((row + 1) << self.log2_ctb).min(self.height));

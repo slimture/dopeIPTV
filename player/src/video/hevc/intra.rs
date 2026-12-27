@@ -1,6 +1,7 @@
 //! Intraprediktion (ITU-T H.265, 8.4.4.2).
 use super::ctu::{CU_INTRA, Dec};
 use super::frame::Pixel;
+use super::step::{self, Step};
 use super::tables::{INTRA_ANGLE, INV_ANGLE};
 use crate::video::lanes::{Lanes, Work};
 
@@ -194,6 +195,7 @@ impl<P: Pixel> Dec<'_, P> {
     /// Gissar ett block ur dess grannar och skriver det i bilden. Platsen
     /// och storleken räknas i planets egna punkter.
     pub(super) fn intra_predict(&mut self, c: usize, x: usize, y: usize, log2: usize, mode: usize) {
+        let _step = step::enter(Step::Intra);
         let size = 1usize << log2;
         let (sx, sy) = if c == 0 { (0, 0) } else { (self.sx, self.sy) };
         let (xl, yl) = (x << sx, y << sy);

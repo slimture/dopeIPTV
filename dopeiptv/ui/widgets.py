@@ -13,9 +13,10 @@ from PyQt6.QtGui import (
     QColor, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPainter,
     QPainterPath, QPen, QPixmap,
 )
-from PyQt6.QtWidgets import QMenu, QMenuBar, QPushButton, QWidget
+from PyQt6.QtWidgets import QPushButton, QWidget
 
 from .. import APP_NAME
+from ..media.menus import submenu  # noqa: F401 - the window's side takes it from here
 from . import theme as _theme
 from .theme import HEART, P, on_accent
 
@@ -166,19 +167,6 @@ def drag_frameless_resize(win, state, gpos, min_w: int = RESIZE_MIN_W,
     elif Qt.Edge.BottomEdge in edges:
         g.setBottom(max(g.bottom() + dy, g.top() + min_h))
     win.setGeometry(g)
-
-
-def submenu(menu: QMenu | QMenuBar, title: str, icon: QIcon | None = None) -> QMenu:
-    """A menu under *menu*. Made here rather than by Qt's own
-    addMenu(title): PyQt is not told when one that Qt made is deleted, and
-    its next menu at the same address now and then crashed the app."""
-    if not isinstance(menu, (QMenu, QMenuBar)):
-        return menu.addMenu(title) if icon is None else menu.addMenu(icon, title)
-    sub = QMenu(title, menu)
-    if icon is not None:
-        sub.setIcon(icon)
-    menu.addMenu(sub)
-    return sub
 
 
 def plain_text(text: str) -> str:

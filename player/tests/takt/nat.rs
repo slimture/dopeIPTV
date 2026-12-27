@@ -418,3 +418,38 @@ fn stangs_genast_fran_en_tyst_server_en_gang() {
         assert!(start.elapsed() < Duration::from_millis(50), "{:?}", start.elapsed());
     }
 }
+
+/// Servern lovar delar men skickar alltid hela filen. Filmen spelas från början till slut, och
+/// ett hopp får nej i stället för att avsluta den.
+#[test]
+fn lovar_delar_men_skickar_hela_filen() {
+    std::thread::scope(|scope| {
+        let mp4 = ["-c:a", "aac", "-f", "mp4"];
+        for (name, extra) in [
+            ("ts", vec![]),
+            ("mkv", vec!["-f", "matroska"]),
+            ("mp4, registret först", [&mp4[..], &["-movflags", "faststart"]].concat()),
+            ("mp4, registret sist", mp4.to_vec()),
+        ] {
+            scope.spawn(move || {
+                // Större än det som läses igenom i stället för att fråga på nytt.
+                let data = film(8, &[&extra[..], &["-b:v", "4M", "-minrate", "4M", "-maxrate", "4M", "-bufsize", "2M"]].concat());
+                let size = data.len();
+                let server = Server::single(move |_, s| respond(s, "200 OK", "Accept-Ranges: bytes\r\n", &data));
+                let mut answer = None;
+                let seen = watch(net(&server.url("/film")), 1.0, |player, time| {
+                    if answer.is_none() && time > seconds(3.0) {
+                        answer = Some(player.seek(6.0));
+                    }
+                });
+                println!("{name}, {size} bytes: hopp {answer:?}, {:?}, slut efter {:.1?}, {} frågor, {:?}", seen.error, seen.length, server.requests().len(), seen.stats);
+                if name.ends_with("sist") {
+                    assert!(seen.error.is_some() || seen.stats.shown == 200, "{name}: {:?}", seen.stats);
+                } else {
+                    assert_eq!((seen.error, seen.stats.shown, answer), (None, 200, Some(false)), "{name}");
+                }
+                alone(&server);
+            });
+        }
+    });
+}

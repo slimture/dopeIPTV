@@ -183,7 +183,7 @@ fn ratt_certifikat_godkanns_och_fel_nekas() {
     certificates.issue("annan", "DNS:exempel.test", &[]);
     certificates.issue("gammal", "DNS:localhost", &["-not_before", "20200101000000Z", "-not_after", "20210101000000Z"]);
     let body = packets(3000);
-    let response = [b"HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: 564000\r\n\r\n", &body[..]].concat();
+    let response = [b"HTTP/1.1 206 X\r\nContent-Range: bytes 0-563999/564000\r\nContent-Length: 564000\r\n\r\n", &body[..]].concat();
     for (name, extra) in [("dator", "-tls1_3"), ("dator", "-tls1_2"), ("nummer", "-tls1_3")] {
         let mut server = SServer::new(&certificates, name, &[extra]);
         let host = if name == "nummer" { "127.0.0.1" } else { "localhost" };

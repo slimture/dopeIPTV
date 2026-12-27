@@ -4,6 +4,7 @@ use super::ctu::{Dec, Info};
 use super::frame::Pixel;
 use super::pps::Pps;
 use super::residual::Block;
+use super::step::{self, Step};
 use super::sps::{ScalingList, Sps};
 use super::tables::{DCT, DIAG4, DIAG8, DST};
 use crate::video::lanes::{Lanes, Work};
@@ -404,6 +405,7 @@ impl<P: Pixel> Dec<'_, P> {
     /// Gör resten för ett block av `self.coeffs` och lägger den på bilden.
     /// `cross` är ResScaleVal när färgens rest också byggs på lumaresten.
     pub(super) fn reconstruct(&mut self, c: usize, x: usize, y: usize, log2: usize, block: &Block, cross: Option<i32>) {
+        let step = step::enter(Step::Flat);
         let cu = self.cu;
         let size = 1usize << log2;
         let count = size * size;
@@ -451,11 +453,13 @@ impl<P: Pixel> Dec<'_, P> {
             residual[..count].fill(clip16((64 * middle + (1 << (shift - 1))) >> shift) as i16);
         } else {
             let sine = cu.intra && size == 4 && c == 0;
+            let _step = step::enter([Step::Transform4, Step::Transform8, Step::Transform16, Step::Transform32][log2 - 2]);
             self.path.run(Inverse { coeffs, out: residual, log2, sine, max_x: block.max_x, max_y: block.max_y, shift });
         }
         if let Some(scale) = cross {
             self.add_cross(count, scale);
         }
+        drop(step);
         self.add_residual(c, x, y, size);
     }
 
@@ -477,6 +481,7 @@ impl<P: Pixel> Dec<'_, P> {
     }
 
     fn add_residual(&mut self, c: usize, x: usize, y: usize, size: usize) {
+        let _step = step::enter(Step::Add);
         let depth = if c == 0 { self.depth_luma } else { self.depth_chroma };
         let plane = &mut self.planes[c];
         let stride = plane.stride;

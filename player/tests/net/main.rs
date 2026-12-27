@@ -10,6 +10,7 @@ mod tid;
 
 mod dash;
 mod digest;
+mod filer;
 mod garbage;
 mod genom;
 mod hls;
