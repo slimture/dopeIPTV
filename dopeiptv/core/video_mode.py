@@ -105,6 +105,11 @@ def note(mode: str, why: str = "") -> None:
     _state["mode"], _state["why"] = mode, why
 
 
+def with_what() -> str:
+    """What the Mac's picture is shown with ("" elsewhere, or not yet)."""
+    return _state["with"] if _state["mode"] == THREAD else ""
+
+
 def mode() -> str:
     return _state["mode"]
 

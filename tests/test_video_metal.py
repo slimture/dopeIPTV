@@ -246,6 +246,8 @@ def test_metal_first_and_opengl_where_it_cannot_start(mac):
     assert s.gl_info == "Metal, Fake GPU" and s._metal
     video_mode.note(video_mode.THREAD)
     assert video_mode.line() == "Video: own thread (Metal)"
+    from dopeiptv.ui.nerd_settings import video_path_chip, video_path_text
+    assert video_path_text().endswith("\u00b7 Metal") and "Metal" in video_path_chip()[0].text()
     s._stop_renderer()
 
     def only_gl(gl, _fmt):

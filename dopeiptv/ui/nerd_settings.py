@@ -1977,7 +1977,7 @@ def video_path_chip() -> tuple[QLabel, QLabel | None]:
     from ..core import video_mode
     from .theme import P, tinted
     own = video_mode.mode() == video_mode.THREAD or video_mode.pending()
-    short = tr("video_path_thread") if own else tr("video_path_window")
+    short = _own_thread_words() if own else tr("video_path_window")
     tone = P["ok"] if own else P["warn"]
     wash, _ink = tinted(tone, P["pane"], 0.16, P["text"])
     chip = QLabel(f"<span style='color:{tone}'>\u25cf</span>&nbsp;&nbsp;{short}")
@@ -1997,12 +1997,18 @@ def video_path_chip() -> tuple[QLabel, QLabel | None]:
     return chip, why
 
 
+def _own_thread_words() -> str:
+    """"Own thread", and on a Mac what shows the picture: Metal or OpenGL."""
+    from ..core import video_mode
+    return " \u00b7 ".join(filter(None, (tr("video_path_thread"), video_mode.with_what())))
+
+
 def video_path_text() -> str:
     """How the player draws its picture, in the user's words."""
     from ..core import video_mode
     why = video_mode.why()
     if video_mode.mode() == video_mode.THREAD:
-        return tr("video_path_thread")
+        return _own_thread_words()
     if video_mode.pending():
         return tr("video_path_pending")
     if why.startswith("fallback: "):
