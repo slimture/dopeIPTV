@@ -121,3 +121,14 @@ def test_an_installed_copy_finds_the_library_beside_the_binding(monkeypatch, tmp
     env["PYTHONPATH"] = f"{tmp_path}{os.pathsep}{ROOT}"
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
     assert out.stdout.strip() == str(tmp_path / "libdopeplayer.so"), out.stderr
+
+
+@pytest.mark.skipif(not (ROOT / "player" / "python" / "dopeplayer.py").is_file(), reason="only in a checkout")
+def test_a_program_the_app_starts_finds_the_player_too():
+    """It inherits the library's name from the app, and a window of its own
+    from a checkout found no player for it."""
+    code = ("from dopeiptv.core.host_libs import own_library; own_library();"
+            "import importlib.util as u; print(u.find_spec('dopeplayer').origin)")
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"} | {"DOPEPLAYER_LIB": "/named/by/the/app"}
+    got = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+    assert got.stdout.strip() == str(ROOT / "player" / "python" / "dopeplayer.py"), got.stderr[-500:]

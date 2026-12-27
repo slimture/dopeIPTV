@@ -21,14 +21,17 @@ def own_library() -> str:
     name = OWN_LIBRARY.get(sys.platform, "libdopeplayer.so")
     if getattr(sys, "frozen", False):
         folder = getattr(sys, "_MEIPASS", "") or os.path.dirname(sys.executable)
-    elif os.environ.get("DOPEPLAYER_LIB"):
-        return ""
     else:
         source = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "player")
         binding = os.path.join(source, "python")
-        if os.path.isfile(os.path.join(binding, "dopeplayer.py")):
-            if binding not in sys.path:
-                sys.path.insert(0, binding)
+        checkout = os.path.isfile(os.path.join(binding, "dopeplayer.py"))
+        # The binding first: a program the app starts inherits the library's
+        # name (a window of its own), but not where the binding is.
+        if checkout and binding not in sys.path:
+            sys.path.insert(0, binding)
+        if os.environ.get("DOPEPLAYER_LIB"):
+            return ""
+        if checkout:
             folder = os.path.join(source, "target", "release")
         else:
             found = importlib.util.find_spec("dopeplayer")
