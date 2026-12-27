@@ -96,8 +96,43 @@ def test_anything_short_of_a_whole_mp4_keeps_the_ts_and_leaves_no_half_mp4(tmp_p
     src = _ts(tmp_path)
     own(**how)
     res = rec_mp4.remux(src, free=_room)
-    assert not res.ok and res.path == src and res.why == f"the player made no MP4: {how.get('said', '')}"
+    assert not res.ok and res.path == src and res.why == "the player made no MP4: " + (
+        how.get("said", "") or ("it has no length" if "seconds" in how else ""))
     assert sorted(os.listdir(tmp_path)) == ["Show.ts", "Show.ts.info.json"]
+
+
+def _holds(monkeypatch, seconds, *sounds):
+    from types import SimpleNamespace as NS
+    from dopeiptv.core import own_convert
+    tracks = [NS(kind=0, sample_rate=0), *(NS(kind=1, sample_rate=rate) for rate in sounds)]
+    monkeypatch.setattr(own_convert, "look", lambda *_a: (NS(seconds=seconds), tracks))
+
+
+def test_an_mp4_shorter_than_the_recording_never_replaces_it(tmp_path, own, monkeypatch):
+    src = _ts(tmp_path)
+    _holds(monkeypatch, 1200.0, 48000)
+    own(seconds=480.0)
+    assert not rec_mp4.remux(src, free=_room).ok and os.path.exists(src)
+    own(seconds=1185.0)
+    assert rec_mp4.remux(src, free=_room).ok
+
+
+def test_a_sound_that_is_listed_and_never_sent_is_no_loss(tmp_path, own, monkeypatch):
+    empty = "Eac3 " + rec_mp4._EMPTY
+    src = _ts(tmp_path)
+    own(said=empty)
+    _holds(monkeypatch, 60.0, 48000, 48000)         # both have sound: one is lost
+    assert not rec_mp4.remux(src, free=_room).ok
+    _holds(monkeypatch, 60.0, 48000, 0)
+    own(said=empty + ", Dts kan inte sparas i MP4")
+    assert not rec_mp4.remux(src, free=_room).ok
+    own(said=empty)
+    assert rec_mp4.remux(src, free=_room).ok
+
+
+def test_the_words_for_an_empty_track_are_the_player_s():
+    source = Path(__file__).resolve().parents[1] / "player" / "src" / "record" / "mp4" / "mod.rs"
+    assert rec_mp4._EMPTY in source.read_text(encoding="utf-8")
 
 
 def test_keep_teletext_and_subtitles_leaves_such_a_recording_a_ts(tmp_path, own):

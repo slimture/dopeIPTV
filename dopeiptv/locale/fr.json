@@ -1085,7 +1085,6 @@
   "rec_guard_buffer_keep": "Changer, continuer l'enregistrement en arrière-plan",
   "rec_guard_buffer_body": "« {recording} » est en cours d'enregistrement, donc dopeIPTV continue de télécharger cette chaîne. En passant à « {target} », l'enregistrement peut s'arrêter ou continuer en arrière-plan – via une deuxième connexion au fournisseur, que votre compte doit autoriser.",
   "rec_guard_buffer_one_body": "« {recording} » est en cours d'enregistrement, donc dopeIPTV continue de télécharger cette chaîne – et votre compte permet une connexion à la fois, dont « {target} » aurait besoin. Changer arrête l'enregistrement.",
-  "rec_pause_not_recorded": "En pause pendant un enregistrement : peu après la pause, le lecteur cesse de recevoir la chaîne, et l'enregistrement avec lui. Cette chaîne est lue sans la mémoire tampon de dopeIPTV, qui continue d'enregistrer pendant une pause.",
   "rec_continued_title": "{title} (suite)",
   "rec_recording_title": "{title} (enregistrement)",
   "rec_cap_from_settings": "Comme dans les paramètres",

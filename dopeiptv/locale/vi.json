@@ -1085,7 +1085,6 @@
   "rec_guard_buffer_keep": "Chuyển, tiếp tục ghi trong nền",
   "rec_guard_buffer_body": "“{recording}” đang được ghi, nên dopeIPTV tiếp tục tải kênh đó. Khi chuyển sang “{target}”, bản ghi có thể dừng hoặc tiếp tục trong nền – qua kết nối thứ hai tới nhà cung cấp, mà tài khoản của bạn phải cho phép.",
   "rec_guard_buffer_one_body": "“{recording}” đang được ghi, nên dopeIPTV tiếp tục tải kênh đó – và tài khoản của bạn chỉ cho phép một kết nối mỗi lúc, mà “{target}” cũng cần. Chuyển kênh sẽ dừng bản ghi.",
-  "rec_pause_not_recorded": "Tạm dừng khi đang ghi: ngay sau khi tạm dừng, trình phát ngừng nhận kênh, và bản ghi cũng ngừng theo. Kênh này phát mà không có bộ đệm tua lại riêng của dopeIPTV, vốn vẫn ghi tiếp trong lúc tạm dừng.",
   "rec_continued_title": "{title} (tiếp tục)",
   "rec_recording_title": "{title} (đang ghi)",
   "rec_cap_from_settings": "Như trong Cài đặt",

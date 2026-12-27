@@ -55,6 +55,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   podcast has ended and nothing follows: it was kept awake until Stop.
 - A film on a network share or a disk that sleeps no longer freezes the window
   while it wakes.
+- A recording saved as MP4 keeps its .ts when the MP4 came out shorter, and a
+  sound the channel lists but never sends no longer stops it.
+- A Chromecast that gets another address from the router is found again.
 - With the stats shown, frames came late while the picture was made larger or
   smaller: the text was fitted anew at every step.
 - TV mode: the mouse over the picture brings up TV mode's own bar, no longer

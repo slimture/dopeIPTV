@@ -408,6 +408,28 @@ def test_nobody_there(monkeypatch):
     s.close()
 
 
+def test_a_device_with_another_address_is_found_again(monkeypatch):
+    monkeypatch.setattr(castv2, "RETRY_S", 0.05)
+    s = socket.create_server((LOOP, 0))
+    port = s.getsockname()[1]
+    s.close()
+    tv, mine, other = fc.Chromecast(), uuid.uuid4(), uuid.uuid4()
+    try:
+        monkeypatch.setattr(castv2, "discover", lambda *_a: [
+            castv2.Device("Other", LOOP, 1, other), castv2.Device("TV", LOOP, tv.port, mine)])
+        d = castv2.Device("TV", LOOP, port, mine)
+        d.wait(5)
+        assert d.cast_info.port == tv.port and tv.connections == 1
+        d.disconnect()
+        # Not found, or without an id: left where it was.
+        for own_id in (uuid.uuid4(), None):
+            d = castv2.Device("TV", LOOP, port, own_id)
+            d._look_again()
+            assert d.cast_info.port == port
+    finally:
+        tv.off()
+
+
 # -- the search ----------------------------------------------------------------------------
 
 def _name(*parts):

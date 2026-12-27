@@ -1085,7 +1085,6 @@
   "rec_guard_buffer_keep": "切り替えて、バックグラウンドで録画を続ける",
   "rec_guard_buffer_body": "「{recording}」を録画中のため、dopeIPTV はそのチャンネルのダウンロードを続けています。「{target}」に切り替えると、録画を止めるか、バックグラウンドで続けられます（プロバイダーへの2本目の接続が必要で、アカウントがそれを許可している必要があります）。",
   "rec_guard_buffer_one_body": "「{recording}」を録画中のため、dopeIPTV はそのチャンネルのダウンロードを続けています。このアカウントは同時に1接続までで、「{target}」にもその接続が必要です。切り替えると録画は止まります。",
-  "rec_pause_not_recorded": "録画中に一時停止しました：一時停止して間もなく、プレーヤーはチャンネルの受信を止め、録画も止まります。このチャンネルは、一時停止中も録画を続ける dopeIPTV 独自の巻き戻しバッファーを使わずに再生されています。",
   "rec_continued_title": "{title}（続き）",
   "rec_recording_title": "{title}（録画中）",
   "rec_cap_from_settings": "設定どおり",

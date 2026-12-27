@@ -68,6 +68,9 @@ PING_S = 5.0
 DEAD_S = 20.0
 #: Between two tries to connect.
 RETRY_S = 5.0
+#: So many tries in a row that fail before the device is looked for anew: the
+#: router may have given it another address.
+LOOK_AGAIN = 3
 ANSWER_S = 10.0
 #: A Chromecast from 2013 takes well over ten seconds to start its player.
 LAUNCH_S = 20.0
@@ -461,6 +464,8 @@ class Device:
                     self._tell_connection("FAILED")
                     if self.tries is not None and failed >= self.tries:
                         return
+                    if failed % LOOK_AGAIN == 0:
+                        self._look_again()
                     closing.wait(RETRY_S)
                     continue
                 if closing.is_set():
@@ -484,6 +489,23 @@ class Device:
                     self._thread = None
                 self._changed.notify_all()
             self._tell_connection("DISCONNECTED")
+
+    def _look_again(self) -> None:
+        """Where the device is now, by its own id - one with none stays
+        where it was."""
+        if self.uuid is None:
+            return
+        try:
+            there = next((d for d in discover(2.0) if d.uuid == self.uuid), None)
+        except Exception as e:  # noqa: BLE001 - tried on where it was
+            log.info("cast %s: could not be looked for (%s)", self.name, type(e).__name__)
+            return
+        if there is None:
+            return
+        old, new = self.cast_info, there.cast_info
+        if (new.host, new.port) != (old.host, old.port):
+            log.info("cast %s: it has another address now", self.name)
+            self.cast_info = new
 
     def _open(self) -> ssl.SSLSocket:
         plain = socket.create_connection((self.cast_info.host, self.cast_info.port), self.timeout)

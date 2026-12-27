@@ -1085,7 +1085,6 @@
   "rec_guard_buffer_keep": "切换，并在后台继续录制",
   "rec_guard_buffer_body": "正在录制“{recording}”，因此 dopeIPTV 会继续下载该频道。切换到“{target}”时，录制可以停止，也可以在后台继续——这要通过与提供商的第二个连接，你的账户必须允许。",
   "rec_guard_buffer_one_body": "正在录制“{recording}”，因此 dopeIPTV 会继续下载该频道——而你的账户同一时间只允许一个连接，“{target}”也需要它。切换会停止录制。",
-  "rec_pause_not_recorded": "录制时已暂停：暂停后不久，播放器就会停止接收该频道，录制也随之停止。此频道未使用 dopeIPTV 自己的回退缓冲播放，该缓冲在暂停时也会继续录制。",
   "rec_continued_title": "{title}（续）",
   "rec_recording_title": "{title}（录制中）",
   "rec_cap_from_settings": "与设置相同",

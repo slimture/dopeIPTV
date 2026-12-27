@@ -1096,7 +1096,6 @@
   "rec_guard_buffer_keep": "Byt, fortsätt spela in i bakgrunden",
   "rec_guard_buffer_body": "”{recording}” spelas in, så dopeIPTV fortsätter att ladda ner den kanalen. Byter du till ”{target}” kan inspelningen stoppas eller fortsätta i bakgrunden – över en andra anslutning till leverantören, som ditt konto måste tillåta.",
   "rec_guard_buffer_one_body": "”{recording}” spelas in, så dopeIPTV fortsätter att ladda ner den kanalen – och ditt konto tillåter en anslutning i taget, som ”{target}” skulle behöva. Byter du stoppas inspelningen.",
-  "rec_pause_not_recorded": "Pausat under inspelning: strax efter att du pausat slutar spelaren hämta kanalen, och inspelningen med den. Den här kanalen spelas utan dopeIPTV:s egen bakåtspolningsbuffert, som spelar in vidare genom en paus.",
   "rec_continued_title": "{title} (fortsättning)",
   "rec_recording_title": "{title} (inspelning)",
   "rec_cap_from_settings": "Som i inställningarna",

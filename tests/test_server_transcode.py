@@ -598,3 +598,18 @@ def test_a_thread_that_could_not_be_had_is_asked_for_again(tmp_path, monkeypatch
         assert plays._thread is not None and plays._thread.is_alive()
     finally:
         plays.stop()
+
+
+def test_a_file_there_was_no_time_to_look_into_is_looked_into_again(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from dopeiptv.core import own_convert
+    film = tmp_path / "film.mkv"
+    film.write_bytes(b"x")
+    plays = st.Plays(SimpleNamespace(store=SimpleNamespace(settings=base.FakeSettings())), base=str(tmp_path))
+    monkeypatch.setattr(own_convert, "available", lambda: True)
+    answers = [None, MKV_MPEG2]
+    monkeypatch.setattr(plays, "_look", lambda _path: answers.pop(0))
+    plays.media_of(str(film))
+    assert plays.media_of(str(film)) == st.media_from(MKV_MPEG2)
+    assert plays.media_of(str(film)) == st.media_from(MKV_MPEG2) and not answers      # kept once known

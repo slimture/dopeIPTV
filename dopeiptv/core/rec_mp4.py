@@ -9,8 +9,8 @@ stay only in a .ts - so with "Keep teletext and subtitles" (``SUBS_SETTING``)
 a recording that has them stays a .ts.
 
 The .ts is deleted only once the MP4 is plausibly whole: the player ended
-well, nothing but subtitles was left out, the MP4 has a length and it is
-not absurdly small beside the .ts. Anything else - no player or one that
+well, nothing but subtitles and sounds that never came was left out, the MP4
+lasts as long as the .ts and it is not absurdly small beside it. Anything else - no player or one that
 fails, a codec MP4 cannot hold, too little room on the disk, the .ts gone
 meanwhile - keeps the .ts as it is and leaves no half MP4 behind. The MP4 is written under a name the recordings list does not
 show (``.mp4.part``) and renamed only when it passed; the title and
@@ -49,6 +49,10 @@ INFO = ".info.json"
 #: An MP4 smaller than this share of the .ts is not the whole of it. MPEG-TS
 #: carries 5-25% of packet headers and padding, so a whole MP4 is well over.
 MIN_SIZE_RATIO = 0.3
+#: The MP4 may last this much less than the .ts: what is read of a .ts's
+#: length is an estimate from its first and last timestamps.
+DURATION_RATIO = 0.97
+DURATION_SLACK_S = 3.0
 #: Room left on the disk after the MP4 is written, so a recording still
 #: going in the same folder is never the one that runs out.
 SPARE_BYTES = 512 * 1024 * 1024
@@ -149,8 +153,41 @@ def _drop(path: str) -> None:
 _TEXTS = ("undertext", "teletext", "text-tv", "dvb", "srt", "pgs", "vobsub", "ass", "webvtt", "tx3g")
 
 
+#: How the player says that nothing at all came in a track it left out.
+_EMPTY = "hade inget som gick att spara i MP4"
+
+
 def _only_texts(omitted: str) -> bool:
     return all(any(t in part.lower() for t in _TEXTS) for part in omitted.split(", ") if part)
+
+
+def _without_silent(omitted: str, tracks: list[Any]) -> str:
+    """*omitted* without the sounds a channel lists and never sends - as
+    many as the .ts itself has no sound in, and never one that had some."""
+    silent = sum(1 for t in tracks if t.kind == 1 and not t.sample_rate)
+    kept = []
+    for part in (p for p in omitted.split(", ") if p):
+        if silent and part.endswith(_EMPTY):
+            silent -= 1
+            continue
+        kept.append(part)
+    return ", ".join(kept)
+
+
+def _lost(src: str, said: str, seconds: float) -> str:
+    """"" when nothing of *src* is missing in an MP4 of *seconds* that left
+    out *said*, else what is."""
+    from . import own_convert
+    got = own_convert.look(src)
+    said = _without_silent(said, got[1] if got is not None else [])
+    if not _only_texts(said):
+        return said
+    if seconds <= 0:
+        return "it has no length"
+    want = float(got[0].seconds) if got is not None else 0.0
+    if seconds < want * DURATION_RATIO - DURATION_SLACK_S:
+        return f"it lasts {seconds:.0f} s, the recording {want:.0f} s"
+    return ""
 
 
 def remux(src: str, free: Callable[[str], int] | None = None, keep_subtitles: bool = False) -> Result:
@@ -172,7 +209,9 @@ def remux(src: str, free: Callable[[str], int] | None = None, keep_subtitles: bo
     if code == 0 and said and keep_subtitles and _only_texts(said):
         _drop(part)
         return Result(False, src, SUBS_KEPT)
-    if code == 0 and seconds > 0 and _only_texts(said) and os.path.getsize(part) >= size * MIN_SIZE_RATIO:
+    if code == 0:
+        said = _lost(src, said, seconds)
+    if code == 0 and not said and os.path.getsize(part) >= size * MIN_SIZE_RATIO:
         log.info("recording: the MP4 is made by dopeplayer")
         return _keep(src, part)
     _drop(part)

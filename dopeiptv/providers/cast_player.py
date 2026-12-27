@@ -37,7 +37,7 @@ from ..core.log import log
 from . import cast_picture
 
 #: The names the rest of the app knows the formats by.
-_CODECS = {"Mpeg2Video": "mpeg2video", "MPEG": "mp2", "AC-3": "ac3", "E-AC-3": "eac3", "PCM": "pcm_s16le", "DVB": "dvb_subtitle", "CEA-608": "eia_608", "CEA-708": "eia_708",
+_CODECS = {"Mpeg2Video": "mpeg2video", "MPEG": "mp2", "MP3": "mp3", "AC-3": "ac3", "E-AC-3": "eac3", "PCM": "pcm_s16le", "DVB": "dvb_subtitle", "CEA-608": "eia_608", "CEA-708": "eia_708",
            "Teletext": "dvb_teletext", "SRT": "subrip", "Pgs": "hdmv_pgs_subtitle", "VobSub": "dvd_subtitle", "Tx3g": "mov_text"}
 VIDEO, AUDIO, TEXT = 0, 1, 2
 #: How long a look into a stream may take before the cast goes on without it.

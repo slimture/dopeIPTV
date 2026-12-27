@@ -1085,7 +1085,6 @@
   "rec_guard_buffer_keep": "Cambiar y seguir grabando en segundo plano",
   "rec_guard_buffer_body": "Se está grabando «{recording}», así que dopeIPTV sigue descargando ese canal. Al cambiar a «{target}» la grabación puede detenerse o seguir en segundo plano, mediante una segunda conexión con el proveedor que tu cuenta debe permitir.",
   "rec_guard_buffer_one_body": "Se está grabando «{recording}», así que dopeIPTV sigue descargando ese canal, y tu cuenta permite una conexión a la vez, que «{target}» necesitaría. Cambiar detiene la grabación.",
-  "rec_pause_not_recorded": "En pausa durante una grabación: poco después de pausar, el reproductor deja de recibir el canal, y la grabación con él. Este canal se reproduce sin el búfer propio de dopeIPTV, que sigue grabando durante una pausa.",
   "rec_continued_title": "{title} (continuación)",
   "rec_recording_title": "{title} (grabación)",
   "rec_cap_from_settings": "Como en Ajustes",

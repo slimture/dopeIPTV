@@ -173,9 +173,6 @@ def window(app, tmp_path, monkeypatch):
         def _rec_source(self):
             return {"source": "s1"}
 
-        def _warn_pause_while_recording(self):
-            pass
-
     w = W()
     yield w
     # Nothing left on screen: a window left active is no TV mode for the next test.

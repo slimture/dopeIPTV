@@ -110,7 +110,7 @@ if sys.platform == "darwin":        # its sound output sends nothing untouched y
 #: The sound that can go untouched to an amplifier, as mpv and the player both name it.
 _UNTOUCHED = frozenset(("ac3", "eac3", "dts", "dts-hd", "truehd"))
 #: The names mpv and FFmpeg give the formats, which the app knows.
-_CODECS = {"Mpeg2Video": "mpeg2video", "MPEG": "mp2", "AAC": "aac", "H264": "h264", "Hevc": "hevc", "Vp8": "vp8", "Vp9": "vp9", "Av1": "av1", "AC-3": "ac3", "E-AC-3": "eac3", "DVB": "dvb_subtitle", "CEA-608": "eia_608", "CEA-708": "eia_708",
+_CODECS = {"Mpeg2Video": "mpeg2video", "MPEG": "mp2", "MP3": "mp3", "AAC": "aac", "H264": "h264", "Hevc": "hevc", "Vp8": "vp8", "Vp9": "vp9", "Av1": "av1", "AC-3": "ac3", "E-AC-3": "eac3", "DVB": "dvb_subtitle", "CEA-608": "eia_608", "CEA-708": "eia_708",
            "Teletext": "dvb_teletext", "SRT": "subrip", "Tx3g": "mov_text", "Pgs": "hdmv_pgs_subtitle", "VobSub": "dvd_subtitle"}
 
 #: What moves in time: its name in the player, what it is from the start, and how far it goes.

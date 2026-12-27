@@ -1085,7 +1085,6 @@
   "rec_guard_buffer_keep": "Değiştir, arka planda kayda devam et",
   "rec_guard_buffer_body": "“{recording}” kaydediliyor, bu yüzden dopeIPTV o kanalı indirmeye devam ediyor. “{target}” kanalına geçince kayıt durabilir ya da arka planda sürebilir – sağlayıcıya ikinci bir bağlantıyla, ki hesabınızın buna izin vermesi gerekir.",
   "rec_guard_buffer_one_body": "“{recording}” kaydediliyor, bu yüzden dopeIPTV o kanalı indirmeye devam ediyor – ve hesabınız aynı anda tek bağlantıya izin veriyor, “{target}” de buna ihtiyaç duyar. Geçiş kaydı durdurur.",
-  "rec_pause_not_recorded": "Kayıt sırasında duraklatıldı: duraklattıktan kısa süre sonra oynatıcı kanalı almayı bırakır, kayıt da onunla birlikte durur. Bu kanal, duraklatma sırasında da kayda devam eden dopeIPTV'nin kendi geri sarma arabelleği olmadan oynatılıyor.",
   "rec_continued_title": "{title} (devamı)",
   "rec_recording_title": "{title} (kaydediliyor)",
   "rec_cap_from_settings": "Ayarlardaki gibi",

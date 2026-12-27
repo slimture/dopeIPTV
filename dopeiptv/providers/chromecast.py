@@ -664,6 +664,15 @@ class ChromecastManager:
                 with self._lock:
                     self._opening -= 1
 
+    @staticmethod
+    def _there(cc, device_name: str) -> None:
+        """The device answers - else the person is told, in words."""
+        try:
+            cc.wait(timeout=10)
+        except Exception as e:
+            log.info("cast: %s is not there to be talked to (%s)", device_name, e)
+            raise LocalizedError("cast_err_dlna_no_answer", name=device_name) from e
+
     def _cast_to(self, cc, device_name: str, url: str, title: str,
                  known_codecs: list[str] | None, audio: dict | None,
                  subs: dict | None, start: float, duration: float,
@@ -674,7 +683,7 @@ class ChromecastManager:
         if old is not None and not _same_device(old, cc):
             # One cast at a time: moved to another Chromecast, it ends on the
             # first - once the new one is there to take it.
-            cc.wait(timeout=10)
+            self._there(cc, device_name)
             log.info("cast: moving to %s - stopping the cast on the other one", device_name)
             with self.turn.stopping():
                 self.let_go()
@@ -705,11 +714,7 @@ class ChromecastManager:
             raise LocalizedError("cast_err_no_address")
         quality = self._needed_quality(quality, height, fps)
         self._why = ""
-        try:
-            cc.wait(timeout=10)
-        except Exception as e:
-            log.info("cast: %s is not there to be talked to (%s)", device_name, e)
-            raise LocalizedError("cast_err_dlna_no_answer", name=device_name) from e
+        self._there(cc, device_name)
         self.turn.check()
         mc = cc.media_controller
         # Attach the watcher BEFORE handing anything over, so the receiver's

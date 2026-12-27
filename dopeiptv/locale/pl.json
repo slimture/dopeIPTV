@@ -1085,7 +1085,6 @@
   "rec_guard_buffer_keep": "Przełącz, nagrywaj dalej w tle",
   "rec_guard_buffer_body": "„{recording}” jest nagrywane, więc dopeIPTV dalej pobiera ten kanał. Po przełączeniu na „{target}” nagranie może się zatrzymać lub trwać w tle – przez drugie połączenie z dostawcą, na które musi pozwalać Twoje konto.",
   "rec_guard_buffer_one_body": "„{recording}” jest nagrywane, więc dopeIPTV dalej pobiera ten kanał – a Twoje konto pozwala na jedno połączenie naraz, którego potrzebowałoby „{target}”. Przełączenie zatrzyma nagrywanie.",
-  "rec_pause_not_recorded": "Pauza podczas nagrywania: krótko po wstrzymaniu odtwarzacz przestaje pobierać kanał, a nagranie razem z nim. Ten kanał gra bez własnego bufora przewijania dopeIPTV, który nagrywa dalej podczas pauzy.",
   "rec_continued_title": "{title} (kontynuacja)",
   "rec_recording_title": "{title} (nagrywanie)",
   "rec_cap_from_settings": "Jak w Ustawieniach",

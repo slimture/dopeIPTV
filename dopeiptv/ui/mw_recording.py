@@ -685,23 +685,6 @@ class _RecordingMixin(_TimeshiftMixin):
                           cap=self._fmt_gb(self.rec.total_cap_bytes())))
         return False
 
-    def _warn_pause_while_recording(self) -> None:
-        """Paused while the player itself records (stream-record, without
-        dopeIPTV's own buffer - an HLS channel, or the player's way under
-        Nerd): mpv stops reading the channel shortly into a pause, and the
-        recording stands still with it. Said once a recording."""
-        p = self.player
-        if p is None or not getattr(p, "_paused", False):
-            return
-        try:
-            path = str(p.video.mpv["stream-record"] or "")
-        except Exception:
-            path = ""
-        if not path or path == getattr(self, "_pause_warned_rec", ""):
-            return
-        self._pause_warned_rec = path
-        self._show_toast(tr("rec_pause_not_recorded"), 10000)
-
     def _one_more_over(self, free_player: bool = False):
         """core/connections.py's Verdict when one more connection would go
         over the account's limit (*free_player*: the player lets its
@@ -1280,7 +1263,6 @@ class _RecordingMixin(_TimeshiftMixin):
                   else tr("rec_for_minutes", n=max(1, int((float(stop) - time.time()) // 60))))
         hub_of(self).post("● " + tr("rec_started_inplayer", title=j.get("title") or "",
                                      length=length), ms=6000)
-        self._warn_pause_while_recording()
         return True
 
     def _rec_held_why(self, j: dict, give_way: bool = False,
@@ -1480,7 +1462,6 @@ class _RecordingMixin(_TimeshiftMixin):
                     extra=self._rec_player_source())
                 hub_of(self).post("● " + tr("rec_started_inplayer",
                                              title=title, length=length), ms=6000)
-                self._warn_pause_while_recording()
                 return
 
             RecordingManager._drop_empty(path)
@@ -1594,7 +1575,6 @@ class _RecordingMixin(_TimeshiftMixin):
                 extra=self._rec_player_source())
             hub_of(self).post("● " + tr("rec_started_inplayer",
                                          title=title, length=length), ms=6000)
-            self._warn_pause_while_recording()
             return
         RecordingManager._drop_empty(path)
         if self._recorder_ready():

@@ -191,9 +191,6 @@ def window(tmp_path, monkeypatch):
         def _set_status(self, text):
             self.status.append(text)
 
-        def _warn_pause_while_recording(self):
-            pass
-
         def _scheduled_address(self, ch):
             return f"http://x/live/{ch['stream_id']}.ts", {}
 

@@ -1085,7 +1085,6 @@
   "rec_guard_buffer_keep": "Badilisha, endelea kurekodi chinichini",
   "rec_guard_buffer_body": "“{recording}” inarekodiwa, kwa hiyo dopeIPTV inaendelea kupakua chaneli hiyo. Ukibadilisha kwenda “{target}” kurekodi kunaweza kusimama au kuendelea chinichini – kupitia muunganisho wa pili kwa mtoa huduma, ambao akaunti yako lazima iruhusu.",
   "rec_guard_buffer_one_body": "“{recording}” inarekodiwa, kwa hiyo dopeIPTV inaendelea kupakua chaneli hiyo – na akaunti yako inaruhusu muunganisho mmoja kwa wakati, ambao “{target}” ingeuhitaji. Kubadilisha kunasimamisha kurekodi.",
-  "rec_pause_not_recorded": "Imesitishwa wakati wa kurekodi: muda mfupi baada ya kusitisha, kicheza huacha kupokea chaneli, na kurekodi pia. Chaneli hii inachezwa bila bafa ya kurudisha nyuma ya dopeIPTV yenyewe, ambayo huendelea kurekodi wakati wa kusitisha.",
   "rec_continued_title": "{title} (inaendelea)",
   "rec_recording_title": "{title} (inarekodi)",
   "rec_cap_from_settings": "Kama kwenye Mipangilio",

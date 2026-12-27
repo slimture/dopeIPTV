@@ -1085,7 +1085,6 @@
   "rec_guard_buffer_keep": "Wechseln, im Hintergrund weiter aufnehmen",
   "rec_guard_buffer_body": "„{recording}“ wird aufgenommen, daher lädt dopeIPTV diesen Sender weiter. Beim Wechsel zu „{target}“ kann die Aufnahme enden oder im Hintergrund weiterlaufen – über eine zweite Verbindung zum Anbieter, die dein Konto erlauben muss.",
   "rec_guard_buffer_one_body": "„{recording}“ wird aufgenommen, daher lädt dopeIPTV diesen Sender weiter – und dein Konto erlaubt eine Verbindung gleichzeitig, die „{target}“ bräuchte. Ein Wechsel beendet die Aufnahme.",
-  "rec_pause_not_recorded": "Pausiert während einer Aufnahme: Kurz nach dem Pausieren lädt der Player den Sender nicht mehr, und die Aufnahme steht mit ihm. Dieser Sender läuft ohne dopeIPTVs eigenen Rückspulpuffer, der durch eine Pause weiter aufnimmt.",
   "rec_continued_title": "{title} (Fortsetzung)",
   "rec_recording_title": "{title} (Aufnahme)",
   "rec_cap_from_settings": "Wie in den Einstellungen",

@@ -54,7 +54,7 @@ def test_every_language_names_the_nerd_setting_with_the_same_placeholders():
     import dopeiptv
     from dopeiptv import i18n
     marks = re.compile(r"\{(\w+)\}")
-    for key in ("tsa_need_buffer", "ttx_needs_buffer", "rec_pause_not_recorded",
+    for key in ("tsa_need_buffer", "ttx_needs_buffer",
                 "nerd_rewind_player", "nerd_rewind_player_hint", "setting_live_rewind_hint"):
         want = sorted(marks.findall(i18n._STRINGS[key]["en"]))
         for f in sorted((Path(dopeiptv.__file__).parent / "locale").glob("*.json")):

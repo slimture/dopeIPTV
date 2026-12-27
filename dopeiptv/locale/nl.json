@@ -1085,7 +1085,6 @@
   "rec_guard_buffer_keep": "Wisselen, op de achtergrond verder opnemen",
   "rec_guard_buffer_body": "‘{recording}’ wordt opgenomen, dus dopeIPTV blijft die zender downloaden. Bij wisselen naar ‘{target}’ kan de opname stoppen of op de achtergrond doorgaan – via een tweede verbinding met je provider, die je account moet toestaan.",
   "rec_guard_buffer_one_body": "‘{recording}’ wordt opgenomen, dus dopeIPTV blijft die zender downloaden – en je account staat één verbinding tegelijk toe, die ‘{target}’ nodig zou hebben. Wisselen stopt de opname.",
-  "rec_pause_not_recorded": "Gepauzeerd tijdens een opname: kort na het pauzeren haalt de speler de zender niet meer op, en de opname staat mee stil. Deze zender speelt zonder de eigen terugspoelbuffer van dopeIPTV, die door een pauze heen blijft opnemen.",
   "rec_continued_title": "{title} (vervolg)",
   "rec_recording_title": "{title} (opname)",
   "rec_cap_from_settings": "Zoals in Instellingen",

@@ -708,6 +708,8 @@ class Plays:
         if found is None and not own_convert.available():
             raise _api_error(501, "no_converter", "this server's player is not there to ask")
         media = media_from(found)
+        if found is None:
+            return media            # too busy, or a slow disk: asked again next time
         with self._lock:
             self._probes[key] = media
             while len(self._probes) > PROBES_KEPT:

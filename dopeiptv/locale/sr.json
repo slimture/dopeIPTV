@@ -1085,7 +1085,6 @@
   "rec_guard_buffer_keep": "Prebaci, nastavi snimanje u pozadini",
   "rec_guard_buffer_body": "„{recording}“ se snima, pa dopeIPTV nastavlja da preuzima taj kanal. Prebacivanjem na „{target}“ snimanje može da stane ili da se nastavi u pozadini – preko druge veze sa provajderom, koju tvoj nalog mora da dozvoljava.",
   "rec_guard_buffer_one_body": "„{recording}“ se snima, pa dopeIPTV nastavlja da preuzima taj kanal – a tvoj nalog dozvoljava jednu vezu istovremeno, koja bi trebala za „{target}“. Prebacivanje zaustavlja snimanje.",
-  "rec_pause_not_recorded": "Pauza tokom snimanja: ubrzo posle pauze plejer prestaje da prima kanal, a sa njim i snimak. Ovaj kanal se reprodukuje bez sopstvenog bafera dopeIPTV-a, koji nastavlja da snima tokom pauze.",
   "rec_continued_title": "{title} (nastavak)",
   "rec_recording_title": "{title} (snimanje)",
   "rec_cap_from_settings": "Kao u podešavanjima",
