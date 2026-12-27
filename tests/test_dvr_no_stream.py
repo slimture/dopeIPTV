@@ -281,6 +281,29 @@ def test_playlist_at_ts_address_keeps_only_the_hls_hint(answer, tmp_path, body, 
         pool.close_all()
 
 
+def test_a_list_at_a_ts_address_is_read_by_what_reads_lists(answer, tmp_path):
+    """The home server's: the channel turns out to be HLS as it answers."""
+    from dopeiptv.core.dvr_store import SegmentStore
+    srv = answer(b"#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\npart.ts\n", "application/octet-stream")
+    opened = []
+
+    class Copy:
+        status_code, headers = 200, {"Content-Type": "video/mp2t"}
+        def raise_for_status(self): pass
+        def close(self): pass
+        def iter_content(self, _n):
+            for _ in range(40):
+                yield (b"G\x01\x00\x10" + b"\xff" * 184) * 20
+    store = SegmentStore(tmp_path / "b", 60.0, 10**8, min_free=0)
+    ingest = Ingest(srv.url, store, reconnects=False,
+                    list_opener=lambda url, **_k: opened.append(url) or Copy())
+    ingest.start()
+    assert wait_until(lambda: ingest.state in ("stopped", "failed"), 5)
+    assert ingest.state == "stopped" and opened == [srv.url] and ingest.refused is None
+    assert srv.connections == 1
+    ingest.stop()
+
+
 class FakeIngest:
     """A provider connection that found a web page - or, for any address
     but a page's, a stream."""

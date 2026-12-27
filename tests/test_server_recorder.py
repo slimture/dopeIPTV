@@ -557,6 +557,30 @@ def test_a_recording_the_window_makes_goes_on_in_a_server_that_runs(served):
     assert most[0] == 1, "never two connections at once for it"
 
 
+def test_a_server_stopped_while_it_records_leaves_the_rest_to_its_next_run(served):
+    """A restart, a new version: what is left goes on, in a second file."""
+    p = served.provider
+    job = _job(served.mgr, 1, "News", p.base)
+    assert spin(lambda: _size(job["path"]) > 188 * 100)
+    first = job["path"]
+    served.rec.close()
+    served.rec.after_close()
+    assert spin(lambda: p.open_now == 0)
+    note = json.loads(Path(first + ".info.json").read_text()).get("description") or ""
+    assert "window" not in note
+    served.settings.sync()
+    kept = QSettings(served.settings.fileName(), QSettings.Format.IniFormat)
+    again = RecordingManager(kept, claims=rc.Claims(rc.folder_for(kept), rc.WINDOW))
+    again._timer.stop()
+    try:
+        left = [j for j in again.jobs if j["status"] in ("scheduled", "recording")]
+        assert [j["id"] for j in left] == [job["id"]]
+        assert left[0][RecordingManager.CARRY]["part"] == os.path.basename(first)
+        assert again.claims.read(job["id"]) is None or not again.claims.read(job["id"]).final
+    finally:
+        again.shutdown()
+
+
 def test_without_a_server_the_window_s_recording_stops_as_before(app, tmp_path):
     path = tmp_path / "s.ini"
     _stored(path, _due_job("j1"))

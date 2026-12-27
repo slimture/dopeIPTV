@@ -31,6 +31,7 @@ from ..core.workers import run_async
 from ..i18n import tr
 from . import message_box
 from .message_box import confirm
+from .widgets import submenu
 
 BOX_SIGNAL_MS = 2000
 # How much of a recorded file is read to tell whether it is encrypted.
@@ -65,7 +66,7 @@ class _BoxMixin:
         if sid is None or self.mode != "live":
             return
         if hasattr(c, "zap"):
-            sub = menu.addMenu(tr("box_menu"))
+            sub = submenu(menu, tr("box_menu"))
             sub.addAction(tr("box_zap"), lambda: self._box_run(
                 c.zap, lambda ok: tr("box_zapped") if ok else tr("box_failed", why=""), sid))
             sub.addAction(tr("box_wake"), lambda: self._box_run(
@@ -395,7 +396,7 @@ class _BoxMixin:
         if (rid is None or self.mode != "vod" or it.get("category_id") != RECORDINGS
                 or not hasattr(c, "movie_delete") or not c.is_movie(rid)):
             return
-        sub = menu.addMenu(tr("box_rec_menu"))
+        sub = submenu(menu, tr("box_rec_menu"))
         sub.addAction(tr("ctx_rename"), lambda: self._box_rec_rename(it))
         sub.addAction(tr("box_rec_move"), lambda: self._box_rec_move(it))
         sub.addSeparator()

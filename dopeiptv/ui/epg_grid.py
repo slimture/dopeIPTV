@@ -56,7 +56,7 @@ from ..i18n import tr
 from . import genre_colours
 from .qt_i18n import format_when
 from .theme import P, corner_radius
-from .widgets import plain_text, popup_menu_over_video
+from .widgets import plain_text, popup_menu_over_video, submenu
 
 
 class _GridView(QGraphicsView):
@@ -3104,7 +3104,7 @@ class EpgGrid(QWidget):
     def _genre_menu(self, m: QMenu) -> None:
         """The genre colours in the guide's menu: their switch and, while
         on, the legend - each genre's swatch and name, read only."""
-        sub = m.addMenu(tr("epg_genre_menu"))
+        sub = submenu(m, tr("epg_genre_menu"))
         switch = sub.addAction(tr("set_guide_genre"))
         switch.setCheckable(True)
         switch.setChecked(self._genre_on)

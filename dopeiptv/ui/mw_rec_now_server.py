@@ -40,6 +40,7 @@ from ..core.log import log
 from ..core.privacy import for_log
 from ..core.workers import run_async
 from ..i18n import tr
+from .widgets import submenu
 
 #: Where Record now records - this computer's own choice.
 WHERE_KEY = "home_server_rec_now"
@@ -92,7 +93,7 @@ class _RecNowServerMixin:
         if not self._rnow_offered(it, source):
             return
         now = self._rnow_where()
-        sub = menu.addMenu(tr("rec_where", where=where_words(now)))
+        sub = submenu(menu, tr("rec_where", where=where_words(now)))
         group = QActionGroup(sub)
         group.setExclusive(True)
         for where in WHERES:

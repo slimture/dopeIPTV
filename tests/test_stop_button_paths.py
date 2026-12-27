@@ -132,7 +132,8 @@ def test_a_channel_the_box_cannot_decrypt_stops_through_the_stop_button():
 
     errors = []
     win = SimpleNamespace(_playing_key=("live", 7), _box_scrambled_key=("live", 7),
-                          player=_Player(), _show_stream_error=errors.append)
+                          player=_Player(), _show_stream_error=errors.append,
+                          _rec_let_go=lambda: None)
     _BoxMixin._box_scrambled_end(win)
     assert win.player.stop_btn.clicks == 1
     assert win.player.stopped_directly == 0

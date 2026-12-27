@@ -12,6 +12,7 @@ import weakref
 from ..core.optional_tools import enabled
 from ..i18n import tr
 from . import open_guard
+from ..ui.widgets import submenu
 
 _TEXT = ("subrip", "srt", "webvtt", "mov_text", "text")
 
@@ -228,7 +229,7 @@ def add_menu(player, menu, tracks: list[dict]) -> None:
     if choices is None and not current:
         return
     primary, others = choices or (None, [])
-    sub = menu.addMenu(tr("opt_sub_second"))
+    sub = submenu(menu, tr("opt_sub_second"))
     if primary is None and not current:
         sub.addAction(tr("opt_sub_second_first")).setEnabled(False)
         return

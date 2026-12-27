@@ -53,7 +53,7 @@ from typing import Any, Callable, cast
 
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 
-from ..core import connections, power_off, rec_claims, series_plan, series_rules
+from ..core import connections, power_off, rec_claims, rec_close, series_plan, series_rules
 from ..core.dvr_session import DvrSession
 from ..core.log import log
 from ..core.privacy import for_log
@@ -797,8 +797,9 @@ class ServerRecorder(QObject):
 
     # -- on and off ------------------------------------------------------------------------------
     def close(self) -> None:
-        """The server stops: every recording ends (what it holds kept), a
-        job still to come left for the next run - or the window."""
+        """The server stops: every recording ends (what it holds kept). A
+        job still to come, or with a minute or more left to record - a
+        restart, a new version -, is left for the next run, or the window."""
         if self._plan_timer is not None:
             self._plan_timer.stop()
         self._stops.stop()
@@ -807,10 +808,15 @@ class ServerRecorder(QObject):
             self.rec.jobs_changed.disconnect(self._read_names)
         except (TypeError, RuntimeError):
             pass
-        self.rec.shutdown()
+        now = time.time()
+        self.rec.shutdown(carry=[
+            str(j["id"]) for j in list(self.rec.jobs)
+            if rec_close.carriable(j, now, lambda _j: True, lambda j: bool(j.get("url")) or self.rec.address_later(j))])
 
     def after_close(self) -> None:
-        """Once the buffers let go: the command after each recording."""
+        """Once the buffers let go: what others may go on with, the command
+        after each recording."""
+        self.rec.let_go_carried()
         self.rec.after_shutdown()
 
 

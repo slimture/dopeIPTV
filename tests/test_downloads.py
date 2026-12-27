@@ -44,6 +44,7 @@ class Provider(ThreadingHTTPServer):
         self.data = FILM
         self.ignore_range = False
         self.cuts = 0
+        self.refuse: list[int] = []         # what the next Range is answered
         self.cut_at = 512 * 1024
         self.ranges: list[str] = []
         self.paths: list[str] = []
@@ -81,6 +82,9 @@ class _Handler(BaseHTTPRequestHandler):
         rng = self.headers.get("Range")
         srv.ranges.append(rng or "")
         start = 0
+        if rng and srv.refuse:
+            self._answer(srv.refuse.pop(0), b"no", "text/plain")
+            return
         if rng and not srv.ignore_range:
             start = int(rng.split("=", 1)[1].split("-", 1)[0])
             if start >= len(data):
@@ -230,6 +234,46 @@ def test_carried_on_with_range_after_a_cut(tmp_path, provider):
         assert provider.ranges[1] == f"bytes={provider.cut_at}-"
         assert provider.ranges[2] == f"bytes={2 * provider.cut_at}-"
         assert len(m.asked) == 1                     # its address asked once
+    finally:
+        m.close()
+
+
+def test_a_passing_refusal_after_a_cut_is_waited_out(tmp_path, provider, monkeypatch):
+    """The provider still counts the connection that was cut: 458, then busy."""
+    from dopeiptv.core import downloads
+    monkeypatch.setattr(downloads, "BACKOFF", 0.05)
+    provider.cuts, provider.refuse = 1, [458, 503]
+    m, _s = _manager(tmp_path, provider.url())
+    try:
+        _film(m)
+        assert _until(lambda: _done(m), 40), m.jobs()
+        assert open(m.find("a1b2c3d4", "movie", "9001").path, "rb").read() == FILM
+        assert not provider.refuse
+    finally:
+        m.close()
+
+
+@pytest.mark.parametrize("number, why", [("EFBIG", "folder"), ("ENOSPC", "disk")])
+def test_a_file_that_cannot_be_written_is_the_disks_fault(tmp_path, provider, monkeypatch, number, why):
+    import errno
+    import os
+
+    from dopeiptv.core import downloads
+    real = os.fdopen
+
+    class Full:
+        def __init__(self, fh): self.fh = fh
+        def __enter__(self): return self
+        def __exit__(self, *_a): self.fh.close()
+        def flush(self): self.fh.flush()
+        def write(self, _data): raise OSError(getattr(errno, number), "no")
+    monkeypatch.setattr(downloads.os, "fdopen", lambda fd, mode="r", *a, **k: (
+        Full(real(fd, mode)) if mode in ("ab", "wb") else real(fd, mode, *a, **k)))
+    m, _s = _manager(tmp_path, provider.url())
+    try:
+        _film(m)
+        assert _until(lambda: any(j.state == "failed" for j in m.jobs()), 20), m.jobs()
+        assert m.jobs()[0].why == why and len(provider.ranges) == 1     # not asked again
     finally:
         m.close()
 

@@ -60,6 +60,7 @@ from .music_place import SECTIONS, MusicPlace
 from .mw_music_lists import MusicLists, ordered, song_id
 from .mw_music_server import OWN, SERVER, MusicServer, Shelf, Sorted, server_song, shelved
 from .mw_music_viewer import WHO_ROW, MusicViewer
+from .widgets import submenu
 
 #: The section shown, and the albums' and artists' Grid / List.
 SECTION_KEY = "music_section"
@@ -1301,7 +1302,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
                 chosen = song_id(path) in self._mu_stars()
                 m.addAction(tr("ctx_remove_from_favorites" if chosen else "ctx_add_to_favorites"),
                             partial(self._mu_toggle_star, path))
-            self._mu_list_choices(m.addMenu(tr("music_to_list")), tracks)
+            self._mu_list_choices(submenu(m, tr("music_to_list")), tracks)
             if (self._mu_open and self._mu_open[0] == "list" and self._mu_open[1]
                     and data[0] == "song"):
                 edit = partial(self._mu_edit_list, self._mu_open[1], data[1].path)

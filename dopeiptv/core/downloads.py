@@ -87,6 +87,7 @@ lists' row of it - what offline mode will show.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -185,6 +186,9 @@ TIMEOUT = (15.0, 60.0)
 #: Tries in a row that brought nothing before a job is given up.
 MAX_TRIES = 6
 BACKOFF = 1.0
+#: Said to a download that carries on, these pass: many providers count the
+#: connection that was cut against the account for a few seconds more.
+PASSING = frozenset({403, 408, 425, 429, 458, 500, 502, 503, 504})
 #: Connections one job may open in all before it is given up (each cut
 #: that brought bytes is carried on at once).
 MAX_CONNECTIONS = 500
@@ -903,6 +907,13 @@ class _Stopped(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+def _no_room(e: Exception) -> _Failed:
+    """A write that failed: the disk full or past its quota, or a file that
+    cannot be written there (too big for its file system)."""
+    full = isinstance(e, OSError) and e.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", None))
+    return _Failed(WHY_DISK if full else WHY_FOLDER, type(e).__name__)
 
 
 class _Failed(Exception):
@@ -1803,6 +1814,8 @@ class Downloads:
                 raise _Failed(WHY_RESUME)
             self._truncate(part)
             raise _Again()
+        if have and status in PASSING:
+            raise ConnectionError(f"refused for now ({status})")
         if status >= 400 or status not in (200, 206):
             raise _Failed(WHY_STATUS, str(status))
         total: int | None
@@ -1883,7 +1896,10 @@ class Downloads:
                 self._check()
                 if not chunk:
                     continue
-                fh.write(chunk)
+                try:
+                    fh.write(chunk)
+                except OSError as e:        # the disk's fault, never the provider's
+                    raise _no_room(e) from e
                 done += len(chunk)
                 since += len(chunk)
                 self._got += len(chunk)
@@ -1894,7 +1910,10 @@ class Downloads:
                 self._paced(pace, len(chunk))
                 if since >= SPACE_EVERY:
                     since = 0
-                    fh.flush()
+                    try:
+                        fh.flush()
+                    except OSError as e:
+                        raise _no_room(e) from e
                     self._room(0, folder)
                 if total is not None and done > total:
                     raise _Failed(WHY_NOT_VIDEO, "longer than it said")
@@ -1946,7 +1965,7 @@ class Downloads:
             except _Stopped:
                 return False
             except (OSError, ValueError) as e:
-                trouble.append(_Failed(WHY_FOLDER, type(e).__name__))
+                trouble.append(_no_room(e))
                 return False
             return not over.is_set()
 

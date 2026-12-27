@@ -11,6 +11,7 @@ from PyQt6.QtGui import QAction, QActionGroup
 
 from ..core import simulate, slow_computer
 from ..i18n import tr
+from .widgets import submenu
 
 
 def add_menu(window: Any) -> None:
@@ -18,7 +19,7 @@ def add_menu(window: Any) -> None:
     if not simulate.available():
         return
     old = getattr(window, "_simulate_menu", None)
-    menu = window.menuBar().addMenu(tr("sim_menu"))
+    menu = submenu(window.menuBar(), tr("sim_menu"))
     window._simulate_menu = menu
     if old is not None:
         old.deleteLater()

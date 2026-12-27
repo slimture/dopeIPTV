@@ -23,6 +23,7 @@ from ..core.workers import run_async
 from ..i18n import tr
 from ..providers.epg import channel_key
 from .mw_fav_folders import is_fav_row
+from .widgets import submenu
 
 # Scanning thousands of station names belongs on a worker, not in a key event.
 _INLINE = 400
@@ -350,7 +351,7 @@ def row_actions(w: Any, menu: QMenu, row: dict) -> None:
             variants.save(w.settings, scope.source, choices)
             w._apply_filter()
 
-    sub = menu.addMenu(tr("variants_play"))
+    sub = submenu(menu, tr("variants_play"))
     # A provider may have thousands of identical rows. Add long menus
     # a screen at a time, when their next page is actually opened.
     def fill(target, start):
@@ -361,7 +362,7 @@ def row_actions(w: Any, menu: QMenu, row: dict) -> None:
                 label += f" · #{sid}"
             target.addAction(label, lambda _checked=False, r=member: play(r))
         if start + 24 < len(group.rows):
-            more = target.addMenu(tr("sp_more"))
+            more = submenu(target, tr("sp_more"))
             more.aboutToShow.connect(lambda: more.isEmpty() and fill(more, start + 24))
 
     fill(sub, 0)

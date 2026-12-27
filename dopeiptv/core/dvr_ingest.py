@@ -432,10 +432,13 @@ class Ingest:
     def __init__(self, url: str, store: SegmentStore,
                  opener: Callable[..., Any] | None = None,
                  reconnects: bool = True,
+                 list_opener: Callable[..., Any] | None = None,
                  ) -> None:
         self.url = url
         self.store = store
         self._open = opener or self._default_open
+        #: What reads the address once it turned out to be a list (HLS).
+        self._list_opener = list_opener
         # The channel's own headers and keys as it was opened (core/
         # stream_extras.py keeps them by address, so two channels of one
         # list at one address with other keys took each other's): told
@@ -772,6 +775,10 @@ class Ingest:
                     log.info("DVR ingest: the provider sent %s (%s) after a "
                              "stream - a failed try", e,
                              self._content_type(resp) or "no type")
+                elif str(e) == "a playlist" and self._list_opener is not None:
+                    log.info("DVR ingest: the address answers with a list - read as HLS from here")
+                    self._open, self._list_opener = self._list_opener, None
+                    again, self._trouble = True, 0
                 else:
                     self.hls_hint = e.hls
                     self.refused = str(e)

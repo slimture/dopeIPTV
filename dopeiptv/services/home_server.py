@@ -1482,6 +1482,7 @@ class HomeServer:
     def _ingest_of(self, pl: dict) -> Any:
         """The buffer's connection for a channel of source *pl* - served or
         not: a recording's (services/server_recorder.py)."""
+        from ..core import own_convert
         from ..core.dvr_ingest import Ingest, opener_for
         src = dict(pl.get("options") or {}, _kind=pl.get("kind") or "xtream",
                    _server=str(pl.get("server") or ""))
@@ -1490,7 +1491,10 @@ class HomeServer:
         def factory(url: str, store: Any) -> Ingest:
             if multicast.group_of(url) is not None:
                 return Ingest(url, store, opener=multicast.open_group)
-            return Ingest(url, store, opener=own_opener(src) if is_hls(url) else opener)
+            if is_hls(url):
+                return Ingest(url, store, opener=own_opener(src))
+            return Ingest(url, store, opener=opener,
+                          list_opener=own_opener(src) if own_convert.available() else None)
         return factory
 
     def _check(self, pid: str, sid: str, url: str, server_urls: list[str]) -> Busy | None:

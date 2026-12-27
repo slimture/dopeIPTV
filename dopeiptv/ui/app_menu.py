@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import QMenu
 
 from ..core.xdg import open_url
 from ..i18n import tr
+from .widgets import submenu
 
 #: The entries in their groups, a separator between two groups in one
 #: menu: (group, its menu, actions).
@@ -72,7 +73,7 @@ def lay_out(menubar, actions: dict[str, QAction], mac: bool | None = None) -> di
                   if (present := [n for n in names if n in actions])]
         if not groups:
             continue
-        menu = menus[key] = menubar.addMenu(tr(title))
+        menu = menus[key] = submenu(menubar, tr(title))
         for present in groups:
             # On macOS a group that moves to the application menu leaves
             # no separator behind; a hidden entry's are Qt's to collapse.

@@ -2082,7 +2082,7 @@ class RecordingManager(QObject):
         from . import rec_claims
         if self.claims is None or self._no_claims:
             return False
-        other = rec_claims.WINDOW if self.claims.who == rec_claims.SERVER else rec_claims.SERVER
+        other = rec_claims.WINDOW if self.claims.who == "server" else rec_claims.SERVER
         try:
             return bool(self.claims.present(other))
         except Exception as e:
@@ -3270,7 +3270,8 @@ class RecordingManager(QObject):
         let go of its file - their usual check, 1.5 s later, never comes.
 
         *carry*: the ids of scheduled recordings recording here that a
-        `dopeiptv --server` running now carries on (core/rec_close.py chose
+        `dopeiptv --server` running now - or the next run of this one, when it
+        is the server that stops - carries on (core/rec_close.py chose
         them): each one's connection here ends now, what it recorded stays
         a recording of its own, and the job goes back on the list with where
         it left off (CARRY) - its claim held until let_go_carried(), once
@@ -3363,17 +3364,19 @@ class RecordingManager(QObject):
         at = time.time()
         path = str(j.get("path") or "")
         part = {**j, "status": "done"}
-        if path:
+        again = self.claims is not None and self.claims.who == "server"
+        if path and not again:
             self._note(path, self._words("rec_carried_note", time=_clock(at)))
         for key in ("proc", "recorder", "inplayer", "background", "_feed", "_own", "_since",
                     "_classic", "_go_ahead", "_held",
                     "_after_ran"):
             j.pop(key, None)
         j.update(status="scheduled", path="", error="", proc=None, _carrying=True, edited=at)
-        j[self.CARRY] = {"at": at, "part": os.path.basename(path)[:255]}
-        log.info("record: %s - carried on by the server (dopeiptv --server) as the window "
-                 "closes: its connection here ended, the rest goes into a recording of its "
-                 "own", for_log(j.get("title")))
+        j[self.CARRY] = {"at": at, "part": os.path.basename(path)[:255], **({"drop": True} if again else {})}
+        log.info("record: %s - carried on by %s: its connection here ended, the rest goes "
+                 "into a recording of its own", for_log(j.get("title")),
+                 "the server's next run, or the window" if again
+                 else "the server (dopeiptv --server) as the window closes")
         return part
 
     def let_go_carried(self) -> None:

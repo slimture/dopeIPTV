@@ -14,6 +14,7 @@ from PyQt6.QtCore import QItemSelectionModel, Qt, QTimer
 from ..core.stores import FAV_DEFAULT_GROUP
 from ..i18n import tr
 from . import message_box
+from .widgets import submenu
 
 # The context-menu kind of a row -> the favorites section that stores it.
 _SECTION = {"live": "chan", "fav": "chan", "vod": "movie", "series": "series",
@@ -225,7 +226,7 @@ class _FavoritesMixin:
             return
         store = self._fav_store(section)
         here = self._fav_source_group(section)
-        sub = menu.addMenu(tr("ctx_move_to") + suffix)
+        sub = submenu(menu, tr("ctx_move_to") + suffix)
         if here != FAV_DEFAULT_GROUP:
             sub.addAction(tr(_SECTION_LABEL[section]),
                           lambda: self._fav_move(section, items,

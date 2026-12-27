@@ -21,6 +21,7 @@ from ..core import mv_layout
 from ..i18n import tr
 from ..media.video_thread import WindowChanges
 from .widgets import (
+    submenu,
     drag_frameless_resize, frameless_resize_edges, popup_menu_over_video,
     resize_edge_cursor, start_frameless_resize)
 from .multiview_cell import _CloseButton, _MultiviewCell
@@ -288,7 +289,7 @@ class _MultiviewWindow(WindowChanges, QWidget):
             big = self.big_cell()
             if big is not None and cell is not big:
                 m.addAction(tr("mv_to_big"), lambda: self._swap_cells(cell, big))
-            move = m.addMenu(tr("mv_move"))
+            move = submenu(m, tr("mv_move"))
             for other in self.cells:
                 if other is cell:
                     continue
@@ -299,7 +300,7 @@ class _MultiviewWindow(WindowChanges, QWidget):
             # offers alternatives (single-track streams keep the menu clean).
             auds, subs = cell.tracks()
             if len(auds) > 1:
-                am = m.addMenu(tr("opt_audio_track"))
+                am = submenu(m, tr("opt_audio_track"))
                 for t in auds:
                     act = am.addAction(cell.track_label(t))
                     act.setCheckable(True)
@@ -308,7 +309,7 @@ class _MultiviewWindow(WindowChanges, QWidget):
                         lambda _c=False, tid=t.get("id"), c=cell:
                         c.set_audio(tid))
             if subs:
-                sm = m.addMenu(tr("opt_subtitles"))
+                sm = submenu(m, tr("opt_subtitles"))
                 any_sel = any(t.get("selected") for t in subs)
                 off = sm.addAction(tr("opt_off"))
                 off.setCheckable(True)

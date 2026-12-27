@@ -12,6 +12,7 @@ from typing import Callable
 from ..core import category_order
 from ..i18n import tr
 from .mw_fav_folders import FAV_CAT, FAV_CAT_PREFIX, fav_cat_group
+from .widgets import submenu
 
 #: The orders a list can be in, as their words name them (the sort button
 #: and its menu, every place alike).
@@ -188,7 +189,7 @@ class _SortMixin:
         """The category column's "Sort categories" with its three orders -
         the setting itself, never a copy of it."""
         from PyQt6.QtGui import QActionGroup
-        sub = menu.addMenu(tr("ctx_sort_categories"))
+        sub = submenu(menu, tr("ctx_sort_categories"))
         group = QActionGroup(sub)
         group.setExclusive(True)
         now = self._cat_order_now()

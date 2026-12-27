@@ -36,6 +36,7 @@ from .mw_local_library import (  # noqa: F401
     _TAG, _LocalLibraryMixin, clean_title, episode_info, episode_words)
 from .mw_home_library import kind_of as server_kind
 from .mw_local_nfo import nfo_beside
+from .widgets import submenu
 
 
 def _file_row(p: str, audio_exts: tuple, size: int = 0,
@@ -1302,7 +1303,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             self._whisper_menu(m, path, "local", self._item_key(it) or path,
                                str(it.get("name") or ""),
                                video=path.lower().endswith(tuple(self.VIDEO_EXTS)))
-            mv = m.addMenu(tr("mv_add"))
+            mv = submenu(m, tr("mv_add"))
             mvw = getattr(self, "_multiview_win", None)
             for n in range(self._multiview_cell_count()):
                 occupant = ""

@@ -60,6 +60,7 @@ from .mw_cast_moment import _CastMomentMixin
 from .mw_privacy import note_titles
 from .cast_add_dialogs import _AddressDialog, _KodiAddDialog
 from .theme import P
+from .widgets import submenu
 
 #: What plays (the last playback's kind) as the row kind the cast window goes
 #: by (cast_playing): what plays, not the place shown.
@@ -1739,7 +1740,7 @@ class _CastMixin(_CastMomentMixin):
             act.triggered.connect(chooser)
 
         if audio:
-            am = menu.addMenu(tr("cast_audio"))
+            am = submenu(menu, tr("cast_audio"))
             entry(am, tr("cast_track_default"), cur_a is None,
                   lambda: self._recast_with(None, ctx.get("subs")))
             for t in audio:
@@ -1747,7 +1748,7 @@ class _CastMixin(_CastMomentMixin):
                       lambda _c=False, t=t: self._recast_with(t,
                                                               ctx.get("subs")))
         if subs:
-            sm = menu.addMenu(tr("cast_subtitles"))
+            sm = submenu(menu, tr("cast_subtitles"))
             entry(sm, tr("cast_subs_off"), cur_s is None,
                   lambda: self._recast_with(ctx.get("audio"), None))
             for t in subs:

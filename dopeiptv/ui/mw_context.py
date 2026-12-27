@@ -15,6 +15,7 @@ from ..core.stores import FAV_DEFAULT_GROUP
 from ..i18n import tr
 from . import message_box
 from .message_box import confirm
+from .widgets import submenu
 from PyQt6 import sip
 from PyQt6.QtCore import QItemSelectionModel, Qt, QTimer
 from PyQt6.QtGui import QCursor
@@ -127,14 +128,14 @@ class _ContextMenuMixin:
         # -- a channel's programmes, or a title's watched marks
         m.addSeparator()
         if live:
-            self._build_record_menu(m.addMenu(tr("rec_record")), it)
+            self._build_record_menu(submenu(m, tr("rec_record")), it)
             # A reminder for its upcoming programme, beside the record
             # options - the set the "stream hasn't started yet" prompt offers.
             m.addAction(tr("upcoming_remind"),
                         lambda it=it: self._remind_upcoming(it))
             if self._timeshift_days(it):
                 self._build_timeshift_menu(
-                    m.addMenu(tr("tooltip_timeshift")), it)
+                    submenu(m, tr("tooltip_timeshift")), it)
             elif self._ts_provider_flagged(it):
                 # The provider flags this channel with catch-up but we've
                 # learned (or wrongly learned) it as broken, so its ◀◀ marker
@@ -306,7 +307,7 @@ class _ContextMenuMixin:
         """Add to multiview ▸: each grid window with the channel it holds now,
         so you know what you would replace; as many as Settings > Multiview
         says (2/4/6/9)."""
-        mv = m.addMenu(tr("mv_add"))
+        mv = submenu(m, tr("mv_add"))
         mvw = getattr(self, "_multiview_win", None)
         for n in range(self._multiview_cell_count()):
             occupant = ""
@@ -324,7 +325,7 @@ class _ContextMenuMixin:
             return
         ov_mode = self.mode
         key = self._item_key(it)
-        sub = m.addMenu(tr("ctx_edit_channel") if ov_mode == "live" else tr("ctx_edit_title"))
+        sub = submenu(m, tr("ctx_edit_channel") if ov_mode == "live" else tr("ctx_edit_title"))
         sub.addAction(
             tr("ctx_rename_channel") if ov_mode == "live" else tr("ctx_rename"),
             lambda: self._rename_channel(ov_mode, key, it))
@@ -339,11 +340,11 @@ class _ContextMenuMixin:
                     (tr("accent_purple"), "#8E6BFF"),
                     (tr("accent_teal"), "#2AC3C3"),
                     (tr("accent_pink"), "#FF5C8A"))
-        color_menu = sub.addMenu(tr("ctx_set_color"))
+        color_menu = submenu(sub, tr("ctx_set_color"))
         for label, hexv in _palette:
             color_menu.addAction(
                 label, lambda c=hexv: self._set_item_color(ov_mode, key, color=c))
-        bg_menu = sub.addMenu(tr("ctx_set_bg_color"))
+        bg_menu = submenu(sub, tr("ctx_set_bg_color"))
         for label, hexv in _palette:
             bg_menu.addAction(
                 label, lambda c=hexv: self._set_item_color(ov_mode, key, bgcolor=c))
@@ -567,7 +568,7 @@ class _ContextMenuMixin:
                              store, suffix: str = "") -> None:
         """Shared 'Add to folder ▸ [folders…] / New folder…' submenu for all
         three categories, filing every one of *items*."""
-        folder = menu.addMenu(tr("ctx_add_to_folder") + suffix)
+        folder = submenu(menu, tr("ctx_add_to_folder") + suffix)
         for g in store.custom_groups():
             folder.addAction(
                 g, lambda g=g: self._fav_add_many(section, items, g))
@@ -769,12 +770,12 @@ class _ContextMenuMixin:
                         (tr("accent_purple"), "#8E6BFF"),
                         (tr("accent_teal"), "#2AC3C3"),
                         (tr("accent_pink"), "#FF5C8A"))
-            color_menu = m.addMenu(tr("ctx_set_color"))
+            color_menu = submenu(m, tr("ctx_set_color"))
             for label, hex_val in _palette:
                 color_menu.addAction(
                     label,
                     lambda c=hex_val: self._set_category_color(cid, color=c))
-            bg_menu = m.addMenu(tr("ctx_set_bg_color"))
+            bg_menu = submenu(m, tr("ctx_set_bg_color"))
             for label, hex_val in _palette:
                 bg_menu.addAction(
                     label,

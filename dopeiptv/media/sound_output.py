@@ -121,7 +121,8 @@ class SoundOutputMixin:
             listed = sound_output.devices(m.audio_device_list)
         except Exception:
             listed = []
-        sub = menu.addMenu(tr("opt_sound_output"))
+        from ..ui.widgets import submenu
+        sub = submenu(menu, tr("opt_sound_output"))
         want = sound_output.chosen(self._settings)
         here = want == sound_output.AUTO or any(n == want for n, _d in listed)
         default = sub.addAction(tr("opt_sound_default"))

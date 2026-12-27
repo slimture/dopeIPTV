@@ -1996,3 +1996,21 @@ def test_record_now_says_recording_only_once_it_started(monkeypatch):
     W(held=False)._record_in_background(it, "Rai 2", 0.0, None, "until stopped")
     assert len(posts) == 1 and "Rai 2" in posts[0]
 
+
+
+def test_multiview_asks_before_it_ends_the_recording_of_what_plays_docked():
+    from dopeiptv.ui.mw_multiview import _MultiviewMixin
+
+    class W(_MultiviewMixin):
+        rec = SimpleNamespace(jobs=[{"inplayer": True, "status": "recording"}])
+        player = SimpleNamespace(current_url="http://a.invalid/1.ts")
+        asked: list = []
+        def _guard_rec_switch(self, url, title):
+            self.asked.append((url != self.player.current_url, title))
+            return False
+    w = W()
+    assert not w._mv_recording_may_end("http://a.invalid/1.ts", "Same")
+    assert not w._mv_recording_may_end("http://a.invalid/2.ts", "Other")
+    assert w.asked == [(True, "Same"), (True, "Other")]
+    w.rec = SimpleNamespace(jobs=[{"background": True, "status": "recording"}])
+    assert w._mv_recording_may_end("http://a.invalid/2.ts", "Other") and len(w.asked) == 2

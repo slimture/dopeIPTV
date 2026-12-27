@@ -43,6 +43,16 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- The home server stopped or restarted while it records goes on with the rest when
+  it runs again, in a second file.
+- A download the provider refuses for a moment (busy, or the account still counted as
+  in use) waits and goes on, and a full disk is said to be one.
+- Multiview asks before it ends a recording of what plays.
+- A channel whose address answers with an HLS list plays through the home server.
+- The app could close when a menu with submenus opened.
+- The player: an archive programme still growing plays on past where it ended when it
+  was opened, a scrambled channel is told as one, subtitle files in Central European
+  letters read right, and short gaps in the sound no longer upset the picture.
 - The parental lock's PIN is asked for a window of its own, Multiview and another
   source's channels too, and before the home server opens anything.
 - With a replay delay set, Left in an archive programme goes back.

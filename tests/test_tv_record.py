@@ -129,6 +129,7 @@ def window(app, tmp_path, monkeypatch):
     monkeypatch.setattr(mw_recording, "message_box", _NoBox())
 
     class W(_TvMixin, _PhoneRecMixin, QWidget):
+        _lock_may = staticmethod(lambda *_a, **_k: True)
         _choice_dialog = R._choice_dialog
         _rec_warn = R._rec_warn
         _recorder_ready = R._recorder_ready

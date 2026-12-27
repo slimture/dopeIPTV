@@ -29,6 +29,7 @@ from ..core.log import log
 from ..i18n import tr
 from ..media.video_thread import WindowChanges
 from .widgets import (
+    submenu,
     drag_frameless_resize, frameless_resize_edges, popup_menu_over_video,
     resize_edge_cursor, start_frameless_resize)
 
@@ -864,7 +865,7 @@ class _PopoutMixin:
             # The Stop button, as the pop-out's own bar has it: it also ends
             # the recording, the scrobbles and the wake lock.
             m.addAction(tr("btn_stop"), p.stop_btn.click)
-            opts = m.addMenu(tr("tooltip_audio_subs_aspect"))
+            opts = submenu(m, tr("tooltip_audio_subs_aspect"))
             # The window's own entries (casting, Watch together) at this
             # menu's top level, not a second time in the submenu.
             p.populate_options_menu(opts, extras=False)

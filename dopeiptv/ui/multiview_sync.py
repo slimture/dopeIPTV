@@ -18,6 +18,7 @@ from ..core.multiview_sync import Alignment, Position
 from ..core.optional_tools import enabled
 from ..i18n import tr
 from . import message_box
+from .widgets import submenu
 
 
 def position(cell, *, automatic: bool = False) -> Position | None:
@@ -264,7 +265,7 @@ def _fill(menu: QMenu, win, lineup: tuple) -> None:
         if state is None:
             menu.addAction(tr("mv_sync_no_buffer", number=cell.number)).setEnabled(False)
             continue
-        sub = menu.addMenu(tr("mv_sync_window", number=cell.number))
+        sub = submenu(menu, tr("mv_sync_window", number=cell.number))
         limits(sub, state.back, state.forward)
         for seconds in (-5, -1, 1, 5):
             text = (tr("mv_sync_one_back", number=cell.number, seconds=-seconds)
@@ -278,6 +279,6 @@ def add_menu(menu: QMenu, win) -> None:
     lineup = _lineup(win)
     if len(lineup) < 2 and not any(c._sync_paused for c in win.cells):
         return
-    sub = menu.addMenu(tr("mv_sync_menu"))
+    sub = submenu(menu, tr("mv_sync_menu"))
     sub.aboutToShow.connect(lambda: _fill(sub, win, lineup))
     menu.addSeparator()

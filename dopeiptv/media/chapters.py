@@ -18,6 +18,7 @@ from ..core import chapters
 from ..core.log import log
 from ..i18n import tr
 from .seek_slider import _format_time
+from ..ui.widgets import submenu
 
 
 class ChaptersMixin:
@@ -109,7 +110,7 @@ class ChaptersMixin:
         except Exception:
             pos = None
         now = chapters.current(chs, pos)
-        sub = menu.addMenu(tr("opt_chapters"))
+        sub = submenu(menu, tr("opt_chapters"))
         for ch in chs:
             # A title from the file: "&" is a word, not Qt's shortcut mark.
             text = self.chapter_label(ch).replace("&", "&&")

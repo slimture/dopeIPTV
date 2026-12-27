@@ -25,6 +25,7 @@ from . import message_box
 from .message_box import confirm
 from .qt_i18n import format_when
 from .mw_timeshift import _TimeshiftMixin
+from .widgets import submenu
 from PyQt6.QtCore import QDateTime, Qt, QTimer
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QComboBox, QDateTimeEdit, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton, QVBoxLayout
@@ -797,7 +798,7 @@ class _RecordingMixin(_TimeshiftMixin):
                            lambda: self._schedule_recording(it))
         rec_menu.addAction(tr("rec_manage_scheduled"),
                            lambda: self._show_scheduled_manager())
-        cap_menu = rec_menu.addMenu(tr("rec_size_limit_session"))
+        cap_menu = submenu(rec_menu, tr("rec_size_limit_session"))
         current = self.rec.session_cap
         presets = ((tr("rec_cap_from_settings"), None),
                    (tr("rec_cap_no_limit"), 0),
@@ -2143,8 +2144,7 @@ class _RecordingMixin(_TimeshiftMixin):
                         lambda: self._rename_recording(it))
             m.addAction(tr("rec_edit_info"),
                         lambda: self._edit_recording_info(it))
-            move = m.addMenu(
-                tr("ctx_move_to") if not many
+            move = submenu(m, tr("ctx_move_to") if not many
                 else tr("rec_move_n", n=len(items)))
             move.addAction(
                 tr("rec_move_root"),

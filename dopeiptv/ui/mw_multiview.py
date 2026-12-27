@@ -50,7 +50,7 @@ from . import message_box
 # importable from here.
 from .multiview_cell import _MultiviewCell, _as_int  # noqa: F401
 from .multiview_window import _MultiviewWindow
-from .widgets import popup_menu_over_video
+from .widgets import popup_menu_over_video, submenu
 
 
 #: How soon after its menu closed a Multiview entry chosen there is read as
@@ -392,6 +392,8 @@ class _MultiviewMixin:
         # Optional (Settings): an account with spare connections can keep the
         # docked player running instead.
         if self.settings.value("mv_stop_docked", "true") == "true":
+            if not self._mv_recording_may_end(url, title):
+                return
             self._stop_docked_for_multiview()
         self._ensure_multiview_window().add_stream(
             url, title, cell, item=item, client=client, guide=guide,
@@ -510,6 +512,15 @@ class _MultiviewMixin:
             self._close_multiview()
         else:
             win._conflict_kept = True
+
+    def _mv_recording_may_end(self, url: str, title: str) -> bool:
+        """What plays docked is recorded: asked as a change of channel asks
+        it - the cell takes its connection, the same channel's too."""
+        jobs = getattr(getattr(self, "rec", None), "jobs", None) or ()
+        if not any(j.get("inplayer") and j.get("status") == "recording" for j in jobs):
+            return True
+        same = url == getattr(getattr(self, "player", None), "current_url", None)
+        return self._guard_rec_switch(url + "#" if same else url, title)
 
     def _stop_docked_for_multiview(self) -> None:
         p = getattr(self, "player", None)
@@ -685,13 +696,13 @@ class _MultiviewMixin:
         sets = self._mv_sets()
         if not sets:
             return
-        sub = menu.addMenu(tr("mv_sets"))
+        sub = submenu(menu, tr("mv_sets"))
         for st in sets:
             # A name the person typed: "&" is a word, not Qt's mark.
             sub.addAction(st["name"].replace("&", "&&"),
                           lambda _c=False, n=st["name"]: self._mv_open_set(n))
         sub.addSeparator()
-        rm = sub.addMenu(tr("mv_set_remove"))
+        rm = submenu(sub, tr("mv_set_remove"))
         for st in sets:
             rm.addAction(st["name"].replace("&", "&&"),
                          lambda _c=False, n=st["name"]: self._mv_remove_set(n))

@@ -315,3 +315,14 @@ def test_a_copy_button_pressed_twice_gets_its_own_words_back(monkeypatch):
     set_home_run.flash(button, "Copied")
     later[-1]()
     assert button.text() == "Open"
+
+
+def test_a_submenu_is_never_made_by_qt():
+    """PyQt is not told when a menu that addMenu(title) made is deleted; the
+    next at its address now and then crashed the app: ui/widgets.submenu."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "dopeiptv"
+    said = [f"{p.name}: {m.group(0)}" for p in root.rglob("*.py") if p.name != "widgets.py"
+            for m in re.finditer(r"\.addMenu\((?!sub\))[^\n]*", p.read_text("utf-8"))]
+    assert not said, said

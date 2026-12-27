@@ -9,6 +9,7 @@ from ..core import sport_watch
 from ..i18n import tr
 from . import message_box
 from .sport_list import hhmm
+from .widgets import submenu
 
 
 def _label(event) -> str:
@@ -81,11 +82,11 @@ def fill(grid, menu: QMenu, event) -> None:
         menu.addAction(tr("sport_reveal") if model.hidden(event) else tr("sport_conceal"), reveal)
         menu.addSeparator()
     if len(event.channels) > 1:
-        channels = menu.addMenu(tr("sport_channels", count=len(event.channels)))
+        channels = submenu(menu, tr("sport_channels", count=len(event.channels)))
         for index in range(len(event.channels)):
             airing = event.for_channel(index)
             if grid._sport_current(event, airing.channel):
-                _actions(grid, channels.addMenu(_label(airing)), event, airing)
+                _actions(grid, submenu(channels, _label(airing)), event, airing)
     menu.addAction(_label(event)).setEnabled(False)
     _actions(grid, menu, event, event)
     menu.addSeparator()

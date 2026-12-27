@@ -64,6 +64,7 @@ from .tracks import TracksMixin, _delay_key, _set_forced_only, _subtitle_to_load
 from .video_surface import _MpvGLWidget  # noqa: F401
 from .video_thread import make_video_surface, swap_for_fallback
 from ..ui.theme import P
+from ..ui.widgets import submenu
 
 
 def _mpv_api() -> tuple[int, int] | None:
@@ -3223,11 +3224,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         extra = self.extras_by_group() if extras else {}
 
         # -- the sound -----------------------------------------------------
-        audio = menu.addMenu(tr("opt_audio_track"))
+        audio = submenu(menu, tr("opt_audio_track"))
         self.fill_audio_tracks(audio)
         if audio.isEmpty():
             audio.addAction(tr("opt_no_audio_tracks")).setEnabled(False)
-        delay = menu.addMenu(tr("opt_audio_delay"))
+        delay = submenu(menu, tr("opt_audio_delay"))
         current_delay = 0.0
         try:
             current_delay = float(m["audio-delay"]) if m else 0.0
@@ -3260,7 +3261,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         eq_act.triggered.connect(
             lambda: self.open_equaliser and self.open_equaliser())
         if m is not None and night_mode.shapes_sound(m):
-            boost = menu.addMenu(tr("opt_boost"))
+            boost = submenu(menu, tr("opt_boost"))
             for times in self.BOOSTS:
                 a = boost.addAction(tr("option_off") if times == 1 else f"{times * 100:.0f} %")
                 a.setCheckable(True)
@@ -3268,7 +3269,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 a.triggered.connect(lambda _c=False, t=times: self.set_boost(t))
         if self.sound_untouched():
             menu.addAction(tr("sound_untouched_now")).setEnabled(False)
-        vis = menu.addMenu(tr("vis_title"))
+        vis = submenu(menu, tr("vis_title"))
         cur_style = self._vis_style_get()
         # Now playing - the cover, the song and its words - in the picture's
         # place (the window's choice, media/now_playing.py), or a visualiser.
@@ -3297,7 +3298,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
         # -- subtitles and text ----------------------------------------------
         menu.addSeparator()
-        subs = menu.addMenu(tr("opt_subtitles"))
+        subs = submenu(menu, tr("opt_subtitles"))
         sub_tracks = self.fill_sub_tracks(subs)
         if m and sub_tracks:
             self._ttx_menu_tail(subs)
@@ -3317,11 +3318,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # How they look - the same keys as Settings -> Audio & subtitles,
             # applied live and kept as the default.
             subs.addSeparator()
-            look = subs.addMenu(tr("set_card_sub_look"))
+            look = submenu(subs, tr("set_card_sub_look"))
             st = self._settings
 
             def look_choice(title, key, default, items) -> None:
-                sm = look.addMenu(title)
+                sm = submenu(look, title)
                 cur = str(st.value(key, default))
                 for label, val in items:
                     a = sm.addAction(label)
@@ -3348,7 +3349,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
         # -- the picture -------------------------------------------------------
         menu.addSeparator()
-        aspect = menu.addMenu(tr("opt_aspect_ratio"))
+        aspect = submenu(menu, tr("opt_aspect_ratio"))
         for label, val in ((tr("opt_aspect_auto"), "auto"), ("16:9", "16:9"), ("4:3", "4:3"),
                            ("2.35:1", "2.35:1"), (tr("opt_aspect_stretch"), "stretch")):
             act = aspect.addAction(label)
@@ -3357,10 +3358,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # Video filters - same options as Settings > Playback > Video, kept in
         # one place. Each choice is applied live and saved as the default.
         s = self._settings
-        video = menu.addMenu(tr("opt_video"))
+        video = submenu(menu, tr("opt_video"))
 
         def _sub(parent, title, key, default, choices):
-            sm = parent.addMenu(title)
+            sm = submenu(parent, title)
             cur = str(s.value(key, default)) if s else default
             for label, val in choices:
                 a = sm.addAction(label)
@@ -3371,7 +3372,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             return sm
 
         # Deinterlacing: Automatic, Always, Off - the mode in force checked.
-        deint = video.addMenu(tr("setting_deinterlace"))
+        deint = submenu(video, tr("setting_deinterlace"))
         now = deinterlace.mode(s.value(deinterlace.KEY)) if s else deinterlace.DEFAULT
         for label, choice in ((tr("option_deint_auto"), deinterlace.AUTO),
                               (tr("option_deint_always"), deinterlace.ALWAYS),
@@ -3407,7 +3408,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.fill_chapters(menu)
         # Nerd: an A-B loop, for what can be sought.
         self.fill_ab_loop(menu)
-        sleep = menu.addMenu(tr("opt_sleep_timer"))
+        sleep = submenu(menu, tr("opt_sleep_timer"))
         off_s = sleep.addAction(tr("opt_off"))
         off_s.setCheckable(True)
         off_s.setChecked(not self._sleep_timer.isActive())

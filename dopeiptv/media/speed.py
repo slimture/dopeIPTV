@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import QLabel
 from ..core import play_speed
 from ..core.log import log
 from ..i18n import tr
+from ..ui.widgets import submenu
 
 
 class SpeedMixin:
@@ -129,7 +130,7 @@ class SpeedMixin:
         is locked."""
         if not self.speed_offered():
             return
-        sub = menu.addMenu(tr("opt_speed"))
+        sub = submenu(menu, tr("opt_speed"))
         why = self.speed_locked()
         if why:
             act = sub.menuAction()

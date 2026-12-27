@@ -77,6 +77,7 @@ from .mitt_page import FolderItemsView, FolderTileView, Heading, MittPage
 from .mw_pane_follow import from_pane
 from .mw_sort import CHOICES, folder_choice, folder_sort_key, order_words
 from .qt_i18n import app_locale, format_month, format_when
+from .widgets import submenu
 
 #: The favorites' sections: (section, the window's store, its id key, the
 #: kind of entry it holds).
@@ -2168,10 +2169,10 @@ class _MittMixin:
                         partial(self._fav_add_many, "chan", [snap], FAV_DEFAULT_GROUP))
         self._add_fav_folder_menu(m, "chan", [snap], self.favs)
         m.addSeparator()
-        self._build_record_menu(m.addMenu(tr("rec_record")), row)
+        self._build_record_menu(submenu(m, tr("rec_record")), row)
         m.addAction(tr("upcoming_remind"), partial(self._remind_upcoming, row))
         if self._timeshift_days(row):
-            self._build_timeshift_menu(m.addMenu(tr("tooltip_timeshift")), row)
+            self._build_timeshift_menu(submenu(m, tr("tooltip_timeshift")), row)
         m.addSeparator()
         m.addAction(tr("cat_show_in_guide"), partial(self._show_channel_in_guide, row))
         self._menu_multiview(m, row)
@@ -2307,7 +2308,7 @@ class _MittMixin:
         # -- Edit ▸ (what is changed by hand) and the address
         if self.tmdb:
             m.addSeparator()
-            edit = m.addMenu(tr("ctx_edit_title"))
+            edit = submenu(m, tr("ctx_edit_title"))
             edit.addAction(tr("ctx_match_tmdb"),
                            partial(self._open_tmdb_match_dialog, row, kind))
         if e.kind == mitt.FILM:
@@ -2837,7 +2838,7 @@ class _MittMixin:
             self._mitt_title_menu(m, e, "folder")
         m.addSeparator()
         many = f" ({len(batch)})" if len(batch) > 1 else ""
-        sub = m.addMenu(tr("ctx_move_to") + many)
+        sub = submenu(m, tr("ctx_move_to") + many)
         here = self._mitt_folder_here()
         if here != FAV_DEFAULT_GROUP:
             sub.addAction(tr("nav_favorites"), partial(self._mitt_folder_drop, batch, LOOSE))

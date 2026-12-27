@@ -15,6 +15,7 @@ from PyQt6.QtCore import QTimer
 from ..core.log import log
 from ..i18n import tr
 from .mw_home_controls import _HomeControlsMixin
+from .widgets import submenu
 
 
 def _dead(p: Any) -> bool:
@@ -945,7 +946,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
         # glyph into the gap next to its label, keeping those marks still.
         # Qt mirrors this relative offset for right-to-left menus.
         menu.setStyleSheet("QMenu::icon { position: relative; left: 8px; }")
-        sub = menu.addMenu(icon, f"{tr('hs_title')} · {name}")
+        sub = submenu(menu, f"{tr('hs_title')} · {name}", icon)
         menu.addSeparator()
 
         def settings() -> None:
