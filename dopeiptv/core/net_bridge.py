@@ -1452,6 +1452,7 @@ class Bridge:
             raise Guarded(host, port, why, self.policy.internet)
         if self._up is not None:
             return self._tunnel(host, port)
+        dest_guard.say_host(host, port)
         sock = net_route.open_connection(self.route, host, port, CONNECT_TIMEOUT, secure=secure)
         try:
             peer = str(sock.getpeername()[0])
@@ -1495,6 +1496,7 @@ class Bridge:
     def _to_proxy(up: Upstream) -> socket.socket:
         """A connection to the person's proxy - never one on the internet
         while offline mode is on (its peer judged before a byte is sent)."""
+        dest_guard.say_host(up.host, up.port)
         sock = socket.create_connection((up.host, up.port), CONNECT_TIMEOUT)
         try:
             gone = offline.peer_refusal(str(sock.getpeername()[0])) if offline.on() else ""

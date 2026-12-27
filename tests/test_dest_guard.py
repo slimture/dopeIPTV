@@ -359,3 +359,13 @@ def test_the_log_names_a_host_before_it_is_connected_to(monkeypatch, routed, pri
     with pytest.raises(requests.exceptions.ConnectionError):
         session.get("http://127.0.0.1:9/a/secret?password=x", timeout=2)
     assert said[:2] == ["connecting to " + ("<private>" if private else "127.0.0.1:9"), "connects"]
+
+
+def test_the_players_bridge_names_its_host_before_it_connects():
+    import inspect
+
+    from dopeiptv.core import net_bridge
+    code = inspect.getsource(net_bridge)
+    for connects in ("net_route.open_connection(self.route, host", "socket.create_connection((up.host"):
+        before = code[:code.index(connects)].splitlines()[-2]
+        assert "dest_guard.say_host(" in before

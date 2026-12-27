@@ -242,11 +242,16 @@ def _tell(conn: Any, sock: socket.socket) -> socket.socket:
 
 
 def say_connecting(conn: Any) -> None:
-    """The host *conn* is about to connect to, in the debug log before it
+    """``say_host`` of urllib3's *conn*."""
+    say_host(getattr(conn, "host", ""), getattr(conn, "port", ""))
+
+
+def say_host(host: Any, port: Any) -> None:
+    """The host the app is about to connect to, in the debug log before it
     does: a system that ends the app for an address on its list of harmful
     ones (macOS's XProtect) leaves no other trace of which one it was. The
     name and the port alone, and nothing of what plays privately."""
-    log.debug("connecting to %s", privacy.for_log(f"{getattr(conn, 'host', '')}:{getattr(conn, 'port', '')}"))
+    log.debug("connecting to %s", privacy.for_log(f"{host}:{port}"))
 
 
 def check_peer(conn: Any, sock: socket.socket) -> socket.socket:
