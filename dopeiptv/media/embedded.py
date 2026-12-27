@@ -830,6 +830,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._delay_chan: str | None = None
         self._delay_key: str | None = None
         self._delay_set = False
+        self._delay_now = self._delay_of = ""   # what plays, and what it was set for by hand
         # The file on the core was loaded with options of its own (a web
         # page): play() ends it before it sets the next stream's.
         self._own_file_options = False
@@ -2636,9 +2637,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                                   or 0) if self._settings else 0.0
                 m["audio-delay"] = value
                 self._delay_set = bool(value)
-            elif self._delay_set:
+                self._delay_of = ""
+            elif self._delay_set and self._delay_of != (chan or buffer_key or url):
                 m["audio-delay"] = 0.0
                 self._delay_set = False
+            self._delay_now = chan or buffer_key or url
         except CertificateUnchecked:
             raise
         except Exception as e:

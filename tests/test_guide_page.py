@@ -304,6 +304,30 @@ pump()
 assert not w._guide_page_showing() and w.nav_btns["vod"].isChecked()
 assert not guide.isChecked()
 untouched()
+
+# -- a channel picked in the favourites' guide plays, and the guide stays theirs --
+rows = Client().live_streams()[:2]
+w._playing_key = w._playing_item = None
+from dopeiptv.core.stores import FAV_DEFAULT_GROUP as DEFAULT_GROUP
+for row in rows:
+    w.favs.add(DEFAULT_GROUP, row)
+w._show_place("mitt")
+pump(20)
+w._shortcut_epg_guide()
+pump(20)
+grid = w._guide_grid
+assert grid.scope_key[0] in ("fav", "favs") and len(grid.channels) == 2, grid.scope_key
+grid._selected = {"channel": grid._rows[1][0], "prog": None}
+grid._play_selected()
+pump(40)
+assert w._guide_page_showing() and w._guide_grid is grid and w._guide_page.grid is grid
+assert w.mode == "live" and w._pending_jump_key is None
+# Another category picked, the guide follows it as ever.
+w.cat_list.setCurrentRow(next(i for i in range(w.cat_list.count())
+                              if i != w.cat_list.currentRow()))
+w._guide_category_clicked()
+pump(40)
+assert w._guide_page_showing() and w._guide_grid is not grid
 print("GUIDE_PAGE_OK", flush=True)
 os._exit(0)
 """

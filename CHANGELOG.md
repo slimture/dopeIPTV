@@ -43,6 +43,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- An audio delay set by hand holds for the title it was set for, not for what plays
+  after it.
+- A channel picked in the favourites' guide plays, and the guide stays the favourites'.
 - A recording picked in Recordings says its name, channel, day, length and size in
   the column on the right, where there was an empty box.
 - The picture no longer waits for the window. It is drawn by a thread in the

@@ -136,6 +136,9 @@ class _GuideMixin:
     _guide_grid: EpgGrid | None = None
     _guide_window: EpgGridDialog | None = None
     _guide_gen = 0
+    #: A channel was tuned in the guide: True until the list lands, then the
+    #: category it landed in; False once another is picked.
+    _guide_tuned: bool | str = False
 
     # -- where the guide is ------------------------------------------------------
 
@@ -234,6 +237,15 @@ class _GuideMixin:
         if not self.all_items or not self._guide_page_showing() \
                 or not self._guide_covers(self.cat_list.currentItem()):
             return
+        if self._guide_tuned is not False:
+            # A channel tuned in it takes the list to that channel's own
+            # category, and the guide stays what it was until another is picked.
+            cat = str(self.cat_list.currentItem().data(Qt.ItemDataRole.UserRole))
+            if self._guide_tuned is True and self._pending_jump_key is None:
+                self._guide_tuned = cat
+            if self._guide_tuned in (True, cat):
+                return
+            self._guide_tuned = False
         key, title, channels = self._guide_scope(False)
         grid = self._guide_grid
         if grid is not None and grid.scope_key == key and self._guide_page.grid is grid:
@@ -267,6 +279,7 @@ class _GuideMixin:
             self._raise_guide_window()
             self._relight_nav()
             return
+        self._guide_tuned = False
         key, title, channels = self._guide_scope(global_scope)
         if getattr(self, "_player_fs", False):
             # The video fills the screen and the pane is folded away: the

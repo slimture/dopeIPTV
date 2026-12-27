@@ -1680,6 +1680,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # the list follows the channel underneath it.
         keep = self._guide_page_showing()
         self._guide_hold = keep
+        self._guide_tuned = keep
         try:
             if self.mode != "live":
                 self.switch_mode("live")

@@ -369,6 +369,13 @@ assert store.get("a:7") == {"alang": "ger", "deint": "on", "adelay": 0.5}
 m.sets.clear()
 play("http://x/live/8.ts", "a:8", key="live:8")
 assert "audio-delay" not in dict(m.sets)
+# One set by hand is that title's: kept as it connects again, gone at the next.
+m["audio-delay"] = 0.3
+p._remember_delay(0.3)
+play("http://x/live/8.ts", "a:8", key="live:8")
+assert m["audio-delay"] == 0.3
+play("http://x/live/9.ts", "a:10", key="live:10")
+assert m["audio-delay"] == 0.0
 print("PLAYER_PREFS_OK", flush=True)
 os._exit(0)
 """

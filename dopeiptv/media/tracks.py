@@ -432,7 +432,7 @@ class TracksMixin:
             self.set_overlay_info(tr("subs_file_failed"))
 
     def _remember_delay(self, value: float) -> None:
-        """Nerd: the audio delay chosen, kept for the channel playing - not
+        """The audio delay chosen. Nerd: kept for the channel playing - not
         for a private playback, which keeps nothing of what is played (a
         channel's own delay says it was watched), though private viewing
         ended before it did: then it holds for this stream only, and the
@@ -456,6 +456,9 @@ class TracksMixin:
                 self._settings.remove(key)
             else:
                 self._settings.setValue(key, f"{value:g}")
+            return
+        # Without Nerd: this title's alone, kept over a reconnect of it.
+        self._delay_set, self._delay_of = abs(value) >= 0.001, getattr(self, "_delay_now", "")
 
     def _tracks_of(self, kind: str) -> list[dict]:
         m = self.video.mpv
