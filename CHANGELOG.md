@@ -61,6 +61,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- **Stalker portals:** a portal that has moved to https or another port on the
+  same server keeps you logged in; a link with a box's options after it plays; a
+  login that ran out is noticed where the portal says so inside its answer; a
+  phone number is no longer read as the account's end date. The rows of popular
+  titles, an actor's other titles and TV mode's search no longer read a portal's
+  whole catalogue page by page.
 - Chromecast: a film with a subtitle keeps its own picture, 4K too - nothing is drawn
   into it -, and subtitles are turned on, changed or turned off while it plays on.
 - A film cast to a TV begins with the subtitle in your language: the one last picked on a

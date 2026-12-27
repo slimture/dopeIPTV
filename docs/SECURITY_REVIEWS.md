@@ -2637,3 +2637,12 @@ Yes turns on the switch *Playlists* that was there, No and Escape turn on nothin
 travel in the sealed copy alone, as before, never in the pair code's package. A History
 row from another device may lack its address, and is then played from the source it is
 listed under by its id, never from an address the copy names. No new host or input.
+
+### A Stalker portal's redirects
+
+A portal that redirects lost the box's Cookie header - the MAC, its whole login - at
+the first step, since the library drops it. The MAC and the token now go on with a
+redirect to the same host name, whatever the port, never from https to http and never
+to another host (`tests/test_stalker.py` asks both ways). The redirect itself is judged
+as before (`core/dest_guard.py`). A portal's catalogue is no longer paged through by
+features that look through it by themselves. No new host or input.

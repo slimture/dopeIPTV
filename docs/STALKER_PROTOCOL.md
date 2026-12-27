@@ -202,9 +202,7 @@ this computer's own time zone:
 
 Anything else (`0000-00-00 00:00:00`, "Unlimited") is "no end date".
 
-*Known gap*: a real phone number in `phone`, written with digits alone (`0123456789`), is read as a
-Unix time, and the account looks expired. A new implementation should take only the written forms
-from `phone`.
+Digits alone in `phone` are a phone number, not a Unix time: from there only the written forms count.
 
 The person is told from 7 days before the end, once a day at most, from the login's own answer: the
 **profile's** end date, never one that only `get_main_info` gives. An end in 2100 or later is taken
@@ -221,7 +219,9 @@ Refused means any of:
 - a body that is not JSON whose first 300 characters (of its first 1200 bytes) match, in any case,
   "authorization failed", "authorisation failed", "unauthorized" or "unauthorised";
 - a JSON object **without** a `js` key whose `text` (or, when that is empty, `error`) matches the
-  same.
+  same;
+- a `js` that is such a text itself, or an object without `data`, `cmd`, `token` and `id` whose
+  `error`, `msg` or `text` matches it.
 
 Then: one new handshake and profile, and the same call **once** more. Refused again, it is "wrong
 login". No further retry.
@@ -446,7 +446,8 @@ A row's `cmd` tells a box which player to use and what to play: `ffmpeg http://l
 `auto /media/1.mpg`. The address on `localhost` only **names** the channel: it plays nowhere.
 
 To read an address out of a cmd: trim; if there is a space and the first word holds no `://`, drop
-the first word, whatever it is (`ffmpeg`, `ffrt`, `auto`...).
+the first word, whatever it is (`ffmpeg`, `ffrt`, `auto`...). Then take a box's options off the end:
+words like `position:0` or `media_len:3600` (letters or `_`, a colon, no `//` after it).
 
 **No channel is played straight from its `cmd` first.** `create_link` is always asked, also when the
 cmd already looks like a real address. The cmd is **sent to the portal as it came**, player word and
@@ -482,9 +483,6 @@ The answer's address is `js.cmd` (or js itself when it is text), read as in 5.1.
   the portal.
 - **An address on `localhost`** in the answer is refused for a portal on the internet (8.2), so
   nothing plays; the row's cmd is not tried then.
-- *Known gap*: a box's options after a **live or film** address (`http://... position:0`) make it
-  "no address", as it holds a space. Only the archive takes them off (5.4). A new implementation
-  should take them off everywhere.
 - The person's choice of TS or HLS does not reach the portal: it chooses.
 
 ### 5.3 How long a link holds
@@ -546,8 +544,7 @@ No such programme: no link, and `create_link` is not asked.
 `mark_archive` false does not stop the question: a programme still on air is not marked yet, and
 some portals never mark one.
 
-**Read the answer** as in 5.1, then take a box's options off the end: words like `position:0` or
-`media_len:3600` (letters or `_`, a colon, no `//` after it). Spaces left inside become `%20`. The
+**Read the answer** as in 5.1. Spaces left inside become `%20`. The
 archive link is never kept: each play and each jump asks for a new one.
 
 **Play.** The link begins at the *programme's* start. To begin at *start*, seek that many seconds
@@ -578,7 +575,7 @@ falls back to today's table, then the short guide.
 | js is a list, or an object with `data` | reads both |
 | js is `false`, `null`, `[]` or missing | no rows, no address; not an error (7.2 keeps the old list) |
 | An expired token is said with 401, 403, plain text or JSON without `js` | all four renew it (3.7) |
-| An expired token is said **inside** `js` (`{"js": {"error": ...}}`) | *Known gap*: not seen as a refusal; reads as no rows or no address |
+| An expired token is said **inside** `js` (`{"js": {"error": ...}}`) | renews it too (3.7) |
 | HTML or other text with status 200 | not JSON: an error for that call; at the handshake, the next path |
 | JSON sent as `text/html`, or without a charset | the content type is ignored; without a charset, UTF-8 (or what the first bytes say) |
 | No `get_all_channels` | pages per genre |
@@ -650,9 +647,9 @@ A portal's catalogue comes 14 rows at a time: hundreds of requests for all of it
 *Known gaps*, which a new implementation should do better:
 
 - There is no fixed cap on how many *different* calls run at once, and no delay between pages.
-- "All" among films or series reads up to 200 pages. So do some features when that list is not kept
-  already: an actor's other titles, a "watch together" lookup, the row of popular titles and TV
-  mode's search.
+- "All" among films or series reads up to 200 pages, and so does a "watch together" lookup when that
+  list is not kept already. (An actor's other titles, the row of popular titles and TV mode's search
+  use only the lists already fetched.)
 - A refused box is not remembered as refused: every later call tries the handshake and the profile
   again.
 
@@ -709,11 +706,10 @@ Ordinary API redirects are followed, each looked at first, by name and by what t
 - never from the internet into the home network (the same host again is allowed);
 - never to this computer or a link-local host, unless it came from that very kind.
 
-*Known gap*: the app's HTTP library drops the `Cookie` header on a redirect (and `Authorization`
-when the host changes). The redirected request then has **no MAC**. A portal that redirects http to
-https can fail that way until the person types the https address. A new implementation should put
-the cookie back when the redirect stays on the same host, and never send the MAC or the token to
-another host.
+An HTTP library may drop the `Cookie` header on a redirect (and `Authorization` when the port
+changes), and the redirected request then has **no MAC**. The app puts both back when the redirect
+stays on the same host name, whatever the port, but never from https to http. The MAC and the token
+are never sent to another host.
 
 ### 8.4 Secrets
 
