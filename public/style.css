@@ -3153,6 +3153,15 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
 .apsec-tv { inset-block-start: 0; inset-inline-end: 0; width: 94%; border-radius: 14px; }
 .apsec-ipad { inset-block-end: 2%; inset-inline-start: 0; width: 46%; border-width: 7px; border-radius: 18px; }
 .apsec-phone { inset-block-end: 0; inset-inline-end: 4%; width: 20%; border-radius: 26px; }
+/* The Android app's section after it: the words on the other side, or alone
+   in the middle while it has no pictures. */
+.apsec-2 { background: linear-gradient(180deg, var(--band-ap), var(--bg)); }
+.apsec-2 .apsec-text { order: 2; }
+.apsec-words .apsec-grid { grid-template-columns: minmax(0, 1fr); }
+.apsec-words .apsec-text { text-align: center; }
+.apsec-words .apsec-lede { margin-inline: auto; text-wrap: balance; }
+.apsec-words .apsec-dev { justify-content: center; }
+@media (max-width: 900px) { .apsec-2 .apsec-text { order: 0; } }
 @media (max-width: 900px) {
   .apsec { padding: 72px 0 64px; }
   .apsec .apsec-grid { grid-template-columns: minmax(0, 1fr); gap: 40px; }

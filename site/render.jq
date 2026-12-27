@@ -137,7 +137,12 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     else gsub("\\[beta\\].*?\\[/beta\\]"; ""; "m")
       | gsub("\\[store\\]"; "<a href=\"\($APPLE_STORE | h)\" rel=\"noopener\">\(($T.apple_store_btn // $E.apple_store_btn) | h)</a>")
     end;
-  def t($k): $T[$k] // $E[$k] // $k | beta_or_store;
+  # The Android app's own texts (android_*) say it until that app is on
+  # Google Play, whatever the Apple one's state is.
+  def t($k): $T[$k] // $E[$k] // $k
+    | if ($k | startswith("android_")) and type == "string" then
+        (if $PLAY_STORE == "" then gsub("\\[/?beta\\]"; "") else gsub("\\[beta\\].*?\\[/beta\\]"; ""; "m") end)
+      else beta_or_store end;
   # PHP's idea of an empty value: what `if ($x)` and empty() skip.
   def truthy: . != null and . != false and . != "" and . != "0" and . != 0
     and . != [] and . != {};
@@ -324,6 +329,36 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
       + "        " + shot("ipad-home"; "iPad"; "apple_alt_home"; "apsec-ipad"; 1376; 1032; true) + "\n"
       + "        " + shot("iphone-channels"; "iPhone"; "apple_alt_channels"; "apsec-phone"; 660; 1428; true) + "\n"
       + "      </div>\n"
+      + "    </div>\n"
+      + "  </section>\n\n";
+  # The Android app's, right after it and in its looks, the words on the
+  # other side: its own pictures once android.json has them (front: tv,
+  # tablet and phone, each a file under /android/shots/), the words alone in
+  # the middle until then.
+  def android_section:
+    (($ARGS.named.pics_v // "") | if test("^[A-Za-z0-9]{1,32}$") then "?v=" + . else "" end) as $q
+    | ([[["tv", "apsec-tv", 1920, 1080, "android_tv"], ["tablet", "apsec-ipad", 1376, 1032, "android_tablet"],
+         ["phone", "apsec-phone", 660, 1428, "android_phone"]][] as [$k, $cls, $w, $hh, $dev]
+        | ($ANDROID.front // {})[$k] as $s
+        | select(($s | type) == "object" and ([$s.light, $s.dark] | all(type == "string" and test("^/android/shots/[A-Za-z0-9_-]{1,80}\\.webp$"))))
+        | "        <picture class=\"\($cls)\"><source srcset=\"\($s.dark)\($q)\" media=\"(prefers-color-scheme: dark)\">"
+          + "<img src=\"\($s.light)\($q)\" width=\"\($w)\" height=\"\($hh)\" alt=\"\(t($s.alt // "apple_alt_home") | gsub("%DEVICE%"; t($dev)) | h)\" loading=\"lazy\" decoding=\"async\"></picture>\n"]) as $pics
+    | "  <section id=\"android\" class=\"apsec apsec-2\(if ($pics | length) == 3 then "" else " apsec-words" end)\" aria-labelledby=\"ansec-h\">\n"
+      + "    <div class=\"wrap apsec-grid\">\n"
+      + "      <div class=\"apsec-text\">\n"
+      + "        <h2 id=\"ansec-h\">\(t("android_sec_h") | h)</h2>\n"
+      + "        <p class=\"apsec-lede\">\(t("android_sec_p") | h)</p>\n"
+      + "        <ul class=\"apsec-dev\">\n"
+      + ([[["phone", "android_phone"], ["tablet", "android_tablet"], ["tv", "android_tv"]][] | . as [$k, $w]
+          | "          <li>\(apple_svg($k; "apsec-ico"))\(t($w) | h)</li>\n"] | add)
+      + "        </ul>\n"
+      + (if $PLAY_STORE == "" then
+           "        <p class=\"apsec-act\"><a class=\"btn primary\" href=\"/android/\">\(t("android_go") | h)</a></p>\n"
+         else
+           "        <p class=\"apsec-act\"><a class=\"btn primary\" href=\"\($PLAY_STORE | h)\" rel=\"noopener\">\(t("android_play_btn") | h)</a></p>\n"
+         end)
+      + "      </div>\n"
+      + (if ($pics | length) == 3 then "      <div class=\"apsec-stage\">\n" + ($pics | add) + "      </div>\n" else "" end)
       + "    </div>\n"
       + "  </section>\n\n";
   def nav($current):
@@ -1015,7 +1050,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
            + (if $notes == "" then "" else
                 " · <a class=\"wn-link\" href=\"\($REPO | h)/releases/tag/v\($version | h)\" rel=\"nofollow\" data-wn>\(t("wn_h2") | h)</a>" end)),
          downloads: downloads($version; $reldate), dl_oses: dl_oses,
-         apple_sec: apple_section, reviews: reviews_section,
+         apple_sec: apple_section, android_sec: android_section, reviews: reviews_section,
          support: (if $SUPPORT_ON then support_band else "" end),
          verify: (if $sums == "1" then "      <p class=\"autonote\">\(t("note_verify"))</p>\n" else "" end),
          # What's new: the notes in a <template>, opened in a dialog from the
@@ -1387,7 +1422,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     apple_does_icons as $IC
     | "      <ul class=\"ap-does-list\">\n"
       + ([($ANDROID.does // [])[] | select(type == "string" and ($IC[.] != null))
-          | "        <li><span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\">\($IC[.])</svg></span><span>\(t("android_does_" + .) | h)</span></li>\n"]
+          | "        <li><span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\">\($IC[.])</svg></span><span>\(t((if IN("guide", "home", "favs") then "android_does_" else "apple_does_" end) + .) | h)</span></li>\n"]
          | add // "")
       + "      </ul>\n";
   # The Apple page's form (apple_waitlist), its own list and devices: the

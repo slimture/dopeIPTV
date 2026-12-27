@@ -108,5 +108,5 @@ def test_the_big_headings_end_as_sentences():
         w = front_server._words(code)
         srv = w["srv_h2"].rstrip()
         stop = srv[-1] if srv[-1] in ".。।۔" else ""
-        for k in ("tvm_h", "apple_sec_h", "feat_h2", "dl_h2"):
+        for k in ("tvm_h", "apple_sec_h", "android_sec_h", "feat_h2", "dl_h2"):
             assert w[k].endswith(stop) if stop else w[k][-1] not in ".。।۔", (code, k, w[k])

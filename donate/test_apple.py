@@ -377,6 +377,8 @@ BETA = re.compile("beta|bêta|bèta|بيتا|بتا|تجريبي|بیٹا|בטא
 #: The texts that say the app is in beta, and what stands there in the store.
 BETA_KEYS = ["apple_news_go", "srv_a_p", "sp_app_p", "apple_desc", "help_server_apple_a", "help_more_away_a",
              "help_more_server_a", "help_more_appletv_a"]
+#: The Android app's, until that one is on Google Play (android.json).
+ANDROID_BETA_KEYS = ["android_desc", "android_intro", "android_sec_p", "android_go"]
 
 
 def test_the_texts_marks_are_whole_in_every_language():
@@ -387,8 +389,8 @@ def test_the_texts_marks_are_whole_in_every_language():
         words = json.load(open(_f("lang", f), encoding="utf-8"))
         for k, v in words.items():
             marked = isinstance(v, str) and ("[beta]" in v or "[/beta]" in v or "[store]" in v)
-            assert marked == (k in BETA_KEYS), (f, k)
-        for k in BETA_KEYS:
+            assert marked == (k in BETA_KEYS + ANDROID_BETA_KEYS), (f, k)
+        for k in BETA_KEYS + [k for k in ANDROID_BETA_KEYS if k in words]:
             v = words[k]
             assert (v.count("[beta]"), v.count("[/beta]")) == (1, 1), (f, k)
             assert v.index("[beta]") < v.index("[/beta]"), (f, k)
@@ -411,6 +413,8 @@ def test_every_page_goes_from_the_beta_to_the_store_by_itself(release, tmp_path,
     for page in ("index", "apple", "apple-support", "help", "server", "features"):
         was = _render(release, page, lang, {"app_store": ""}, str(tmp_path))
         now = _render(release, page, lang, {"app_store": store, "app_id": "1234567890"}, str(tmp_path))
+        # The Android app's section says its own beta on.
+        was, now = (re.sub(r'<section id="android".*?</section>', "", out, flags=re.S) for out in (was, now))
         for out in (was, now):
             assert "[beta]" not in out and "[/beta]" not in out and "[store]" not in out, page
         for part in parts:
