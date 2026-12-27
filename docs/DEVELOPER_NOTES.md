@@ -495,7 +495,7 @@ Apple's documented control for routing one AVPlayer's video. The user
 picks the Apple TV in Apple's menu, which the app opens by itself the way
 VoiceOver presses the button (`_Panel.open_menu`, NSAccessibility). The
 panel itself is not seen (`veil`: all but transparent, clicks go through
-it, under the pointer); where the menu has not opened after `OPENED_MS` it
+it, at the player's top right); where the menu has not opened after `OPENED_MS` it
 is shown, its button there to click. `AVPlayerView` was not used: its own play button and timeline
 would sit beside the cast card's, and its play plays on the Mac. The panel
 is made once per cast (a fallback or a seek keeps it), floats over the

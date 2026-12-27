@@ -1233,7 +1233,8 @@ def test_where_the_pointer_is_decides_where_apple_s_button_opens(monkeypatch):
     assert am._in_anchor((0, 0, 100, 400), 180, 160) is None   # too narrow
     monkeypatch.setattr(am, "_in_anchor", lambda a, w, h: ("card", a) if a else None)
     monkeypatch.setattr(am, "_at_pointer", lambda *_a: "pointer")
-    assert am._Panel.place((1, 2, 700, 400)) == "pointer"
+    assert am._Panel.place((1, 2, 700, 400)) == ("card", (1, 2, 700, 400))
+    assert am._Panel.place(None) == "pointer"
     # Nothing known of the pointer: the cast card, or beside the window in front.
     monkeypatch.setattr(am, "_at_pointer", lambda *_a: None)
     assert am._Panel.place((1, 2, 700, 400)) == ("card", (1, 2, 700, 400))

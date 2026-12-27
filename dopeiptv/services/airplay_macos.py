@@ -6,7 +6,7 @@ AirPlay button - AVKit's AVRoutePickerView with that player set - sits in a
 small dark native panel of its own (an NSPanel in Apple's HUD style),
 under a small AVPlayerLayer, the player's video output - which has to stay
 on a real layer, or AirPlay sends sound only. The person never sees it: it
-stands under the pointer all but transparent and lets clicks through
+stands at the player all but transparent and lets clicks through
 (``_Panel.veil``), and Apple's own list of Apple TVs opens from it by itself.
 Only where the list does not open is the panel shown, its button to be
 clicked. What the cast is doing is said in the cast strip, as for any
@@ -434,17 +434,18 @@ class _Panel:
     @classmethod
     def place(cls, anchor: tuple[int, int, int, int] | None = None
               ) -> tuple[float, float] | None:
-        """Where the panel stands, and Apple's list opens: with its button
-        under the pointer, else at the top right of the cast card in the
-        window (*anchor*), else beside the window in front, else (None)
-        centred."""
+        """Where the panel stands, and Apple's list opens: at the top
+        right of the player, or the cast card in its place (*anchor*), else
+        with its button under the pointer, else beside the window in front,
+        else (None) centred. Under the pointer first, the list came up in the
+        middle of the channels: the click had been in the cast window."""
+        at = _in_anchor(anchor, cls.W, cls.H + cls.TITLE)
+        if at is not None:
+            log.info("airplay: Apple's list opens at the top right of the player")
+            return at
         at = _at_pointer(cls.W, cls.H + cls.TITLE,
                          (cls.W / 2, cls.TITLE + cls.H - cls.PAD - cls.BUTTON / 2))
         if at is not None:
-            return at
-        at = _in_anchor(anchor, cls.W, cls.H + cls.TITLE)
-        if at is not None:
-            log.info("airplay: the AirPlay window opens at the top right of the cast card")
             return at
         return _beside_front_window(cls.W)
 
