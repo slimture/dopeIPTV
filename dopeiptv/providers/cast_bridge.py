@@ -54,7 +54,7 @@ from typing import Any, BinaryIO
 from ..core import net_bridge, own_convert
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
 from ..core.log import log
-from . import cast_feed, cast_picture, cast_player
+from . import cast_beside, cast_feed, cast_picture, cast_player
 from .cast_picture import BITMAP_SUBS
 
 # What a Cast receiver decodes. Anything outside these has to be made into
@@ -674,9 +674,76 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             pass
         bridge.asked_at = time.monotonic()      # a slow TV reads this long
 
+    def _serve_text(self, texts: cast_beside.Texts) -> None:
+        """A slot's text, as far as it is known (cast_beside.Texts)."""
+        bridge = self.server.bridge  # type: ignore[attr-defined]
+        name = self.path[len(bridge.prefix or ""):] if _under(self.path, bridge.prefix) else ""
+        slot = next((n for n in range(1, cast_beside.SLOTS + 1) if name == slot_name(n)), 0)
+        if not slot:
+            self.send_error(404)
+            return
+        body = texts.document(slot)
+        if not bridge.said_subs:
+            bridge.said_subs = True
+            log.info("cast bridge: the receiver is reading the subtitles (%d bytes)", len(body))
+        self.send_response(200)
+        self.send_header("Content-Type", "text/vtt; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _serve_joined(self, texts: cast_beside.Texts) -> None:
+        """The run's segments as one MP4, for as long as there is more of it
+        (cast_beside.Joined). A TV that asks anew goes on from the oldest
+        there still is."""
+        bridge = self.server.bridge  # type: ignore[attr-defined]
+        bridge.asked_at = time.monotonic()
+        if not bridge.hls_ready(cast_player.MASTER):
+            self.send_error(503)
+            return
+        made, began, sent = bridge.folder, time.monotonic(), 0
+        try:
+            init = Path(made.path, "main-init.mp4").read_bytes()
+            joiner = cast_beside.Joiner(init, made.zero)
+            number = made.oldest
+            self._headers()
+            self.wfile.write(init)
+            while bridge.folder is made and bridge.texts is texts:
+                more = bridge.running()         # before the look: its last segment counts
+                segment = made.segment(number)
+                if segment is None:
+                    if made.ended or not more:
+                        break
+                    time.sleep(0.05)
+                    continue
+                for piece in joiner.fragments(segment):
+                    self.wfile.write(piece)
+                    sent += len(piece)
+                    bridge.asked_at = time.monotonic()
+                made.zero, number = joiner.zero, number + 1
+            log.info("cast bridge: the film was read to its end after %d s, %.1f MB",
+                     time.monotonic() - began, sent / 1e6)
+        except (BrokenPipeError, ConnectionResetError):
+            log.info("cast bridge: the receiver closed the connection after %d s, %.1f MB",
+                     time.monotonic() - began, sent / 1e6)
+        except (OSError, ValueError) as e:
+            log.info("cast bridge: the film could not be joined (%s)", type(e).__name__)
+
     def do_GET(self) -> None:
         bridge = self.server.bridge  # type: ignore[attr-defined]
         if not self._from_receiver():
+            return
+        texts = bridge.texts
+        if texts is not None:
+            if _same(self.path, bridge.path):
+                self._serve_joined(texts)
+            else:
+                self._serve_text(texts)
             return
         if bridge.hls and _under(self.path, bridge.prefix):
             self._serve_hls()
@@ -723,6 +790,10 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             bridge.reader_gone(proc)
 
 
+def slot_name(number: int) -> str:
+    return f"s{number}.vtt"
+
+
 class CastBridge:
     """Serves one transcoded stream on the LAN for as long as a cast runs."""
 
@@ -736,6 +807,9 @@ class CastBridge:
         self.hls = False
         self.hls_dir: str | None = None
         self.folder: cast_player.Folder | None = None
+        #: The subtitles beside a film sent as one MP4 (cast_beside.py), or
+        #: None: the other two ways.
+        self.texts: cast_beside.Texts | None = None
         #: The pieces the converter reads (the archive, the rewind buffer), if any.
         self.feed: cast_feed.Feed | None = None
         self.said_subs = False
@@ -774,7 +848,8 @@ class CastBridge:
         #: The run that ended is to be begun again at once, another way: its
         #: picture made over, or without the track that was not there.
         self._anew = False
-        self._track_gone = False
+        self._track_gone = 0        # how many of the sounds to try were not there
+        self.beside = False
         #: Streams whose picture turned out to need making over: its codec.
         self._learnt: dict[str, str] = {}
         self.start_at = 0.0
@@ -824,15 +899,19 @@ class CastBridge:
               audio: dict | None = None, subs: dict | None = None,
               start_at: float = 0.0, quality: str = "original",
               feed: cast_feed.Feed | None = None, receiver: str = "",
-              newer: bool = False, surround: bool = False, whole: bool = False) -> str:
+              newer: bool = False, surround: bool = False, whole: bool = False,
+              beside: bool = False) -> str:
         """Begin serving *source* re-muxed for the receiver; returns the URL
         (_start) - and watch the run while it lasts (_watch). *audio*,
         *subs*: the tracks chosen, as cast_player.look lists them. *newer*:
         the receiver decodes HEVC and the like; *surround*: AC-3 and E-AC-3.
         *whole*: it refuses the playlist a chosen track is sent in - one MP4
-        instead, the chosen sound alone in it and the subtitle drawn in."""
+        instead, the chosen sound alone in it and the subtitle drawn in.
+        *beside*: a film as one MP4 whose text subtitles are read beside it."""
         codecs = [c.lower() for c in (codecs or [])]
         with self._run_lock:
+            self.beside = beside and feed is None and not _endless(source)
+            whole = whole and not self.beside
             picture = picture_for(codecs, quality, subs if feed is None else None, newer, whole)
             known = self._learnt.get(source, "")
             if known and not (newer and known in NEWER_VIDEO | SAFE_VIDEO) and cast_picture.ready():
@@ -864,7 +943,7 @@ class CastBridge:
             with self._run_lock:
                 if self.generation != gen or self._server is None:
                     return
-                if self.hls and self._procs:
+                if (self.hls or self.texts is not None) and self._procs:
                     if self._unread():
                         self._stop()
                         return
@@ -965,7 +1044,7 @@ class CastBridge:
         self.peers = receiver_addresses(receiver)
         self._refused_told = False
         self.fatal = self.unfit = ""    # a new run gets to fail on its own terms
-        self.reason, self._anew, self._track_gone = 0, False, False
+        self.reason, self._anew, self._track_gone = 0, False, 0
         self.handed = []
         self.generation += 1
         self.asked_at = time.monotonic()
@@ -989,13 +1068,18 @@ class CastBridge:
         # does a sound track that is not the first, the only one a receiver
         # plays of an MP4 - a playlist can hold the chosen one alone.
         beside = self.subs is not None and (self.picture is None or self.picture.burn is None)
-        self.hls = feed is not None or not self.whole and (beside or bool((audio or {}).get("index")))
+        self.texts = None
+        if self.beside:
+            self.texts, beside = cast_beside.Texts(self.subs if beside else None), False
+        self.hls = feed is not None or not self.whole and self.texts is None and (beside or bool((audio or {}).get("index")))
         self.prefix = f"/{secrets.token_urlsafe(18)}/"
         if self.hls:
             self.hls_dir = os.path.join(self._tmpdir(), "hls")
             self.path = self.prefix + cast_player.MASTER
         else:
             self.path = self.prefix + "stream.mp4"
+            if self.texts is not None:
+                self.hls_dir = os.path.join(self._tmpdir(), "hls")
         self._server = _Server(("0.0.0.0", 0), _Handler)
         self._server.bridge = self            # type: ignore[attr-defined]
         self._server.daemon_threads = True
@@ -1021,7 +1105,7 @@ class CastBridge:
                  f"sound track {audio.get('index')}" if audio is not None else "the sound",
                  f", the {feed.kind} in pieces as one playlist" if feed is not None
                  else "" if self.subs is None
-                 else ", the subtitle as webvtt beside it" if beside else ", the subtitle drawn in")
+                 else ", the subtitle as webvtt beside it" if beside or self.texts is not None and self.texts.chosen else ", the subtitle drawn in")
         return url
 
     # How much has to come out of the converter before a byte of it is handed to
@@ -1130,7 +1214,7 @@ class CastBridge:
         deadline = time.monotonic() + self.HLS_WAIT
         made, late = self.folder, False
         while time.monotonic() < deadline and made is not None and made is self.folder:
-            if made.ready(self.HLS_LEAD, self.HLS_LEAD * HLS_SEGMENT):
+            if made.ready(*((1,) if self.texts is not None else (self.HLS_LEAD, self.HLS_LEAD * HLS_SEGMENT))):
                 self.hls_started = True
                 log.info("cast bridge: the playlist is ready, %d segments and %.0f s "
                          "ahead of the television", made.count, made.seconds)
@@ -1213,7 +1297,7 @@ class CastBridge:
 
         Both look identical on screen: BUFFERING, PLAYING, BUFFERING.
         """
-        if self.hls:
+        if self.hls or self.texts is not None:
             made = self.folder
             if made is None or not made.count:
                 return "writing a playlist"
@@ -1234,6 +1318,15 @@ class CastBridge:
         move in it; 0 for anything else."""
         made = self.folder
         return made.seconds if self.feed is not None and made is not None else 0.0
+
+    def running(self) -> bool:
+        with self._lock:
+            return any(p.poll() is None for p in self._procs)
+
+    def slot_url(self, number: int) -> str:
+        """Where the TV reads the text of slot *number*."""
+        port = self._server.server_address[1] if self._server is not None else 0
+        return f"http://{lan_address()}:{port}{self.prefix}{slot_name(number)}"
 
     def filling(self, proc: cast_player.Conversion) -> bool:
         """Whether more is still on its way into the spool."""
@@ -1349,17 +1442,25 @@ class CastBridge:
         if self.generation != gen or self._server is None:
             return None
         cap = min(self.cap, self._private_cap) if self.private else self.cap
+        made: cast_player.Folder | None
         endless = feed is None and _endless(source)
-        made = spool = None
+        spool = None
         body: cast_feed.Body | None = None
         # The chosen sound alone is taken, by its number in the stream: then
         # there is no other for the TV to pick. One that is not there after
         # all (an archive of another day) leaves the cast its own first sound.
-        track = None if self.audio is None or self._track_gone else int(self.audio.get("index") or 0)
-        if self.hls:
-            made = cast_player.Folder(self.hls_dir or "", None, self.subs, from_start=not endless, cap=cap)
+        wanted: list[int | None] = [None] if self.audio is None else [int(self.audio.get("index") or 0), None]
+        if self.texts is not None and wanted != [0, None]:
+            wanted.insert(-1, 0)        # one sound alone is in the picture's own segments
+        track = wanted[min(self._track_gone, len(wanted) - 1)]
+        if self.texts is not None:
+            made = cast_beside.Joined(self.hls_dir or "", self.texts, cap)
             put: Callable[..., bool] = made.put
+        elif self.hls:
+            made = cast_player.Folder(self.hls_dir or "", None, self.subs, from_start=not endless, cap=cap)
+            put = made.put
         else:
+            made = None
             spool = _Spool(tempfile.mkdtemp(prefix="spool", dir=self._tmpdir()), cap)
 
             def spooled(_name: str | None, data: bytes | None, stopping: threading.Event, spool=spool) -> bool:
@@ -1372,7 +1473,7 @@ class CastBridge:
             if data is not None and track is not None and name == cast_player.MASTER \
                     and not any(s.encode() in data for s in cast_player.SOUNDS):
                 log.info("cast bridge: the chosen sound is not in the stream - its first one instead")
-                self._track_gone = self._anew = True
+                self._track_gone, self._anew = self._track_gone + 1, True
                 return False
             if self.picture is not None and data is not None and cast_player.lost_picture(name, data):
                 # Sound alone would play without a word of why.
@@ -1394,7 +1495,7 @@ class CastBridge:
                 body = cast_feed.Body(way, _UA, self.start_at)
                 origin, let_go = body.read, body.let_go
             proc = cast_player.Conversion(
-                origin, take, "hls" if self.hls else "mp4", sound=self.sound, segment=HLS_SEGMENT,
+                origin, take, "hls" if self.hls or self.texts is not None else "mp4", sound=self.sound, segment=HLS_SEGMENT,
                 window=HLS_WINDOW if endless else 0, live=endless,
                 start=self.start_at if feed is None and body is None else 0.0,
                 agent=_UA, way=way, picture=self.picture, track=track, let_go=let_go,
@@ -1515,6 +1616,7 @@ class CastBridge:
             self.stopped_at = time.monotonic()
         self.path = self.source = self.prefix = None
         self.hls, self.hls_dir, self.folder = False, None, None
+        self.texts = None
         self.said_subs = self.hls_started = self._tried = False
         if self._tmp:
             from ..core import run_folder

@@ -185,6 +185,8 @@ class CastDialog(QDialog):
         self._pending = 0
         self._closed = False
         self._sent: tuple | None = None     # the cast on its way, as it was asked for
+        # The stream is being looked into, and a cast asked for meanwhile.
+        self._reading = self._cast_after_reading = False
         self.setWindowTitle(tr("cast_title"))
         # The width it starts from on the list, never on the window: a
         # window given a minimum of its own leaves its layout's out, and
@@ -321,6 +323,8 @@ class CastDialog(QDialog):
             lambda *_a: self._show_device_quality())
         self.audio_box.currentIndexChanged.connect(self._track_changed)
         self.subs_box.currentIndexChanged.connect(self._track_changed)
+        self.subs_box.activated.connect(self._subs_picked)
+        self._subs_by_hand = False
 
         btns = QHBoxLayout()
         self.rescan_btn = QPushButton(tr("cast_rescan"))
@@ -396,9 +400,15 @@ class CastDialog(QDialog):
         if self.tracks or not self.probe:
             self._fill_tracks(self.tracks)
             return
+        self._reading = True
+
         def done(tracks):
+            self._reading = False
             try:
                 self._fill_tracks(tracks)
+                if self._cast_after_reading:
+                    self._cast_after_reading = False
+                    self._cast()
             except RuntimeError:
                 pass                       # dialog closed while probing
 
@@ -448,6 +458,13 @@ class CastDialog(QDialog):
                 self.audio_box.setCurrentIndex(cur_a.get("index", 0) + 1)
             if cur_s is not None:
                 self.subs_box.setCurrentIndex(cur_s.get("index", 0) + 1)
+        first = getattr(self.window, "_cast_begins_with", None)
+        if not self.managing and callable(first):
+            sound, words = first(self.ctx, {"audio": audio, "subtitle": subs})
+            if sound is not None and self.audio_index <= 0:
+                self.audio_box.setCurrentIndex(sound.get("index", 0) + 1)
+            if words is not None:
+                self.subs_box.setCurrentIndex(words.get("index", 0) + 1)
         self.audio_box.blockSignals(False)
         self.subs_box.blockSignals(False)
         self._track_changed()
@@ -541,6 +558,9 @@ class CastDialog(QDialog):
             return "original"
         return normalise_quality(str(self.window.settings.value(
             self._quality_key(item.text()), "original") or "original"))
+
+    def _subs_picked(self, _row: int) -> None:
+        self._subs_by_hand = True           # not what the window opened on
 
     def _track_changed(self) -> None:
         item = self.list.currentItem()
@@ -664,6 +684,12 @@ class CastDialog(QDialog):
             # it is about to play would be taken from it.
             log.info("cast: the same cast is on its way - not begun anew")
             return
+        if self._reading and not self.live and not self._is_dlna(name):
+            # Its subtitle is chosen by what the look finds, and the account
+            # has one connection, which the look holds.
+            self._cast_after_reading = True
+            self._set_status(tr("cast_starting", name=name))
+            return
         # A Kodi whose login would go over plain http: asked first, before
         # the player here lets go of anything (mw_cast._kodi_plain_ask).
         ask = getattr(self.window, "_kodi_plain_ask", None)
@@ -690,6 +716,8 @@ class CastDialog(QDialog):
         settle = bool(callable(stop) and stop())
 
         audio, subs = self._tracks_for(name)
+        if self._subs_by_hand and callable(kept := getattr(self.window, "_cast_remember_subs", None)):
+            kept(ctx if isinstance(ctx, dict) else {}, subs)
         # A channel with catch-up goes through the converter on purpose, so
         # that pausing it means something. The converter writes the stream to
         # a spool on this machine as it goes; the receiver reads that spool at
@@ -729,6 +757,7 @@ class CastDialog(QDialog):
                                          settle, self.source, quality,
                                          self.height, self.fps, dvr, **more)
 
+        self._sent = asked
         self._send(work, back)
 
     # -- a cast on its way: the window counts it, and says whether it is still
@@ -755,15 +784,11 @@ class CastDialog(QDialog):
         touched = getattr(win.cast, "touched", None)
         if callable(going):
             going(True)
-        item = self.list.currentItem()
-        name = item.text() if item is not None else ""
-        sent = self._sent = (name, self.audio_box.currentIndex(), self.subs_box.currentIndex(),
-                             self._quality_for(name))
 
         def over(fn, *a) -> None:
             if callable(going):
                 going(False)
-            if self._sent is sent and not (fn is done and self._is_airplay(name)):
+            if gen == self._gen and not (fn is done and self._sent and self._is_airplay(self._sent[0])):
                 self._sent = None       # this window closes by itself on AirPlay
             fn(*a)
             again = getattr(win, "_cast_private_again", None)

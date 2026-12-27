@@ -102,7 +102,7 @@ OWN_KEYS = frozenset({
     "tv_density", "tv_size", "poster_size",
     # The languages to hear and read, and the tracks picked per title.
     "audio_lang", "sub_mode", "sub_lang", "sub_lang2", "sub_last_lang", "sub_live",
-    "track_prefs",
+    "cast_sub_lang", "track_prefs",
     # The season last picked on each series' page (ui/mw_series_page.py).
     "series_seasons",
     # Mine's queue: Watch later in the person's own order (core/mitt.py), and

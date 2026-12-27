@@ -75,7 +75,9 @@ The tabs are **Subtitles** (languages, appearance and transcription),
   channel's offsets are `channel_volume`, no row, core/channel_volume.py).
   This profile's `sub_mode` controls subtitles. Off hides the language
   choices (`sub_lang`, `sub_lang2`) and live TV switch (`sub_live`) but keeps
-  their values. The language also picks a teletext subtitle page. The
+  their values. The language also picks a teletext subtitle page, and the
+  subtitle a film cast to a TV begins with, after the one last picked on a TV
+  (`cast_sub_lang`, no row; providers/cast_choice.py). The
   player's menu stores per-channel choices in `teletext_pages` (no row).
 - How subtitles look: `sub_scale`, `sub_color`, `sub_background`
 - Subtitles from the sound: `whisper_model` (the speech model whisper.cpp

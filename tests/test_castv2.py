@@ -136,6 +136,10 @@ def test_play_pause_seek_volume_and_stop(tv, cc):
     assert (cc.status.volume_level, cc.status.volume_muted) == (0.7, True)
     mc.enable_subtitle(3)
     assert mc.status.current_subtitle_tracks == [3]
+    mc.show_tracks([])
+    assert tv.last("EDIT_TRACKS_INFO")["activeTrackIds"] == []
+    play(cc, active=[1])
+    assert tv.last("LOAD")["activeTrackIds"] == [1]
     mc.stop()
     assert mc.status.player_state == "IDLE" and mc.status.idle_reason == "CANCELLED"
     assert tv.connections == 1 and tv.launches == 1

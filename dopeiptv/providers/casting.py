@@ -170,6 +170,18 @@ class CastHub:
         fn = getattr(self._current, "holds", None)
         return fn() if callable(fn) else (0.0, self.position() + 5)
 
+    def show_subtitle(self, track: dict[str, Any] | None) -> bool:
+        """Another subtitle, or None for none, on the picture as it plays;
+        False where the stream has to be sent again for it."""
+        fn = getattr(self._current, "show_subtitle", None)
+        return bool(callable(fn) and fn(track))
+
+    def lost_subtitle(self) -> bool:
+        """The device did not take the subtitle beside its picture (said
+        once): sent again, it goes another way."""
+        fn = getattr(self._current, "lost_subtitle", None)
+        return bool(callable(fn) and fn())
+
     def seek(self, seconds: float) -> None:
         self._current.seek(seconds)
 

@@ -55,6 +55,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- Chromecast: a film with a subtitle keeps its own picture, 4K too - nothing is drawn
+  into it -, and subtitles are turned on, changed or turned off while it plays on.
+- A film cast to a TV begins with the subtitle in your language: the one last picked on a
+  TV, else the languages under Settings → Playback.
 - A film cast with a subtitle, or with another sound, plays on a TV that refuses the
   form these are sent in: it is sent one MP4 by itself, the subtitle drawn in.
 - AirPlay: Apple's list of Apple TVs opens by itself, and a film no longer stands still

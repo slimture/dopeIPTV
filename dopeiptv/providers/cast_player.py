@@ -153,7 +153,7 @@ def _listed(contents: Any, rows: Any) -> dict[str, Any]:
         tracks.append({
             "index": len(tracks), "number": number, "codec": codec,
             "lang": row.language.decode("utf-8", "replace").strip(), "title": row.name.decode("utf-8", "replace").strip(),
-            "default": bool(row.is_default), "described": bool(row.described), "channels": int(row.channels)})
+            "default": bool(row.is_default), "described": bool(row.described), "forced": bool(getattr(row, "forced", 0)), "channels": int(row.channels)})
     return out
 
 
@@ -342,7 +342,7 @@ class Wanted(NamedTuple):
 _ATTRIBUTE = re.compile(r'([A-Z0-9-]+)=("[^"]*"|[^,"]*)')
 
 
-def _find(entries: list[dict[str, str]], want: Wanted) -> dict[str, str] | None:
+def find(entries: list[dict[str, str]], want: Wanted) -> dict[str, str] | None:
     """The rendition *want* is. By its number when its language agrees; a
     track that had nothing to say when the playlist was made is not in it,
     and then the only one of the language (and the name) is meant."""
@@ -351,6 +351,13 @@ def _find(entries: list[dict[str, str]], want: Wanted) -> dict[str, str] | None:
         return entries[want.number]
     named = [e for e in spoken if want.title and e.get("NAME") == want.title] or spoken
     return named[0] if len(named) == 1 else None
+
+
+def subtitles_in(master: str) -> list[dict[str, str]]:
+    """The subtitles an HLS playlist lists, in their order."""
+    rows = ({k: v.strip('"') for k, v in _ATTRIBUTE.findall(line.partition(":")[2])}
+            for line in master.splitlines() if line.startswith("#EXT-X-MEDIA:"))
+    return [row for row in rows if row.get("TYPE") == "SUBTITLES"]
 
 
 SURROUND = frozenset({"ac3", "eac3"})
@@ -399,7 +406,7 @@ def choose(master: str, audio: Wanted | None, subs: Wanted | None,
     keep: dict[str, dict[str, str]] = {}
     for kind, want in (("AUDIO", audio), ("SUBTITLES", subs)):
         entries = [e for e in media.values() if e.get("TYPE") == kind]
-        found = _find(entries, want) if want is not None else None
+        found = find(entries, want) if want is not None else None
         met = met and (want is None or found is not None or kind == "AUDIO" and not entries)
         if kind == "AUDIO" and found is None and entries:
             found = next((e for e in entries if e.get("DEFAULT") == "YES"), entries[0])

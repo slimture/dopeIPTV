@@ -54,7 +54,7 @@ from ..core.privacy import for_log
 from ..core.workers import run_async
 from ..i18n import LocalizedError, tr
 from ..media.tracks import shown_title
-from ..providers import cast_feed
+from ..providers import cast_choice, cast_feed
 from .cast_dialog import CastDialog
 from .mw_cast_moment import _CastMomentMixin
 from .mw_privacy import note_titles
@@ -798,6 +798,7 @@ class _CastMixin(_CastMomentMixin):
                     "title": shown_title(t).strip(),
                     "default": bool(t.get("default")),
                     "described": bool(t.get("visual-impaired")),
+                    "forced": bool(t.get("forced")),
                 })
             cast_player.number_texts(out["subtitle"])
         except Exception as e:
@@ -1231,6 +1232,17 @@ class _CastMixin(_CastMomentMixin):
         native."""
         if self._cast_plays_as_is(device):
             return None, None
+        pref = self._cast_title_pref(kind, key)
+        aid, sid = pref.get("aid"), pref.get("sid")
+        audio = ({"index": int(aid) - 1}
+                 if isinstance(aid, int) and int(aid) > 1 else None)
+        subs = ({"index": int(sid) - 1}
+                if isinstance(sid, int) and int(sid) > 0 else None)
+        return audio, subs
+
+    def _cast_title_pref(self, kind, key) -> dict:
+        """The tracks picked for a title, or for its series: aid and sid as
+        the player's menu files them (main_window._on_track_selected)."""
         from .mw_subtitles import title_preference
         prefs = self._track_prefs()
         source = self._cast_source_of()
@@ -1239,14 +1251,7 @@ class _CastMixin(_CastMomentMixin):
             sid = (self.series_ctx or {}).get("series_id")
             if sid is not None:
                 pref = title_preference(self, prefs, "series", sid, source)
-        if not isinstance(pref, dict):
-            pref = {}
-        aid, sid = pref.get("aid"), pref.get("sid")
-        audio = ({"index": int(aid) - 1}
-                 if isinstance(aid, int) and int(aid) > 1 else None)
-        subs = ({"index": int(sid) - 1}
-                if isinstance(sid, int) and int(sid) > 0 else None)
-        return audio, subs
+        return pref if isinstance(pref, dict) else {}
 
     def _cast_zap_send(self) -> None:
         """Send the channel the cast should show, unless one is on its way:
@@ -1321,6 +1326,10 @@ class _CastMixin(_CastMomentMixin):
                     subs = None
                 ctx["subs"] = subs
             audio = ctx["audio"] = listed("audio", audio) or audio
+            if audio is None or subs is None:
+                first = self._cast_begins_with(ctx, found)
+                audio, subs = audio or first[0], subs or first[1]
+                ctx.update(audio=audio, subs=subs)
         if gen != self._cast_zap_gen:
             raise LocalizedError("cast_stopped")
         self.cast.cast(device, ctx["url"], ctx.get("title") or "dopeIPTV",
@@ -1762,11 +1771,10 @@ class _CastMixin(_CastMomentMixin):
         if subs:
             sm = submenu(menu, tr("cast_subtitles"))
             entry(sm, tr("cast_subs_off"), cur_s is None,
-                  lambda: self._recast_with(ctx.get("audio"), None))
+                  lambda: self._cast_subs_picked(None))
             for t in subs:
                 entry(sm, self._track_label(t), t["index"] == cur_s,
-                      lambda _c=False, t=t: self._recast_with(ctx.get("audio"),
-                                                              t))
+                      lambda _c=False, t=t: self._cast_subs_picked(t))
         if airplay:
             # The Apple TV takes 4K and 60 frames: no picture setting.
             menu.exec(self.cast_bar_tracks.mapToGlobal(
@@ -1954,6 +1962,11 @@ class _CastMixin(_CastMomentMixin):
         if bar is None:
             return
         if self._cast_ended_there():
+            return
+        lost = getattr(self.cast, "lost_subtitle", None)
+        if callable(lost) and lost():
+            ctx = self._cast_ctx or {}
+            self._recast_with(ctx.get("audio"), ctx.get("subs"))
             return
         ts = getattr(self, "cast_bar_ts", None)
         if ts is not None:
@@ -2228,6 +2241,42 @@ class _CastMixin(_CastMomentMixin):
         self._cast_restart(ctx)
         # A refusal is said, never tried again by the watchdog.
         ctx.pop("_recovering", None)
+
+    def _cast_subs_picked(self, track) -> None:
+        """A subtitle picked for the TV, or None for none: this cast's from
+        now on, and its language the next one's."""
+        ctx = self._cast_ctx or {}
+        self._cast_remember_subs(ctx, track)
+        show = getattr(self.cast, "show_subtitle", None)
+        if callable(show) and show(track):
+            log.info("cast: another subtitle, the picture plays on")
+            ctx["subs"] = track
+            return
+        self._recast_with(ctx.get("audio"), track)
+
+    def _cast_remember_subs(self, ctx: dict, track) -> None:
+        if ctx.get("kind") in ("movie", "episode") and not privacy.playback_private(
+                ctx.get("kind"), ctx.get("key")):
+            cast_choice.remember(self.settings, track)
+
+    def _cast_begins_with(self, ctx: dict | None, found: dict) -> tuple:
+        """The sound and the subtitle a film goes to the TV with when none
+        was picked in the cast window: those remembered for the title, else
+        the person's languages (providers/cast_choice.py)."""
+        ctx = ctx or {}
+        if ctx.get("kind") not in ("movie", "episode"):
+            return None, None
+        audio, subs = found.get("audio") or [], found.get("subtitle") or []
+        kept = self._cast_title_pref(ctx.get("kind"), ctx.get("key"))
+
+        def own(tracks, name):
+            tid = kept.get(name)
+            return next((t for t in tracks if isinstance(tid, int) and t.get("index") == tid - 1), None)
+
+        sound = own(audio, "aid") if "aid" in kept else cast_choice.sound(self.settings, audio)
+        if kept.get("sid") in ("no", 0, False):
+            return sound, None              # turned off for this very title
+        return sound, own(subs, "sid") or cast_choice.subtitle(self.settings, subs)
 
     def _recast_with(self, audio, subs, start: float | None = None,
                      settle: bool = False) -> None:

@@ -698,8 +698,9 @@ class Media:
 
     def play_media(self, url: str, content_type: str, title: str | None = None,
                    current_time: float | None = None, stream_type: str = "LIVE",
-                   media_info: dict | None = None) -> None:
-        """Start the player on the device, unless it runs, and hand it *url*.
+                   media_info: dict | None = None, active: list[int] | None = None) -> None:
+        """Start the player on the device, unless it runs, and hand it *url*,
+        the tracks *active* turned on.
         How that went is in the status, and told to the listeners."""
         to = self.device.launch()
         metadata = {"metadataType": 0, "title": title} if title else {}
@@ -712,6 +713,8 @@ class Media:
             load["sessionId"] = session.session_id
         if current_time is not None:
             load["currentTime"] = float(current_time)
+        if active is not None:
+            load["activeTrackIds"] = active
         with self.device._changed:      # before its answer can be read
             self._began.clear()
             self._before = self.status.media_session_id
@@ -743,7 +746,10 @@ class Media:
         self._ask({"type": "STOP"})
 
     def enable_subtitle(self, track_id: int) -> None:
-        self._ask({"type": "EDIT_TRACKS_INFO", "activeTrackIds": [track_id]})
+        self.show_tracks([track_id])
+
+    def show_tracks(self, ids: list[int]) -> None:
+        self._ask({"type": "EDIT_TRACKS_INFO", "activeTrackIds": ids})
 
     def _ask(self, data: dict, session: bool = True) -> None:
         to, number = self.device._transport, self.status.media_session_id

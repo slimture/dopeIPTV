@@ -9,7 +9,7 @@ import time
 from ..core.log import log
 from ..core.privacy import url_for_log
 from ..i18n import LocalizedError
-from . import cast_picture, cast_player
+from . import cast_beside, cast_picture, cast_player
 from .cast_bridge import (
     NEWER_VIDEO, QUALITY, SAFE_AUDIO, SAFE_VIDEO, CastBridge,
     normalise_quality,
@@ -459,6 +459,10 @@ class ChromecastManager:
         self._no_surround: set[str] = set()
         #: Receivers that refused the playlist a chosen track is sent in.
         self._no_playlist: set[str] = set()
+        #: Receivers that did not take the subtitles beside a plain MP4
+        #: (cast_beside.py): the playlist, or the subtitle drawn in.
+        self._not_beside: set[str] = set()
+        self._lost_subtitle = False
         #: The app's words' key for why the last conversion did not work.
         self._why = ""
         # Where the current cast has got to, and how long the title is. The
@@ -975,11 +979,14 @@ class ChromecastManager:
         newer = _decodes_newer(self.active) and device_name not in self._no_newer
         surround = newer and _takes_surround(self.active) and device_name not in self._no_surround
         self.preparing = True
+        beside = feed is None and device_name not in self._not_beside and callable(getattr(mc, "show_tracks", None))
+        self._lost_subtitle = False
         try:
             bridged = self.bridge.start(
                 url, codecs, receiver=_host_of(self.active) if self.active is not None else "",
                 audio=audio, subs=subs, start_at=start, quality=quality, feed=feed,
-                newer=newer, surround=surround, whole=feed is None and device_name in self._no_playlist)
+                newer=newer, surround=surround, whole=feed is None and device_name in self._no_playlist,
+                **({"beside": True} if beside else {}))
             # The player does the seeking, so the converted stream starts at zero
             # and the offset is added back when the position is read.
             self.position_offset = start
@@ -994,9 +1001,16 @@ class ChromecastManager:
             self.preparing = False
         if played is not False:
             log.info("cast: %s is playing the converted stream", device_name)
+            if self.bridge.texts is not None:
+                threading.Thread(target=self._keep_texts, args=(mc, device_name, self.bridge.texts),
+                                 name="cast-texts", daemon=True).start()
             return True
         unfit, self._why = self.bridge.unfit, self.bridge.why()
         kept = self.bridge.sound != "aac"
+        if self.bridge.texts is not None and not unfit and not self._why:
+            log.info("cast: %s refused the film with its subtitles beside it - another way", device_name)
+            self._not_beside.add(device_name)
+            return self._bridge_cast(mc, device_name, url, codecs, title, audio, subs, start, quality)
         if self.bridge.hls:
             log.info("cast %s: it had been handed %s of %s", device_name, ", ".join(self.bridge.handed) or "nothing",
                      self.bridge.described())
@@ -1027,6 +1041,66 @@ class ChromecastManager:
         if unfit:
             raise cast_picture.refusal(cast_picture.Picture(unfit))
         return False
+
+    def _keep_texts(self, mc, name: str, texts: cast_beside.Texts) -> None:
+        """Turn the subtitles beside a film on, one slot after the other
+        (cast_beside.Texts), for as long as that film is the cast."""
+        turned = time.monotonic()
+        while self.bridge.texts is texts:
+            threading.Event().wait(0.3)
+            playing = self.state.startswith("PLAYING")
+            if not playing:
+                turned = time.monotonic()
+            unread = texts.slot and texts.slot not in texts.asked and time.monotonic() - turned > self.TEXT_WAIT
+            if texts.eager or unread and texts.chosen is not None:
+                log.info("cast %s: the subtitles beside the film were %s - another way", name,
+                         "all read at once" if texts.eager else "never read")
+                self._not_beside.add(name)
+                self._lost_subtitle = texts.chosen is not None
+                return
+            if not playing or not texts.due(self.position() - self.position_offset):
+                continue
+            slot, turned = texts.turned(), time.monotonic()
+            try:
+                mc.show_tracks([slot])
+                log.debug("cast %s: subtitles, part %d", name, slot)
+            except Exception as e:      # noqa: BLE001 - the next one is tried as it is due
+                log.info("cast %s: the subtitle could not be turned on (%s)", name, e)
+
+    #: How long a TV that plays has to read a subtitle it was told of.
+    TEXT_WAIT = 8.0
+
+    def show_subtitle(self, track: dict | None) -> bool:
+        """See CastHub.show_subtitle."""
+        texts, cc = self.bridge.texts, self.active
+        if texts is None or cc is None or self.bridge.picture is not None and self.bridge.picture.burn is not None \
+                or track is not None and str(track.get("codec") or "").lower() in cast_picture.BITMAP_SUBS:
+            return False
+        texts.choose(track)
+        self.bridge.subs = track
+        if track is None:
+            try:
+                cc.media_controller.show_tracks([])
+            except Exception as e:      # noqa: BLE001 - said
+                log.info("cast: the subtitle could not be turned off (%s)", e)
+                return False
+        return True
+
+    def lost_subtitle(self) -> bool:
+        """See CastHub.lost_subtitle."""
+        lost, self._lost_subtitle = self._lost_subtitle, False
+        return lost
+
+    def _beside(self) -> dict:
+        """What a film with its subtitles beside it is handed over with."""
+        texts = self.bridge.texts
+        if texts is None:
+            return {}
+        lang = texts.chosen.lang if texts.chosen is not None else ""
+        tracks = [{"trackId": n, "type": "TEXT", "subtype": "SUBTITLES", "trackContentId": self.bridge.slot_url(n),
+                   "trackContentType": "text/vtt", "language": lang[:3] or "en"}
+                  for n in range(1, cast_beside.SLOTS + 1)]
+        return {"media_info": {"tracks": tracks}, "active": [texts.turned()] if texts.chosen is not None else []}
 
     # How long to wait for the receiver's verdict before letting the cast be.
     # Long enough for a slow provider to get going: the wait ends the moment
@@ -1094,7 +1168,8 @@ class ChromecastManager:
                                   stream_type="LIVE",
                                   # The receiver takes HLS pieces for MPEG-TS unless told.
                                   **({"media_info": {"hlsSegmentFormat": "fmp4",
-                                                     "hlsVideoSegmentFormat": "fmp4"}} if hls else {}))
+                                                     "hlsVideoSegmentFormat": "fmp4"}} if hls
+                                     else self._beside() if converted else {}))
         except Exception as e:
             # It was never handed over - its player would not start, or the
             # connection went: nothing reads a converter made for it.
