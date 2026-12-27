@@ -68,10 +68,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   language too, not only the one the cast began with.
 - AirPlay: after a long jump in a film the Apple TV shows the film's own time, and a
   short one is made on the TV at once.
+- AirPlay: a 4K film in HDR plays with its subtitle.
 - The cast card's button for sound and subtitles has a clearer icon.
 - Casting in one click: the cast button lists your TVs, the last one used on top. "More
   devices and choices…" opens the cast window as before.
-- AirPlay: no window of the app's any more, Apple's list of Apple TVs alone, at the player.
+- AirPlay: no window of the app's any more, Apple's list of Apple TVs alone, at the player,
+  gone by itself once you have picked one.
 - AirPlay: a channel whose picture comes in long pieces (some HEVC channels) no longer
   hangs when you change to it, and changing channels takes about two seconds less.
 - AirPlay: another channel in HEVC is on the Apple TV with 6 seconds of it read instead of

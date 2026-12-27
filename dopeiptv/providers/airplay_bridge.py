@@ -362,6 +362,21 @@ def main_tier(master: bytes) -> bytes:
     return _HIGH_TIER.sub(rb"\1L", master)
 
 
+_PROMISES = re.compile(rb',(?:CODECS|RESOLUTION|FRAME-RATE|VIDEO-RANGE)=(?:"[^"]*"|[^,\r\n]*)')
+_HDR = re.compile(rb",VIDEO-RANGE=(?!SDR)")
+
+
+def unpromised(master: bytes) -> bytes:
+    """*master* with nothing said of an HDR or High tier picture but its rate.
+    An Apple TV plays such a film from the picture's own playlist, which says
+    nothing; told beforehand what it is, it read the playlists and asked for
+    no picture. Only what is needed for the sound and the subtitle stays."""
+    if _HDR.search(master) is None and _HIGH_TIER.search(master) is None:
+        return master
+    return b"".join(_PROMISES.sub(b"", line) if line.startswith(b"#EXT-X-STREAM-INF:") else line
+                    for line in master.splitlines(keepends=True))
+
+
 _LONG = re.compile(rb"^#EXTINF:(\d+(?:\.\d+)?)", re.M)
 _TARGET = re.compile(rb"^#EXT-X-TARGETDURATION:\d+", re.M)
 
@@ -408,7 +423,7 @@ class _Folder(cast_player.Folder):
     def _chosen(self, data: bytes) -> bytes:
         data = super()._chosen(data)
         self.high_tier = _HIGH_TIER.search(data) is not None
-        return main_tier(roomy(shown_subtitle(data)))
+        return main_tier(roomy(shown_subtitle(unpromised(data))))
 
 
 class _Server(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):

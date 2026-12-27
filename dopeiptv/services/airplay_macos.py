@@ -99,13 +99,13 @@ OPEN_MENU_MS = 500      # the panel is on screen and the cast dialog gone before
 OPENED_MS = 1500        # Apple's menu is open by then, or the panel is shown for a click
 ZAP_SETTLE_S = 0.3      # ... before a zap's first try; the rest of SETTLE_S if it is refused
 BEGINS_S = 8.0          # on the TV this long, a pause nobody asked for is undone
-LOADS_S = 6.0           # this long since the TV asked for something new, and not ready: it stands still
+LOADS_S = 5.0           # this long since the TV asked for something new, and not ready: it stands still
 LOADS_MOST_S = 20.0     # ... or this long in all, whatever it asks for
 HOLDS_EDGE_S = 25.0     # the end of what is made, not yet known to the TV
 CLOCK_S = 10.0          # an item's own time has settled by then
 LOADS_AGAIN = 2         # ... so many times it is handed over anew, before that is said
 BEGINS_AGAIN = 3        # ... so many times: the TV's own remote may pause it
-PANEL_HIDE_S = 4.0      # on the Apple TV this long: the panel steps aside
+PANEL_HIDE_S = 0.2      # on the Apple TV (ROUTE_SETTLE_S held): the panel goes, and Apple's list with it
 ERROR_LOG_MAX = 20      # AVFoundation error-log entries logged per cast
 SEEN_MAX = 256          # streams whose codecs this session remembers
 
@@ -1715,10 +1715,12 @@ class AirPlayReceiver(QObject):
             return True
         again = self._loaded_again + 1
         log.info("airplay: the playlist said %s", self.bridge.shape())
-        self.bridge.before = 0.0            # nothing but what is made, if that was it
-        other = self.bridge.plain()
+        # What the TV may have stopped at goes one thing at a time, the
+        # subtitle last: the time before what is made, then the playlist above.
+        gap, self.bridge.before = self.bridge.before > 0, 0.0
+        other = not gap and self.bridge.plain()
         log.info("airplay: handing it over anew (%d of %d)%s", again, LOADS_AGAIN,
-                 ", the picture's own playlist alone" if other else "")
+                 ", the picture's own playlist alone" if other else ", from where it was begun" if gap else "")
         self._beside = self._beside and not other
         self._open(self.bridge.offered_anew(), self._offset, 0.0)
         self._opened_url = self.bridge.url

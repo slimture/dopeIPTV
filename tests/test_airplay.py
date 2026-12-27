@@ -1341,7 +1341,9 @@ def test_a_stream_that_never_gets_ready_on_the_tv_is_handed_over_anew(qapp, maco
     _pump(qapp)
     _settle(am, rx)
     rx.bridged = lambda: True
-    rx.bridge.url = rx._opened_url
+    rx.bridge.url, rx.bridge.before = rx._opened_url, 100.0
+    plain = []
+    rx.bridge.plain = lambda: plain.append(rx._loaded_again) or False
     for again in range(1, am.LOADS_AGAIN + 1):
         item = p.item
         item._status = 0
@@ -1350,6 +1352,7 @@ def test_a_stream_that_never_gets_ready_on_the_tv_is_handed_over_anew(qapp, maco
         rx._loading_since = rx._external_since = rx._loading_since - 2 * am.LOADS_S
         rx._sync()
         assert p.item is not item and p.item.url == f"{rx.bridge.url}?{again}" and rx._loaded_again == again
+    assert rx.bridge.before == 0.0 and plain == [1]     # the subtitle is the last to go
     rx._sync()                                      # ready: it plays
     assert not ended
     p.item._status = 0
@@ -1465,6 +1468,21 @@ def test_an_apple_tv_is_never_told_of_hevc_s_high_tier():
     assert ab.main_tier(line) == line.replace(b"H150", b"L150")
     for other in (b'CODECS="hvc1.2.4.L150.90,ec-3"', b'CODECS="avc1.640028,mp4a.40.2"', b'NAME="H150"'):
         assert ab.main_tier(other) == other
+
+
+def test_an_hdr_film_s_playlist_promises_nothing_of_its_picture():
+    """A 4K HDR film with a subtitle: the Apple TV read the playlists and
+    asked for no picture; the picture's own playlist, which says nothing,
+    played."""
+    from dopeiptv.providers import airplay_bridge as ab
+    row = (b'#EXT-X-STREAM-INF:BANDWIDTH=28,AVERAGE-BANDWIDTH=27,CODECS="hvc1.2.4.L150.B0,ec-3",RESOLUTION=3840x2024,'
+           b'FRAME-RATE=23.810,VIDEO-RANGE=PQ,AUDIO="audio",SUBTITLES="text"\nmain.m3u8\n')
+    head = b'#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="text",NAME="CODECS=x"\n'
+    assert ab.unpromised(head + row) == head + (
+        b'#EXT-X-STREAM-INF:BANDWIDTH=28,AVERAGE-BANDWIDTH=27,AUDIO="audio",SUBTITLES="text"\nmain.m3u8\n')
+    sdr = row.replace(b"PQ", b"SDR")
+    assert ab.unpromised(sdr) == sdr                        # what works is left as it is
+    assert b"CODECS" not in ab.unpromised(sdr.replace(b"L150", b"H150"))
 
 
 def test_the_picture_s_own_playlist_is_the_way_round_the_one_above_it(tmp_path):
