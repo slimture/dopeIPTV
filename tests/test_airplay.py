@@ -1364,6 +1364,16 @@ def test_the_playlist_says_a_peak_the_film_stays_under():
     assert ab.roomy(line.replace(b"=90000000", b"=100")) == line.replace(b"=90000000", b"=20000000")
 
 
+def test_an_apple_tv_is_never_told_of_hevc_s_high_tier():
+    """A 4K film of it stood at 0:00 for ever; the same film without the
+    word played."""
+    from dopeiptv.providers import airplay_bridge as ab
+    line = b'#EXT-X-STREAM-INF:BANDWIDTH=5,CODECS="hvc1.2.4.H150.B0,ec-3",FRAME-RATE=23.976\n'
+    assert ab.main_tier(line) == line.replace(b"H150", b"L150")
+    for other in (b'CODECS="hvc1.2.4.L150.90,ec-3"', b'CODECS="avc1.640028,mp4a.40.2"', b'NAME="H150"'):
+        assert ab.main_tier(other) == other
+
+
 def test_the_picture_s_own_playlist_is_the_way_round_the_one_above_it(tmp_path):
     from dopeiptv.providers import airplay_bridge as ab
     b = ab.AirPlayBridge()

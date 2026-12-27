@@ -350,11 +350,25 @@ def roomy(master: bytes) -> bytes:
     return re.sub(rb"(?<![-A-Z])BANDWIDTH=(\d+)", lambda m: b"BANDWIDTH=%d" % max(int(m.group(1)), PEAK_MIN), master)
 
 
+_HIGH_TIER = re.compile(rb"(\b(?:hvc1|hev1)\.[0-9A-Za-z]+\.[0-9A-Fa-f]+\.)H(?=\d)")
+
+
+def main_tier(master: bytes) -> bytes:
+    """*master* with an HEVC picture's High tier not named. An Apple TV plays
+    such a picture (many 4K films are one), but told of it beforehand it
+    reads the playlists and stands still, without a word of why."""
+    return _HIGH_TIER.sub(rb"\1L", master)
+
+
 class _Folder(cast_player.Folder):
     """A run's files, the subtitle named for Apple."""
 
+    high_tier = False
+
     def _chosen(self, data: bytes) -> bytes:
-        return roomy(shown_subtitle(super()._chosen(data)))
+        data = super()._chosen(data)
+        self.high_tier = _HIGH_TIER.search(data) is not None
+        return main_tier(roomy(shown_subtitle(data)))
 
 
 class _Server(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):
@@ -837,6 +851,10 @@ class AirPlayBridge:
             return False
         self.url = self.url.removesuffix(PLAYLIST) + "main.m3u8"
         return True
+
+    def high_tier(self) -> bool:
+        """An HEVC picture of the High tier (main_tier)."""
+        return bool(getattr(self.made, "high_tier", False))
 
     def reads_subtitle(self, addr: str) -> None:
         """The receiver asked for a piece of the subtitle: said once a run -

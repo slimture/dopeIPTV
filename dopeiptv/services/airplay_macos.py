@@ -927,6 +927,8 @@ class AirPlayReceiver(QObject):
                 if key:
                     raise LocalizedError(key)
                 raise LocalizedError("airplay_bridge_failed", msg=why or "?")
+            if self.bridge.high_tier() and subs is None and self.bridge.plain():
+                log.info("airplay: HEVC of the High tier - the picture's own playlist, which an Apple TV begins on")
             target, offset, seek_to = self.bridge.url, req["start"], 0.0
             log.info("airplay: the bridge has its first segments (%.0f s)", self.bridge.written())
             log.debug("airplay: the playlist says %s", self.bridge.shape())
