@@ -779,6 +779,11 @@ def test_a_windows_network_path_is_read_as_windows_reads_it(monkeypatch, platfor
     got = stream_address.share_hosts("//h.example/s")
     assert (got is not None) == (platform == "nt")
     assert stream_address.share_refusal("/\\h.example/s") == stream_address.SHARE
+    for escaped in ("file:///%5C%5Ch.example/s", "file:///%5Ch.example/s"):
+        assert stream_address.share_refusal(escaped) == stream_address.SHARE, escaped
+    if platform == "nt":
+        for escaped in ("file:////h.example/s", "file:///%2Fh.example/s"):
+            assert stream_address.share_refusal(escaped) == stream_address.SHARE, escaped
 
 
 def test_a_playlist_files_own_guide_on_a_share_outside_the_home_is_not_read():

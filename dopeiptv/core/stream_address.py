@@ -539,7 +539,10 @@ def share_hosts(address: str, depth: int = 0) -> set[str] | None:
         if authority and authority.lower() != "localhost":
             host: str | None = authority
         else:
+            # As it is written, and as it is opened (commands.opened_as decodes it).
             host = _unc_host(rest[cut:])
+            if host is None:
+                host = _unc_host(unquote(rest[cut:]))
     elif not scheme and text[:5].lower() == "file:":
         host = _unc_host(text[5:])
     else:

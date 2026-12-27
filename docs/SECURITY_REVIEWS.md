@@ -2597,3 +2597,15 @@ A hunt through the new player's edges found that its events went to the log as t
 were: a private playback's trouble named its server, though never the path or the
 login. While something plays privately the addresses are now taken out first. No new
 host or input. Every package now holds the licences.
+
+### A night's hunt through the app with its own player
+
+What was changed, looked at for these rules: a cast device that stops answering is
+looked for again by mDNS on the home network, by its own id, and only a home address
+is taken (`castv2.from_instance`), as in the first search. A `file://` address in a
+playlist is opened as the path it names; what may be listed is judged before that and
+as before - never from a source on the network, and a network share only at home, now
+also where the share is written percent-escaped, since the path is decoded. A
+file on a share is opened once more before the player opens it, to read only. The log's
+words changed, and nothing new goes into it. No new host, listening interface or
+dependency.
