@@ -39,6 +39,7 @@ and everything here is tested on Linux.
 from __future__ import annotations
 
 import os
+import math
 import re
 import secrets
 import shutil
@@ -88,6 +89,7 @@ SEGMENT_S = 6
 #: The least a playlist says its picture may peak at, in bits a second.
 PEAK_MIN = 20_000_000
 ASKED_SAID = 12         # the receiver's first files, each named in the log
+BEFORE_LEAST_S = 30.0   # a film begun later than this is told where it is (told_from)
 FILM_LEAD_S = 24.0      # a film is handed over with this much of it made
 FILM_LEAD_WAIT_S = 3.0  # ... or with what there is this long after its first segment
 #: A channel's, and a seek's pieces' (cast_feed): the Apple TV wants LEAD of
@@ -364,6 +366,23 @@ _LONG = re.compile(rb"^#EXTINF:(\d+(?:\.\d+)?)", re.M)
 _TARGET = re.compile(rb"^#EXT-X-TARGETDURATION:\d+", re.M)
 
 
+def told_from(playlist: bytes, start: float) -> bytes:
+    """A film's *playlist*, begun *start* seconds into it, as one of the whole
+    film: what comes before is listed as missing (EXT-X-GAP, RFC 8216bis) and
+    playing begins after it - so the TV's own clock says where in the film
+    it is, not 0:00."""
+    aim = _TARGET.search(playlist)
+    at = playlist.find(b"#EXTINF:")
+    if start <= 0 or aim is None or at < 0:
+        return playlist
+    count = max(1, math.ceil(start / max(1, int(aim[0].rsplit(b":", 1)[1]))))
+    end = b"vtt" if b".vtt" in playlist else b"m4s"
+    gap = b"#EXT-X-GAP\n#EXTINF:%.5f,\ngap.%s\n" % (start / count, end)
+    head = playlist[:at].replace(b"#EXT-X-VERSION:7", b"#EXT-X-VERSION:8").replace(
+        b"#EXT-X-START:TIME-OFFSET=0,", b"#EXT-X-START:TIME-OFFSET=%.3f," % start)
+    return head + gap * count + playlist[at:]
+
+
 class _Folder(cast_player.Folder):
     """A run's files, the subtitle named for Apple. A channel's (*live*)
     playlists promise no longer pieces than they hold, rounded as HLS rounds
@@ -452,6 +471,8 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             self.send_error(404)
             return
         ext = os.path.splitext(name)[1]
+        if ext == ".m3u8" and name != PLAYLIST:
+            data = told_from(data, bridge.before)
         if ext == ".vtt":
             bridge.reads_subtitle(who)
         self.send_response(200)
@@ -491,6 +512,8 @@ class AirPlayBridge:
         # Whether anything but this computer asked for the stream: the
         # Apple TV got through (the firewall let it).
         self.remote_seen = False
+        #: Seconds of a film before what is made, told to the TV as missing.
+        self.before = 0.0
         # How far a film may be made ahead of the TV - set by the cast strip;
         # a channel is bound by its window (LIVE_WINDOW_S).
         self.cap = 0
@@ -639,6 +662,7 @@ class AirPlayBridge:
         self.made = _Folder(self.folder or "", None, subs, from_start=not rolling,
                             cap=0 if self.private else self.cap)
         self.made.live = p.live
+        self.before = 0.0 if p.live or feed is not None or start < BEFORE_LEAST_S else start
         origin: Any = p.url if way is None or way.bridge is not None else way.address
         body: cast_feed.Body | None = None
         let_go = None

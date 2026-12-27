@@ -101,6 +101,8 @@ ZAP_SETTLE_S = 0.3      # ... before a zap's first try; the rest of SETTLE_S if 
 BEGINS_S = 8.0          # on the TV this long, a pause nobody asked for is undone
 LOADS_S = 6.0           # this long since the TV asked for something new, and not ready: it stands still
 LOADS_MOST_S = 20.0     # ... or this long in all, whatever it asks for
+HOLDS_EDGE_S = 25.0     # the end of what is made, not yet known to the TV
+CLOCK_S = 10.0          # an item's own time has settled by then
 LOADS_AGAIN = 2         # ... so many times it is handed over anew, before that is said
 BEGINS_AGAIN = 3        # ... so many times: the TV's own remote may pause it
 PANEL_HIDE_S = 4.0      # on the Apple TV this long: the panel steps aside
@@ -618,7 +620,9 @@ class AirPlayReceiver(QObject):
         #: The next item has a subtitle beside its picture; the one in the
         #: player still has to have it picked (_show_subtitle).
         self._beside = self._to_show = False
-        self._offset = 0.0
+        self._offset = 0.0              # where in the title what is made begins
+        self._clock_known = True
+        self._clock = 0.0               # what the TV's own time is counted from
         self._pos = 0.0
         self._volume, self._muted = 1.0, False
         self._player: Any = None
@@ -715,7 +719,7 @@ class AirPlayReceiver(QObject):
         return self.entries()
 
     def position(self) -> float:
-        return self._offset + self._pos
+        return self._clock + self._pos
 
     def bridged(self) -> bool:
         return (self.active is not None and self.plan is not None
@@ -740,6 +744,13 @@ class AirPlayReceiver(QObject):
         self._user_paused = False
         self._gui("play")
 
+    def holds(self) -> tuple[float, float]:
+        """The stretch the Apple TV can move within by itself; its copy of
+        the playlist is a piece or two behind what is made."""
+        if not self.bridged():
+            return 0.0, self.position() + 5
+        return self._offset, max(self._offset + self.bridge.written() - HOLDS_EDGE_S, self.position() + 5)
+
     def seek(self, to: float) -> None:
         """*to* seconds into the title. A converted film starts where the
         cast began (_offset): before that, the bridge starts over there."""
@@ -751,7 +762,7 @@ class AirPlayReceiver(QObject):
             except Exception as e:
                 log.info("airplay: could not start over at %d s (%s)", to, e)
             return
-        self._gui("seek", to - self._offset)
+        self._gui("seek", to - self._clock)
 
     def stop(self) -> None:
         self.active = None
@@ -1202,6 +1213,10 @@ class AirPlayReceiver(QObject):
                      "and the AirPlay window stay")
         self._offset, self._pos, self._note, self._note_error = (
             offset, 0.0, "", "")
+        # A film begun part way: the TV is told so, and its time is the film's.
+        self._clock = 0.0 if self.bridge.before > 0 and target.startswith(self.bridge.url or "-") else offset
+        self._clock_known = self._clock == offset
+        self._pos = offset - self._clock
         self._opened_at = self._loading_since = now
         self._loaded_again = 0
         self._opened_url = target
@@ -1641,12 +1656,12 @@ class AirPlayReceiver(QObject):
             return
         t = seconds(p.currentTime())
         if t is not None and item is not None:
-            self._pos = max(0.0, t)
+            self._pos = self._told(max(0.0, t), item, now)
         if item is not None and not self.duration and self.plan is not None \
                 and not self.plan.live:
             d = seconds(item.duration())
             if d and d > 0:
-                self.duration = self._offset + d
+                self.duration = self._clock + d
         if self._note == "end":
             self.state = "IDLE/FINISHED"
         elif not self._external:
@@ -1667,6 +1682,22 @@ class AirPlayReceiver(QObject):
             self.problem.emit("airplay_unreachable")
         self._show_row()
 
+    def _told(self, t: float, item: Any, now: float) -> float:
+        """The TV's time *t* in a film begun part way (airplay_bridge.told_from).
+        Until it has come to where the film began, that is where it is; one
+        that counts from there instead is taken at its word."""
+        if self._clock_known:
+            return t
+        if t >= self._offset / 2:
+            self._clock_known = True
+            log.debug("airplay: the Apple TV's own clock is the film's (%d s)", t)
+            return t
+        if int(item.status()) == _READY and now - self._loading_since > CLOCK_S and t > 1.0:
+            self._clock_known, self._clock = True, self._offset
+            log.info("airplay: the Apple TV counts from where the film was begun")
+            return t
+        return self._offset
+
     def _stuck(self, item: Any, now: float) -> bool:
         """The bridge's stream on the TV and never ready to play, with no
         error from AVPlayer either: handed over anew, LOADS_AGAIN times, and
@@ -1684,6 +1715,7 @@ class AirPlayReceiver(QObject):
             return True
         again = self._loaded_again + 1
         log.info("airplay: the playlist said %s", self.bridge.shape())
+        self.bridge.before = 0.0            # nothing but what is made, if that was it
         other = self.bridge.plain()
         log.info("airplay: handing it over anew (%d of %d)%s", again, LOADS_AGAIN,
                  ", the picture's own playlist alone" if other else "")

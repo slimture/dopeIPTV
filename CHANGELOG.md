@@ -66,6 +66,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   going there is handed over anew, and Cast pressed twice no longer takes it away.
 - AirPlay: the next film or episode begins with the subtitle and sound in your
   language too, not only the one the cast began with.
+- AirPlay: after a long jump in a film the Apple TV shows the film's own time, and a
+  short one is made on the TV at once.
+- The cast card's button for sound and subtitles has a clearer icon.
 - Casting in one click: the cast button lists your TVs, the last one used on top. "More
   devices and choices…" opens the cast window as before.
 - AirPlay: no window of the app's any more, Apple's list of Apple TVs alone, at the player.

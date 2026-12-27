@@ -881,10 +881,12 @@ def paint_strip_glyph(pr: QPainter, kind: str, s: float, col: QColor,
         pr.setPen(pen)                      # the hands
         pr.drawLine(QPointF(s * 0.50, s * 0.50), QPointF(s * 0.50, s * 0.32))
         pr.drawLine(QPointF(s * 0.50, s * 0.50), QPointF(s * 0.66, s * 0.58))
-    else:                                   # "tracks": three sliders
-        for i, y in enumerate((0.28, 0.5, 0.72)):
-            pr.drawLine(QPointF(s * 0.18, s * y), QPointF(s * 0.82, s * y))
-            x = (0.62, 0.34, 0.70)[i]
-            pr.setBrush(col)
-            pr.drawEllipse(QPointF(s * x, s * y), s * 0.11, s * 0.11)
+    else:                                   # "tracks": a caption, two lines of it
+        pen.setWidthF(s * 0.085)
+        pr.setPen(pen)
+        pr.setBrush(Qt.BrushStyle.NoBrush)
+        pr.drawRoundedRect(QRectF(s * 0.07, s * 0.16, s * 0.86, s * 0.68), s * 0.14, s * 0.14)
+        for y, cut in ((0.47, (0.26, 0.40, 0.56, 0.74)), (0.65, (0.26, 0.52, 0.68, 0.74))):
+            pr.drawLine(QPointF(s * cut[0], s * y), QPointF(s * cut[1], s * y))
+            pr.drawLine(QPointF(s * cut[2], s * y), QPointF(s * cut[3], s * y))
     pr.restore()

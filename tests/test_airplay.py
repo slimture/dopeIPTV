@@ -1390,6 +1390,54 @@ def test_a_channel_with_long_pieces_begins_at_once(tmp_path):
     assert made(10, 6.0)[0] == 10
 
 
+def test_a_film_begun_part_way_is_told_to_the_tv_as_the_whole_film(player):
+    """After a long jump the Apple TV said 0:00 and the app 26:12."""
+    player.make = [hls()]
+    b = ab.AirPlayBridge()
+    try:
+        b.start(ab.plan("", "/films/A.mkv", ["hevc", "dts"]), start=1572.0)
+        assert b.wait_ready(5)
+        base = b.url.rsplit("/", 1)[0]
+        text = urllib.request.urlopen(f"{base}/main.m3u8").read().decode()
+        rows = text.splitlines()
+        first = next(n for n, r in enumerate(rows) if r.startswith("main") and r.endswith(".m4s"))
+        long = [float(r[8:].rstrip(",")) for r in rows[:first - 1] if r.startswith("#EXTINF:")]
+        target = int(text.split("TARGETDURATION:")[1].split()[0])
+        assert abs(sum(long) - 1572.0) < 0.1 and max(long) <= target and len(long) == text.count("#EXT-X-GAP")
+        assert "TIME-OFFSET=1572.000," in text and "VERSION:8" in text
+        assert "GAP" not in urllib.request.urlopen(b.url).read().decode()
+        b.before = 0.0                      # a TV that will not have it: as it was made
+        assert "GAP" not in urllib.request.urlopen(f"{base}/main.m3u8").read().decode()
+        b.start(ab.plan("", "/films/A.mkv", ["hevc", "dts"]), start=12.0)
+        assert b.before == 0.0
+    finally:
+        b.stop()
+
+
+def test_the_time_is_the_film_s_whichever_way_the_tv_counts(qapp, macos):
+    am, _center = macos
+    for tv_says, clock in ((1580.0, 0.0), (3.0, 1572.0)):
+        rx = am.AirPlayReceiver()
+        rx.cast(am.NAME, "http://p/movie/u/pw/1.mp4", "Film", ["h264", "aac"])
+        p = _Player.made[-1]
+        rx.bridge.url, rx.bridge.before = "http://192.0.2.1:5/t/index.m3u8", 1572.0
+        rx._open(rx.bridge.url, 1572.0, 0.0)
+        assert rx.position() == 1572.0
+        p.t = 0.0                           # not there yet: never 0:00 in the app
+        rx._sync()
+        assert rx.position() == 1572.0
+        p.t = tv_says
+        rx._loading_since -= am.CLOCK_S + 1
+        rx._sync()
+        assert rx._clock == clock and rx.position() == clock + tv_says
+        p.calls.clear()
+        rx.seek(1600.0)
+        _pump(qapp)
+        assert p.calls[-1][1][:2] == ((1600.0 - clock) * 600, 600)
+        rx.bridge.url = ""
+        rx.stop()
+
+
 def test_the_log_names_what_the_receiver_asked_for():
     from dopeiptv.providers import airplay_bridge as ab
     b = ab.AirPlayBridge()
