@@ -281,7 +281,11 @@ impl Container for Mp4File {
 
     fn omitted(&self) -> Vec<String> {
         let silent = |l: &&Line| l.sizes.is_empty() && l.ready.is_empty() && l.held.is_none();
-        self.lines.iter().filter(silent).map(|l| format!("{:?} hade inget som gick att spara i MP4", l.media.track.codec)).collect()
+        // Den som tar emot löpande har redan fått huvudet, och kan inte få veta om fler spår.
+        let late = |l: &&Line| self.flowing && !l.listed && !silent(l);
+        let line = |l: &Line, why: &str| format!("{:?} {why}", l.media.track.codec);
+        let silent = self.lines.iter().filter(silent).map(|l| line(l, "hade inget som gick att spara i MP4"));
+        silent.chain(self.lines.iter().filter(late).map(|l| line(l, "kom efter filens huvud och är inte med i den löpande MP4-filen"))).collect()
     }
 
     fn finish(&mut self, out: &mut Vec<u8>) -> Vec<Patch> {

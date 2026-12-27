@@ -263,6 +263,8 @@ struct State {
     layers: Vec<(u32, u8)>,
     /// Ljudspåren som inte spelas, från nu och framåt, för ett snabbt byte.
     spare: VecDeque<(u32, Timed<Packet>)>,
+    /// Spår som inte fanns i den förra tabellen, medan ett nytt val görs.
+    arrived: Vec<u32>,
     /// Nästa ljudpaket är från ett annat spår än det förra.
     audio_begins: bool,
     texts: Texts,
@@ -563,13 +565,15 @@ impl State {
     fn meet(&mut self, shared: &Shared, demuxer: &Auto, time: Option<i64>) {
         self.songs.read(demuxer.tags(), time);
         if self.tracks != demuxer.tracks() {
-            self.tracks = demuxer.tracks().to_vec();
+            let old = std::mem::replace(&mut self.tracks, demuxer.tracks().to_vec());
+            self.arrived = self.tracks.iter().map(|t| t.id).filter(|id| old.iter().all(|t| t.id != *id)).collect();
             self.tapped(|tap| tap.tracks(demuxer.tracks()));
             self.describe();
             self.unplayable.changed();
             let picture = choose_track(&self.tracks, can_show).map_or(&[][..], |t| &t.pages);
             self.captions.describe(picture);
             self.reselect(shared);
+            self.arrived.clear();
         }
     }
 

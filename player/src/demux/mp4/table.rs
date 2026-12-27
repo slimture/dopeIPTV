@@ -54,6 +54,7 @@ struct Chunks {
     first: u32,
     sample: u64,
     each: u32,
+    setup: u32,
 }
 
 /// Lika långa prov, från ett visst prov.
@@ -89,6 +90,8 @@ pub struct Sample {
     pub duration: i64,
     pub key: bool,
     pub count: u32,
+    /// Vilken av spårets beskrivningar som gäller, räknat från noll.
+    pub setup: u32,
 }
 
 /// Var i filen ett prov ligger, och hur många som följer direkt efter.
@@ -216,7 +219,8 @@ impl Table {
             if self.chunks.is_empty() && first > 0 {
                 break;
             }
-            self.chunks.push(Chunks { first, sample, each });
+            let setup = fields.u32().unwrap_or(1).saturating_sub(1);
+            self.chunks.push(Chunks { first, sample, each, setup });
             sample += (next.min(total + 1) - 1 - u64::from(first)) * u64::from(each);
         }
         self.count = self.count.min(u32::try_from(sample).unwrap_or(u32::MAX));
@@ -297,8 +301,14 @@ impl Table {
             duration,
             key: self.is_key(place.sample),
             count,
+            setup: self.setup(place.sample),
         };
         Some((sample, after))
+    }
+
+    fn setup(&self, sample: u32) -> u32 {
+        let at = self.chunks.partition_point(|c| c.sample <= sample.into());
+        at.checked_sub(1).map_or(0, |at| self.chunks[at].setup)
     }
 
     /// När provet ska avkodas. Efter tabellens slut fortsätter den sista takten.

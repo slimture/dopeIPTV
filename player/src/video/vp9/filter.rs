@@ -1,19 +1,27 @@
 //! Kantfiltret som jämnar ut skarvarna mellan block (8.8).
 use super::frame::{Pixel, Raw};
 use super::header::Header;
-use super::simd::Eight;
+use super::seam::Seams;
+use super::simd::{Eight, Engine};
 use super::probs::{TX_16X16, TX_4X4, TX_8X8};
 use super::tile::{Block, HIGH_8, WIDE_8};
 
-/// Det filtret vill veta om en ruta om 8x8.
+/// Bredden på filtret i en skarv, en byte per ruta om åtta punkter: 0 är
+/// ingen skarv, sedan 4, 8 och 16 punkter.
+const FOUR: u8 = 1;
+pub(super) const TWO: u8 = 2;
+pub(super) const WHOLE: u8 = 3;
+
+/// Skarvarna i en ruta om 64x64, i ett plan. Varje tal är en rad av rutor om
+/// 8x8 punkter i planet, med den första rutan i den lägsta byten.
 #[derive(Clone, Copy, Default)]
-struct Cell {
-    level: u8,
-    size: u8,
-    tx: u8,
-    uv_tx: u8,
-    /// Skarvarna inuti blocket ska också filtreras.
-    inside: bool,
+struct Square {
+    /// Lodräta: två för varje ruta, den i kanten och den mitt i.
+    upright: [u128; 8],
+    /// Vågräta: två rader för varje rad av rutor.
+    flat: [u64; 16],
+    level: [u64; 8],
+    limit: [u64; 8],
 }
 
 /// Gränserna för en styrka (8.8.4).
@@ -27,8 +35,10 @@ pub struct Limits {
 /// En rad av rutor om 64x64 att filtrera.
 #[derive(Default)]
 pub struct Rows {
-    cells: Vec<Cell>,
-    limits: Vec<Limits>,
+    /// För varje ruta: ljuset och färgen.
+    squares: Vec<[Square; 2]>,
+    /// Gränsen för varje styrka.
+    limits: Vec<u8>,
     mi_cols: usize,
     mi_rows: usize,
     row: usize,
@@ -36,8 +46,11 @@ pub struct Rows {
     depth: u8,
 }
 
-/// Bredast filter för en skarv: 4, 8 eller 16 punkter, eller inget.
-const NONE: u8 = 3;
+/// Samma byte i de `count` första platserna.
+#[inline(always)]
+fn fill(value: u8, count: usize) -> u64 {
+    (u64::from(value) * 0x0101_0101_0101_0101) & (u64::MAX >> (64 - 8 * count))
+}
 
 impl Rows {
     /// `row` är första raden i rutor om 8x8.
@@ -46,175 +59,184 @@ impl Rows {
         self.row = row;
         self.shift = (h.format.sx.into(), h.format.sy.into());
         self.depth = h.format.depth;
-        self.cells.clear();
-        self.cells.resize(8 * self.mi_cols, Cell::default());
-        let sharpness = i32::from(h.loop_filter.sharpness);
+        self.squares.clear();
+        self.squares.resize(self.mi_cols.div_ceil(8), Default::default());
+        let sharpness = h.loop_filter.sharpness;
         self.limits.clear();
-        self.limits.extend((0..64).map(|level: i32| {
-            let shift = if sharpness > 4 { 2 } else { i32::from(sharpness > 0) };
+        self.limits.extend((0..64u8).map(|level| {
+            let shift = if sharpness > 4 { 2 } else { u8::from(sharpness > 0) };
             let mut limit = level >> shift;
             if sharpness > 0 {
-                limit = limit.min(9 - sharpness);
+                limit = limit.min(9u8.saturating_sub(sharpness));
             }
-            let limit = limit.max(1);
-            Limits { limit, edge: 2 * (level + 2) + limit, thresh: level >> 4 }
+            limit.max(1)
         }));
     }
 
+    /// Lägger till skarvarna i ett block. Blocket ligger i en enda ruta.
+    #[inline]
     pub fn add(&mut self, b: &Block) {
+        if b.level == 0 {
+            return;
+        }
+        self.plane::<false>(b, (0, 0));
+        self.plane::<true>(b, self.shift);
+    }
+
+    #[inline(always)]
+    fn plane<const COLOUR: bool>(&mut self, b: &Block, (sx, sy): (usize, usize)) {
         let size = usize::from(b.size);
-        let (row, col) = (usize::from(b.row) - self.row, usize::from(b.col));
-        let cell = Cell { level: b.level, size: b.size, tx: b.tx, uv_tx: b.uv_tx, inside: !b.skip || !b.inter() };
-        let w = usize::from(WIDE_8[size]).min(self.mi_cols - col);
-        for line in self.cells[row * self.mi_cols + col..].chunks_mut(self.mi_cols).take(HIGH_8[size].into()) {
-            line[..w].fill(cell);
+        let (row, col) = (usize::from(b.row), usize::from(b.col));
+        let (wide, high) = (WIDE_8[size], HIGH_8[size]);
+        let (w, h) = (usize::from(wide).min(self.mi_cols - col), usize::from(high).min(self.mi_rows - row));
+        // I planets egna rutor: de vars första ruta om 8x8 är med i blocket.
+        let units = |from: usize, count: usize, shift: usize| {
+            let first = (from & 7).div_ceil(1 << shift);
+            (first, ((from & 7) + count).div_ceil(1 << shift) - first)
+        };
+        let ((x, across), (y, down)) = (units(col, w, sx), units(row, h, sy));
+        if across == 0 || down == 0 {
+            return;
+        }
+        let tx = if COLOUR { b.uv_tx } else { b.tx };
+        let inside = !b.skip || !b.inter();
+        let square = &mut self.squares[col / 8][usize::from(COLOUR)];
+
+        // Lodräta skarvar, lika på alla blockets rader.
+        let left = col & !7;
+        let mut upright = 0u128;
+        for i in x..x + across {
+            let at = left + (i << sx);
+            let mut two = 0;
+            if at > 0 {
+                two = u16::from(kind(tx, inside, sx, wide, at, self.mi_cols));
+            }
+            // Mitten av rutan: i färgplanen börjar nästa kolumn där.
+            if tx == TX_4X4 && inside && (sx == 0 || at + 1 < self.mi_cols) {
+                two |= u16::from(FOUR) << 8;
+            }
+            upright |= u128::from(two) << (16 * i);
+        }
+        let shift = 8 * x;
+        let (level, limit) = (fill(b.level, across) << shift, fill(self.limits[usize::from(b.level & 63)], across) << shift);
+        let top = self.row;
+        // Sista halva rutan i färgplanen filtreras inte inuti.
+        let half = sx == 1 && left + ((x + across - 1) << 1) + 1 >= self.mi_cols;
+        let inner = if across > usize::from(half) { fill(FOUR, across - usize::from(half)) << shift } else { 0 };
+        for i in y..(y + down).min(8) {
+            square.upright[i] |= upright;
+            square.level[i] |= level;
+            square.limit[i] |= limit;
+            let at = top + (i << sy);
+            if at > 0 {
+                square.flat[2 * i] |= fill(kind(tx, inside, sy, high, at, self.mi_rows), across) << shift;
+            }
+            if tx == TX_4X4 && inside && (sy == 0 || at + 1 < self.mi_rows) {
+                square.flat[2 * i + 1] |= inner;
+            }
         }
     }
 
-    /// Filtrerar en ruta om 64x64 med början i kolumn `col`. Alltid åtta
-    /// punkter i taget, eller två gånger åtta med AVX2 (`double`) när
-    /// två rutor bredvid varandra har samma sorts skarv: det som når utanför bilden syns inte och läses
-    /// aldrig.
+    /// Filtrerar en ruta om 64x64 med början i kolumn `col`. Alltid sexton
+    /// punkter eller fler i taget: det som når utanför bilden syns inte och
+    /// läses aldrig.
     ///
     /// # Safety
     /// Ingen annan får röra rutan och åtta punkter ovanför och till
-    /// vänster om den så länge. Med `double` ska processorn ha AVX2.
+    /// vänster om den så länge. Processorn klarar `E`.
     #[inline(always)]
-    pub unsafe fn block<P: Pixel, V: Eight>(&self, planes: &[Raw<P>; 3], col: usize, double: bool) {
+    pub unsafe fn block<P: Pixel, E: Engine<P>>(&self, planes: &[Raw<P>; 3], col: usize) {
         for (index, plane) in planes.iter().enumerate() {
             let (sx, sy) = if index == 0 { (0, 0) } else { self.shift };
-            // SAFETY: lovat av den som anropar.
+            let square = &self.squares[col / 8][usize::from(index > 0)];
+            // SAFETY: rutorna ligger i planet, som har plats för hela rutor
+            // om 64x64, och en skarv har alltid något före sig.
             unsafe {
-                self.columns::<P, V>(plane, index > 0, col, sx, sy, double);
-                self.lines::<P, V>(plane, index > 0, col, sx, sy, double);
+                let at = plane.data.add((self.row * 8 >> sy) * plane.stride + (col * 8 >> sx));
+                for y in (0..8 >> sy).step_by(4) {
+                    let rows: [u128; 4] = std::array::from_fn(|i| square.upright[y + i]);
+                    // Samma ruta i de fyra raderna.
+                    let down = |rows: &[u64; 8], x: usize| (0..4).fold(0, |all, i| all | ((rows[y + i] >> (8 * x)) as u32 & 0xff) << (8 * i));
+                    let mut left = rows[0] | rows[1] | rows[2] | rows[3];
+                    while left != 0 {
+                        let i = left.trailing_zeros() as usize / 8;
+                        left &= !(0xff << (8 * i));
+                        let kinds = (0..4).fold(0, |all, n| all | ((rows[n] >> (8 * i)) as u32 & 0xff) << (8 * n));
+                        let s = Seams { kinds, levels: down(&square.level, i / 2), limits: down(&square.limit, i / 2) };
+                        E::seam(at.add(8 * y * plane.stride + 4 * i), plane.stride, true, s, self.depth);
+                    }
+                }
+                for y in 0..16 >> sy {
+                    let mut left = square.flat[y];
+                    let (mut level, mut limit) = (square.level[y / 2], square.limit[y / 2]);
+                    let mut at = at.add(4 * y * plane.stride);
+                    while left != 0 {
+                        if left as u32 != 0 {
+                            E::seam(at, plane.stride, false, Seams { kinds: left as u32, levels: level as u32, limits: limit as u32 }, self.depth);
+                        }
+                        (left, level, limit) = (left >> 32, level >> 32, limit >> 32);
+                        at = at.add(32);
+                    }
+                }
             }
         }
     }
+}
 
-    /// Hur skarven först i en ruta (`inner` är falskt) och den mitt i den
-    /// ska filtreras. `along` är rutans läge i 64x64 tvärs skarven, och
-    /// `at` dess läge i hela bilden, båda i rutor om 8x8.
-    #[inline(always)]
-    fn kind(cell: &Cell, colour: bool, sub: usize, wide: u8, at: usize, total: usize, inner: bool) -> u8 {
-        let tx = if colour { cell.uv_tx } else { cell.tx };
-        if inner {
-            return if tx == TX_4X4 && cell.inside { TX_4X4 } else { NONE };
-        }
-        // Läget i planets egna rutor om 8x8.
-        let step = (at & 7) >> sub;
-        let size = usize::from(wide).max(1 << sub);
-        // Storlekarna är jämna tvåpotenser.
-        let block_edge = at & (size - 1) == 0;
-        let tx_edge = step & ((1 << tx >> 1).max(1) - 1) == 0;
-        if !(block_edge || tx_edge && cell.inside) {
-            return NONE;
-        }
-        let mut kind = tx.min(TX_16X16);
-        if tx == TX_4X4 && step & 3 == 0 {
-            kind = TX_8X8;
-        }
-        if kind == TX_16X16 && sub == 1 && at == total - 1 {
-            kind = TX_8X8;
-        }
-        kind
+/// Hur skarven först i en ruta ska filtreras. `sub` är hur mycket planet är
+/// förminskat tvärs skarven, `wide` blockets bredd åt det hållet, och `at`
+/// rutans läge i bilden, båda i rutor om 8x8.
+#[inline(always)]
+fn kind(tx: u8, inside: bool, sub: usize, wide: u8, at: usize, total: usize) -> u8 {
+    // Läget i planets egna rutor om 8x8.
+    let step = (at & 7) >> sub;
+    let size = usize::from(wide).max(1 << sub);
+    // Storlekarna är jämna tvåpotenser.
+    let block_edge = at & (size - 1) == 0;
+    let tx_edge = step & ((1 << tx >> 1).max(1) - 1) == 0;
+    if !(block_edge || tx_edge && inside) {
+        return 0;
     }
-
-    /// Sorten och gränserna för skarven i en ruta, om den finns: se `kind`.
-    #[inline(always)]
-    #[allow(clippy::too_many_arguments)]
-    fn sort(&self, cell: Option<&Cell>, colour: bool, sub: usize, upright: bool, at: usize, total: usize, inner: bool) -> (u8, &Limits) {
-        match cell {
-            Some(cell) if cell.level != 0 => {
-                let wide = if upright { WIDE_8 } else { HIGH_8 }[usize::from(cell.size)];
-                (Self::kind(cell, colour, sub, wide, at, total, inner), &self.limits[usize::from(cell.level & 63)])
-            }
-            _ => (NONE, &self.limits[0]),
-        }
+    if tx >= TX_16X16 {
+        return if sub == 1 && at == total - 1 { TWO } else { WHOLE };
     }
+    if tx == TX_8X8 || step & 3 == 0 { TWO } else { FOUR }
+}
 
-    /// Skarven i två rutor bredvid varandra längs den, från `at`, som ligger
-    /// `next` ifrån varandra. En ruta utan skarv har sorten `NONE`.
-    ///
-    /// # Safety
-    /// Som `edge`, för de rutor som har en skarv, och AVX2 finns om `double`.
-    #[inline(always)]
-    unsafe fn pair<P: Pixel, V: Eight>(
-        &self,
-        at: *mut P,
-        next: usize,
-        stride: usize,
-        upright: bool,
-        kinds: [(u8, &Limits); 2],
-        double: bool,
-    ) {
-        let [first, second] = kinds;
+/// Upp till fyra rutor längs en skarv, med sexton bitar per punkt: två i
+/// taget med AVX2 (`double`) när de har samma sorts skarv, annars en.
+///
+/// # Safety
+/// Som `edge`, för de rutor som har en skarv, och AVX2 finns om `double`.
+#[inline(always)]
+pub unsafe fn seam_words<P: Pixel, V: Eight>(at: *mut P, stride: usize, upright: bool, s: Seams, depth: u8, double: bool) {
+    let next = if upright { 8 * stride } else { 8 };
+    let byte = |values: u32, i: usize| (values >> (8 * i)) as u8;
+    let limits = |i: usize| {
+        let (level, limit) = (i32::from(byte(s.levels, i)), i32::from(byte(s.limits, i)));
+        Limits { limit, edge: 2 * (level + 2) + limit, thresh: level >> 4 }
+    };
+    for i in [0, 2] {
+        let (first, second) = (byte(s.kinds, i), byte(s.kinds, i + 1));
+        if first | second == 0 {
+            continue;
+        }
+        let (a, b) = (limits(i), limits(i + 1));
         // SAFETY: lovat av den som anropar.
         unsafe {
+            let at = at.add(i * next);
             #[cfg(not(target_arch = "x86_64"))]
             let _ = double;
             #[cfg(target_arch = "x86_64")]
-            if double && first.0 == second.0 && first.0 != NONE {
-                edge_avx2::<P>([at, at.add(next)], stride, upright, first.0, [first.1, second.1], self.depth);
-                return;
+            if double && first == second {
+                edge_avx2::<P>([at, at.add(next)], stride, upright, first - 1, [&a, &b], depth);
+                continue;
             }
-            if first.0 != NONE {
-                edge::<P, V>([at; 2], stride, upright, first.0, [first.1; 2], self.depth);
+            if first != 0 {
+                edge::<P, V>([at; 2], stride, upright, first - 1, [&a; 2], depth);
             }
-            if second.0 != NONE {
-                edge::<P, V>([at.add(next); 2], stride, upright, second.0, [second.1; 2], self.depth);
-            }
-        }
-    }
-
-    /// Lodräta skarvar.
-    #[inline(always)]
-    unsafe fn columns<P: Pixel, V: Eight>(&self, plane: &Raw<P>, colour: bool, col: usize, sx: usize, sy: usize, double: bool) {
-        let end = (col + 8).min(self.mi_cols);
-        for row in (self.row..(self.row + 8).min(self.mi_rows)).step_by(2 << sy) {
-            let below = row + (1 << sy);
-            let line = |row: usize| &self.cells[(row - self.row) * self.mi_cols..][..self.mi_cols];
-            let (first, second) = (line(row), if below < self.mi_rows { line(below) } else { &[] });
-            for c in (col..end).step_by(1 << sx) {
-                let sort = |line: &[Cell], inner| self.sort(line.get(c), colour, sx, true, c, self.mi_cols, inner);
-                // SAFETY: rutorna ligger i planet, och den andra finns om
-                // den har en skarv.
-                unsafe {
-                    let at = plane.data.add((row * 8 >> sy) * plane.stride + (c * 8 >> sx));
-                    if c > 0 {
-                        self.pair::<P, V>(at, 8 * plane.stride, plane.stride, true, [sort(first, false), sort(second, false)], double);
-                    }
-                    // Mitten av rutan: i färgplanen börjar nästa kolumn där.
-                    if sx == 0 || c + 1 < self.mi_cols {
-                        self.pair::<P, V>(at.add(4), 8 * plane.stride, plane.stride, true, [sort(first, true), sort(second, true)], double);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Vågräta skarvar.
-    #[inline(always)]
-    unsafe fn lines<P: Pixel, V: Eight>(&self, plane: &Raw<P>, colour: bool, col: usize, sx: usize, sy: usize, double: bool) {
-        let end = (col + 8).min(self.mi_cols);
-        for row in (self.row..(self.row + 8).min(self.mi_rows)).step_by(1 << sy) {
-            let line = &self.cells[(row - self.row) * self.mi_cols..][..self.mi_cols];
-            for inner in [false, true] {
-                if if inner { sy == 1 && row + 1 >= self.mi_rows } else { row == 0 } {
-                    continue;
-                }
-                for c in (col..end).step_by(2 << sx) {
-                    let sort = |c: usize| {
-                        // Sista halva rutan i färgplanen filtreras inte inuti.
-                        let half = sx == 1 && c + 1 >= self.mi_cols;
-                        let cell = if c >= end || (inner && half) { None } else { line.get(c) };
-                        self.sort(cell, colour, sy, false, row, self.mi_rows, inner)
-                    };
-                    let kinds = [sort(c), sort(c + (1 << sx))];
-                    let y = (row * 8 >> sy) + if inner { 4 } else { 0 };
-                    // SAFETY: rutorna ligger i planet, med en ruta ovanför,
-                    // och den andra finns om den har en skarv.
-                    unsafe { self.pair::<P, V>(plane.data.add(y * plane.stride + (c * 8 >> sx)), 8, plane.stride, false, kinds, double) };
-                }
+            if second != 0 {
+                edge::<P, V>([at.add(next); 2], stride, upright, second - 1, [&b; 2], depth);
             }
         }
     }
@@ -230,21 +252,19 @@ macro_rules! edge_steps {
         let far = $kind == TX_16X16;
         // Punkterna före skarven och efter den, i ordning tvärs över.
         let mut line = [<$V>::all(0); 16];
-        // SAFETY: lovat av den som anropar.
-        unsafe {
-            let load = |x: isize| <$V>::turn(std::array::from_fn(|y| <$V>::load_two($at.map(|at| at.add(y * $stride).offset(x).cast_const()))));
-            match ($upright, far) {
-                (true, true) => {
-                    line[..8].copy_from_slice(&load(-8));
-                    line[8..].copy_from_slice(&load(0));
-                }
-                (true, false) => line[4..12].copy_from_slice(&load(-4)),
-                (false, _) => {
-                    let range = if far { 0..16 } else { 4..12 };
-                    for i in range {
-                        line[i] = <$V>::load_two($at.map(|at| at.offset((i as isize - 8) * $stride as isize).cast_const()));
-                    }
-                }
+        let row = |i: usize| {
+            // SAFETY: lovat av den som anropar.
+            unsafe { <$V>::load_two($at.map(|at| at.offset((i as isize - 8) * $stride as isize).cast_const())) }
+        };
+        let columns = |x: isize| {
+            // SAFETY: lovat av den som anropar.
+            <$V>::turn(std::array::from_fn(|y| unsafe { <$V>::load_two($at.map(|at| at.add(y * $stride).offset(x).cast_const())) }))
+        };
+        if $upright {
+            line[4..12].copy_from_slice(&columns(-4));
+        } else {
+            for i in 4..12 {
+                line[i] = row(i);
             }
         }
         let [p3, p2, p1, p0, q0, q1, q2, q3] = std::array::from_fn(|i| line[i + 4]);
@@ -279,17 +299,28 @@ macro_rules! edge_steps {
         let (a, b) = (clamp(filter.plus(<$V>::all(4))).down::<3>(), clamp(filter.plus(<$V>::all(3))).down::<3>());
         let c = a.plus(<$V>::all(1)).down::<1>().without(high);
         let narrow = [ps1.plus(c), ps0.plus(b), qs0.minus(a), qs1.minus(c)].map(|v| clamp(v).plus(half));
-        let old = line;
+        let mut old = line;
         line[6..10].copy_from_slice(&narrow);
         let mut reach = 2;
         if flat3.any() {
             reach = 3;
             wide::<$V, 3>(&old, &mut line, flat3);
             if far {
+                // De yttersta punkterna behövs sällan, och hämtas först nu.
+                if $upright {
+                    old[..4].copy_from_slice(&columns(-8)[..4]);
+                    old[12..].copy_from_slice(&columns(0)[4..]);
+                } else {
+                    for i in [0, 1, 2, 3, 12, 13, 14, 15] {
+                        old[i] = row(i);
+                    }
+                }
                 let most = flat(std::array::from_fn(|i| old[i]), p0).most(flat(std::array::from_fn(|i| old[12 + i]), q0));
                 let flat7 = flat3.without(most.above(one));
                 if flat7.any() {
                     reach = 7;
+                    line[..4].copy_from_slice(&old[..4]);
+                    line[12..].copy_from_slice(&old[12..]);
                     wide::<$V, 7>(&old, &mut line, flat7);
                 }
             }

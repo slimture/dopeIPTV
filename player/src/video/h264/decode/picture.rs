@@ -62,6 +62,7 @@ impl<P: Pixel> Reference<P> {
     }
 
     #[cold]
+    #[inline(never)]
     fn await_row(&self, row: usize) {
         if let Some(surface) = &self.surface {
             let progress = surface.wait_row(row);

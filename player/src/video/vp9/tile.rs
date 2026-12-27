@@ -67,8 +67,10 @@ pub struct Chunk {
     pub coefs: Vec<u32>,
 }
 
-/// Rörelsen i en ruta om 8x8.
+/// Rörelsen i en ruta om 8x8. Jämna fyra byte, så att den kopieras i få
+/// steg.
 #[derive(Clone, Copy, Default)]
+#[repr(align(4))]
 pub struct Mi {
     pub mv: [Mv; 2],
     pub refs: [u8; 2],
@@ -318,14 +320,44 @@ impl<'a> Tile<'a> {
         self.left_sub = Default::default();
         self.left_nonzero = Default::default();
         for col in (self.start..self.end).step_by(8) {
-            self.partition(row, col, BLOCK_64X64);
+            #[cfg(target_arch = "x86_64")]
+            if LOOKUP.bits {
+                self.partition::<true>(row, col, BLOCK_64X64);
+                continue;
+            }
+            self.partition::<false>(row, col, BLOCK_64X64);
         }
         self.check();
         std::mem::take(&mut self.out)
     }
 
-    /// 6.4.3. `size` är 8x8, 16x16, 32x32 eller 64x64.
-    fn partition(&mut self, row: usize, col: usize, size: u8) {
+    /// 6.4.3. `size` är 8x8, 16x16, 32x32 eller 64x64. `FAST` är för processorer med BMI2 och LZCNT:
+    /// varje svar skiftar ett antal steg som först måste räknas fram.
+    #[inline(always)]
+    fn partition<const FAST: bool>(&mut self, row: usize, col: usize, size: u8) {
+        #[cfg(target_arch = "x86_64")]
+        if FAST {
+            // SAFETY: `row` väljer bara `FAST` när processorn har det.
+            unsafe { self.partition_fast(row, col, size) };
+            return;
+        }
+        self.partition_plain(row, col, size);
+    }
+
+    #[inline(never)]
+    fn partition_plain(&mut self, row: usize, col: usize, size: u8) {
+        self.partition_steps::<false>(row, col, size);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[inline(never)]
+    #[target_feature(enable = "bmi1,bmi2,lzcnt")]
+    fn partition_fast(&mut self, row: usize, col: usize, size: u8) {
+        self.partition_steps::<true>(row, col, size);
+    }
+
+    #[inline(always)]
+    fn partition_steps<const FAST: bool>(&mut self, row: usize, col: usize, size: u8) {
         if row >= self.mi_rows || col >= self.mi_cols {
             return;
         }
@@ -353,25 +385,25 @@ impl<'a> Tile<'a> {
         // Hel, två över varandra, två bredvid varandra, fyra.
         let part = [size, size - 1, size - 2, size - 3][split];
         if size == BLOCK_8X8 {
-            self.block(row, col, part);
+            self.block::<FAST>(row, col, part);
         } else {
             match split {
-                0 => self.block(row, col, part),
+                0 => self.block::<FAST>(row, col, part),
                 1 => {
-                    self.block(row, col, part);
+                    self.block::<FAST>(row, col, part);
                     if has_rows {
-                        self.block(row + half, col, part);
+                        self.block::<FAST>(row + half, col, part);
                     }
                 }
                 2 => {
-                    self.block(row, col, part);
+                    self.block::<FAST>(row, col, part);
                     if has_cols {
-                        self.block(row, col + half, part);
+                        self.block::<FAST>(row, col + half, part);
                     }
                 }
                 _ => {
                     for (y, x) in [(0, 0), (0, half), (half, 0), (half, half)] {
-                        self.partition(row + y, col + x, part);
+                        self.partition::<FAST>(row + y, col + x, part);
                     }
                     return;
                 }
@@ -388,8 +420,33 @@ impl<'a> Tile<'a> {
         }
     }
 
-    /// 6.4.4
-    fn block(&mut self, row: usize, col: usize, size: u8) {
+    /// 6.4.4. `FAST` är för processorer med BMI2 och LZCNT:
+    /// varje svar skiftar ett antal steg som först måste räknas fram.
+    #[inline(always)]
+    fn block<const FAST: bool>(&mut self, row: usize, col: usize, size: u8) {
+        #[cfg(target_arch = "x86_64")]
+        if FAST {
+            // SAFETY: `row` väljer bara `FAST` när processorn har det.
+            unsafe { self.block_fast(row, col, size) };
+            return;
+        }
+        self.block_plain(row, col, size);
+    }
+
+    #[inline(never)]
+    fn block_plain(&mut self, row: usize, col: usize, size: u8) {
+        self.block_steps::<false>(row, col, size);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[inline(never)]
+    #[target_feature(enable = "bmi1,bmi2,lzcnt")]
+    fn block_fast(&mut self, row: usize, col: usize, size: u8) {
+        self.block_steps::<true>(row, col, size);
+    }
+
+    #[inline(always)]
+    fn block_steps<const FAST: bool>(&mut self, row: usize, col: usize, size: u8) {
         let s = usize::from(size);
         let h = self.c.header;
         let (wide, high) = (usize::from(WIDE_8[s]), usize::from(HIGH_8[s]));
@@ -398,6 +455,9 @@ impl<'a> Tile<'a> {
         let at = col - self.start;
         let up = (row > 0).then(|| self.above[at]);
         let left = (col > self.start).then(|| self.left[row & 7]);
+        // En egen kopia, så att den får ligga i register.
+        let mut own = self.r.clone();
+        let r = &mut own;
         let mut b = Block { row: row as u16, col: col as u16, size, ..Block::default() };
         let mut predicted = false;
 
@@ -406,16 +466,16 @@ impl<'a> Tile<'a> {
         if seg.enabled {
             if h.intra {
                 if seg.update_map {
-                    segment = self.segment();
+                    segment = self.segment(r);
                 }
             } else if !seg.update_map {
                 segment = self.old_segment(row, col, w, hh);
             } else if seg.temporal {
                 let context = usize::from(up.is_some_and(|e| e.predicted)) + usize::from(left.is_some_and(|e| e.predicted));
-                predicted = self.r.read(seg.predicted[context]);
-                segment = if predicted { self.old_segment(row, col, w, hh) } else { self.segment() };
+                predicted = r.read(seg.predicted[context]);
+                segment = if predicted { self.old_segment(row, col, w, hh) } else { self.segment(r) };
             } else {
-                segment = self.segment();
+                segment = self.segment(r);
             }
             if seg.update_map {
                 let width = self.end - self.start;
@@ -430,7 +490,7 @@ impl<'a> Tile<'a> {
             b.skip = true;
         } else {
             let context = usize::from(up.is_some_and(|e| e.skip)) + usize::from(left.is_some_and(|e| e.skip));
-            b.skip = self.r.read(self.c.probs.skip[context]);
+            b.skip = r.read(self.c.probs.skip[context]);
             if self.count {
                 self.counts.skip[context][usize::from(b.skip)] += 1;
             }
@@ -439,17 +499,18 @@ impl<'a> Tile<'a> {
         if !h.intra {
             inter = match features.reference {
                 Some(reference) => reference != 0,
-                None => self.is_inter(up, left),
+                None => self.is_inter(r, up, left),
             };
         }
-        b.tx = self.tx_size(size, !b.skip || !inter, up, left);
+        b.tx = self.tx_size(r, size, !b.skip || !inter, up, left);
         if inter {
-            self.inter_modes(&mut b, features, up, left);
+            self.inter_modes(r, &mut b, features, up, left);
         } else if h.intra {
-            self.key_modes(&mut b, up, left);
+            self.key_modes(r, &mut b, up, left);
         } else {
-            self.intra_modes(&mut b);
+            self.intra_modes(r, &mut b);
         }
+        self.r = own;
         b.uv_tx = if size < BLOCK_8X8 {
             TX_4X4
         } else {
@@ -487,11 +548,12 @@ impl<'a> Tile<'a> {
         self.out.blocks.push(b);
     }
 
-    fn segment(&mut self) -> usize {
+    #[inline(always)]
+    fn segment(&mut self, r: &mut BoolDecoder) -> usize {
         let tree = &self.c.header.segmentation.tree;
-        let a = usize::from(self.r.read(tree[0]));
-        let b = usize::from(self.r.read(tree[1 + a]));
-        let c = usize::from(self.r.read(tree[3 + 2 * a + b]));
+        let a = usize::from(r.read(tree[0]));
+        let b = usize::from(r.read(tree[1 + a]));
+        let c = usize::from(r.read(tree[3 + 2 * a + b]));
         4 * a + 2 * b + c
     }
 
@@ -502,7 +564,8 @@ impl<'a> Tile<'a> {
     }
 
     /// 6.4.10
-    fn tx_size(&mut self, size: u8, choose: bool, up: Option<Edge>, left: Option<Edge>) -> u8 {
+    #[inline(always)]
+    fn tx_size(&mut self, r: &mut BoolDecoder, size: u8, choose: bool, up: Option<Edge>, left: Option<Edge>) -> u8 {
         let max = MAX_TX[usize::from(size)];
         if !(choose && self.c.modes.tx_mode == TX_SELECT && size >= BLOCK_8X8) {
             return max.min(self.c.modes.tx_mode).min(TX_32X32);
@@ -514,7 +577,7 @@ impl<'a> Tile<'a> {
         let context = usize::from(above + left > max);
         let probs = &self.c.probs.tx[usize::from(max)][context];
         let mut tx = 0;
-        while tx < max && self.r.read(probs[usize::from(tx)]) {
+        while tx < max && r.read(probs[usize::from(tx)]) {
             tx += 1;
         }
         if self.count {
@@ -523,6 +586,7 @@ impl<'a> Tile<'a> {
         tx
     }
 
+    #[inline(always)]
     fn intra_mode(r: &mut BoolDecoder, p: &[u8; 9]) -> u8 {
         if !r.read(p[0]) {
             return DC_PRED;
@@ -567,38 +631,41 @@ impl<'a> Tile<'a> {
     }
 
     /// 6.4.6, i bilder utan rörelse.
-    fn key_modes(&mut self, b: &mut Block, up: Option<Edge>, left: Option<Edge>) {
+    #[inline(always)]
+    fn key_modes(&mut self, r: &mut BoolDecoder, b: &mut Block, up: Option<Edge>, left: Option<Edge>) {
         let above = up.map_or([DC_PRED; 2], |e| e.modes);
         let left = left.map_or([DC_PRED; 2], |e| e.modes);
         let (parts, wide, high) = Self::parts(b.size);
         for &part in parts {
             let a = if part >= 2 { b.modes[part - 2] } else { above[part] };
             let l = if part & 1 != 0 { b.modes[part - 1] } else { left[part >> 1] };
-            let mode = Self::intra_mode(&mut self.r, &t::KF_Y_MODE_PROBS[usize::from(a)][usize::from(l)]);
+            let mode = Self::intra_mode(r, &t::KF_Y_MODE_PROBS[usize::from(a)][usize::from(l)]);
             Self::spread(&mut b.modes, part, wide, high, mode);
         }
-        b.uv_mode = Self::intra_mode(&mut self.r, &t::KF_UV_MODE_PROBS[usize::from(b.modes[3])]);
+        b.uv_mode = Self::intra_mode(r, &t::KF_UV_MODE_PROBS[usize::from(b.modes[3])]);
     }
 
     /// 6.4.15, i bilder med rörelse.
-    fn intra_modes(&mut self, b: &mut Block) {
+    #[inline(always)]
+    fn intra_modes(&mut self, r: &mut BoolDecoder, b: &mut Block) {
         let (parts, wide, high) = Self::parts(b.size);
         let context = usize::from(SIZE_GROUP[usize::from(b.size)]);
         for &part in parts {
-            let mode = Self::intra_mode(&mut self.r, &self.c.probs.y_mode[context]);
+            let mode = Self::intra_mode(r, &self.c.probs.y_mode[context]);
             if self.count {
                 self.counts.y_mode[context][usize::from(mode)] += 1;
             }
             Self::spread(&mut b.modes, part, wide, high, mode);
         }
         let context = usize::from(b.modes[3]);
-        b.uv_mode = Self::intra_mode(&mut self.r, &self.c.probs.uv_mode[context]);
+        b.uv_mode = Self::intra_mode(r, &self.c.probs.uv_mode[context]);
         if self.count {
             self.counts.uv_mode[context][usize::from(b.uv_mode)] += 1;
         }
     }
 
-    fn is_inter(&mut self, up: Option<Edge>, left: Option<Edge>) -> bool {
+    #[inline(always)]
+    fn is_inter(&mut self, r: &mut BoolDecoder, up: Option<Edge>, left: Option<Edge>) -> bool {
         let intra = |e: Edge| e.refs[0] == 0;
         let context = match (up, left) {
             (Some(a), Some(l)) if intra(a) && intra(l) => 3,
@@ -606,7 +673,7 @@ impl<'a> Tile<'a> {
             (Some(e), None) | (None, Some(e)) => 2 * usize::from(intra(e)),
             (None, None) => 0,
         };
-        let inter = self.r.read(self.c.probs.is_inter[context]);
+        let inter = r.read(self.c.probs.is_inter[context]);
         if self.count {
             self.counts.is_inter[context][usize::from(inter)] += 1;
         }
@@ -614,11 +681,12 @@ impl<'a> Tile<'a> {
     }
 
     /// 6.4.16
-    fn inter_modes(&mut self, b: &mut Block, features: super::header::Segment, up: Option<Edge>, left: Option<Edge>) {
+    #[inline(always)]
+    fn inter_modes(&mut self, r: &mut BoolDecoder, b: &mut Block, features: super::header::Segment, up: Option<Edge>, left: Option<Edge>) {
         let h = self.c.header;
         b.refs = match features.reference {
             Some(reference) => [reference, 0],
-            None => self.references(up, left),
+            None => self.references(r, up, left),
         };
         self.used |= (1 << b.refs[0] | 1 << b.refs[1]) >> 1;
         let compound = usize::from(b.refs[1] > 0);
@@ -637,6 +705,7 @@ impl<'a> Tile<'a> {
             size: usize::from(b.size),
             above: self.above_sub[at],
             left: self.left_sub[row & 7],
+            open: row >= 3 && row + 6 < self.mi_rows && at >= 3 && col + 6 < self.end,
         };
         let context = search.context();
         let mut near = [[Mv::default(); 2]; 2];
@@ -648,7 +717,7 @@ impl<'a> Tile<'a> {
             // Mindre block får inte ha den egenskapen.
             self.damaged |= b.size < BLOCK_8X8;
         } else if b.size >= BLOCK_8X8 {
-            mode = Self::inter_mode(&mut self.r, &self.c, &mut self.counts, self.count, context);
+            mode = Self::inter_mode(r, &self.c, &mut self.counts, self.count, context);
         }
         b.filter = h.filter;
         if h.filter == SWITCHABLE {
@@ -660,7 +729,7 @@ impl<'a> Tile<'a> {
                 _ => 3,
             };
             let probs = &self.c.probs.interp_filter[usize::from(context)];
-            b.filter = if self.r.read(probs[0]) { 1 + u8::from(self.r.read(probs[1])) } else { 0 };
+            b.filter = if r.read(probs[0]) { 1 + u8::from(r.read(probs[1])) } else { 0 };
             if self.count {
                 self.counts.interp_filter[usize::from(context)][usize::from(b.filter)] += 1;
             }
@@ -670,7 +739,7 @@ impl<'a> Tile<'a> {
         for &part in parts {
             let mut candidates = near;
             if b.size < BLOCK_8X8 && !features.skip {
-                mode = Self::inter_mode(&mut self.r, &self.c, &mut self.counts, self.count, context);
+                mode = Self::inter_mode(r, &self.c, &mut self.counts, self.count, context);
                 if mode == NEAREST || mode == NEAR {
                     for list in 0..=compound {
                         candidates[list] = mvref::sub_block(&search, b.refs[list], part, &lists[list]);
@@ -682,7 +751,7 @@ impl<'a> Tile<'a> {
                     NEAREST => candidates[list][0],
                     NEAR => candidates[list][1],
                     NEW => {
-                        let (mv, valid) = Self::read_mv(&mut self.r, &self.c, &mut self.counts, self.count, near[list][0]);
+                        let (mv, valid) = Self::read_mv(r, &self.c, &mut self.counts, self.count, near[list][0]);
                         self.damaged |= !valid;
                         mv
                     }
@@ -697,6 +766,7 @@ impl<'a> Tile<'a> {
         }
     }
 
+    #[inline(always)]
     fn inter_mode(r: &mut BoolDecoder, c: &Context, counts: &mut Counts, count: bool, context: usize) -> u8 {
         let probs = &c.probs.inter_mode[context];
         let mode = if !r.read(probs[0]) {
@@ -713,6 +783,7 @@ impl<'a> Tile<'a> {
     }
 
     /// 6.4.19. Säger också om vektorn är inom det tillåtna.
+    #[inline(always)]
     fn read_mv(r: &mut BoolDecoder, c: &Context, counts: &mut Counts, count: bool, best: Mv) -> (Mv, bool) {
         let precise = c.header.high_precision && mvref::small(best);
         let p = &c.probs.mv_joint;
@@ -794,7 +865,8 @@ impl<'a> Tile<'a> {
     }
 
     /// 6.4.17
-    fn references(&mut self, up: Option<Edge>, left: Option<Edge>) -> [u8; 2] {
+    #[inline(always)]
+    fn references(&mut self, r: &mut BoolDecoder, up: Option<Edge>, left: Option<Edge>) -> [u8; 2] {
         let p = self.c.probs;
         let compound = self.c.header.compound;
         let near = |e: Edge| Near { refs: e.refs };
@@ -802,7 +874,7 @@ impl<'a> Tile<'a> {
         let mut double = self.c.modes.reference == ReferenceMode::Compound;
         if let (ReferenceMode::Select, Some(c)) = (self.c.modes.reference, compound) {
             let context = mode_context(up, left, c.fixed);
-            double = self.r.read(p.comp_mode[context]);
+            double = r.read(p.comp_mode[context]);
             if self.count {
                 self.counts.comp_mode[context][usize::from(double)] += 1;
             }
@@ -810,7 +882,7 @@ impl<'a> Tile<'a> {
         if let (true, Some(c)) = (double, compound) {
             let fixed = usize::from(self.c.header.sign_bias[usize::from(c.fixed)]);
             let context = compound_context(up, left, c, 1 - fixed);
-            let pick = usize::from(self.r.read(p.comp_ref[context]));
+            let pick = usize::from(r.read(p.comp_ref[context]));
             if self.count {
                 self.counts.comp_ref[context][pick] += 1;
             }
@@ -819,7 +891,7 @@ impl<'a> Tile<'a> {
             return refs;
         }
         let context = single_context_1(up, left);
-        let first = usize::from(self.r.read(p.single_ref[context][0]));
+        let first = usize::from(r.read(p.single_ref[context][0]));
         if self.count {
             self.counts.single_ref[context][0][first] += 1;
         }
@@ -827,7 +899,7 @@ impl<'a> Tile<'a> {
             return [1, 0];
         }
         let context = single_context_2(up, left);
-        let second = usize::from(self.r.read(p.single_ref[context][1]));
+        let second = usize::from(r.read(p.single_ref[context][1]));
         if self.count {
             self.counts.single_ref[context][1][second] += 1;
         }
@@ -839,12 +911,13 @@ impl<'a> Tile<'a> {
             let (sx, sy) = if plane == 0 { (0, 0) } else { (self.c.header.format.sx, self.c.header.format.sy) };
             let (x, y) = ((at * 2) >> sx, ((row & 7) * 2) >> sy);
             let (w, h) = (usize::from(WIDE_8[size] * 2) >> sx, usize::from(HIGH_8[size] * 2) >> sy);
-            self.above_nonzero[plane][x..x + w].fill(0);
-            self.left_nonzero[plane][y..y + h].fill(0);
+            clear(&mut self.above_nonzero[plane], x, w);
+            clear(&mut self.left_nonzero[plane], y, h);
         }
     }
 
     /// 6.4.21, bara koefficienterna. Säger om det fanns några.
+    #[inline(always)]
     fn residual(&mut self, b: &Block, segment: usize) -> bool {
         let format = self.c.header.format;
         let size = usize::from(b.size);
@@ -871,6 +944,11 @@ impl<'a> Tile<'a> {
                         nonzero = self.tokens(plane, x0 + x, y0 + y, tx, kind, b.inter(), segment);
                         any |= nonzero;
                     }
+                    if x + step <= right && y + step <= below {
+                        mark(&mut self.above_nonzero[plane], x0 + x, tx, nonzero);
+                        mark(&mut self.left_nonzero[plane], y0 + y, tx, nonzero);
+                        continue;
+                    }
                     // Utanför bilden finns ingenting.
                     let (r, d) = (step.min(right.saturating_sub(x)), step.min(below.saturating_sub(y)));
                     let above = &mut self.above_nonzero[plane][x0 + x..x0 + x + step];
@@ -889,19 +967,25 @@ impl<'a> Tile<'a> {
 
     /// 6.4.24
     #[allow(clippy::too_many_arguments)]
+    #[inline(always)]
     fn tokens(&mut self, plane: usize, x: usize, y: usize, tx: u8, kind: u8, inter: bool, segment: usize) -> bool {
-        let lookup = &*LOOKUP;
         let size = usize::from(tx);
-        let step = 1usize << tx;
-        let scan = &lookup.scans[size][usize::from(kind)][..];
+        let inter = usize::from(inter);
         let colour = usize::from(plane > 0);
+        let context = usize::from(marked(&self.above_nonzero[plane], x, tx)) + usize::from(marked(&self.left_nonzero[plane], y, tx));
+        let probs = &self.coef_probs[size][colour][inter];
+        // De flesta blocken är tomma, och kostar bara den här frågan.
+        if !self.r.read(probs[context][0]) {
+            self.counts.token[size][colour][inter].0[context][3] += u32::from(self.count);
+            self.out.coefs.push(0);
+            return false;
+        }
+        let lookup = &*LOOKUP;
+        let scan = &lookup.scans[size][usize::from(kind)][..];
         let [dc, ac] = self.c.derived.quant[segment][colour];
-        let any = |cells: &[u8]| cells.iter().any(|&c| c != 0);
-        let context = usize::from(any(&self.above_nonzero[plane][x..x + step]))
-            + usize::from(any(&self.left_nonzero[plane][y..(y + step).min(16)]));
         let t = Tokens {
             scan,
-            probs: &self.coef_probs[size][colour][usize::from(inter)],
+            probs,
             pareto: &lookup.pareto,
             context,
             quant: [dc, ac],
@@ -910,15 +994,56 @@ impl<'a> Tile<'a> {
             count: self.count.into(),
         };
         let counts = (
-            &mut self.counts.token[size][colour][usize::from(inter)].0,
-            &mut self.counts.more[size][colour][usize::from(inter)].0,
+            &mut self.counts.token[size][colour][inter].0,
+            &mut self.counts.more[size][colour][inter].0,
         );
         #[cfg(target_arch = "x86_64")]
         if lookup.bits {
             // SAFETY: processorn har det bygget kräver.
-            return unsafe { t.read_fast(&mut self.r, counts, &mut self.cache, &mut self.out.coefs) };
+            unsafe { t.read_fast(&mut self.r, counts, &mut self.cache, &mut self.out.coefs) };
+            return true;
         }
-        t.read_plain(&mut self.r, counts, &mut self.cache, &mut self.out.coefs)
+        t.read_plain(&mut self.r, counts, &mut self.cache, &mut self.out.coefs);
+        true
+    }
+}
+
+/// Är någon av de `1 << tx` flaggorna satt?
+#[inline(always)]
+fn marked(line: &[u8], at: usize, tx: u8) -> bool {
+    let line = line.get(at..).unwrap_or(&[]);
+    match tx {
+        0 => line.first().is_some_and(|&v| v != 0),
+        1 => line.first_chunk().is_some_and(|v| u16::from_ne_bytes(*v) != 0),
+        2 => line.first_chunk().is_some_and(|v| u32::from_ne_bytes(*v) != 0),
+        _ => line.first_chunk().is_some_and(|v| u64::from_ne_bytes(*v) != 0),
+    }
+}
+
+/// Nollar `count` flaggor: 1, 2, 4, 8 eller 16.
+#[inline(always)]
+fn clear(line: &mut [u8], at: usize, count: usize) {
+    let line = &mut line[at..];
+    match count {
+        1 => line[0] = 0,
+        2 => line[..2].copy_from_slice(&[0; 2]),
+        4 => line[..4].copy_from_slice(&[0; 4]),
+        8 => line[..8].copy_from_slice(&[0; 8]),
+        16 => line[..16].copy_from_slice(&[0; 16]),
+        _ => line[..count].fill(0),
+    }
+}
+
+/// Sätter de `1 << tx` flaggorna.
+#[inline(always)]
+fn mark(line: &mut [u8], at: usize, tx: u8, value: bool) {
+    let value = u8::from(value);
+    let line = line.get_mut(at..).unwrap_or(&mut []);
+    match tx {
+        0 => line[..1].copy_from_slice(&[value]),
+        1 => line[..2].copy_from_slice(&[value; 2]),
+        2 => line[..4].copy_from_slice(&[value; 4]),
+        _ => line[..8].copy_from_slice(&[value; 8]),
     }
 }
 
@@ -939,11 +1064,11 @@ struct Tokens<'a> {
 }
 
 impl Tokens<'_> {
-    /// Ett transformblock. Säger om det fanns något i det.
+    /// Ett transformblock som har något i sig: den första frågan är läst.
     ///
     /// Egen funktion, så att det som ändras för varje symbol får register.
     #[inline(never)]
-    fn read_plain(&self, r: &mut BoolDecoder, counts: (&mut [[u32; 4]; 64], &mut [u32; 64]), cache: &mut [u8; 1024], out: &mut Vec<u32>) -> bool {
+    fn read_plain(&self, r: &mut BoolDecoder, counts: (&mut [[u32; 4]; 64], &mut [u32; 64]), cache: &mut [u8; 1024], out: &mut Vec<u32>) {
         self.read(r, counts, cache, out)
     }
 
@@ -952,12 +1077,12 @@ impl Tokens<'_> {
     #[cfg(target_arch = "x86_64")]
     #[inline(never)]
     #[target_feature(enable = "bmi1,bmi2,lzcnt")]
-    fn read_fast(&self, r: &mut BoolDecoder, counts: (&mut [[u32; 4]; 64], &mut [u32; 64]), cache: &mut [u8; 1024], out: &mut Vec<u32>) -> bool {
+    fn read_fast(&self, r: &mut BoolDecoder, counts: (&mut [[u32; 4]; 64], &mut [u32; 64]), cache: &mut [u8; 1024], out: &mut Vec<u32>) {
         self.read(r, counts, cache, out)
     }
 
     #[inline(always)]
-    fn read(&self, decoder: &mut BoolDecoder, counts: (&mut [[u32; 4]; 64], &mut [u32; 64]), cache: &mut [u8; 1024], out: &mut Vec<u32>) -> bool {
+    fn read(&self, decoder: &mut BoolDecoder, counts: (&mut [[u32; 4]; 64], &mut [u32; 64]), cache: &mut [u8; 1024], out: &mut Vec<u32>) {
         // En egen kopia, så att den får ligga i register.
         let mut own = decoder.clone();
         let r = &mut own;
@@ -978,11 +1103,13 @@ impl Tokens<'_> {
         let mut at = 0;
         // Bandet gånger åtta plus sammanhanget. Det första bandet är 0.
         let mut place = self.context;
+        let mut first = true;
         'block: while let Some(mut entry) = scan.get(at) {
-            if !r.read(probs[place & 63][0]) {
+            if !first && !r.read(probs[place & 63][0]) {
                 token_counts[place & 63][3] += count;
                 break;
             }
+            first = false;
             more_counts[place & 63] += count;
             while !r.read(probs[place & 63][1]) {
                 token_counts[place & 63][0] += count;
@@ -1018,7 +1145,6 @@ impl Tokens<'_> {
         // SAFETY: plats 0 till `found` är skrivna, i minne som `out` har.
         unsafe { out.set_len(head + 1 + found) };
         *decoder = own;
-        at > 0
     }
 
     /// Värden från två och uppåt (token_tree och 6.4.26), med energy_class.

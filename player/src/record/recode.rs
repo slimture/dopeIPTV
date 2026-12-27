@@ -68,6 +68,9 @@ pub struct Recoder {
     next: f64,
     /// Så många prov är lämnade ut, räknat med kodarens egen fördröjning.
     count: i64,
+    /// Takten och kanalerna som filen redan har, och när det här tar över i den.
+    wish: Option<(u32, usize)>,
+    from_here: Option<i64>,
 }
 
 /// Takten ut: den som ljudet har om alla spelare klarar den, annars närmast.
@@ -84,10 +87,22 @@ impl Recoder {
         let channels = if target == Target::Speech { 1 } else { 2 };
         let mut new = Self {
             target, channels, known: (track.codec, track.private.clone()), decoder: None, marks: VecDeque::new(),
-            fed: 0, from: 0, resampler: None, joint: Joint::default(), out: Made::Speech(Vec::new()), rate: SPEECH, base: None, next: 0.0, count: 0,
+            fed: 0, from: 0, resampler: None, joint: Joint::default(), out: Made::Speech(Vec::new()), rate: SPEECH, base: None, next: 0.0, count: 0, wish: None, from_here: None,
         };
         new.decoder = new.reader(track);
         new
+    }
+
+    /// Tar över mitt i ett spår, från en tid. Det som blir ska likna det som redan ligger där.
+    pub fn joining(track: &Track, target: Target, wish: Option<(u32, usize)>, from: Option<i64>) -> Self {
+        let mut new = Self::new(track, target);
+        (new.wish, new.from_here) = (wish.filter(|_| matches!(target, Target::Aac(_))), from);
+        new.channels = new.wish.map_or(new.channels, |w| w.1);
+        new
+    }
+
+    pub fn target(&self) -> Target {
+        self.target
     }
 
     fn reader(&self, track: &Track) -> Option<Decoder> {
@@ -99,8 +114,9 @@ impl Recoder {
     }
 
     /// Fortsätter med ett annat spår, eller med samma som har ändrats.
-    pub fn follow(&mut self, track: &Track) {
+    pub fn follow(&mut self, track: &Track, out: &mut Vec<Unit>) {
         if (self.known.0, &self.known.1) != (track.codec, &track.private) {
+            self.decode(true, out);
             self.known = (track.codec, track.private.clone());
             self.decoder = self.reader(track);
             (self.fed, self.marks) = (0, VecDeque::new());
@@ -176,24 +192,25 @@ impl Recoder {
         if self.base.is_none() {
             self.base = Some(time.unwrap_or(0.0));
             self.next = time.unwrap_or(0.0);
+            let usual = self.wish.map_or(rate_for(rate), |w| w.0);
             let out = match self.target {
                 Target::Aac(bitrate) => {
                     self.count = -(Encoder::DELAY as i64);
-                    Encoder::new(rate_for(rate), self.channels, bitrate).map(|e| Made::Aac(Box::new(e)))
+                    Encoder::new(usual, self.channels, bitrate).map(|e| Made::Aac(Box::new(e)))
                 }
                 Target::Dolby { enhanced, bitrate } => {
                     self.count = -(ac3::Encoder::DELAY as i64);
-                    let usual = match (self.channels, enhanced) {
+                    let pace = match (self.channels, enhanced) {
                         (6, false) => 448_000,
                         (6, true) => 384_000,
                         _ => 192_000,
                     };
-                    ac3::Encoder::new(rate_for(rate), self.channels, bitrate.unwrap_or(usual), enhanced).map(|e| Made::Dolby(Box::new(e)))
+                    ac3::Encoder::new(usual, self.channels, bitrate.unwrap_or(pace), enhanced).map(|e| Made::Dolby(Box::new(e)))
                 }
                 Target::Speech => None,
             };
             if let Some(out) = out {
-                (self.out, self.rate) = (out, rate_for(rate));
+                (self.out, self.rate) = (out, usual);
             }
         }
         if self.from != rate {
@@ -225,12 +242,13 @@ impl Recoder {
 
     fn encode(&mut self, pcm: &[f32], end: bool, out: &mut Vec<Unit>) {
         let (base, rate) = (self.base.unwrap_or(0.0), f64::from(self.rate));
-        let count = &mut self.count;
+        let (count, from) = (&mut self.count, self.from_here);
         let mut add = |data: Vec<u8>, samples: usize| {
             let pts = (base + *count as f64 * SECOND as f64 / rate).round() as i64;
             *count += samples as i64;
             // Den första ramen är bara till för den andra, och hörs inte.
-            if pts >= 0 {
+            let first = from.map_or(0, |from| from - (samples as f64 * SECOND as f64 / rate / 2.0) as i64);
+            if pts >= first {
                 out.push(Unit { pts: Some(pts), order: pts, data, ..Unit::default() });
             }
         };

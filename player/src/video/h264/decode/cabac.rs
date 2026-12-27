@@ -5,7 +5,9 @@ use std::hint::select_unpredictable;
 use std::sync::LazyLock;
 
 use crate::video::lanes::{Lanes, Path, Work};
+use super::pixel::Coef;
 use super::tables::{CTX_INIT, LAST_8X8, NEXT_LPS, RANGE_LPS, SIG_8X8_FIELD, SIG_8X8_FRAME};
+use super::transform::Spread;
 
 /// Antal tillstånd. De första 460 räcker utan 4:4:4.
 pub const CONTEXTS: usize = 1024;
@@ -98,31 +100,23 @@ pub static MOVES: LazyLock<Moves> = LazyLock::new(|| {
     Moves { mps, lps, start }
 });
 
-/// Det motorn slår upp i varje steg.
-#[derive(Clone, Copy)]
-struct Tables {
-    /// rangeTabLPS: två bitar ur codIRange och sedan tillståndet som i
-    /// `Moves`. Plats till varje byte, så att inget behöver kapas.
-    lps: [u8; 640],
-    /// Nästa tillstånd: två platser för varje, först efter det ovanliga
-    /// utfallet och sedan efter det vanliga.
-    next: [u8; 512],
-}
+/// Det motorn slår upp i varje steg, ett tal per tillstånd: rangeTabLPS för de
+/// fyra delarna av codIRange i var sin byte, sedan nästa tillstånd efter det
+/// ovanliga utfallet och sist efter det vanliga.
+///
+/// Dubbelt så lång som den behöver vara, så att varje byte är en plats i den.
+type Tables = [u64; 256];
 
 static TABLES: Tables = {
-    let mut out = Tables { lps: [2; 640], next: [0; 512] };
+    let mut out = [0; 256];
     let mut i = 0;
-    while i < 512 {
-        out.lps[i] = RANGE_LPS[(i & 127) >> 1][i >> 7];
-        i += 1;
-    }
-    i = 0;
     while i < 128 {
-        let (state, bit) = ((i >> 1) as u8, (i & 1) as u8);
+        let (state, bit) = (i >> 1, (i & 1) as u8);
         // I tillstånd 0 byter det vanliga utfallet sida.
-        out.next[2 * i] = NEXT_LPS[i >> 1] << 1 | if state == 0 { 1 - bit } else { bit };
+        let lps = NEXT_LPS[state] << 1 | if state == 0 { 1 - bit } else { bit };
         // transIdxMPS: nästa tillstånd, men 62 är det sista som nås.
-        out.next[2 * i + 1] = (if state >= 62 { state } else { state + 1 }) << 1 | bit;
+        let mps = (if state >= 62 { state as u8 } else { state as u8 + 1 }) << 1 | bit;
+        out[i] = u32::from_le_bytes(RANGE_LPS[state]) as u64 | (lps as u64) << 32 | (mps as u64) << 40;
         i += 1;
     }
     out
@@ -130,21 +124,21 @@ static TABLES: Tables = {
 
 /// Motorn utan tillstånden, så att en slinga kan hålla den i registren.
 ///
-/// codIOffset och codIRange ligger överst i `value` och `range`. Under
-/// codIOffset finns `avail` hämtade men oanvända bitar: minst en mellan
-/// två steg, så att ett förbikopplat steg alltid har sin.
+/// `range` är codIRange. `value` är codIOffset följt av `bits` hämtade men
+/// oanvända bitar, så att jämförelsen görs med `range << bits`. Då behöver bara
+/// `range` och `bits` flyttas efter varje steg.
 #[derive(Clone, Copy)]
 struct Engine<'a> {
     data: &'a [u8],
     /// Nästa byte att hämta.
     pos: usize,
     value: u64,
-    range: u64,
-    avail: i32,
+    range: u32,
+    bits: u32,
 }
 
-/// Antalet bitar under codIOffset i `value`.
-const BELOW: u32 = 55;
+/// Så många bitar kan ett steg som mest använda.
+const STEP: u32 = 8;
 
 /// De åtta byten från `pos`, när datat tar slut bland dem.
 #[cold]
@@ -157,77 +151,95 @@ fn tail(data: &[u8], pos: usize) -> u64 {
     u64::from_be_bytes(bytes)
 }
 
-impl Engine<'_> {
-    /// Fyller på när bitarna är slut.
-    #[inline(always)]
-    fn refill(&mut self) {
-        if self.avail > 0 {
-            return;
-        }
-        let next = match self.data.get(self.pos..).and_then(|rest| rest.first_chunk::<8>()) {
-            Some(bytes) => u64::from_be_bytes(*bytes),
-            None => tail(self.data, self.pos),
-        };
-        // Bitar av en byte som inte räknas nu kommer igen lika nästa gång.
-        self.value |= next.wrapping_shr((9 + self.avail) as u32);
-        let bytes = (BELOW as i32 - self.avail) >> 3;
-        self.pos += bytes as usize;
-        self.avail += 8 * bytes;
+impl<'a> Engine<'a> {
+    /// 9.3.1.2: nio bitar till codIOffset.
+    fn new(data: &'a [u8], start: usize) -> Self {
+        let mut e = Self { data, pos: start, value: 0, range: 510, bits: 0 };
+        e.value = e.next() >> 8;
+        (e.pos, e.bits) = (start + 7, 56 - 9);
+        e
     }
 
-    /// DecodeDecision (9.3.3.2.1), utan hopp på utfallet.
+    #[inline(always)]
+    fn next(&self) -> u64 {
+        match self.data.get(self.pos..).and_then(|rest| rest.first_chunk::<8>()) {
+            Some(bytes) => u64::from_be_bytes(*bytes),
+            None => tail(self.data, self.pos),
+        }
+    }
+
+    /// Ser till att det finns minst `least` bitar, högst 40.
+    #[inline(always)]
+    fn refill(&mut self, least: u32) {
+        if self.bits >= least {
+            return;
+        }
+        // Hela byte, så många som ryms bredvid codIOffset i 64 bitar.
+        let more = (64 - 9 - self.bits) & !7;
+        self.value = self.value.wrapping_shl(more) | self.next().wrapping_shr(64 - more);
+        self.pos += (more / 8) as usize;
+        self.bits += more;
+    }
+
+    /// DecodeDecision (9.3.3.2.1), utan hopp på utfallet. `refill` ska ha lovat
+    /// `STEP` bitar.
+    #[inline(always)]
+    fn step(&mut self, tables: &Tables, state: &Cell<u8>) -> bool {
+        let old = state.get();
+        let entry = tables[usize::from(old)];
+        let lps = u32::from(entry.wrapping_shr(self.range >> 3 & 0x18) as u8);
+        let mps = self.range.wrapping_sub(lps);
+        let split = u64::from(mps).wrapping_shl(self.bits);
+        let (rest, usual) = self.value.overflowing_sub(split);
+        self.value = select_unpredictable(usual, self.value, rest);
+        state.set((entry >> 32).wrapping_shr(8 * u32::from(usual)) as u8);
+        // Båda utfallen flyttas på plats medan jämförelsen görs: varje steg
+        // väntar på det förra, så det är kedjan som tar tid.
+        let (few, many) = ((mps >> 8) ^ 1, lps.leading_zeros().wrapping_sub(23));
+        self.range = select_unpredictable(usual, mps.wrapping_shl(few), lps.wrapping_shl(many));
+        self.bits = self.bits.wrapping_sub(select_unpredictable(usual, few, many));
+        (old ^ u8::from(usual)) & 1 == 0
+    }
+
     #[inline(always)]
     fn decide(&mut self, tables: &Tables, state: &Cell<u8>) -> bool {
-        let old = usize::from(state.get());
-        let lps = u64::from(tables.lps[(self.range >> 54) as usize % 512 / 128 * 128 + old]) << BELOW;
-        let split = self.range.wrapping_sub(lps);
-        let (rest, usual) = self.value.overflowing_sub(split);
-        let range = select_unpredictable(usual, split, lps);
-        let value = select_unpredictable(usual, self.value, rest);
-        state.set(tables.next[old * 2 + usize::from(usual)]);
-        let shift = range.leading_zeros();
-        self.range = range.wrapping_shl(shift);
-        self.value = value.wrapping_shl(shift);
-        self.avail -= shift as i32;
-        self.refill();
-        (old ^ usize::from(usual)) & 1 == 0
+        self.refill(STEP);
+        self.step(tables, state)
     }
 
     /// DecodeBypass (9.3.3.2.3).
     #[inline(always)]
     fn bypass(&mut self) -> bool {
-        let (rest, less) = self.value.overflowing_sub(self.range >> 1);
-        self.value = select_unpredictable(less, self.value, rest) << 1;
-        self.avail -= 1;
-        self.refill();
+        self.refill(STEP);
+        self.bits -= 1;
+        let (rest, less) = self.value.overflowing_sub(u64::from(self.range).wrapping_shl(self.bits));
+        self.value = select_unpredictable(less, self.value, rest);
         !less
     }
 
     /// Exp-Golomb av ordning `k` i förbikopplat läge (9.3.2.3). `None`
     /// om koden är längre än något giltigt värde.
-    #[inline]
-    fn exp_golomb(&mut self, mut k: u32) -> Option<u32> {
+    #[inline(never)]
+    fn exp_golomb(mut self, mut k: u32) -> (Self, Option<u32>) {
         let mut value = 0u32;
         while self.bypass() {
             value += 1 << k;
             k += 1;
             if k > 24 {
-                return None;
+                return (self, None);
             }
         }
         while k > 0 {
             k -= 1;
             value += u32::from(self.bypass()) << k;
         }
-        Some(value)
+        (self, Some(value))
     }
 }
 
 pub struct Cabac<'a> {
     engine: Engine<'a>,
     pub states: [u8; CONTEXTS],
-    /// En egen kopia intill tillstånden, så att allt nås från en pekare.
-    tables: Tables,
 }
 
 struct Residual<'c, 'a, const KIND: u8, F> {
@@ -252,6 +264,41 @@ impl<const KIND: u8, F: FnMut(usize, i32)> Work for Residual<'_, '_, KIND, F> {
     }
 }
 
+struct Small<'c, 'a, 'p, C> {
+    cabac: &'c mut Cabac<'a>,
+    cat: usize,
+    field: bool,
+    place: Spread<'p>,
+    out: &'c mut [C; 16],
+}
+
+impl<C: Coef> Small<'_, '_, '_, C> {
+    #[inline(always)]
+    fn read(self) -> u32 {
+        let Self { cabac, cat, field, place, out } = self;
+        let mut places = 0u32;
+        let fine = cabac.residual_as::<EACH>(cat, 16 - place.skip, field, |k, level| {
+            places |= 1 << ((k + place.skip) % 16);
+            place.put(out, k, level);
+        });
+        if fine { places } else { 0 }
+    }
+}
+
+impl<C: Coef> Work for Small<'_, '_, '_, C> {
+    type Out = u32;
+
+    #[inline(never)]
+    fn plain(self) -> u32 {
+        self.read()
+    }
+
+    #[inline(always)]
+    unsafe fn run<V: Lanes, H: Lanes>(self) -> u32 {
+        self.read()
+    }
+}
+
 /// Hur ett blocks platser svarar mot tillstånd (9.3.3.1.3).
 const EACH: u8 = 0;
 /// Kromats DC: Min(levelListIdx / NumC8x8, 2).
@@ -264,21 +311,17 @@ impl<'a> Cabac<'a> {
     /// cabac_init_idc + 1.
     pub fn new(data: &'a [u8], start: usize, table: usize, slice_qp: i32) -> Self {
         let states = MOVES.start[table * 52 + slice_qp.clamp(0, 51) as usize];
-        let mut cabac = Self { engine: Engine { data, pos: start, value: 0, range: 0, avail: 0 }, states, tables: TABLES };
-        cabac.restart(start);
-        cabac
+        Self { engine: Engine::new(data, start), states }
     }
 
     /// 9.3.1.2: nio bitar till codIOffset.
     pub fn restart(&mut self, start: usize) {
-        let e = &mut self.engine;
-        (e.pos, e.value, e.avail, e.range) = (start, 0, -9, 510 << BELOW);
-        e.refill();
+        self.engine = Engine::new(self.engine.data, start);
     }
 
     /// Bitar som avkodaren i standarden hade läst hittills.
     pub fn consumed(&self) -> usize {
-        (self.engine.pos * 8).wrapping_sub(self.engine.avail as usize)
+        (self.engine.pos * 8).wrapping_sub(self.engine.bits as usize)
     }
 
     /// Har vi läst förbi slutet på datat?
@@ -289,7 +332,7 @@ impl<'a> Cabac<'a> {
     /// DecodeDecision (9.3.3.2.1).
     #[inline]
     pub fn decide(&mut self, ctx: usize) -> bool {
-        self.engine.decide(&self.tables, Cell::from_mut(&mut self.states[ctx % CONTEXTS]))
+        self.engine.decide(&TABLES, Cell::from_mut(&mut self.states[ctx % CONTEXTS]))
     }
 
     /// DecodeBypass (9.3.3.2.3).
@@ -301,16 +344,14 @@ impl<'a> Cabac<'a> {
     /// DecodeTerminate (9.3.3.2.4).
     pub fn terminate(&mut self) -> bool {
         let e = &mut self.engine;
-        e.range -= 2 << BELOW;
-        if e.value >= e.range {
+        e.refill(STEP);
+        e.range -= 2;
+        if e.value >= u64::from(e.range) << e.bits {
             return true;
         }
-        if e.range < 256 << BELOW {
-            e.range <<= 1;
-            e.value <<= 1;
-            e.avail -= 1;
-            e.refill();
-        }
+        let small = u32::from(e.range < 256);
+        e.range <<= small;
+        e.bits -= small;
         false
     }
 
@@ -441,7 +482,9 @@ impl<'a> Cabac<'a> {
             ctx = (ctx + 1).min(base + 6);
         }
         if size == 9 {
-            size += self.engine.exp_golomb(3)?;
+            let (engine, more) = self.engine.exp_golomb(3);
+            self.engine = engine;
+            size += more?;
         }
         let size = size as i32;
         Some(if self.bypass() { -size } else { size })
@@ -488,12 +531,20 @@ impl<'a> Cabac<'a> {
         }
     }
 
+    /// `residual` för ett 4x4-block, med eller utan DC. Alla sådana block
+    /// går genom samma kod, så att den ligger kvar närmast processorn.
+    /// Svaret har en bit för var plats i listan som har en nivå, eller är
+    /// noll om en nivå är orimligt stor.
+    pub fn residual_small<C: Coef>(&mut self, cat: usize, field: bool, place: Spread, out: &mut [C; 16]) -> u32 {
+        Path::chosen().run(Small { cabac: self, cat, field, place, out })
+    }
+
     #[inline(always)]
     fn residual_as<const KIND: u8>(&mut self, cat: usize, count: usize, field: bool, mut put: impl FnMut(usize, i32)) -> bool {
         let (sig, last) = if field { (SIG_FIELD[cat], LAST_FIELD[cat]) } else { (SIG_FRAME[cat], LAST_FRAME[cat]) };
         let sig_large = if field { &SIG_8X8_FIELD } else { &SIG_8X8_FRAME };
         let mut e = self.engine;
-        let tables = &self.tables;
+        let tables = &TABLES;
         let states = Cell::from_mut(&mut self.states).as_array_of_cells();
         let near = |first: usize| states[first % CONTEXTS..].first_chunk::<16>().unwrap_or(states.first_chunk().unwrap());
         let (sig, last) = (near(sig), near(last));
@@ -511,10 +562,11 @@ impl<'a> Cabac<'a> {
                 LARGE => (usize::from(sig_large[i]), usize::from(LAST_8X8[i])),
                 _ => (i, i),
             };
-            if e.decide(tables, &sig[sig_inc % 16]) {
+            e.refill(2 * STEP);
+            if e.step(tables, &sig[sig_inc % 16]) {
                 found[total % 64] = i as u8;
                 total += 1;
-                if e.decide(tables, &last[last_inc % 16]) {
+                if e.step(tables, &last[last_inc % 16]) {
                     break;
                 }
             }
@@ -543,7 +595,9 @@ impl<'a> Cabac<'a> {
                     size += 1;
                 }
                 if size == 15 {
-                    let Some(more) = e.exp_golomb(0) else {
+                    let more;
+                    (e, more) = e.exp_golomb(0);
+                    let Some(more) = more else {
                         self.engine = e;
                         return false;
                     };

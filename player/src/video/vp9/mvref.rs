@@ -26,6 +26,8 @@ pub struct Search<'a> {
     /// Delarna närmast ovanför och till vänster.
     pub above: [[Mv; 2]; 2],
     pub left: [[Mv; 2]; 2],
+    /// Alla grannar i `MV_REF_BLOCKS` är inne i bilden och kolumnen.
+    pub open: bool,
 }
 
 /// Högst två olika förslag.
@@ -50,8 +52,14 @@ impl List {
 }
 
 impl Search<'_> {
+    #[inline(always)]
     fn candidate(&self, index: usize) -> Option<&Mi> {
         let [dy, dx] = MV_REF_BLOCKS[self.size][index];
+        if self.open {
+            let width = (self.end - self.start) as isize;
+            let at = (self.row as isize + isize::from(dy)) * width + self.col as isize + isize::from(dx) - self.start as isize;
+            return self.grid.get(at as usize);
+        }
         let (row, col) = (self.row as isize + isize::from(dy), self.col as isize + isize::from(dx));
         let inside = row >= 0 && row < self.mi_rows as isize && col >= self.start as isize && col < self.end as isize;
         inside.then(|| &self.grid[row as usize * (self.end - self.start) + col as usize - self.start])

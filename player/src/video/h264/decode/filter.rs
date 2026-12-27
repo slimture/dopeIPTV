@@ -252,7 +252,8 @@ unsafe fn strengths<Y: Way>(p: &MbInfo, pick_p: [usize; 4], q: &MbInfo, pick_q: 
     }
     if p.flags & q.flags & WHOLE != 0 {
         // En enda rörelse på var sida.
-        let moved = u8::from(differ_whole(p, q, limit));
+        // SAFETY: lovat av den som anropar.
+        let moved = u8::from(unsafe { Y::go(DifferWhole { p, q, limit }) });
         for bs in &mut bs {
             *bs = (*bs).max(moved);
         }
@@ -267,17 +268,43 @@ unsafe fn strengths<Y: Way>(p: &MbInfo, pick_p: [usize; 4], q: &MbInfo, pick_q: 
 }
 
 /// Som `Differ` för två makroblock med en enda rörelse var.
-#[inline(always)]
-fn differ_whole(p: &MbInfo, q: &MbInfo, limit: i32) -> bool {
-    // Räknat utan hopp: listorna går inte att gissa.
-    macro_rules! pair {
-        ($a:expr, $b:expr) => {{
-            let (a, b) = (p.mv[$a][0], q.mv[$b][0]);
+struct DifferWhole<'a> {
+    p: &'a MbInfo,
+    q: &'a MbInfo,
+    limit: i32,
+}
+
+impl lanes::Work for DifferWhole<'_> {
+    type Out = bool;
+
+    #[inline(always)]
+    fn plain(self) -> bool {
+        // Räknat utan hopp: listorna går inte att gissa.
+        let Self { p, q, limit } = self;
+        let pair = |a: usize, b: usize| {
+            let (v, w) = (p.mv[a][0], q.mv[b][0]);
             let near = |a: i16, b: i16, limit: i32| ((i32::from(a) - i32::from(b) + limit - 1) as u32) < 2 * limit as u32 - 1;
-            (p.ref_key[$a][0] == q.ref_key[$b][0]) & near(a[0], b[0], 4) & near(a[1], b[1], limit)
-        }};
+            (p.ref_key[a][0] == q.ref_key[b][0]) & near(v[0], w[0], 4) & near(v[1], w[1], limit)
+        };
+        !((pair(0, 0) & pair(1, 1)) | (pair(0, 1) & pair(1, 0)))
     }
-    !((pair!(0, 0) & pair!(1, 1)) | (pair!(0, 1) & pair!(1, 0)))
+
+    #[inline(always)]
+    unsafe fn run<V: Lanes, H: Lanes>(self) -> bool {
+        let Self { p, q, limit } = self;
+        // De fyra jämförelserna på en gång: rakt av, och sedan i kors.
+        let mv = [[p.mv[0][0], p.mv[1][0], p.mv[0][0], p.mv[1][0]], [q.mv[0][0], q.mv[1][0], q.mv[1][0], q.mv[0][0]]];
+        let key = [[p.ref_key[0][0], p.ref_key[1][0], p.ref_key[0][0], p.ref_key[1][0]], [q.ref_key[0][0], q.ref_key[1][0], q.ref_key[1][0], q.ref_key[0][0]]];
+        // SAFETY: processorn är lovad av den som anropar, och `H` är åtta tal.
+        let near = unsafe {
+            let most = H::all(3).choose(H::all(limit as i16 - 1), H::uneven());
+            let far = H::read(mv[0].as_ptr().cast()).minus_full(H::read(mv[1].as_ptr().cast()));
+            let same = H::read(key[0].as_ptr().cast()).same(H::read(key[1].as_ptr().cast()));
+            let near = same.without(far.above(most).or(H::all(0).minus(most).above(far)));
+            near.and(near.swap2()).pairs()
+        };
+        near & 3 != 3 && near & 12 != 12
+    }
 }
 
 /// En bit per block där bS är 2, och där den är minst 1, för blockets
@@ -401,10 +428,11 @@ impl<P: Pixel> Work<'_, P> {
     /// Trösklarna över en kant mellan två makroblock.
     #[inline(always)]
     fn limits<'b>(&self, s: &'b SliceCtx, qp_p: i32, qp_q: i32) -> Three<'b> {
-        let of = |p: i32, q: i32| &s.limits[((p + q + 1) >> 1).clamp(0, 51) as usize];
         if qp_p == qp_q {
-            return [of(qp_p, qp_p), of(self.frame.qpc(0, qp_p), self.frame.qpc(0, qp_p)), of(self.frame.qpc(1, qp_p), self.frame.qpc(1, qp_p))];
+            // Medelvärdet av två lika är det självt.
+            return [qp_p, self.frame.qpc(0, qp_p), self.frame.qpc(1, qp_p)].map(|qp| &s.limits[qp.clamp(0, 51) as usize]);
         }
+        let of = |p: i32, q: i32| &s.limits[((p + q + 1) >> 1).clamp(0, 51) as usize];
         [of(qp_p, qp_q), of(self.frame.qpc(0, qp_p), self.frame.qpc(0, qp_q)), of(self.frame.qpc(1, qp_p), self.frame.qpc(1, qp_q))]
     }
 
@@ -565,11 +593,20 @@ impl<P: Pixel> Work<'_, P> {
         let g = &frame.geometry;
         let (mbw, max, single) = (frame.mbw, frame.max, self.single);
         let colour = g.chroma == 1;
+        assert!(to - from == 2 * mbw);
+        let py = from / (2 * mbw);
+        // Raden av par, och den ovanför om det finns en: allt som läses nedan.
+        let row = 2 * py * mbw;
+        let above = if py > 0 { 2 * mbw } else { 0 };
         for addr in from..to {
             let Canvas { planes: [luma, cb, cr], info } = &mut *canvas;
-            let mb = |n: usize| &info.data[n - info.start];
-            let (bottom, x) = (addr % 2 == 1, addr / 2 % mbw);
-            let pair = addr / 2 / mbw * 2 * mbw + x;
+            let (mbs, first) = (info.data.as_ptr(), info.start);
+            assert!(row - above >= first && row + 2 * mbw - first <= info.data.len());
+            // SAFETY: prövat på raden ovan, och platserna nedan ligger i de två
+            // raderna av par.
+            let mb = |n: usize| unsafe { &*mbs.add(n - first) };
+            let (bottom, x) = (addr % 2 == 1, (addr - from) / 2);
+            let pair = row + x;
             let cur = mb(pair + if bottom { mbw } else { 0 });
             if cur.slice == 0 || cur.flags & CONCEALED != 0 {
                 continue;
@@ -584,7 +621,7 @@ impl<P: Pixel> Work<'_, P> {
             let alike = |n: usize| (mb(n).flags & FIELD != 0) == field;
             // Den nedre helbilden i ett par ligger mot den övre.
             let inner = bottom && !field;
-            if (x > 0 && !alike(pair - 1)) || (!inner && pair >= 2 * mbw && !alike(pair - 2 * mbw)) {
+            if (x > 0 && !alike(pair - 1)) || (!inner && above > 0 && !alike(pair - above)) {
                 // SAFETY: lovat av den som anropar.
                 unsafe { self.filter_as::<Y>(canvas, addr) };
                 continue;
@@ -595,19 +632,23 @@ impl<P: Pixel> Work<'_, P> {
             let left = if x > 0 { usable(pair - 1).map(|_| mb(pair - 1 + half)) } else { None };
             let top = if inner {
                 usable(pair)
-            } else if pair >= 2 * mbw {
-                usable(pair - 2 * mbw + if field { half } else { mbw })
+            } else if above > 0 {
+                usable(pair - above + if field { half } else { mbw })
             } else {
                 None
             };
-            let at = self.place(addr, field);
-            let (stride, cstride) = (g.stride(0) * at.step, g.stride(1) * at.step);
+            // Som `place`, utan att dela.
+            let step = 1 + usize::from(field);
+            let down = |high: usize| if !bottom { 0 } else if field { 1 } else { high };
+            let at_luma = (32 * py + down(16)) * g.stride(0) + 16 * x;
+            let at_chroma = (16 * py + down(8)) * g.stride(1) + 8 * x;
+            let (stride, cstride) = (g.stride(0) * step, g.stride(1) * step);
             // Allt som filtret når: makroblocket, och fyra prov ut åt de håll
             // som har en granne.
             let up = usize::from(top.is_some());
-            let start = at.luma - luma.start;
+            let start = at_luma - luma.start;
             assert!(start >= up * 4 * stride + usize::from(x > 0) * 4 && start + 15 * stride + 16 <= luma.data.len());
-            let cstart = if colour { at.chroma - cb.start } else { 0 };
+            let cstart = if colour { at_chroma - cb.start } else { 0 };
             if colour {
                 assert!(cb.start == cr.start && cstart >= up * 2 * cstride + usize::from(x > 0) * 2 && cstart + 7 * cstride + 8 <= cb.data.len().min(cr.data.len()));
             }
@@ -656,7 +697,8 @@ impl<P: Pixel> Work<'_, P> {
             }
             let mut moved = if whole {
                 // En enda rörelse i varje makroblock.
-                let differ = |p: Option<&MbInfo>| p.is_some_and(|p| differ_whole(p, cur, limit));
+                // SAFETY: lovat av den som anropar.
+                let differ = |p: Option<&MbInfo>| p.is_some_and(|p| unsafe { Y::go(DifferWhole { p, q: cur, limit }) });
                 (0x1111 * u32::from(differ(beside)), 15 * u32::from(differ(over)))
             } else {
                 let around = surroundings(cur, beside, over, single);

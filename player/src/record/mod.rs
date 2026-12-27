@@ -476,6 +476,7 @@ fn write(shared: &Shared, mut place: Place, mut mux: Mux) -> Result<(), Fail> {
             status.lacks = mux.lacks.clone();
         }
         let (behind, mut notes) = mux.remake.news();
+        notes.append(&mut mux.notes);
         if !lost && let Some(why) = mux.unread(end) {
             lost = true;
             notes.push(why.into());

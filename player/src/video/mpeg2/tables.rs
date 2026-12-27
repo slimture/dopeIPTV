@@ -1,5 +1,5 @@
 //! Tabellerna i ISO 13818-2, bilaga B, och de fasta matriserna.
-use super::bits::Bits;
+use super::bits::{Bits, Window};
 
 /// Slår upp ett kodord av varierande längd på de närmaste 16 bitarna.
 pub struct Vlc<T> {
@@ -45,6 +45,14 @@ impl<T: Copy + Default> Vlc<T> {
         bits.skip(length);
         (length != 0).then_some(value)
     }
+
+    /// Som `read`. Sexton bitar ska finnas i fönstret.
+    #[inline(always)]
+    pub fn next(&self, bits: &mut Window) -> Option<T> {
+        let (length, value) = self.look((bits.bits() >> 48) as u16);
+        bits.skip(length);
+        (length != 0).then_some(value)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -76,6 +84,61 @@ pub enum Coefficient {
     Value(u8, u8),
 }
 
+/// Koefficienternas kodord med tecknet inräknat, färdiga att gångra.
+///
+/// En plats är längden, nollorna före (sju bitar och högst 31) och två gånger
+/// styrkan, med ett halvt steg till utanför intra. Det som inte är ett värde
+/// har `END`, `ESCAPE` eller `WRONG` i stället för nollor.
+pub struct Levels {
+    /// Kodord på högst elva bitar.
+    short: [u32; 1 << 11],
+    /// Resten börjar med sju nollor.
+    long: [u32; 1 << 10],
+}
+
+pub const END: usize = 64;
+pub const ESCAPE: usize = 128;
+pub const WRONG: usize = 192;
+
+impl Levels {
+    fn new(codes: &Vlc<Coefficient>, intra: bool) -> Self {
+        // `next` är 17 bitar: det längsta kodordet och tecknet.
+        let entry = |next: u32| {
+            let (length, code) = codes.look((next >> 1) as u16);
+            let pack = |length: u32, run: usize, level: i32| length | (run as u32) << 8 | (level as u32) << 16;
+            if length == 0 {
+                return pack(0, WRONG, 0);
+            }
+            match code {
+                Coefficient::End => pack(length, END, 0),
+                Coefficient::Escape => pack(length, ESCAPE, 0),
+                Coefficient::Value(run, level) => {
+                    let level = 2 * i32::from(level) + i32::from(!intra);
+                    pack(length + 1, run.into(), if next >> (16 - length) & 1 != 0 { -level } else { level })
+                }
+            }
+        };
+        Self {
+            short: std::array::from_fn(|i| {
+                let entry = entry((i as u32) << 6);
+                if entry & 255 <= 11 { entry } else { (WRONG as u32) << 8 }
+            }),
+            long: std::array::from_fn(|i| entry(i as u32)),
+        }
+    }
+
+    /// Längden, nollorna före och styrkan för det som `bits` börjar med.
+    #[inline(always)]
+    pub fn look(&self, bits: u64) -> (u32, usize, i32) {
+        let mut entry = self.short[(bits >> 53) as usize];
+        if entry & 255 == 0 {
+            // Annat än sju nollor först är inget kodord alls.
+            entry = self.long.get((bits >> 47) as usize).copied().unwrap_or((WRONG as u32) << 8);
+        }
+        (entry & 255, (entry >> 8 & 255) as usize, entry as i32 >> 16)
+    }
+}
+
 pub struct Tables {
     /// 0 är utfyllnaden som lägger till 33.
     pub increment: Vlc<u8>,
@@ -83,7 +146,9 @@ pub struct Tables {
     pub pattern: Vlc<u8>,
     pub motion: Vlc<u8>,
     pub dc_size: [Vlc<u8>; 2],
-    pub coefficients: [Vlc<Coefficient>; 2],
+    /// Intra med den vanliga och den andra tabellen, och allt annat.
+    pub intra: [Levels; 2],
+    pub inter: Levels,
     pub scans: [[u8; 64]; 2],
 }
 
@@ -208,6 +273,7 @@ impl Tables {
             let values = short.iter().chain(LONG).map(|&(c, run, level)| (c, Coefficient::Value(run, level)));
             Vlc::new([(end, Coefficient::End), ("000001", Coefficient::Escape)].into_iter().chain(values))
         };
+        let coefficients = [coefficients("10", SHORT_ZERO), coefficients("0110", SHORT_ONE)];
         Self {
             increment: numbered(&INCREMENT),
             types: [
@@ -225,8 +291,36 @@ impl Tables {
             pattern: numbered(&PATTERN),
             motion: numbered(&MOTION),
             dc_size: [numbered(&DC_LUMA), numbered(&DC_CHROMA)],
-            coefficients: [coefficients("10", SHORT_ZERO), coefficients("0110", SHORT_ONE)],
+            intra: [0, 1].map(|i| Levels::new(&coefficients[i], true)),
+            inter: Levels::new(&coefficients[0], false),
             scans: [zigzag(), ALTERNATE],
+        }
+    }
+}
+
+#[cfg(test)]
+mod prov {
+    use super::*;
+
+    #[test]
+    fn styrkorna_ar_kodorden() {
+        let tables = Tables::new();
+        for (levels, short, end, extra) in [
+            (&tables.intra[0], SHORT_ZERO, "10", 0),
+            (&tables.intra[1], SHORT_ONE, "0110", 0),
+            (&tables.inter, SHORT_ZERO, "10", 1),
+        ] {
+            let top = |code: &str, rest: u64| u64::from_str_radix(code, 2).unwrap() << (64 - code.len()) | rest >> code.len();
+            for rest in [0, u64::MAX, 0x1234_5678_9abc_def0] {
+                for &(code, run, level) in short.iter().chain(LONG) {
+                    let (level, length) = (2 * i32::from(level) + extra, code.len() as u32 + 1);
+                    assert_eq!(levels.look(top(&format!("{code}0"), rest)), (length, run.into(), level), "{code}");
+                    assert_eq!(levels.look(top(&format!("{code}1"), rest)), (length, run.into(), -level), "{code}");
+                }
+                assert_eq!(levels.look(top(end, rest)), (end.len() as u32, END, 0));
+                assert_eq!(levels.look(top("000001", rest)), (6, ESCAPE, 0));
+                assert_eq!(levels.look(top("000000000000", rest & 0x0fff_ffff_ffff_ffff)).1, WRONG);
+            }
         }
     }
 }

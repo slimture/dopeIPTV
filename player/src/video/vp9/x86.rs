@@ -1,13 +1,74 @@
 //! SSE2, som alla x86-64 har, och AVX2.
+use std::arch::asm;
 use std::arch::x86_64::*;
 
 use super::frame::Pixel;
-use super::motion::{Fetch, TEMP, filters, two_steps};
-use super::simd::{Eight, Eights, Engine, Portable, Steps, fetch_eights};
+use super::motion::{BYTE_FILTERS, Fetch, TEMP, filters};
+use super::seam::{self, Seams};
+use super::simd::{Eight, Eights, Engine, Portable, Steps, fetch_eights, seam_bytes};
 use super::transform::{self, Lanes, Sink};
 
+/// Packar till hälften så många bitar, kapat. Skrivet som instruktioner: ur
+/// Rusts egna funktioner gör kompilatorn (1.98) upp till fem till, i de
+/// hetaste slingorna.
+macro_rules! packs {
+    ($($name:ident $wide:ident $op:literal $vex:literal;)*) => {$(
+        /// Med `VEX` ska AVX finnas.
+        #[inline(always)]
+        pub(super) fn $name<const VEX: bool>(a: __m128i, b: __m128i) -> __m128i {
+            let mut out = a;
+            // SAFETY: instruktionerna läser bara de två registren.
+            unsafe {
+                if VEX {
+                    asm!(concat!($vex, " {0}, {0}, {1}"), inout(xmm_reg) out, in(xmm_reg) b, options(pure, nomem, nostack, preserves_flags));
+                } else {
+                    asm!(concat!($op, " {0}, {1}"), inout(xmm_reg) out, in(xmm_reg) b, options(pure, nomem, nostack, preserves_flags));
+                }
+            }
+            out
+        }
+        #[inline]
+        #[target_feature(enable = "avx2")]
+        pub(super) fn $wide(a: __m256i, b: __m256i) -> __m256i {
+            let out;
+            // SAFETY: som ovan, och AVX2 finns.
+            unsafe { asm!(concat!($vex, " {}, {}, {}"), out(ymm_reg) out, in(ymm_reg) a, in(ymm_reg) b, options(pure, nomem, nostack, preserves_flags)) };
+            out
+        }
+    )*};
+}
+
+packs! {
+    // Från sexton bitar med tecken till byte.
+    to_bytes to_bytes_wide "packuswb" "vpackuswb";
+    // Från 32 bitar till sexton med tecken.
+    to_words to_words_wide "packssdw" "vpackssdw";
+}
+
+/// Från 32 bitar till sexton utan tecken.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn to_plain_wide(a: __m256i, b: __m256i) -> __m256i {
+    let out;
+    // SAFETY: instruktionen läser bara de två registren, och AVX2 finns.
+    unsafe { asm!("vpackusdw {}, {}, {}", out(ymm_reg) out, in(ymm_reg) a, in(ymm_reg) b, options(pure, nomem, nostack, preserves_flags)) };
+    out
+}
+
+/// Halvorna packade efter varandra, utan tecken.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn to_plain(v: __m256i) -> __m128i {
+    let (a, b) = (_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
+    let out;
+    // SAFETY: som ovan.
+    unsafe { asm!("vpackusdw {}, {}, {}", out(xmm_reg) out, in(xmm_reg) a, in(xmm_reg) b, options(pure, nomem, nostack, preserves_flags)) };
+    out
+}
+
+/// Åtta tal. Med `VEX` finns AVX2.
 #[derive(Clone, Copy)]
-pub struct Sse(__m128i);
+pub struct Sse<const VEX: bool>(__m128i);
 
 /// Två faktorer i par, för `madd`.
 #[inline(always)]
@@ -18,7 +79,7 @@ fn pair(a: i32, b: i32) -> i32 {
 // SSE2 finns alltid på x86-64. Därför är anropen nedan säkra; `unsafe`
 // gäller bara pekarna.
 #[allow(unused_unsafe)]
-impl Eight for Sse {
+impl<const VEX: bool> Eight for Sse<VEX> {
     #[inline(always)]
     unsafe fn load<P: Pixel>(from: *const P) -> Self {
         // SAFETY: lovat av den som anropar.
@@ -35,7 +96,7 @@ impl Eight for Sse {
         // SAFETY: lovat av den som anropar.
         unsafe {
             if P::BYTES == 1 {
-                _mm_storel_epi64(to.cast(), _mm_packus_epi16(self.0, self.0));
+                _mm_storel_epi64(to.cast(), to_bytes::<VEX>(self.0, self.0));
             } else {
                 _mm_storeu_si128(to.cast(), self.0);
             }
@@ -124,14 +185,14 @@ impl Eight for Sse {
 }
 
 #[allow(unused_unsafe)]
-impl Steps for Sse {
+impl<const VEX: bool> Steps for Sse<VEX> {
     #[inline(always)]
     fn products(a: Self, by_a: i32, b: Self, by_b: i32) -> Self {
         unsafe {
             let by = _mm_set1_epi32(pair(by_a, by_b));
             let half = _mm_set1_epi32(8192);
             let one = |v| _mm_srai_epi32::<14>(_mm_add_epi32(_mm_madd_epi16(v, by), half));
-            Self(_mm_packs_epi32(one(_mm_unpacklo_epi16(a.0, b.0)), one(_mm_unpackhi_epi16(a.0, b.0))))
+            Self(to_words::<VEX>(one(_mm_unpacklo_epi16(a.0, b.0)), one(_mm_unpackhi_epi16(a.0, b.0))))
         }
     }
     #[inline(always)]
@@ -145,13 +206,13 @@ impl Steps for Sse {
             };
             let low = one(_mm_unpacklo_epi16(a.0, b.0), _mm_unpacklo_epi16(c.0, d.0));
             let high = one(_mm_unpackhi_epi16(a.0, b.0), _mm_unpackhi_epi16(c.0, d.0));
-            Self(_mm_packs_epi32(low, high))
+            Self(to_words::<VEX>(low, high))
         }
     }
     #[inline(always)]
     unsafe fn pack(from: *const i32) -> Self {
         // SAFETY: lovat av den som anropar.
-        unsafe { Self(_mm_packs_epi32(_mm_loadu_si128(from.cast()), _mm_loadu_si128(from.add(4).cast()))) }
+        unsafe { Self(to_words::<VEX>(_mm_loadu_si128(from.cast()), _mm_loadu_si128(from.add(4).cast()))) }
     }
     #[inline(always)]
     unsafe fn add_four(self, to: *mut u8) {
@@ -159,7 +220,7 @@ impl Steps for Sse {
         unsafe {
             let old = _mm_cvtsi32_si128(to.cast::<i32>().read_unaligned());
             let sum = _mm_adds_epi16(self.0, _mm_unpacklo_epi8(old, _mm_setzero_si128()));
-            to.cast::<i32>().write_unaligned(_mm_cvtsi128_si32(_mm_packus_epi16(sum, sum)));
+            to.cast::<i32>().write_unaligned(_mm_cvtsi128_si32(to_bytes::<VEX>(sum, sum)));
         }
     }
 }
@@ -172,14 +233,10 @@ impl Lanes for Sixteen {
     const COUNT: usize = 16;
     type Block = [Self; 64];
     #[inline(always)]
-    fn block() -> Self::Block {
-        [Self::zero(); 64]
-    }
-    #[inline(always)]
     unsafe fn load(from: *const i32) -> Self {
         // SAFETY: lovat av den som anropar.
         unsafe {
-            let packed = _mm256_packs_epi32(_mm256_loadu_si256(from.cast()), _mm256_loadu_si256(from.add(8).cast()));
+            let packed = to_words_wide(_mm256_loadu_si256(from.cast()), _mm256_loadu_si256(from.add(8).cast()));
             Self(_mm256_permute4x64_epi64::<0xd8>(packed))
         }
     }
@@ -210,7 +267,7 @@ impl Lanes for Sixteen {
             let by = _mm256_set1_epi32(pair(by_a, by_b));
             let half = _mm256_set1_epi32(8192);
             let one = |v| _mm256_srai_epi32::<14>(_mm256_add_epi32(_mm256_madd_epi16(v, by), half));
-            Self(_mm256_packs_epi32(one(_mm256_unpacklo_epi16(a.0, b.0)), one(_mm256_unpackhi_epi16(a.0, b.0))))
+            Self(to_words_wide(one(_mm256_unpacklo_epi16(a.0, b.0)), one(_mm256_unpackhi_epi16(a.0, b.0))))
         }
     }
     #[inline(always)]
@@ -224,7 +281,7 @@ impl Lanes for Sixteen {
             };
             let low = one(_mm256_unpacklo_epi16(a.0, b.0), _mm256_unpacklo_epi16(c.0, d.0));
             let high = one(_mm256_unpackhi_epi16(a.0, b.0), _mm256_unpackhi_epi16(c.0, d.0));
-            Self(_mm256_packs_epi32(low, high))
+            Self(to_words_wide(low, high))
         }
     }
     #[inline(always)]
@@ -256,7 +313,7 @@ impl Eight for Sixteen {
         unsafe {
             let (low, high) = (_mm256_castsi256_si128(self.0), _mm256_extracti128_si256::<1>(self.0));
             if P::BYTES == 1 {
-                let both = _mm_packus_epi16(low, high);
+                let both = to_bytes::<true>(low, high);
                 _mm_storel_epi64(to[0].cast(), both);
                 _mm_storel_epi64(to[1].cast(), _mm_unpackhi_epi64(both, both));
             } else {
@@ -351,7 +408,7 @@ impl Sink<u8> for Sixteen {
         unsafe {
             let v = _mm256_srai_epi16::<6>(_mm256_adds_epi16(self.0, _mm256_set1_epi16(32)));
             let sum = _mm256_adds_epi16(v, _mm256_cvtepu8_epi16(_mm_loadu_si128(to.cast())));
-            let packed = _mm_packus_epi16(_mm256_castsi256_si128(sum), _mm256_extracti128_si256::<1>(sum));
+            let packed = to_bytes::<true>(_mm256_castsi256_si128(sum), _mm256_extracti128_si256::<1>(sum));
             _mm_storeu_si128(to.cast(), packed);
         }
     }
@@ -383,10 +440,6 @@ impl Long {
 impl Lanes for Long {
     const COUNT: usize = 8;
     type Block = [Self; 128];
-    #[inline(always)]
-    fn block() -> Self::Block {
-        [Self::zero(); 128]
-    }
     #[inline(always)]
     unsafe fn load(from: *const i32) -> Self {
         // SAFETY: lovat av den som anropar.
@@ -437,7 +490,7 @@ impl Sink<u16> for Long {
             let old = if count == 4 { _mm_loadl_epi64(to.cast()) } else { _mm_loadu_si128(to.cast()) };
             let v = _mm256_add_epi32(v, _mm256_cvtepu16_epi32(old));
             let v = _mm256_min_epi32(_mm256_max_epi32(v, _mm256_setzero_si256()), _mm256_set1_epi32(max));
-            let v = _mm_packus_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
+            let v = to_plain(v);
             if count == 4 { _mm_storel_epi64(to.cast(), v) } else { _mm_storeu_si128(to.cast(), v) }
         }
     }
@@ -448,26 +501,30 @@ impl Sink<u16> for Long {
 pub struct Sse2;
 
 impl Engine<u8> for Sse2 {
-    type Eight = Sse;
+    type Eight = Sse<false>;
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut u8, stride: usize, max: i32) {
         // SAFETY: lovat av den som anropar.
         unsafe {
             match tx {
-                0 => transform::inverse::<u8, Eights<Sse>, 4>(coefs, live, kind, to, stride, max),
-                1 => transform::inverse::<u8, Eights<Sse>, 8>(coefs, live, kind, to, stride, max),
-                2 => transform::inverse::<u8, Eights<Sse>, 16>(coefs, live, kind, to, stride, max),
-                _ => transform::inverse::<u8, Eights<Sse>, 32>(coefs, live, kind, to, stride, max),
+                0 => transform::inverse::<u8, Eights<Sse<false>>, 4>(coefs, live, kind, to, stride, max),
+                1 => transform::inverse::<u8, Eights<Sse<false>>, 8>(coefs, live, kind, to, stride, max),
+                2 => transform::inverse::<u8, Eights<Sse<false>>, 16>(coefs, live, kind, to, stride, max),
+                _ => transform::inverse::<u8, Eights<Sse<false>>, 32>(coefs, live, kind, to, stride, max),
             }
         }
     }
     unsafe fn fetch(f: Fetch, from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize) {
         // SAFETY: lovat av den som anropar.
-        unsafe { fetch_eights::<Sse>(f, from, from_stride, to, to_stride) }
+        unsafe { fetch_eights::<Sse<false>>(f, from, from_stride, to, to_stride) }
+    }
+    unsafe fn seam(at: *mut u8, stride: usize, upright: bool, s: Seams, _: u8) {
+        // SAFETY: lovat av den som anropar.
+        unsafe { seam_bytes::<seam::x86::Sse>(at, stride, upright, s) }
     }
 }
 
 impl Engine<u16> for Sse2 {
-    type Eight = Sse;
+    type Eight = Sse<false>;
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut u16, stride: usize, max: i32) {
         // SAFETY: lovat av den som anropar.
         unsafe { <Portable as Engine<u16>>::inverse(coefs, tx, live, kind, to, stride, max) }
@@ -492,8 +549,8 @@ macro_rules! sizes {
 }
 
 sizes! {
-    small_4 u8, Eights<Sse>, 4;
-    small_8 u8, Eights<Sse>, 8;
+    small_4 u8, Eights<Sse<true>>, 4;
+    small_8 u8, Eights<Sse<true>>, 8;
     small_16 u8, Sixteen, 16;
     small_32 u8, Sixteen, 32;
     long_4 u16, Long, 4;
@@ -571,7 +628,7 @@ fn turn_8(b: &mut [Long; 8]) {
 }
 
 impl Engine<u8> for Avx2 {
-    type Eight = Sse;
+    type Eight = Sse<true>;
     const WIDE: bool = true;
     #[inline(always)]
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut u8, stride: usize, max: i32) {
@@ -583,10 +640,30 @@ impl Engine<u8> for Avx2 {
         // SAFETY: lovat av den som anropar.
         unsafe { fetch_small(f, from, from_stride, to, to_stride) }
     }
+    #[inline(always)]
+    unsafe fn seam(at: *mut u8, stride: usize, upright: bool, s: Seams, _: u8) {
+        // SAFETY: lovat av den som anropar.
+        unsafe {
+            if upright {
+                if s.kinds as u16 == 0 {
+                    let s = Seams { kinds: s.kinds >> 16, levels: s.levels >> 16, limits: s.limits >> 16 };
+                    seam::x86::upright_two(at.add(16 * stride), stride, s);
+                } else if s.kinds >> 16 == 0 {
+                    seam::x86::upright_two(at, stride, s);
+                } else {
+                    seam::x86::upright(at, stride, s);
+                }
+            } else if s.kinds >> 16 == 0 {
+                seam::x86::flat_two(at, stride, s);
+            } else {
+                seam::x86::flat(at, stride, s);
+            }
+        }
+    }
 }
 
 impl Engine<u16> for Avx2 {
-    type Eight = Sse;
+    type Eight = Sse<true>;
     const WIDE: bool = true;
     #[inline(always)]
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut u16, stride: usize, max: i32) {
@@ -603,8 +680,8 @@ impl Engine<u16> for Avx2 {
 /// Tapparna i ett filter, två i taget som byte: för PMADDUBSW.
 #[inline]
 #[target_feature(enable = "avx2")]
-fn byte_taps(filter: &[i16; 8]) -> [__m256i; 4] {
-    let two = |i: usize| _mm256_set1_epi16(filter[2 * i] & 0xff | filter[2 * i + 1] << 8);
+fn byte_taps(filter: &[i8; 8]) -> [__m256i; 4] {
+    let two = |i: usize| _mm256_set1_epi16(i16::from_ne_bytes([filter[2 * i], filter[2 * i + 1]].map(|tap| tap as u8)));
     [two(0), two(1), two(2), two(3)]
 }
 
@@ -634,34 +711,34 @@ fn byte_row(from: __m256i, taps: &[__m256i; 4]) -> __m256i {
     byte_sum([two(0), two(2), two(4), two(6)], taps)
 }
 
-/// Skriver `wide` punkter: 4, 8, 16 eller 32, eller medelvärdet med dem
+/// Skriver `WIDE` punkter: 4, 8, 16 eller 32, eller medelvärdet med dem
 /// som står där.
 ///
 /// # Safety
-/// `wide` punkter ska gå att läsa och skriva.
+/// `WIDE` punkter ska gå att läsa och skriva.
 #[inline]
 #[target_feature(enable = "avx2")]
-unsafe fn put(v: __m256i, to: *mut u8, wide: usize, average: bool) {
+unsafe fn put<const WIDE: usize, const AVERAGE: bool>(v: __m256i, to: *mut u8) {
     let low = _mm256_castsi256_si128(v);
     // SAFETY: lovat av den som anropar.
     unsafe {
-        match wide {
+        match WIDE {
             4 => {
                 let to = to.cast::<i32>();
-                let old = if average { _mm_cvtsi32_si128(to.read_unaligned()) } else { low };
-                to.write_unaligned(_mm_cvtsi128_si32(_mm_avg_epu8(low, old)));
+                let v = if AVERAGE { _mm_avg_epu8(low, _mm_cvtsi32_si128(to.read_unaligned())) } else { low };
+                to.write_unaligned(_mm_cvtsi128_si32(v));
             }
             8 => {
-                let old = if average { _mm_loadl_epi64(to.cast()) } else { low };
-                _mm_storel_epi64(to.cast(), _mm_avg_epu8(low, old));
+                let v = if AVERAGE { _mm_avg_epu8(low, _mm_loadl_epi64(to.cast())) } else { low };
+                _mm_storel_epi64(to.cast(), v);
             }
             16 => {
-                let old = if average { _mm_loadu_si128(to.cast()) } else { low };
-                _mm_storeu_si128(to.cast(), _mm_avg_epu8(low, old));
+                let v = if AVERAGE { _mm_avg_epu8(low, _mm_loadu_si128(to.cast())) } else { low };
+                _mm_storeu_si128(to.cast(), v);
             }
             _ => {
-                let old = if average { _mm256_loadu_si256(to.cast()) } else { v };
-                _mm256_storeu_si256(to.cast(), _mm256_avg_epu8(v, old));
+                let v = if AVERAGE { _mm256_avg_epu8(v, _mm256_loadu_si256(to.cast())) } else { v };
+                _mm256_storeu_si256(to.cast(), v);
             }
         }
     }
@@ -672,37 +749,37 @@ unsafe fn put(v: __m256i, to: *mut u8, wide: usize, average: bool) {
 /// # Safety
 /// Som `motion::fetch`. Högst nio punkter läses förbi det som filtret behöver.
 #[target_feature(enable = "avx2")]
-unsafe fn along(filter: &[i16; 8], average: bool, from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize, wide: usize, high: usize) {
+unsafe fn along<const WIDE: usize, const AVERAGE: bool>(filter: &[i8; 8], from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize, wide: usize, high: usize) {
     let taps = byte_taps(filter);
     // SAFETY: lovat av den som anropar.
     unsafe {
         let two = |a: *const u8, b: *const u8| _mm256_loadu2_m128i(b.cast(), a.cast());
-        if wide <= 8 {
+        if WIDE <= 8 {
             for y in (0..high).step_by(2) {
                 let (row, line) = (from.add(y * from_stride), to.add(y * to_stride));
                 let more = y + 1 < high;
                 let v = byte_row(two(row, if more { row.add(from_stride) } else { row }), &taps);
-                let v = _mm256_packus_epi16(v, v);
-                put(v, line, wide, average);
+                let v = to_bytes_wide(v, v);
+                put::<WIDE, AVERAGE>(v, line);
                 if more {
-                    put(_mm256_castsi128_si256(_mm256_extracti128_si256::<1>(v)), line.add(to_stride), wide, average);
+                    put::<WIDE, AVERAGE>(_mm256_castsi128_si256(_mm256_extracti128_si256::<1>(v)), line.add(to_stride));
                 }
             }
             return;
         }
         for y in 0..high {
             let (row, line) = (from.add(y * from_stride), to.add(y * to_stride));
-            if wide == 16 {
+            if WIDE == 16 {
                 let v = byte_row(two(row, row.add(8)), &taps);
-                let v = _mm_packus_epi16(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
-                put(_mm256_castsi128_si256(v), line, 16, average);
+                let v = to_bytes::<true>(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
+                put::<16, AVERAGE>(_mm256_castsi128_si256(v), line);
                 continue;
             }
             for x in (0..wide).step_by(32) {
                 let row = row.add(x);
                 let first = byte_row(two(row, row.add(16)), &taps);
                 let second = byte_row(two(row.add(8), row.add(24)), &taps);
-                put(_mm256_packus_epi16(first, second), line.add(x), 32, average);
+                put::<32, AVERAGE>(to_bytes_wide(first, second), line.add(x));
             }
         }
     }
@@ -715,11 +792,11 @@ unsafe fn along(filter: &[i16; 8], average: bool, from: *const u8, from_stride: 
 /// Som `motion::fetch`, med `from` tre rader upp, och åtta eller sexton
 /// punkter på varje rad.
 #[target_feature(enable = "avx2")]
-unsafe fn down(filter: &[i16; 8], average: bool, from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize, wide: usize, high: usize) {
+unsafe fn down<const WIDE: usize, const AVERAGE: bool>(filter: &[i8; 8], from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize, wide: usize, high: usize) {
     let taps = byte_taps(filter);
     // SAFETY: lovat av den som anropar.
     unsafe {
-        if wide <= 8 {
+        if WIDE <= 8 {
             // Rad y med y + 1 i den låga halvan, y + 1 med y + 2 i den höga.
             let row = |y: usize| _mm_loadl_epi64(from.add(y * from_stride).cast());
             let two = |y: usize| {
@@ -733,19 +810,19 @@ unsafe fn down(filter: &[i16; 8], average: bool, from: *const u8, from_stride: u
                     // Raden efter den sista ska inte läsas.
                     let last = _mm256_castsi128_si256(_mm_unpacklo_epi8(row(y + 6), row(y + 7)));
                     let v = byte_sum([pairs[0], pairs[1], pairs[2], last], &taps);
-                    put(_mm256_packus_epi16(v, v), line, wide, average);
+                    put::<WIDE, AVERAGE>(to_bytes_wide(v, v), line);
                     return;
                 }
                 pairs[3] = two(y + 6);
                 let v = byte_sum(pairs, &taps);
-                let v = _mm256_packus_epi16(v, v);
-                put(v, line, wide, average);
-                put(_mm256_castsi128_si256(_mm256_extracti128_si256::<1>(v)), line.add(to_stride), wide, average);
+                let v = to_bytes_wide(v, v);
+                put::<WIDE, AVERAGE>(v, line);
+                put::<WIDE, AVERAGE>(_mm256_castsi128_si256(_mm256_extracti128_si256::<1>(v)), line.add(to_stride));
                 pairs = [pairs[1], pairs[2], pairs[3], pairs[3]];
             }
             return;
         }
-        if wide == 16 {
+        if WIDE == 16 {
             let row = |y: usize| _mm_loadu_si128(from.add(y * from_stride).cast());
             let two = |y: usize| {
                 let (a, b) = (row(y), row(y + 1));
@@ -755,8 +832,8 @@ unsafe fn down(filter: &[i16; 8], average: bool, from: *const u8, from_stride: u
             for y in 0..high {
                 let last = two(y + 6);
                 let v = byte_sum([pairs[0], pairs[2], pairs[4], last], &taps);
-                let v = _mm_packus_epi16(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
-                put(_mm256_castsi128_si256(v), to.add(y * to_stride), 16, average);
+                let v = to_bytes::<true>(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
+                put::<16, AVERAGE>(_mm256_castsi128_si256(v), to.add(y * to_stride));
                 pairs = [pairs[1], pairs[2], pairs[3], pairs[4], pairs[5], last];
             }
             return;
@@ -769,7 +846,7 @@ unsafe fn down(filter: &[i16; 8], average: bool, from: *const u8, from_stride: u
                 let high = |i: usize| _mm256_unpackhi_epi8(rows[2 * i], rows[2 * i + 1]);
                 let low = byte_sum([low(0), low(1), low(2), low(3)], &taps);
                 let high = byte_sum([high(0), high(1), high(2), high(3)], &taps);
-                put(_mm256_packus_epi16(low, high), to.add(y * to_stride + x), 32, average);
+                put::<32, AVERAGE>(to_bytes_wide(low, high), to.add(y * to_stride + x));
             }
         }
     }
@@ -780,37 +857,200 @@ unsafe fn down(filter: &[i16; 8], average: bool, from: *const u8, from_stride: u
 /// förbi det som filtret behöver på varje rad i `from` går att läsa.
 #[target_feature(enable = "avx2")]
 unsafe fn fetch_small(f: Fetch, from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize) {
-    let filters = filters(f.filter);
+    // SAFETY: lovat av den som anropar.
+    unsafe {
+        match (f.wide, f.average) {
+            (4, false) => fetch_wide::<4, 8, false>(f, from, from_stride, to, to_stride),
+            (8, false) => fetch_wide::<8, 8, false>(f, from, from_stride, to, to_stride),
+            (16, false) => fetch_wide::<16, 16, false>(f, from, from_stride, to, to_stride),
+            (_, false) => fetch_wide::<32, 32, false>(f, from, from_stride, to, to_stride),
+            (4, true) => fetch_wide::<4, 8, true>(f, from, from_stride, to, to_stride),
+            (8, true) => fetch_wide::<8, 8, true>(f, from, from_stride, to, to_stride),
+            (16, true) => fetch_wide::<16, 16, true>(f, from, from_stride, to, to_stride),
+            (_, true) => fetch_wide::<32, 32, true>(f, from, from_stride, to, to_stride),
+        }
+    }
+}
+
+/// `fetch_small` för en bredd, där 32 också är 64. `FIRST` är bredden i det
+/// första steget när det finns två.
+///
+/// # Safety
+/// Som `fetch_small`.
+#[inline]
+#[target_feature(enable = "avx2")]
+unsafe fn fetch_wide<const WIDE: usize, const FIRST: usize, const AVERAGE: bool>(
+    f: Fetch,
+    from: *const u8,
+    from_stride: usize,
+    to: *mut u8,
+    to_stride: usize,
+) {
+    let filters = &BYTE_FILTERS[usize::from(f.filter).min(4)];
     let (wide, high) = (f.wide.min(TEMP), f.high.min(TEMP));
     let (row, column) = (&filters[f.fx & 15], &filters[f.fy & 15]);
     // SAFETY: lovat av den som anropar.
     unsafe {
         match (f.fx, f.fy) {
             (0, 0) => {
-                let step = wide.min(32);
                 for y in 0..high {
                     let (from, to) = (from.add(y * from_stride), to.add(y * to_stride));
-                    for x in (0..wide).step_by(step) {
-                        let v = match step {
-                            4 => _mm256_castsi128_si256(_mm_cvtsi32_si128(from.cast::<i32>().read_unaligned())),
-                            8 => _mm256_castsi128_si256(_mm_loadl_epi64(from.cast())),
-                            16 => _mm256_castsi128_si256(_mm_loadu_si128(from.cast())),
-                            _ => _mm256_loadu_si256(from.add(x).cast()),
-                        };
-                        put(v, to.add(x), step, f.average);
+                    match WIDE {
+                        4 => put::<4, AVERAGE>(_mm256_castsi128_si256(_mm_cvtsi32_si128(from.cast::<i32>().read_unaligned())), to),
+                        8 => put::<8, AVERAGE>(_mm256_castsi128_si256(_mm_loadl_epi64(from.cast())), to),
+                        16 => put::<16, AVERAGE>(_mm256_castsi128_si256(_mm_loadu_si128(from.cast())), to),
+                        _ => {
+                            put::<32, AVERAGE>(_mm256_loadu_si256(from.cast()), to);
+                            if wide > 32 {
+                                put::<32, AVERAGE>(_mm256_loadu_si256(from.add(32).cast()), to.add(32));
+                            }
+                        }
                     }
                 }
             }
-            (_, 0) => along(row, f.average, from.sub(3), from_stride, to, to_stride, wide, high),
-            (0, _) => down(column, f.average, from.sub(3 * from_stride), from_stride, to, to_stride, wide, high),
+            (_, 0) => along::<WIDE, AVERAGE>(row, from.sub(3), from_stride, to, to_stride, wide, high),
+            (0, _) => down::<WIDE, AVERAGE>(column, from.sub(3 * from_stride), from_stride, to, to_stride, wide, high),
             _ => {
                 // Raderna ligger tätt när blocket är smalt.
                 let step = wide.max(16);
                 let mut temp = [const { std::mem::MaybeUninit::<u8>::uninit() }; TEMP * (TEMP + 7)];
                 let temp: *mut u8 = temp.as_mut_ptr().cast();
                 let source = from.sub(3 * from_stride + 3);
-                along(row, false, source, from_stride, temp, step, wide.max(8), high + 7);
-                down(column, f.average, temp, step, to, to_stride, wide, high);
+                along::<FIRST, false>(row, source, from_stride, temp, step, wide, high + 7);
+                down::<WIDE, AVERAGE>(column, temp, step, to, to_stride, wide, high);
+            }
+        }
+    }
+}
+
+/// Skriver sexton punkter, klippta till `max`, eller medelvärdet med dem som
+/// står där.
+///
+/// # Safety
+/// Sexton punkter ska gå att läsa och skriva.
+#[inline]
+#[target_feature(enable = "avx2")]
+unsafe fn put_words<const AVERAGE: bool>(v: __m256i, max: __m256i, to: *mut u16) {
+    let v = _mm256_min_epu16(v, max);
+    // SAFETY: lovat av den som anropar.
+    unsafe {
+        let v = if AVERAGE { _mm256_avg_epu16(v, _mm256_loadu_si256(to.cast())) } else { v };
+        _mm256_storeu_si256(to.cast(), v);
+    }
+}
+
+/// Fyra produktsummor ihop, rundade och skiftade sju steg.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn word_total(a: __m256i, b: __m256i, c: __m256i, d: __m256i) -> __m256i {
+    let sum = _mm256_add_epi32(_mm256_add_epi32(a, b), _mm256_add_epi32(c, d));
+    _mm256_srai_epi32::<7>(_mm256_add_epi32(sum, _mm256_set1_epi32(64)))
+}
+
+/// Som `along`, för block som är 16 punkter breda eller mer.
+///
+/// # Safety
+/// Som `along`.
+#[target_feature(enable = "avx2")]
+unsafe fn along_words<const AVERAGE: bool>(
+    filter: &[i16; 8],
+    max: __m256i,
+    from: *const u16,
+    from_stride: usize,
+    to: *mut u16,
+    to_stride: usize,
+    (wide, high): (usize, usize),
+) {
+    let taps = word_taps(filter);
+    let mix = _mm256_broadcastsi128_si256(_mm_setr_epi8(0, 1, 8, 9, 2, 3, 10, 11, 4, 5, 12, 13, 6, 7, 14, 15));
+    for y in 0..high {
+        for x in (0..wide).step_by(16) {
+            // SAFETY: lovat av den som anropar.
+            unsafe {
+                let from = from.add(y * from_stride + x);
+                // Varannan punkt, med början i `first`: paren ligger redan
+                // bredvid varandra.
+                let half = |first: usize| {
+                    let one = |i: usize| _mm256_madd_epi16(_mm256_loadu_si256(from.add(first + 2 * i).cast()), taps[i]);
+                    word_total(one(0), one(1), one(2), one(3))
+                };
+                let v = _mm256_shuffle_epi8(to_plain_wide(half(0), half(1)), mix);
+                put_words::<AVERAGE>(v, max, to.add(y * to_stride + x));
+            }
+        }
+    }
+}
+
+/// Som `down`, för block som är 16 punkter breda eller mer. Varje par av
+/// rader flätas ihop en gång och räcker till fyra rader.
+///
+/// # Safety
+/// Som `down`.
+#[target_feature(enable = "avx2")]
+unsafe fn down_words<const AVERAGE: bool>(
+    filter: &[i16; 8],
+    max: __m256i,
+    from: *const u16,
+    from_stride: usize,
+    to: *mut u16,
+    to_stride: usize,
+    (wide, high): (usize, usize),
+) {
+    let taps = word_taps(filter);
+    for x in (0..wide).step_by(16) {
+        // SAFETY: lovat av den som anropar.
+        unsafe {
+            let row = |y: usize| _mm256_loadu_si256(from.add(y * from_stride + x).cast());
+            let mut pairs = [[_mm256_setzero_si256(); 2]; 8];
+            let mut last = row(0);
+            for y in 0..6 {
+                let next = row(y + 1);
+                pairs[y] = [_mm256_unpacklo_epi16(last, next), _mm256_unpackhi_epi16(last, next)];
+                last = next;
+            }
+            for y in 0..high {
+                let next = row(y + 7);
+                let new = [_mm256_unpacklo_epi16(last, next), _mm256_unpackhi_epi16(last, next)];
+                last = next;
+                let half = |i: usize| {
+                    let one = |n: usize| _mm256_madd_epi16(pairs[(y + 2 * n) & 7][i], taps[n]);
+                    word_total(one(0), one(1), one(2), _mm256_madd_epi16(new[i], taps[3]))
+                };
+                let v = to_plain_wide(half(0), half(1));
+                put_words::<AVERAGE>(v, max, to.add(y * to_stride + x));
+                pairs[(y + 6) & 7] = new;
+            }
+        }
+    }
+}
+
+/// `fetch_large` när blocket är 16 punkter brett eller mer.
+///
+/// # Safety
+/// Som `motion::fetch`, och en punkt förbi det som filtret behöver.
+#[target_feature(enable = "avx2")]
+unsafe fn fetch_words<const AVERAGE: bool>(f: Fetch, from: *const u16, from_stride: usize, to: *mut u16, to_stride: usize) {
+    let filters = filters(f.filter);
+    let max = _mm256_set1_epi16(f.max as i16);
+    let size = (f.wide.min(TEMP), f.high.min(TEMP));
+    let (row, column) = (&filters[f.fx & 15], &filters[f.fy & 15]);
+    // SAFETY: lovat av den som anropar.
+    unsafe {
+        match (f.fx, f.fy) {
+            (0, 0) => {
+                for y in 0..size.1 {
+                    for x in (0..size.0).step_by(16) {
+                        put_words::<AVERAGE>(_mm256_loadu_si256(from.add(y * from_stride + x).cast()), max, to.add(y * to_stride + x));
+                    }
+                }
+            }
+            (_, 0) => along_words::<AVERAGE>(row, max, from.sub(3), from_stride, to, to_stride, size),
+            (0, _) => down_words::<AVERAGE>(column, max, from.sub(3 * from_stride), from_stride, to, to_stride, size),
+            _ => {
+                let mut temp = [const { std::mem::MaybeUninit::<u16>::uninit() }; TEMP * (TEMP + 7)];
+                let temp: *mut u16 = temp.as_mut_ptr().cast();
+                along_words::<false>(row, max, from.sub(3 * from_stride + 3), from_stride, temp, size.0, (size.0, size.1 + 7));
+                down_words::<AVERAGE>(column, max, temp, size.0, to, to_stride, size);
             }
         }
     }
@@ -822,22 +1062,11 @@ unsafe fn fetch_large(f: Fetch, from: *const u16, from_stride: usize, to: *mut u
     unsafe {
         let max = f.max as i16;
         if f.wide >= 16 {
-            two_steps!(u16, f, from, from_stride, to, to_stride, 16, |filter, average, from, step, to| {
-                let (mut low, mut high) = (_mm256_set1_epi32(64), _mm256_set1_epi32(64));
-                for i in 0..4 {
-                    let taps = _mm256_set1_epi32(pair(filter[2 * i].into(), filter[2 * i + 1].into()));
-                    let a = _mm256_loadu_si256(from.add(2 * i * step).cast());
-                    let b = _mm256_loadu_si256(from.add((2 * i + 1) * step).cast());
-                    low = _mm256_add_epi32(low, _mm256_madd_epi16(_mm256_unpacklo_epi16(a, b), taps));
-                    high = _mm256_add_epi32(high, _mm256_madd_epi16(_mm256_unpackhi_epi16(a, b), taps));
-                }
-                let v = _mm256_packus_epi32(_mm256_srai_epi32::<7>(low), _mm256_srai_epi32::<7>(high));
-                let mut v = _mm256_min_epu16(v, _mm256_set1_epi16(max));
-                if average {
-                    v = _mm256_avg_epu16(v, _mm256_loadu_si256(to.cast()));
-                }
-                _mm256_storeu_si256(to.cast(), v);
-            });
+            if f.average {
+                fetch_words::<true>(f, from, from_stride, to, to_stride);
+            } else {
+                fetch_words::<false>(f, from, from_stride, to, to_stride);
+            }
             return;
         }
         let filters = filters(f.filter);
@@ -877,7 +1106,7 @@ fn word_sum(pairs: [__m256i; 4], taps: &[__m256i; 4], max: i16) -> __m128i {
     let one = |i: usize| _mm256_madd_epi16(pairs[i], taps[i]);
     let sum = _mm256_add_epi32(_mm256_add_epi32(one(0), one(1)), _mm256_add_epi32(one(2), one(3)));
     let v = _mm256_srai_epi32::<7>(_mm256_add_epi32(sum, _mm256_set1_epi32(64)));
-    let v = _mm_packus_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
+    let v = to_plain(v);
     _mm_min_epu16(v, _mm_set1_epi16(max))
 }
 

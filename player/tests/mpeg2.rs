@@ -17,8 +17,12 @@ fn stream(size: &str, options: &[&str]) -> Vec<u8> {
 }
 
 fn play(ts: &[u8], chunk: usize) -> Vec<Arc<Picture>> {
+    play_with(ts, chunk, 1)
+}
+
+fn play_with(ts: &[u8], chunk: usize, threads: usize) -> Vec<Arc<Picture>> {
     let mut demuxer = TsDemuxer::new();
-    let mut decoder = Decoder::new();
+    let mut decoder = Decoder::with_threads(threads);
     let mut pictures = Vec::new();
     let mut take = |demuxer: &mut TsDemuxer, decoder: &mut Decoder| {
         while let Some(packet) = demuxer.next_packet() {
@@ -150,5 +154,23 @@ fn trasig_data_kraschar_inte() {
             }
         }
         play(&broken, 1 + random() % 5000);
+    }
+}
+
+/// Hjälparna används bara i stora bilder, och när allt kommer på en gång.
+#[test]
+fn flera_tradar_ger_samma_bilder() {
+    let ts = stream("1920x1088", &["-g", "6", "-bf", "2", "-q:v", "9", "-flags", "+ildct+ilme"]);
+    let mut broken = ts.clone();
+    for at in (40_000..broken.len()).step_by(70_001).filter(|at| at % 188 > 12) {
+        broken[at] ^= 0x55;
+    }
+    let all = |ts: &[u8], threads| play_with(ts, ts.len(), threads).iter().map(|p| (p.pts, p.damaged, visible(p))).collect::<Vec<_>>();
+    for ts in [&ts, &broken] {
+        let one = all(ts, 1);
+        assert!(one.len() > 40);
+        for threads in [2, 8] {
+            assert!(all(ts, threads) == one, "{threads}");
+        }
     }
 }

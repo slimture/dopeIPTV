@@ -105,6 +105,24 @@ impl Scaler {
     }
 }
 
+/// Var nivåerna i ett 4x4-block hamnar, och hur de skalas.
+#[derive(Clone, Copy)]
+pub struct Spread<'a> {
+    pub scan: &'a [u8; 16],
+    pub scaler: Scaler,
+    pub scales: &'a [u16; 16],
+    /// Platser i `scan` som blocket inte har: ett när DC kodas för sig.
+    pub skip: usize,
+}
+
+impl Spread<'_> {
+    #[inline(always)]
+    pub fn put<C: Coef>(&self, out: &mut [C; 16], k: usize, level: i32) {
+        let at = usize::from(self.scan[(k + self.skip) % 16]) % 16;
+        out[at] = C::put(self.scaler.apply(level, self.scales[at]));
+    }
+}
+
 pub static ONES: [u16; 64] = [1; 64];
 
 /// Åt vilket håll skillnaderna i ett block utan transform ska summeras (8.5.15).

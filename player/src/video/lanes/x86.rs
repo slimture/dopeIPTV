@@ -797,6 +797,14 @@ impl Reals for [__m128; 2] {
         unsafe { [_mm_mul_ps(self[0], o[0]), _mm_mul_ps(self[1], o[1])] }
     }
     #[inline(always)]
+    fn keep(self, to: &mut [f32; 8]) {
+        // SAFETY: fältet har åtta tal.
+        unsafe {
+            _mm_storeu_ps(to.as_mut_ptr(), self[0]);
+            _mm_storeu_ps(to.as_mut_ptr().add(4), self[1]);
+        }
+    }
+    #[inline(always)]
     unsafe fn lay(self, to: *mut u8, add: bool) {
         // SAFETY: lovat av den som anropar.
         unsafe {
@@ -829,6 +837,21 @@ impl Reals for __m256 {
     #[inline(always)]
     fn times(self, o: Self) -> Self {
         unsafe { _mm256_mul_ps(self, o) }
+    }
+    #[inline(always)]
+    fn keep(self, to: &mut [f32; 8]) {
+        // SAFETY: fältet har åtta tal.
+        unsafe { _mm256_storeu_ps(to.as_mut_ptr(), self) }
+    }
+    #[inline(always)]
+    unsafe fn lay_two(rows: [Self; 2], to: [*mut u8; 2], add: bool) {
+        // SAFETY: lovat av den som anropar.
+        unsafe {
+            let [a, b] = rows.map(|r| _mm256_cvttps_epi32(r.plus(Self::all(1024.5))));
+            // Packningen flätar halvorna, och ordningen läggs rätt efteråt.
+            let whole = Avx(_mm256_permute4x64_epi64::<0b11_01_10_00>(Avx::pack(a, b))).plus_full(Lanes::all(-1024));
+            (if add { whole.plus_full(Lanes::read_two(to.map(|p| p.cast_const()))) } else { whole }).write_two(to);
+        }
     }
     #[inline(always)]
     unsafe fn lay(self, to: *mut u8, add: bool) {

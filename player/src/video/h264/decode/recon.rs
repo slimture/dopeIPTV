@@ -4,7 +4,7 @@ use super::inter::{self, ChromaNear, EDGE, LumaNear, PATCH, Source};
 use super::intra;
 use super::mb::{Canvas, I16, INTRA, RASTER, T8, Work, cell, seen};
 use super::motion::PIECES;
-use super::picture::{Entry, Frame, SliceCtx};
+use super::picture::{Entry, Frame, LIST, Reference, SliceCtx};
 use super::pixel::{Coef, Pixel};
 use super::surface::Surface;
 use super::transform::{self, Kind, Rest, Run};
@@ -17,6 +17,35 @@ enum Target<'b, P: Pixel> {
     /// Vårt eget första fält, och om det är det nedre.
     Own(bool),
     Missing,
+}
+
+/// En bild eller ett fält ur en av skivans listor, uträknat en gång för alla
+/// makroblock: där det vanligaste hämtas, se `Work::close`.
+#[derive(Clone, Copy)]
+pub struct Origin<'a, P: Pixel> {
+    /// Inget när bilden saknas, är vår egen eller har uttalade vikter.
+    reference: Option<&'a Reference<P>>,
+    /// Första provet i varje plan.
+    start: [*const P; 3],
+    stride: usize,
+    /// Lumarader.
+    height: i32,
+    /// Ett fält är varannan rad: 1, och om det är det nedre.
+    fields: u32,
+    lower: usize,
+    /// Fält av olika slag ligger förskjutna i kromat (tabell 8-10).
+    shift: i32,
+}
+
+impl<P: Pixel> Origin<'_, P> {
+    const NONE: Self = Self { reference: None, start: [std::ptr::null(); 3], stride: 0, height: 0, fields: 0, lower: 0, shift: 0 };
+
+    /// Platsen i `Work::origins`. `way` är 0, eller för ett fältmakroblock i en
+    /// helbild 1 i det övre fältet och 2 i det nedre.
+    #[inline(always)]
+    fn place(way: usize, list: usize, index: usize) -> usize {
+        (2 * way + list) * LIST + index
+    }
 }
 
 /// Hämtar det som makroblocken längre fram på raden troligen läser: rörelsen
@@ -292,14 +321,93 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// Var en del hämtas i en lista, med allt som filtren läser runt om. När
-    /// en del av det ligger utanför bilden läggs det i `edges` med `BEYOND`,
-    /// och annars är svaret inget. Det är det också när bilden saknas eller
-    /// är vår egen, utom ett första fält med `BEYOND`: `live` är var det vi
-    /// skriver i börjar i varje plan, och hur långt det är. Väntar också tills det är
-    /// färdigt.
+    /// Räknar ut var skivans referenser ligger.
+    pub(super) fn find_origins(&mut self, s: &SliceCtx) {
+        let frame = self.frame;
+        self.origins.clear();
+        if frame.geometry.chroma != 1 {
+            return;
+        }
+        let ways = if frame.mbaff { 3 } else { 1 };
+        self.origins.resize(2 * ways * LIST, Origin::NONE);
+        for way in 0..ways {
+            for list in 0..2 {
+                let double = usize::from(way > 0);
+                for index in 0..(s.lists[list].len() << double).min(LIST) {
+                    let entry = s.target(list, index, way > 0, way == 2);
+                    let weighted = s.explicit.as_ref().is_some_and(|e| e.lists[list].get(index >> double).is_none_or(|w| w.set != [false; 2]));
+                    let Some(reference) = frame.references.get(usize::from(entry.frame)) else { continue };
+                    let Some(surface) = reference.surface.as_ref().filter(|s| s.geometry == frame.geometry) else { continue };
+                    if entry.missing || reference.own || weighted {
+                        continue;
+                    }
+                    let (fields, lower) = (u32::from(entry.part != 0), usize::from(entry.part == 2));
+                    // Fältet vi själva hör till, om något.
+                    let parity = if way > 0 { Some(way == 2) } else { frame.field };
+                    let shift = if fields != 0 { parity.map_or(0, |parity| 2 * (i32::from(parity) - lower as i32)) } else { 0 };
+                    let start = std::array::from_fn(|plane| surface.start(plane).wrapping_add(lower * frame.geometry.stride(plane)));
+                    let height = (frame.geometry.rows(0) >> fields) as i32;
+                    self.origins[Origin::<P>::place(way, list, index)] =
+                        Origin { reference: Some(reference), start, stride: frame.geometry.stride(0) << fields, height, fields, lower, shift };
+                }
+            }
+        }
+    }
+
+    /// Var en del hämtas i en lista, när allt som filtren läser runt om ligger
+    /// inne i en annan bild. Väntar tills det är färdigt. Annars är svaret
+    /// inget, och `near` får försöka.
     #[inline(always)]
-    fn near<const BEYOND: bool>(&mut self, s: &SliceCtx, live: &[(usize, *const P, usize); 3], list: usize, index: usize, (bx, by): (usize, usize), (w, h): (usize, usize)) -> Option<Near<P>> {
+    fn close(&self, list: usize, index: usize, (bx, by): (usize, usize), (w, h): (usize, usize)) -> Option<Near<P>> {
+        let at = &self.cur.at;
+        let way = if at.field { 1 + usize::from(at.bottom) } else { 0 };
+        let origin = self.origins.get(Origin::<P>::place(way, list, index)).filter(|_| index < LIST)?;
+        let reference = origin.reference?;
+        let v = self.motion.mv[list][cell(bx, by)].map(i32::from);
+        let vy = v[1] + origin.shift;
+        let (x, y) = ((16 * at.x + 4 * bx) as i32 + (v[0] >> 2), at.y + 4 * by as i32 + (v[1] >> 2));
+        let (cx, cy) = ((8 * at.x + 2 * bx) as i32 + (v[0] >> 3), at.y / 2 + 2 * by as i32 + (vy >> 3));
+        let (frac, small) = (((v[0] & 3) as usize, (v[1] & 3) as usize), ((v[0] & 7) as usize, (vy & 7) as usize));
+        // Luman läser två prov före och tre efter i de riktningar som har en
+        // bråkdel, och kromat en rad efter. Hela register läses: åtta prov i
+        // luman och sexton i kromat, och de får inte nå in på nästa rad.
+        let (across, down, below) = (i32::from(frac.0 != 0), i32::from(frac.1 != 0), i32::from(small.1 != 0));
+        let (width, w, h) = (16 * self.frame.mbw as i32, w as i32, h as i32);
+        let sides = (x - 2 * across) | (width - x - w.max(8) - 3 * across) | (width / 2 - cx - 16);
+        let rows = (y - 2 * down) | (origin.height - y - h - 3 * down) | cy | (origin.height / 2 - cy - h / 2 - below);
+        if sides | rows < 0 {
+            return None;
+        }
+        // Med två rader till är också kromats sista rad färdig: den ligger högst
+        // en halv rad under lumans.
+        let last = (y + h + 2).min(origin.height - 1) as usize;
+        reference.ready((last << origin.fields) + origin.lower);
+        let (stride, cstride) = (origin.stride, origin.stride / 2);
+        // SAFETY: gränserna är prövade ovan, och ytan är lika stor som vår.
+        let (from, both) = unsafe {
+            let within = cy as usize * cstride + cx as usize;
+            (origin.start[0].add(y as usize * stride + x as usize), [origin.start[1].add(within), origin.start[2].add(within)])
+        };
+        if bx + by == 0 {
+            // Det som makroblocken längre fram på raden troligen läser.
+            let part = at.x % 4;
+            for row in 0..4 {
+                lanes::fetch(from.wrapping_add(64 + (part * 4 + row) * stride));
+            }
+            for row in 0..2 {
+                lanes::fetch(both[0].wrapping_add(64 + (part * 2 + row) * cstride));
+                lanes::fetch(both[1].wrapping_add(64 + (part * 2 + row) * cstride));
+            }
+        }
+        Some(Near { luma: from, chroma: both, stride, cstride, frac, small })
+    }
+
+    /// Som `close`, också när en del ligger utanför bilden: då läggs det i
+    /// `edges`. Svaret är inget när bilden saknas. Ur vårt eget första fält
+    /// hämtas det som går: `live` är var det vi skriver i börjar i varje plan,
+    /// och hur långt det är.
+    #[inline(always)]
+    fn near(&mut self, s: &SliceCtx, live: &[(usize, *const P, usize); 3], list: usize, index: usize, (bx, by): (usize, usize), (w, h): (usize, usize)) -> Option<Near<P>> {
         let frame = self.frame;
         let at = &self.cur.at;
         if (if at.field { index >> 1 } else { index }) >= s.lists[list].len() {
@@ -307,7 +415,7 @@ impl<P: Pixel> Work<'_, P> {
         }
         let entry = s.target(list, index, at.field, at.bottom);
         let reference = frame.references.get(usize::from(entry.frame))?;
-        if entry.missing || (reference.own && !(BEYOND && entry.part != 0)) {
+        if entry.missing || (reference.own && entry.part == 0) {
             return None;
         }
         let surface = if reference.own { self.own } else { reference.surface.as_ref()? };
@@ -327,9 +435,6 @@ impl<P: Pixel> Work<'_, P> {
         let (across, down, below) = (usize::from(frac.0 != 0), usize::from(frac.1 != 0), usize::from(small.1 != 0));
         let sides = x >= 2 * across as i32 && x + (w + 3 * across) as i32 <= width as i32;
         let rows = y >= 2 * down as i32 && y + (h + 3 * down) as i32 <= height as i32 && cy >= 0 && cy as usize + h / 2 + below <= height / 2;
-        if !BEYOND && !(sides && rows) {
-            return None;
-        }
         let last = (y + h as i32 + 2).clamp(0, height as i32 - 1) as usize;
         if !reference.own {
             reference.ready((last << fields) + lower);
@@ -364,9 +469,6 @@ impl<P: Pixel> Work<'_, P> {
             return Some(Near { luma: from, chroma: both, stride, cstride, frac, small });
         }
         if !(sides && rows) || end > planes[0].len() || cend > planes[1].len().min(planes[2].len()) {
-            if !BEYOND {
-                return None;
-            }
             self.seen.counts[seen::OUTSIDE] += 1;
             let edges = &mut self.edges[list];
             edges.fill(planes, (lower * width, lower * cwidth), (width, height), fields, [(x, y), (cx, cy)], (w, h));
@@ -375,16 +477,6 @@ impl<P: Pixel> Work<'_, P> {
         }
         // SAFETY: gränserna är prövade ovan.
         let (from, both) = unsafe { (planes[0].as_ptr().add(luma), [planes[1].as_ptr().add(chroma), planes[2].as_ptr().add(chroma)]) };
-        if bx + by == 0 {
-            // Det som makroblocken längre fram på raden troligen läser.
-            for row in 0..4 {
-                lanes::fetch(from.wrapping_add(64 + (at.x % 4 * 4 + row) * stride));
-            }
-            for row in 0..2 {
-                lanes::fetch(both[0].wrapping_add(64 + (at.x % 4 * 2 + row) * cstride));
-                lanes::fetch(both[1].wrapping_add(64 + (at.x % 4 * 2 + row) * cstride));
-            }
-        }
         Some(Near { luma: from, chroma: both, stride, cstride, frac, small })
     }
 
@@ -401,10 +493,10 @@ impl<P: Pixel> Work<'_, P> {
         let at = self.cur.at;
         let place = cell(bx, by);
         let rf = [self.motion.rf[0][place], if s.kind == 1 { self.motion.rf[1][place] } else { -1 }];
-        if g.chroma != 1 {
+        if BEYOND && g.chroma != 1 {
             return false;
         }
-        if let Some(explicit) = &s.explicit {
+        if BEYOND && let Some(explicit) = &s.explicit {
             let set = |list: usize| {
                 let index = if at.field { rf[list] >> 1 } else { rf[list] };
                 rf[list] >= 0 && explicit.lists[list].get(index as usize).is_some_and(|w| w.set != [false; 2])
@@ -421,7 +513,12 @@ impl<P: Pixel> Work<'_, P> {
         if rf[one] < 0 {
             return false;
         }
-        let Some(first) = self.near::<BEYOND>(s, &live, one, rf[one] as usize, (bx, by), size) else { return false };
+        macro_rules! find {
+            ($list:expr) => {
+                if BEYOND { self.near(s, &live, $list, rf[$list] as usize, (bx, by), size) } else { self.close($list, rf[$list] as usize, (bx, by), size) }
+            };
+        }
+        let Some(first) = find!(one) else { return false };
         // Makroblocket ligger i det vi får skriva i, också dess sista rad.
         let (dstride, cdstride) = (g.stride(0) * at.step, g.stride(1) * at.step);
         let [luma, cb, cr] = planes;
@@ -444,7 +541,7 @@ impl<P: Pixel> Work<'_, P> {
             }
             // Går den andra inte att hämta så görs allt om av den som
             // anropar, och då skrivs den första över.
-            let Some(second) = self.near::<BEYOND>(s, &live, 1, rf[1] as usize, (bx, by), size) else { return false };
+            let Some(second) = find!(1) else { return false };
             let mut implicit = 32;
             if s.implicit {
                 let way = if at.field { 1 + usize::from(at.bottom) } else { 0 };

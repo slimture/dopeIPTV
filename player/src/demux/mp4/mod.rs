@@ -78,6 +78,10 @@ struct Stream {
     webvtt: bool,
     /// Åtta bitar med tecken. Avkodaren vill ha dem utan.
     signed: bool,
+    /// Spåret enligt varje beskrivning, och vilken som gäller. Tomt när det bara går att
+    /// följa den första.
+    setups: Vec<Option<Track>>,
+    setup: u32,
     /// Alla ramar är lika långa: är den sista kortare är resten utfyllnad.
     whole: bool,
     timescale: u32,
@@ -160,6 +164,8 @@ pub struct Mp4Demuxer {
     error: Option<String>,
     /// Något spår är krypterat med en nyckel vi inte har.
     shut: bool,
+    /// Mer kommer inte, så ett byte av beskrivning kan inte vänta.
+    last: bool,
     /// Ställen där något var trasigt.
     pub losses: u64,
 }
@@ -177,6 +183,8 @@ impl Stream {
             known: !matches!(track.codec, Codec::Unknown(_)),
             webvtt: track.codec == Codec::WebVtt,
             signed: false,
+            setups: Vec::new(),
+            setup: 0,
             whole: track.codec == Codec::Aac,
             timescale,
             movie_scale,
@@ -582,6 +590,12 @@ impl Mp4Demuxer {
         self.mode = Mode::Walk;
         (self.movie_end, self.resume) = (self.position, None);
         self.streams.iter_mut().for_each(Stream::prepare);
+        for at in 0..self.streams.len() {
+            // Filen kan börja med en annan än den första beskrivningen.
+            if let Some(setup) = self.streams[at].next.as_ref().map(|n| n.sample.setup) && setup != self.streams[at].setup {
+                self.turn(at, setup);
+            }
+        }
         let first = self.streams.iter().filter_map(|s| s.next.as_ref()).map(|n| n.sample.offset).min();
         let Some(first) = first else {
             if !self.fragmented && !self.forward {
@@ -612,6 +626,14 @@ impl Mp4Demuxer {
         if self.data().len() < size {
             return false;
         }
+        let setup = next.sample.setup;
+        if setup != self.streams[at].setup && !self.turn(at, setup) {
+            // Det som redan är läst hämtas medan den gamla beskrivningen gäller.
+            if !self.forward {
+                self.go(offset);
+            }
+            return false;
+        }
         let stream = &mut self.streams[at];
         if stream.titles.is_some() {
             let start = stream.next.take().map(|n| n.pts as u64);
@@ -624,6 +646,21 @@ impl Mp4Demuxer {
         self.consume(size);
         self.delivered += size as u64;
         self.furthest = self.furthest.max(self.position);
+        true
+    }
+
+    /// Provet har en annan beskrivning än det förra i spåret. Falskt när det måste vänta.
+    fn turn(&mut self, at: usize, setup: u32) -> bool {
+        let stream = &mut self.streams[at];
+        let new = stream.setups.get(setup as usize).cloned().flatten();
+        if let Some(new) = new && let Some(track) = self.tracks.iter_mut().find(|t| t.id == stream.id) {
+            if !self.out.is_empty() && !self.last {
+                return false;
+            }
+            stream.whole = new.codec == Codec::Aac;
+            *track = new;
+        }
+        stream.setup = setup;
         true
     }
 
@@ -799,6 +836,7 @@ impl Demuxer for Mp4Demuxer {
     }
 
     fn finish(&mut self) {
+        self.last = self.forward;
         if self.seeking.jump.is_none() {
             self.process();
         }

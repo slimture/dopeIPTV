@@ -223,7 +223,7 @@ fn table(line: &Line, pieces: bool, out: &mut Vec<u8>) {
 }
 
 fn describe(line: &Line, setup: &Setup, out: &mut Vec<u8>) {
-    let codec = line.media.track.codec;
+    let codec = setup.codec.unwrap_or(line.media.track.codec);
     let kind = match codec {
         Codec::H264 => b"avc1",
         Codec::Hevc => b"hvc1",

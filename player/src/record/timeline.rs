@@ -69,6 +69,11 @@ impl Timeline {
         self.lines.get_mut(&track).into_iter().for_each(|l| l.broken = false);
     }
 
+    /// Spåret räknar från och med nu tiden på ett annat sätt, så att det sista låg här.
+    pub fn recount(&mut self, track: u32, last: i64) {
+        self.lines.get_mut(&track).into_iter().for_each(|l| l.last = last);
+    }
+
     /// Något har visat var i tiden vi är. Först då går en text att placera.
     pub fn has_begun(&self) -> bool {
         !self.offsets.is_empty()

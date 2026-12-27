@@ -1,17 +1,23 @@
 //! MPEG-2-bild (ISO 13818-2), 4:2:0, det som äldre tv och DVD har, och MPEG-1
 //! (ISO 11172-2), som är samma sak med färre val. Skriven efter standarderna.
 pub(crate) mod bits;
+mod crew;
 mod frame;
 mod idct;
+mod motion;
 mod slice;
 pub(super) mod tables;
 
 use bits::Bits;
-use frame::{Canvas, Frame, Stock};
+use crew::Crew;
+use frame::{Canvas, Frame, Planes, Stock};
 pub(super) use idct::idct;
-use slice::SliceContext;
+use slice::{SliceContext, Surface};
 use std::collections::VecDeque;
+use std::ops::Range;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 use tables::{INTRA_MATRIX, Tables};
 
 static TABLES: LazyLock<Tables> = LazyLock::new(Tables::new);
@@ -80,6 +86,19 @@ struct Current {
     row: usize,
 }
 
+/// En rad makroblock, eller en del av en, som väntar på att avkodas.
+struct Slice {
+    row: usize,
+    /// Var i bufferten den ligger, efter startkoden.
+    data: Range<usize>,
+    /// Bitar som redan är lästa.
+    read: u32,
+}
+
+/// Så många makroblock ska varje hjälpare åtminstone ha, annars kostar det mer
+/// att väcka den än den hinner göra.
+const LEAST: usize = 1500;
+
 pub struct Decoder {
     tables: &'static Tables,
     buffer: Vec<u8>,
@@ -107,6 +126,17 @@ pub struct Decoder {
     /// Minnet som bilderna turas om med.
     stock: Stock,
     path: Path,
+    /// Raderna som har kommit men inte är avkodade. De avkodas innan något
+    /// annat händer, och senast när allt som matats in är genomgånget.
+    slices: Vec<Slice>,
+    threads: usize,
+    crew: Crew,
+    /// När den som matar in senast fick tillbaka tråden, och hur länge den
+    /// sedan dröjde med nästa.
+    left: Instant,
+    idle: Duration,
+    /// Vad den senaste bilden tog, på alla trådar tillsammans.
+    cost: Duration,
     out: VecDeque<Arc<Picture>>,
 }
 
@@ -118,7 +148,18 @@ impl Default for Decoder {
 
 impl Decoder {
     pub fn new() -> Self {
+        Self::with_threads(1)
+    }
+
+    /// Med högst så många trådar. Bilderna blir desamma, och kommer lika fort.
+    pub fn with_threads(threads: usize) -> Self {
         Self {
+            slices: Vec::new(),
+            threads: threads.max(1),
+            crew: Crew::default(),
+            left: Instant::now(),
+            idle: Duration::ZERO,
+            cost: Duration::ZERO,
             tables: &TABLES,
             buffer: Vec::new(),
             searched: 0,
@@ -168,7 +209,9 @@ impl Decoder {
             self.times.push_back((self.buffer.len(), pts));
         }
         self.buffer.extend_from_slice(data);
+        self.idle = self.left.elapsed();
         self.units();
+        self.left = Instant::now();
         if self.buffer.len() > MAX_UNIT {
             self.discontinuity();
         }
@@ -202,11 +245,12 @@ impl Decoder {
             if let Some(start) = start
                 && next > start + 3
             {
-                self.unit(&buffer[start + 3..next], start);
+                self.unit(&buffer, start + 3..next);
             }
             start = Some(next);
             at = next + 3;
         }
+        self.decode(&buffer);
         let keep = start.unwrap_or(buffer.len().saturating_sub(2));
         self.buffer = buffer[keep..].to_vec();
         self.searched = self.buffer.len().saturating_sub(2);
@@ -215,10 +259,14 @@ impl Decoder {
         }
     }
 
-    fn unit(&mut self, unit: &[u8], position: usize) {
+    fn unit(&mut self, buffer: &[u8], at: Range<usize>) {
+        let unit = &buffer[at.clone()];
         let mut bits = Bits::new(&unit[1..]);
+        if let code @ 0x01..=0xaf = unit[0] {
+            return self.slice(code, bits, at.start + 1..at.end);
+        }
+        self.decode(buffer);
         match unit[0] {
-            0x01..=0xaf => return self.slice(unit[0], &unit[1..]),
             0xb5 => return self.extension(&mut bits),
             0xb2 => return,
             _ => {}
@@ -231,7 +279,7 @@ impl Decoder {
         match unit[0] {
             0x00 => {
                 let mut pts = None;
-                while self.times.front().is_some_and(|t| t.0 <= position) {
+                while self.times.front().is_some_and(|t| t.0 + 3 <= at.start) {
                     pts = self.times.pop_front().map(|t| t.1);
                 }
                 bits.skip(10);
@@ -432,13 +480,13 @@ impl Decoder {
         self.coding = Some(coding);
     }
 
-    fn slice(&mut self, code: u8, data: &[u8]) {
+    /// En rad har kommit. Den avkodas tillsammans med de andra.
+    fn slice(&mut self, code: u8, mut bits: Bits, data: Range<usize>) {
         let (Some(current), Some(coding), Some(sequence)) =
             (&mut self.current, &self.coding, &self.sequence)
         else {
             return;
         };
-        let mut bits = Bits::new(data);
         let mut row = usize::from(code) - 1;
         if sequence.format.height > 2800 {
             row += (bits.take(3) as usize) << 7;
@@ -455,26 +503,95 @@ impl Decoder {
             return;
         }
         current.row = row;
+        self.slices.push(Slice { row, data, read: bits.position() as u32 });
+    }
+
+    /// Avkodar raderna som väntar. `buffer` är den de pekar in i.
+    fn decode(&mut self, buffer: &[u8]) {
+        let slices = std::mem::take(&mut self.slices);
+        let (Some(current), Some(coding), Some(sequence), false) =
+            (&mut self.current, &self.coding, &self.sequence, slices.is_empty())
+        else {
+            return;
+        };
+        let rows = sequence.mb.1 >> usize::from(coding.structure != Structure::Frame);
         let [older, newer] = &self.references;
         let (forward, backward) = match coding.kind {
             Kind::B => (older.as_ref().or(newer.as_ref()), newer.as_ref()),
             _ => (newer.as_ref(), None),
         };
+        let (width, height) = sequence.mb;
+        let Canvas { planes, arrived, .. } = &mut current.canvas;
+        let fits = |planes: &Planes| {
+            planes.iter().zip([256, 64, 64]).all(|(p, size)| p.data.len() == width * height * size)
+                && planes.iter().zip([16, 8, 8]).all(|(p, size)| p.stride == width * size)
+        };
+        let whole = |p: &Reference| fits(&p.frame.planes).then(|| [0, 1, 2].map(|i| p.frame.planes[i].data.as_ptr()));
+        // Det här stämmer alltid, men raderna skrivs genom pekare.
+        assert!(fits(planes) && arrived.len() == width * height);
         let context = SliceContext {
             tables: self.tables,
             matrices: &self.matrices,
             header: coding,
             top_first: current.picture.top_first,
             second_field: current.second,
-            references: [forward.map(|p| &p.frame.planes), backward.map(|p| &p.frame.planes)],
-            mb_width: sequence.mb.0,
+            references: [forward.and_then(whole), backward.and_then(whole)],
+            mb_width: width,
             rows,
             path: self.path,
+            surface: Surface {
+                planes: planes.each_mut().map(|p| p.data.as_mut_ptr()),
+                size: (width * 16, height * 16),
+                arrived: arrived.as_mut_ptr(),
+            },
         };
-        match context.decode(&mut bits, row, &mut current.canvas) {
-            Some(count) => current.done += count,
-            None => current.picture.damaged = true,
+        let (done, damaged) = (AtomicUsize::new(0), AtomicBool::new(false));
+        let work = |slices: &[Slice]| {
+            for slice in slices {
+                let mut bits = Bits::new(&buffer[slice.data.clone()]);
+                bits.skip(slice.read);
+                // SAFETY: storlekarna är kontrollerade ovan, `row` är under
+                // `rows`, och bilden är vår egen. En referens lånas ut så länge
+                // och ändras aldrig. Samma rad går aldrig till två trådar.
+                match unsafe { context.decode(bits, slice.row) } {
+                    Some(count) => _ = done.fetch_add(count, Ordering::Relaxed),
+                    None => damaged.store(true, Ordering::Relaxed),
+                }
+            }
+        };
+        // I MPEG-1 kan en del gå över flera rader, och i trasiga strömmar kan
+        // raderna komma huller om buller. Då avkodas de i den ordning de kom.
+        let apart = !coding.first && slices.is_sorted_by_key(|s| s.row);
+        let blocks = (slices[slices.len() - 1].row + 1).saturating_sub(slices[0].row) * width;
+        // Att väcka hjälpare kostar mer än det smakar när en tråd hinner ändå.
+        // Det gör den om vi väntade längre på bilden än den lär ta. Vid start,
+        // spolning och på en dator som inte hinner med är väntan kort.
+        let needed = self.idle <= self.cost;
+        let helpers = if apart && needed { (blocks / LEAST).min(self.threads) } else { 1 }.saturating_sub(1);
+        let start = Instant::now();
+        if helpers == 0 {
+            work(&slices);
+        } else {
+            let same: Vec<&[Slice]> = slices.chunk_by(|a, b| a.row == b.row).collect();
+            // Några rader i taget, så att trådarna sällan tar varandras.
+            let (next, step) = (AtomicUsize::new(0), same.len().div_ceil(4 * (helpers + 1)));
+            self.crew.run(helpers, &|| {
+                while let Some(part) = same.get(next.fetch_add(step, Ordering::Relaxed)..) {
+                    if part.is_empty() {
+                        break;
+                    }
+                    part.iter().take(step).for_each(|slices| work(slices));
+                }
+            });
         }
+        if blocks >= 2 * LEAST {
+            self.cost = start.elapsed() * (helpers as u32 + 1);
+        }
+        current.done += done.into_inner();
+        current.picture.damaged |= damaged.into_inner();
+        // Minnet för listan återanvänds.
+        self.slices = slices;
+        self.slices.clear();
     }
 
     /// Alla delar av en bild eller halvbild har kommit.

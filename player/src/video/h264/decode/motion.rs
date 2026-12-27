@@ -109,8 +109,8 @@ impl<P: Pixel> Work<'_, P> {
             // inte används har redan vektorn noll och index -1.
             let m = &mut self.motion;
             let has = |has: bool, n: usize| if has { canvas.mb(n) } else { &ABSENT };
-            let (top, left) = (has(a.has_top, a.top), has(a.has_left, a.left[0].0));
-            let (tl, tr) = (has(a.has_tl, a.dleft[0].0), has(a.has_tr, a.tr));
+            let (top, left) = (has(a.has_top, a.top), has(a.has_left, a.left[0].mb()));
+            let (tl, tr) = (has(a.has_tl, a.dleft[0].mb()), has(a.has_tr, a.tr));
             for list in 0..lists {
                 let (mv, rf) = (&mut m.mv[list], &mut m.rf[list]);
                 (mv[0], rf[0]) = (tl.mv[list][15], tl.ref_idx[list][3]);
@@ -152,15 +152,15 @@ impl<P: Pixel> Work<'_, P> {
         };
         for list in 0..lists {
             let m = &mut self.motion;
-            (m.mv[list][0], m.rf[list][0]) = fetch(list, a.has_tl, a.dleft[0], 3);
+            (m.mv[list][0], m.rf[list][0]) = fetch(list, a.has_tl, a.dleft[0].both(), 3);
             for bx in 0..4 {
                 (m.mv[list][1 + bx], m.rf[list][1 + bx]) = fetch(list, a.has_top, (a.top, 3), bx);
             }
             (m.mv[list][5], m.rf[list][5]) = fetch(list, a.has_tr, (a.tr, 3), 0);
             for by in 0..4 {
-                (m.mv[list][8 * (by + 1)], m.rf[list][8 * (by + 1)]) = fetch(list, a.has_left, a.left[by], 3);
+                (m.mv[list][8 * (by + 1)], m.rf[list][8 * (by + 1)]) = fetch(list, a.has_left, a.left[by].both(), 3);
                 if by > 0 {
-                    (m.corner_mv[list][by], m.corner_rf[list][by]) = fetch(list, a.has_left, a.dleft[by], 3);
+                    (m.corner_mv[list][by], m.corner_rf[list][by]) = fetch(list, a.has_left, a.dleft[by].both(), 3);
                 }
             }
         }
@@ -175,8 +175,8 @@ impl<P: Pixel> Work<'_, P> {
         let a = &self.cur.around;
         let m = &mut self.motion;
         let has = |has: bool, n: usize| if has { canvas.mb(n) } else { &ABSENT };
-        let (top, left) = (has(a.has_top, a.top), has(a.has_left, a.left[0].0));
-        let (tl, tr) = (has(a.has_tl, a.dleft[0].0), has(a.has_tr, a.tr));
+        let (top, left) = (has(a.has_top, a.top), has(a.has_left, a.left[0].mb()));
+        let (tl, tr) = (has(a.has_tl, a.dleft[0].mb()), has(a.has_tr, a.tr));
         for list in 0..lists {
             let (mv, rf) = (&mut m.mv[list], &mut m.rf[list]);
             (mv[0], rf[0]) = (tl.mv[list][15], tl.ref_idx[list][3]);
@@ -219,7 +219,7 @@ impl<P: Pixel> Work<'_, P> {
             let mut left = [[0u8; 2]; 4];
             for i in 0..4 {
                 top[i] = fetch(a.has_top, a.top, i);
-                left[i] = fetch(a.has_left, a.left[i].0, 4 + a.left[i].1);
+                left[i] = fetch(a.has_left, a.left[i].mb(), 4 + a.left[i].both().1);
             }
             let m = &mut self.motion;
             for i in 0..4 {
@@ -296,7 +296,7 @@ impl<P: Pixel> Work<'_, P> {
         let left = if bx > 0 {
             usize::from(inner >> (by * 2) & 1)
         } else {
-            let (n, row) = a.left[2 * by];
+            let (n, row) = a.left[2 * by].both();
             term(a.has_left, n, (row >> 1) * 2 + 1)
         };
         let above = if by > 0 { usize::from(inner >> bx & 1) } else { term(a.has_top, a.top, 2 + bx) };

@@ -11,6 +11,8 @@ pub struct Sets {
     hevc: bool,
     /// Det som beskrivningarna innehåller, i samma ordning som de.
     known: Vec<Vec<Set>>,
+    /// Så många beskrivningar av annat ligger före dem i spåret.
+    before: usize,
     now: usize,
     /// Har något bytts ligger allt kvar i bilderna också, för den som inte ser bytet.
     changed: bool,
@@ -20,8 +22,8 @@ pub struct Sets {
 const MOST: usize = 200;
 
 impl Sets {
-    pub fn new(codec: Codec) -> Self {
-        Self { hevc: codec == Codec::Hevc, known: Vec::new(), now: 0, changed: false }
+    pub fn new(codec: Codec, before: usize) -> Self {
+        Self { hevc: codec == Codec::Hevc, known: Vec::new(), before, now: 0, changed: before > 0 }
     }
 
     /// Bilden så som den ska ligga, och numret på beskrivningen som gäller. En ny
@@ -45,7 +47,7 @@ impl Sets {
                 out.extend_from_slice(unit);
             }
         }
-        Some((out, self.now))
+        Some((out, self.before + self.now))
     }
 
     fn learn(&mut self, new: Vec<Set>, setups: &mut Vec<Setup>) {
@@ -133,7 +135,8 @@ fn describe(hevc: bool, sets: &[Set]) -> Option<Setup> {
         let (primaries, transfer, matrix) = if told { (primaries, transfer, matrix) } else { (2, 2, 2) };
         ColourInfo { primaries, transfer, matrix, full_range: Some(full), ..ColourInfo::default() }.known()
     });
-    Some(Setup { private: out, video: Some(video), colour, ..Setup::default() })
+    let codec = Some(if hevc { Codec::Hevc } else { Codec::H264 });
+    Some(Setup { codec, private: out, video: Some(video), colour, ..Setup::default() })
 }
 
 /// Början av delen utan de extra treorna.

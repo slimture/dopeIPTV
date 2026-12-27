@@ -3,7 +3,8 @@ use std::arch::aarch64::*;
 
 use super::frame::Pixel;
 use super::motion::{Fetch, two_steps};
-use super::simd::{Eight, Eights, Engine, Portable, Steps, fetch_eights};
+use super::seam::{self, Seams};
+use super::simd::{Eight, Eights, Engine, Portable, Steps, fetch_eights, seam_bytes};
 use super::transform;
 
 #[derive(Clone, Copy)]
@@ -161,6 +162,10 @@ impl Engine<u8> for Neon {
     unsafe fn fetch(f: Fetch, from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize) {
         // SAFETY: lovat av den som anropar.
         unsafe { fetch_eights::<Self>(f, from, from_stride, to, to_stride) }
+    }
+    unsafe fn seam(at: *mut u8, stride: usize, upright: bool, s: Seams, _: u8) {
+        // SAFETY: lovat av den som anropar.
+        unsafe { seam_bytes::<seam::neon::Neon>(at, stride, upright, s) }
     }
 }
 

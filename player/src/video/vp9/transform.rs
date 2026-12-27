@@ -1,4 +1,6 @@
 //! Från koefficienter till skillnaden som läggs på bilden (8.7).
+use std::mem::MaybeUninit;
+
 use super::frame::Pixel;
 use super::steps;
 
@@ -8,8 +10,7 @@ use super::steps;
 pub trait Lanes: Copy {
     const COUNT: usize;
     /// Plats för 32 gånger 32 tal.
-    type Block: AsMut<[Self]>;
-    fn block() -> Self::Block;
+    type Block;
     /// # Safety
     /// `COUNT` tal ska gå att läsa.
     unsafe fn load(from: *const i32) -> Self;
@@ -51,9 +52,6 @@ impl Plain {
 impl Lanes for Plain {
     const COUNT: usize = 1;
     type Block = [Self; MAX * MAX];
-    fn block() -> Self::Block {
-        [Self(0); MAX * MAX]
-    }
     unsafe fn load(from: *const i32) -> Self {
         // SAFETY: lovat av den som anropar.
         Self(unsafe { *from })
@@ -141,8 +139,10 @@ pub unsafe fn inverse<P: Pixel, V: Sink<P>, const N: usize>(
     max: i32,
 ) {
     assert!(coefs.len() >= N * N.max(V::COUNT) && N <= MAX && wide <= N && high <= N);
-    let mut middle = V::block();
-    let middle = middle.as_mut();
+    // Nollas inte: allt som läses i andra ledet skrivs i det första.
+    let mut middle = MaybeUninit::<V::Block>::uninit();
+    let middle: *mut V = middle.as_mut_ptr().cast();
+    const { assert!(size_of::<V::Block>() == size_of::<V>() * MAX * MAX.div_ceil(V::COUNT)) };
     // Raderna, `COUNT` i taget. Resultatet vänds rätt med en gång.
     for (part, rows) in (0..high).step_by(V::COUNT).enumerate() {
         let mut t = [V::zero(); N];
@@ -159,7 +159,9 @@ pub unsafe fn inverse<P: Pixel, V: Sink<P>, const N: usize>(
             square[..count].copy_from_slice(&t[columns..columns + count]);
             V::transpose(square);
             for (i, v) in square[..count].iter().enumerate() {
-                middle[(part * V::COUNT + i) + group * MAX] = *v;
+                // SAFETY: `part * COUNT + i` är mindre än MAX, och `group`
+                // mindre än MAX / COUNT.
+                unsafe { middle.add((part * V::COUNT + i) + group * MAX).write(*v) };
             }
         }
     }
@@ -167,7 +169,11 @@ pub unsafe fn inverse<P: Pixel, V: Sink<P>, const N: usize>(
     for (group, columns) in (0..N).step_by(V::COUNT).enumerate() {
         let mut t = [V::zero(); N];
         let live = high.next_multiple_of(V::COUNT).min(N);
-        t[..live].copy_from_slice(&middle[group * MAX..group * MAX + live]);
+        for (i, t) in t[..live].iter_mut().enumerate() {
+            // SAFETY: de `live` första i gruppen skrevs ovan: `high` avrundat
+            // uppåt till hela varv.
+            *t = unsafe { middle.add(group * MAX + i).read() };
+        }
         line(&mut t, kind & 1 != 0, high);
         for (y, v) in t.iter().enumerate() {
             // SAFETY: lovat av den som anropar.

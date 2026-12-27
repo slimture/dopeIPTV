@@ -15,6 +15,7 @@ mod neon;
 pub(super) mod pool;
 mod probs;
 mod recon;
+mod seam;
 pub(super) mod simd;
 mod steps;
 mod tables;

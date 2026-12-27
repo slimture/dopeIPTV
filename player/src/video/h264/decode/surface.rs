@@ -277,6 +277,11 @@ impl<P: Pixel> Surface<P> {
         self.planes[index].frozen()
     }
 
+    /// Var ett plan börjar. Bara det som är färdigt får läsas, se `wait_row`.
+    pub fn start(&self, index: usize) -> *const P {
+        self.planes[index].pointer.cast_const()
+    }
+
     /// De makroblock som är färdiga.
     pub fn info(&self) -> &[MbInfo] {
         self.info.frozen()

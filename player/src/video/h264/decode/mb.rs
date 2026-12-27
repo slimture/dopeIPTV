@@ -6,10 +6,10 @@ use super::inter::PATCH;
 use super::intra::{self, Avail};
 use super::picture::{Frame, SliceCtx};
 use super::pixel::{Coef, Pixel};
-use super::recon::Edges;
+use super::recon::{Edges, Origin};
 use super::surface::{self, Live, MbInfo, Surface};
 use super::syntax::{CHROMA_AC, CHROMA_DC, CbpCtx, Hint, LARGE, LUMA_4X4, LUMA_AC, LUMA_DC, PLANES, Source, UNFLAGGED};
-use super::transform::{self, SCAN4, SCAN8, Scaler};
+use super::transform::{self, SCAN4, SCAN8, Scaler, Spread};
 use crate::video::h264::bits::{Fault, Res};
 use crate::video::lanes;
 
@@ -28,8 +28,10 @@ pub const DIRECT: u16 = 128;
 /// luma4x4BlkIdx till plats rad för rad (figur 6-10).
 pub const RASTER: [u8; 16] = [0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15];
 
-/// Det grannarna behöver veta om ett makroblock medan skivan tolkas.
+/// Det grannarna behöver veta om ett makroblock medan skivan tolkas. Två
+/// cacherader: då räcker ett skift för att hitta det.
 #[derive(Clone, Copy)]
+#[repr(align(64))]
 pub struct MbCtx {
     /// Skivans nummer i bilden, från 1. Noll: inte avkodat.
     pub slice: u16,
@@ -112,14 +114,37 @@ pub struct Place {
     pub parity: bool,
 }
 
+/// Ett makroblock och en rad av 4x4-block i det, i ett enda tal: då flyttas
+/// alla på en gång när nästa makroblock tar vid.
+#[derive(Clone, Copy, Default)]
+pub struct Spot(u64);
+
+impl Spot {
+    #[inline(always)]
+    fn new(index: usize, row: usize) -> Self {
+        Self((row as u64) << 32 | u64::from(index as u32))
+    }
+
+    /// Makroblocket.
+    #[inline(always)]
+    pub fn mb(self) -> usize {
+        self.0 as u32 as usize
+    }
+
+    #[inline(always)]
+    pub fn both(self) -> (usize, usize) {
+        (self.mb(), (self.0 >> 32) as usize)
+    }
+}
+
 /// Grannarna (6.4.11 och 6.4.12, med tabell 6-4 för bilder som blandar
 /// fält och helbilder).
 #[derive(Clone, Copy, Default)]
 pub struct Around {
     /// A för varje rad av 4x4-block: makroblock och rad i det.
-    pub left: [(usize, usize); 4],
+    pub left: [Spot; 4],
     /// D för samma rader. Den första är makroblocket snett upp till vänster.
-    pub dleft: [(usize, usize); 4],
+    pub dleft: [Spot; 4],
     pub top: usize,
     pub tr: usize,
     /// Om de finns i samma skiva.
@@ -144,6 +169,9 @@ pub struct Motion {
     /// |mvd| på samma platser, för CABAC.
     pub mvd: [[[u8; 2]; 40]; 2],
 }
+
+/// Så många index kan en lista ha: 32, och dubbelt för fält i par.
+const KEYS: usize = 64;
 
 pub const NONE: i8 = -2;
 pub const UNUSED: i8 = -1;
@@ -344,6 +372,8 @@ pub struct Work<'a, P: Pixel> {
     pub cur: Cur,
     /// Den adress som följer på det senaste makroblocket, och dess skiva.
     pub placed: (usize, u16),
+    /// Det senaste paret, och dess plats: se `pair_place`.
+    paired: (usize, (usize, usize)),
     pub motion: Motion,
     /// Skalade koefficienter: luma per luma4x4BlkIdx, sedan Cb och Cr. De
     /// har 128 var, men 256 i 4:4:4.
@@ -360,6 +390,11 @@ pub struct Work<'a, P: Pixel> {
     pub second: [P; 768],
     /// En för varje lista.
     pub edges: [Edges<P>; 2],
+    /// Var skivans referenser ligger, se `Origin::place`.
+    pub origins: Vec<Origin<'a, P>>,
+    /// `MbInfo::ref_key` för varje plats i skivans listor, och om bilden är en
+    /// långtidsreferens. Först för helbilder, sedan för övre och undre fält.
+    keys: [[[(u32, bool); KEYS]; 2]; 3],
 }
 
 /// För den som skriver: så stora får talen vara på vägen genom skalning
@@ -399,6 +434,7 @@ impl<'a, P: Pixel> Work<'a, P> {
             last_dqp: false,
             cur: Cur::default(),
             placed: (0, 0),
+            paired: (usize::MAX, (0, 0)),
             motion: Motion { mv: [[[0; 2]; 40]; 2], rf: [[NONE; 40]; 2], corner_mv: [[[0; 2]; 4]; 2], corner_rf: [[NONE; 4]; 2], mvd: [[[0; 2]; 40]; 2] },
             coef: [P::Coef::default(); 768],
             direct_mv: [[[0; 2]; 16]; 2],
@@ -408,6 +444,8 @@ impl<'a, P: Pixel> Work<'a, P> {
             patch: [[P::default(); PATCH]; 3],
             second: [P::default(); 768],
             edges: [Edges::new(), Edges::new()],
+            origins: Vec::new(),
+            keys: [[[(surface::NO_REF, false); KEYS]; 2]; 3],
         }
     }
 
@@ -424,6 +462,9 @@ impl<'a, P: Pixel> Work<'a, P> {
     /// Paret som makroblocket hör till: kolumnen, och raden av par.
     #[inline(always)]
     fn pair_place(&self, addr: usize) -> (usize, usize) {
+        if self.paired.0 == addr / 2 {
+            return self.paired.1;
+        }
         // I 32 bitar går divisionen mycket fortare.
         let (pair, mbw) = (addr as u32 / 2, self.frame.mbw as u32);
         ((pair % mbw) as usize, (pair / mbw) as usize)
@@ -503,15 +544,15 @@ impl<'a, P: Pixel> Work<'a, P> {
     pub fn around(&self, at: &Place, id: u16) -> Around {
         let mbw = self.frame.mbw;
         let same = |n: usize| self.ctx[n].slice == id;
-        let mut a = Around { left: [(at.index, 0); 4], dleft: [(at.index, 0); 4], top: at.index, tr: at.index, alike: true, ..Default::default() };
+        let mut a = Around { left: [Spot::new(at.index, 0); 4], dleft: [Spot::new(at.index, 0); 4], top: at.index, tr: at.index, alike: true, ..Default::default() };
         if !self.frame.mbaff {
             let step = if self.frame.field.is_some() { 2 * mbw } else { mbw };
             let (left, top) = (at.x > 0, at.index >= step);
             if left && same(at.index - 1) {
                 let n = at.index - 1;
                 a.has_left = true;
-                a.left = [(n, 0), (n, 1), (n, 2), (n, 3)];
-                a.dleft = [(n, 0), (n, 0), (n, 1), (n, 2)];
+                a.left = [Spot::new(n, 0), Spot::new(n, 1), Spot::new(n, 2), Spot::new(n, 3)];
+                a.dleft = [Spot::new(n, 0), Spot::new(n, 0), Spot::new(n, 1), Spot::new(n, 2)];
             }
             if top {
                 let n = at.index - step;
@@ -521,7 +562,7 @@ impl<'a, P: Pixel> Work<'a, P> {
                 }
                 if left && same(n - 1) {
                     a.has_tl = true;
-                    a.dleft[0] = (n - 1, 3);
+                    a.dleft[0] = Spot::new(n - 1, 3);
                 }
                 if at.x + 1 < mbw && same(n + 1) {
                     a.has_tr = true;
@@ -541,28 +582,28 @@ impl<'a, P: Pixel> Work<'a, P> {
             a.alike = is_field(n) == at.field;
             if a.alike {
                 let n = if at.bottom { m } else { n };
-                a.left = [(n, 0), (n, 1), (n, 2), (n, 3)];
-                a.dleft = [(n, 0), (n, 0), (n, 1), (n, 2)];
+                a.left = [Spot::new(n, 0), Spot::new(n, 1), Spot::new(n, 2), Spot::new(n, 3)];
+                a.dleft = [Spot::new(n, 0), Spot::new(n, 0), Spot::new(n, 1), Spot::new(n, 2)];
             } else if !at.field {
                 // Helbild med fält till vänster: varannan rad ur vart fält.
                 if at.bottom {
-                    a.left = [(n, 2), (n, 2), (n, 3), (n, 3)];
-                    a.dleft = [(m, 1), (m, 2), (m, 2), (m, 3)];
+                    a.left = [Spot::new(n, 2), Spot::new(n, 2), Spot::new(n, 3), Spot::new(n, 3)];
+                    a.dleft = [Spot::new(m, 1), Spot::new(m, 2), Spot::new(m, 2), Spot::new(m, 3)];
                 } else {
-                    a.left = [(n, 0), (n, 0), (n, 1), (n, 1)];
-                    a.dleft = [(m, 0), (m, 0), (m, 0), (m, 1)];
+                    a.left = [Spot::new(n, 0), Spot::new(n, 0), Spot::new(n, 1), Spot::new(n, 1)];
+                    a.dleft = [Spot::new(m, 0), Spot::new(m, 0), Spot::new(m, 0), Spot::new(m, 1)];
                 }
             } else {
                 // Fält med helbilder till vänster: varannan rad ur hela paret.
-                a.left = [(n, 0), (n, 2), (m, 0), (m, 2)];
-                a.dleft = [(n, 0), (n, 1), (n, 3), (m, 1)];
+                a.left = [Spot::new(n, 0), Spot::new(n, 2), Spot::new(m, 0), Spot::new(m, 2)];
+                a.dleft = [Spot::new(n, 0), Spot::new(n, 1), Spot::new(n, 3), Spot::new(m, 1)];
             }
             // Hörnet för det nedre makroblocket i en helbild ligger i
             // paret till vänster, och är redan satt ovan för fält där.
             if at.bottom && !at.field {
                 a.has_tl = true;
                 if !is_field(n) {
-                    a.dleft[0] = (n, 3);
+                    a.dleft[0] = Spot::new(n, 3);
                 }
             }
         }
@@ -583,7 +624,7 @@ impl<'a, P: Pixel> Work<'a, P> {
             }
             if at.x > 0 && same(n - 1) {
                 a.has_tl = true;
-                a.dleft[0] = (pick(n - 1), 3);
+                a.dleft[0] = Spot::new(pick(n - 1), 3);
                 a.alike &= is_field(n - 1) == at.field;
             }
             if at.x + 1 < mbw && same(n + 1) {
@@ -596,27 +637,15 @@ impl<'a, P: Pixel> Work<'a, P> {
     }
 
     /// mb_field_decoding_flag när den inte står i strömmen (7.4.4): som
-    /// paret till vänster, annars som paret ovanför, annars helbild.
-    fn inferred_field(&self, addr: usize, id: u16) -> bool {
+    /// paret till vänster, annars som paret ovanför, annars helbild. Och
+    /// ctxIdxInc för den när den gör det (9.3.3.1.1.1).
+    fn pair_beside(&self, addr: usize, id: u16) -> (bool, usize) {
         let mbw = self.frame.mbw;
         let (x, py) = self.pair_place(addr);
         let index = 2 * py * mbw + x;
-        if x > 0 && self.ctx[index - 1].slice == id {
-            self.ctx[index - 1].flags & FIELD != 0
-        } else if py > 0 && self.ctx[index - 2 * mbw].slice == id {
-            self.ctx[index - 2 * mbw].flags & FIELD != 0
-        } else {
-            false
-        }
-    }
-
-    /// ctxIdxInc för mb_field_decoding_flag (9.3.3.1.1.1).
-    fn field_inc(&self, addr: usize, id: u16) -> usize {
-        let mbw = self.frame.mbw;
-        let (x, py) = self.pair_place(addr);
-        let index = 2 * py * mbw + x;
-        let is = |n: usize| self.ctx[n].slice == id && self.ctx[n].flags & FIELD != 0;
-        usize::from(x > 0 && is(index - 1)) + usize::from(py > 0 && is(index - 2 * mbw))
+        let pair = |has: bool, n: usize| if has { Some(&self.ctx[n]).filter(|n| n.slice == id).map(|n| n.flags & FIELD != 0) } else { None };
+        let (left, above) = (pair(x > 0, index.wrapping_sub(1)), pair(py > 0, index.wrapping_sub(2 * mbw)));
+        (left.or(above).unwrap_or(false), usize::from(left == Some(true)) + usize::from(above == Some(true)))
     }
 
     /// Ställer in sig på nästa makroblock i en bild utan par. Oftast ligger
@@ -642,10 +671,11 @@ impl<'a, P: Pixel> Work<'a, P> {
             let step = mbw * at.step;
             (a.has_tl, a.has_top) = (a.has_top, a.has_tr);
             let up = at.index.wrapping_sub(step);
-            a.dleft[0] = if a.has_tl { (up.wrapping_sub(1), 3) } else { (at.index, 0) };
-            a.top = if a.has_top { up } else { at.index };
-            a.has_tr = at.index >= step && at.x + 1 < mbw && self.ctx[up.wrapping_add(1)].slice == s.id;
-            a.tr = if a.has_tr { up + 1 } else { at.index };
+            // Platserna läses bara när grannen finns.
+            a.dleft[0] = Spot::new(up.wrapping_sub(1), 3);
+            a.top = up;
+            a.tr = up.wrapping_add(1);
+            a.has_tr = at.index >= step && at.x + 1 < mbw && self.ctx[a.tr].slice == s.id;
             // Raden ovanför ligger längre bort än de närmaste.
             let soon = std::ptr::from_ref(&self.ctx[up.wrapping_add(3)]).cast::<u8>();
             lanes::fetch(soon);
@@ -661,10 +691,56 @@ impl<'a, P: Pixel> Work<'a, P> {
         self.cur.at = at;
     }
 
+    /// Går från det övre makroblocket i ett par till det nedre, som är av samma
+    /// slag. När grannarna också är det ligger de lika, fast en rad ner.
+    #[inline(always)]
+    fn descend(&mut self, addr: usize, s: &SliceCtx) {
+        let mbw = self.frame.mbw;
+        let g = self.frame.geometry;
+        if !self.cur.around.alike || self.cur.at.bottom {
+            return self.locate(addr, self.cur.at.field, s);
+        }
+        let Cur { at, around: a, .. } = &mut self.cur;
+        let pair = at.index;
+        at.index += mbw;
+        at.bottom = true;
+        let down = if at.field { 1 } else { 16 };
+        at.luma += down * g.stride(0);
+        at.chroma += if at.field { 1 } else { g.chroma_height() } * g.stride(1);
+        if a.has_left {
+            for row in 0..4 {
+                a.left[row].0 += mbw as u64;
+                a.dleft[row].0 += mbw as u64;
+            }
+        }
+        if at.field {
+            // Det nedre fältet i paren ovanför.
+            at.parity = true;
+            if a.has_top {
+                a.top += mbw;
+            }
+            if a.has_tl {
+                a.dleft[0].0 += if a.has_left { 0 } else { mbw as u64 };
+            }
+            if a.has_tr {
+                a.tr += mbw;
+            }
+        } else {
+            // Det övre i paret ligger rakt ovanför, och det till vänster om det
+            // är hörnet. Till höger är inget avkodat.
+            at.y += 16;
+            (a.has_top, a.top) = (true, pair);
+            (a.has_tl, a.has_tr) = (a.has_left, false);
+            if a.has_left {
+                a.dleft[0] = Spot::new(pair - 1, 3);
+            }
+        }
+    }
+
     /// ctxIdxInc för mb_skip_flag (9.3.3.1.1.1).
     fn skip_inc(&self) -> usize {
         let a = &self.cur.around;
-        usize::from(a.has_left && self.ctx[a.left[0].0].flags & SKIP == 0) + usize::from(a.has_top && self.ctx[a.top].flags & SKIP == 0)
+        usize::from(a.has_left && self.ctx[a.left[0].mb()].flags & SKIP == 0) + usize::from(a.has_top && self.ctx[a.top].flags & SKIP == 0)
     }
 
     /// Börjar en skiva.
@@ -673,13 +749,34 @@ impl<'a, P: Pixel> Work<'a, P> {
         self.qp = slice.qp;
         self.last_dqp = false;
         self.single &= slice.kind != 1;
+        self.find_origins(&slice);
+        self.find_keys(&slice);
         self.slices.push(slice);
+    }
+
+    /// Räknar ut nyckeln för varje plats i skivans listor.
+    fn find_keys(&mut self, s: &SliceCtx) {
+        for (way, lists) in self.keys.iter_mut().enumerate().take(if self.frame.mbaff { 3 } else { 1 }) {
+            for (list, keys) in lists.iter_mut().enumerate() {
+                for (index, out) in keys.iter_mut().enumerate() {
+                    let field = way > 0;
+                    *out = if index >> u32::from(field) < s.lists[list].len() {
+                        let entry = s.target(list, index, field, way == 2);
+                        (s.key(self.frame, entry), entry.long_term)
+                    } else {
+                        (surface::NO_REF, false)
+                    };
+                }
+            }
+        }
     }
 
     /// Avkodar makroblock till slutet av raden eller skivan. Svaret är
     /// sant när skivan är slut.
     pub fn run<S: Source>(&mut self, src: &mut S, s: &SliceCtx, canvas: &mut Canvas<P>) -> Res<bool> {
         let row = self.row_length();
+        // Där raden tar slut: divisionen är långsam, så den görs en gång.
+        let border = self.next - self.next % row + row;
         loop {
             if self.next >= s.limit {
                 // Skivan går in i nästa, eller ut ur bilden.
@@ -695,8 +792,32 @@ impl<'a, P: Pixel> Work<'a, P> {
             if end {
                 return Ok(true);
             }
-            if self.next % row == 0 {
+            if self.next >= border {
                 return Ok(false);
+            }
+        }
+    }
+
+    /// Hämtar det av bilden som makroblocken längre fram på raden ska skriva i,
+    /// så att det inte blir kö dit. En cacherad räcker till fyra makroblock i
+    /// luman och åtta i kromat, så vart och ett tar sin del av raderna. I en bild
+    /// med par gäller det hela paret.
+    #[inline(always)]
+    fn soon<const ROWS: usize>(&self, canvas: &Canvas<P>, x: usize, luma_at: usize, chroma_at: usize, step: usize) {
+        const LINE: usize = 64;
+        let g = &self.frame.geometry;
+        let (stride, cstride) = (g.stride(0) * step, g.stride(1) * step);
+        let [luma, cb, cr] = &canvas.planes;
+        let from = luma.data.as_ptr().wrapping_add(luma_at.wrapping_sub(luma.start) + x % 4 * ROWS / 4 * stride).wrapping_byte_add(LINE);
+        for row in 0..ROWS / 4 {
+            lanes::fetch_to_write(from.wrapping_add(row * stride));
+        }
+        if g.chroma != 0 {
+            for out in [cb, cr] {
+                let from = out.data.as_ptr().wrapping_add(chroma_at.wrapping_sub(out.start) + x % 8 * ROWS / 16 * cstride).wrapping_byte_add(2 * LINE);
+                for row in 0..ROWS / 16 {
+                    lanes::fetch_to_write(from.wrapping_add(row * cstride));
+                }
             }
         }
     }
@@ -704,6 +825,8 @@ impl<'a, P: Pixel> Work<'a, P> {
     /// Ett makroblock i en bild utan par.
     fn single<S: Source>(&mut self, src: &mut S, s: &SliceCtx, canvas: &mut Canvas<P>) -> Res<bool> {
         self.advance(self.next, s);
+        let Place { x, luma, chroma, step, .. } = self.cur.at;
+        self.soon::<16>(canvas, x, luma, chroma, step);
         if S::WRITES && s.kind == 1 && !s.direct_spatial {
             src.hint(Hint::Direct(self.direct_fits(s, canvas)));
         }
@@ -719,9 +842,13 @@ impl<'a, P: Pixel> Work<'a, P> {
     /// Ett par i en bild med både fält och helbilder (7.3.4).
     fn pair<S: Source>(&mut self, src: &mut S, s: &SliceCtx, canvas: &mut Canvas<P>) -> Res<bool> {
         let addr = self.next;
-        let inferred = self.inferred_field(addr, s.id);
+        self.paired = (addr / 2, self.pair_place(addr));
+        let (inferred, inc) = self.pair_beside(addr, s.id);
         let mut field = inferred;
         let mut top_skipped = false;
+        let g = &self.frame.geometry;
+        let (x, row) = self.pair_place(addr);
+        self.soon::<32>(canvas, x, 32 * row * g.stride(0) + 16 * x, 2 * g.chroma_height() * row * g.stride(1) + g.chroma_width() * x, 1);
         if S::WRITES && s.kind == 1 && !s.direct_spatial {
             // Det ska gå för båda makroblocken, som fält och som helbild.
             let mut fits = true;
@@ -741,13 +868,13 @@ impl<'a, P: Pixel> Work<'a, P> {
             if !S::CABAC && src.end()? { Err(Fault::Invalid("skivan slutar mitt i ett par")) } else { Ok(()) }
         };
         if !top_skipped {
-            field = src.field(self.field_inc(addr, s.id))?;
+            field = src.field(inc)?;
             if s.kind == 2 || field != inferred {
                 self.locate(addr, field, s);
             }
             self.macroblock(src, s, canvas)?;
             between(src)?;
-            self.locate(addr + 1, field, s);
+            self.descend(addr + 1, s);
             if s.kind != 2 && src.skip(s.kind == 1, self.skip_inc())? {
                 self.skipped(s, canvas);
             } else {
@@ -762,11 +889,11 @@ impl<'a, P: Pixel> Work<'a, P> {
             (self.ctx[top].slice, self.ctx[top].flags) = (s.id, SKIP | if inferred { FIELD } else { 0 });
             // Flaggan är inte läst än: det nedre makroblockets grannar
             // räknas ut med den gissade (7.3.4).
-            self.locate(addr + 1, inferred, s);
+            self.descend(addr + 1, s);
             let second = (self.cur.at, self.cur.around);
             let bottom_skipped = src.skip(s.kind == 1, self.skip_inc())?;
             if !bottom_skipped {
-                field = src.field(self.field_inc(addr, s.id))?;
+                field = src.field(inc)?;
             }
             if field == inferred {
                 (self.cur.at, self.cur.around) = first;
@@ -788,7 +915,7 @@ impl<'a, P: Pixel> Work<'a, P> {
         self.seen.counts[if field { seen::FIELD_MB } else { seen::FRAME_MB_IN_MBAFF }] += 2;
         let a = &self.cur.around;
         let other = |has: bool, n: usize| has && (self.ctx[n].flags & FIELD != 0) != field;
-        if other(a.has_left, a.left[0].0) || (!(self.cur.at.bottom && !field) && other(a.has_top, a.top)) {
+        if other(a.has_left, a.left[0].mb()) || (!(self.cur.at.bottom && !field) && other(a.has_top, a.top)) {
             self.seen.counts[seen::MIXED_PAIRS] += 1;
         }
         self.next += 2;
@@ -797,8 +924,8 @@ impl<'a, P: Pixel> Work<'a, P> {
 
     /// Ett makroblock som står i strömmen (7.3.5).
     fn macroblock<S: Source>(&mut self, src: &mut S, s: &SliceCtx, canvas: &mut Canvas<P>) -> Res<()> {
-        let a = self.cur.around;
-        let (left, top) = (&self.ctx[a.left[0].0], &self.ctx[a.top]);
+        let a = &self.cur.around;
+        let (left, top) = (&self.ctx[a.left[0].mb()], &self.ctx[a.top]);
         let other = |has: bool, n: &MbCtx, flag: u16| usize::from(has && n.flags & flag == 0);
         let inc = match s.kind {
             2 => other(a.has_left, left, INXN) + other(a.has_top, top, INXN),
@@ -841,13 +968,13 @@ impl<'a, P: Pixel> Work<'a, P> {
                 // helbild har vartannat prov ur vart fält.
                 e.left = if at.field { [upper, upper, lower, lower] } else { [upper && lower; 4] };
             } else {
-                e.left = [usable(a.left[0].0); 4];
+                e.left = [usable(a.left[0].mb()); 4];
             }
             for row in 1..4 {
-                e.corner[row] = usable(a.dleft[row].0);
+                e.corner[row] = usable(a.dleft[row].mb());
             }
         }
-        e.corner[0] = a.has_tl && usable(a.dleft[0].0);
+        e.corner[0] = a.has_tl && usable(a.dleft[0].mb());
         e.top = a.has_top && usable(a.top);
         e.top_right = a.has_tr && usable(a.tr);
         e
@@ -914,7 +1041,7 @@ impl<'a, P: Pixel> Work<'a, P> {
     /// ctxIdxInc för transform_size_8x8_flag (9.3.3.1.1.10).
     pub(super) fn transform8_inc(&self) -> usize {
         let a = &self.cur.around;
-        usize::from(a.has_left && self.ctx[a.left[0].0].flags & T8 != 0) + usize::from(a.has_top && self.ctx[a.top].flags & T8 != 0)
+        usize::from(a.has_left && self.ctx[a.left[0].mb()].flags & T8 != 0) + usize::from(a.has_top && self.ctx[a.top].flags & T8 != 0)
     }
 
     /// Grannarnas bidrag till coded_block_pattern (9.3.3.1.1.4). I_PCM
@@ -924,10 +1051,10 @@ impl<'a, P: Pixel> Work<'a, P> {
         let mut c = CbpCtx::default();
         if a.has_left {
             for k in 0..2 {
-                let (n, row) = a.left[2 * k];
+                let (n, row) = a.left[2 * k].both();
                 c.a[k] = self.ctx[n].cbp >> ((row >> 1) * 2 + 1) & 1 == 0;
             }
-            let chroma = self.ctx[a.left[0].0].cbp >> 4;
+            let chroma = self.ctx[a.left[0].mb()].cbp >> 4;
             c.chroma_a = [chroma != 0, chroma == 2];
         }
         if a.has_top {
@@ -1016,7 +1143,7 @@ impl<'a, P: Pixel> Work<'a, P> {
         if frame.geometry.sparse() {
             let a = &self.cur.around;
             let term = |has: bool, n: &MbCtx| usize::from(has && n.flags & INTRA != 0 && n.flags & PCM == 0 && n.chroma_mode != 0);
-            let inc = term(a.has_left, &self.ctx[a.left[0].0]) + term(a.has_top, &self.ctx[a.top]);
+            let inc = term(a.has_left, &self.ctx[a.left[0].mb()]) + term(a.has_top, &self.ctx[a.top]);
             let mut allowed = 0u8;
             if S::WRITES {
                 for mode in 0..4 {
@@ -1054,7 +1181,7 @@ impl<'a, P: Pixel> Work<'a, P> {
         let mut top = [-1i8; 4];
         if a.has_left {
             for (by, out) in left.iter_mut().enumerate() {
-                let (n, row) = a.left[by];
+                let (n, row) = a.left[by].both();
                 // Ett 8x8-block ser 4x4-blocket överst i grannens 8x8. En
                 // helbild bredvid ett fält ser i stället det nedersta
                 // för sitt nedre vänstra block (8.3.2.1, n lika med 3).
@@ -1155,7 +1282,7 @@ impl<'a, P: Pixel> Work<'a, P> {
         let mut top = [none; 4];
         if a.has_left {
             for (by, out) in left.iter_mut().enumerate() {
-                let (n, row) = a.left[by];
+                let (n, row) = a.left[by].both();
                 *out = self.ctx[n].nnz[base + row * 4 + 3];
             }
         }
@@ -1171,7 +1298,7 @@ impl<'a, P: Pixel> Work<'a, P> {
             // Intra16x16DCLevel, med grannarna till block 0 (9.2.1).
             let ctx = if S::CABAC {
                 let term = |has: bool, n: &MbCtx| if has { u32::from(n.dc & term != 0) } else { u32::from(none) };
-                term(a.has_left, &self.ctx[a.left[0].0]) + 2 * term(a.has_top, &self.ctx[a.top])
+                term(a.has_left, &self.ctx[a.left[0].mb()]) + 2 * term(a.has_top, &self.ctx[a.top])
             } else {
                 context(left[0], top[0])
             };
@@ -1195,6 +1322,9 @@ impl<'a, P: Pixel> Work<'a, P> {
         let (scaler4, scales4): (_, &[u16]) = if plain { (Scaler::PLAIN, &transform::ONES[..16]) } else { (Scaler::new(qp, 4), &frame.scales.l4[list][rem]) };
         let scales4: &[u16; 16] = scales4.try_into().unwrap();
         if flags & T8 == 0 {
+            let dc_apart = flags & I16 != 0;
+            let cat = PLANES[plane] + if dc_apart { LUMA_AC } else { LUMA_4X4 };
+            let place = Spread { scan, scaler: scaler4, scales: scales4, skip: usize::from(dc_apart) };
             for block in 0..16 {
                 if cbp >> (block / 4) & 1 == 0 {
                     continue;
@@ -1203,25 +1333,12 @@ impl<'a, P: Pixel> Work<'a, P> {
                 let (bx, by) = (raster % 4, raster / 4);
                 let beside = if bx > 0 { self.cur.nnz[base + raster - 1] } else { left[by] };
                 let above = if by > 0 { self.cur.nnz[base + raster - 4] } else { top[bx] };
-                let out = &mut self.coef[coefs + block * 16..][..16];
-                let mut last = 0;
+                let out = self.coef[coefs + block * 16..].first_chunk_mut().unwrap();
                 if S::WRITES {
                     let share = if flags & I16 != 0 { limit / 2 } else { limit };
                     src.hint(Hint::Step(room(share, scaler4.apply(1024, largest(scales4)))));
                 }
-                let found = if flags & I16 != 0 {
-                    src.block(LUMA_AC + PLANES[plane], context(beside, above), 15, field, |k, level| {
-                        let at = usize::from(scan[k + 1]);
-                        out[at] = P::Coef::put(scaler4.apply(level, scales4[at]));
-                        last = 1;
-                    })?
-                } else {
-                    src.block(LUMA_4X4 + PLANES[plane], context(beside, above), 16, field, |k, level| {
-                        let at = usize::from(scan[k]);
-                        out[at] = P::Coef::put(scaler4.apply(level, scales4[at]));
-                        last |= k;
-                    })?
-                };
+                let (found, last) = src.spread(cat, context(beside, above), field, place, out)?;
                 self.cur.nnz[base + raster] = found;
                 if found != 0 {
                     self.cur.coded[plane] |= 1 << block;
@@ -1252,7 +1369,7 @@ impl<'a, P: Pixel> Work<'a, P> {
                     } else {
                         let (bx, by) = (corner % 4, corner / 4);
                         let same = |has: bool, n: usize, value: u8| if has && self.ctx[n].flags & (T8 | PCM) == 0 { 0 } else { value };
-                        let beside = if bx > 0 { self.cur.nnz[base + corner - 1] } else { same(a.has_left, a.left[by].0, left[by]) };
+                        let beside = if bx > 0 { self.cur.nnz[base + corner - 1] } else { same(a.has_left, a.left[by].mb(), left[by]) };
                         let above = if by > 0 { self.cur.nnz[base + corner - 4] } else { same(a.has_top, a.top, top[bx]) };
                         context(beside, above)
                     };
@@ -1314,7 +1431,7 @@ impl<'a, P: Pixel> Work<'a, P> {
             let ctx = if S::CABAC {
                 let bit = 2 << plane;
                 let term = |has: bool, n: &MbCtx| if has { u32::from(n.dc & bit != 0) } else { u32::from(none) };
-                term(a.has_left, &self.ctx[a.left[0].0]) + 2 * term(a.has_top, &self.ctx[a.top])
+                term(a.has_left, &self.ctx[a.left[0].mb()]) + 2 * term(a.has_top, &self.ctx[a.top])
             } else {
                 0
             };
@@ -1368,13 +1485,15 @@ impl<'a, P: Pixel> Work<'a, P> {
             let qpc = frame.qpc(plane, self.qp) + frame.qp_offset;
             let (scaler, scales): (_, &[u16]) =
                 if plain { (Scaler::PLAIN, &transform::ONES[..16]) } else { (Scaler::new(qpc, 4), &frame.scales.l4[list + 1 + plane][(qpc % 6) as usize]) };
+            let scales: &[u16; 16] = scales.try_into().unwrap();
+            let place = Spread { scan, scaler, scales, skip: 1 };
             let base = 16 + plane * 8;
             let mut left = [none; 4];
             let mut top = [none; 2];
             if a.has_left {
                 for (by, out) in left.iter_mut().take(rows).enumerate() {
                     // I 4:2:0 svarar en kromarad mot två lumarader.
-                    let (n, row) = if rows == 2 { (a.left[2 * by].0, a.left[2 * by].1 >> 1) } else { a.left[by] };
+                    let (n, row) = if rows == 2 { (a.left[2 * by].mb(), a.left[2 * by].both().1 >> 1) } else { a.left[by].both() };
                     *out = self.ctx[n].nnz[base + row * 2 + 1];
                 }
             }
@@ -1385,14 +1504,11 @@ impl<'a, P: Pixel> Work<'a, P> {
                 let (bx, by) = (block % 2, block / 2);
                 let beside = if bx > 0 { self.cur.nnz[base + block - 1] } else { left[by] };
                 let above = if by > 0 { self.cur.nnz[base + block - 2] } else { top[bx] };
-                let out = &mut self.coef[256 + plane * 128 + block * 16..][..16];
+                let out = self.coef[256 + plane * 128 + block * 16..].first_chunk_mut().unwrap();
                 if S::WRITES {
                     src.hint(Hint::Step(room(limit / 2, scaler.apply(1024, largest(scales)))));
                 }
-                let found = src.block(CHROMA_AC, context(beside, above), 15, field, |k, level| {
-                    let at = usize::from(scan[k + 1]);
-                    out[at] = P::Coef::put(scaler.apply(level, scales[at]));
-                })?;
+                let (found, _) = src.spread(CHROMA_AC, context(beside, above), field, place, out)?;
                 self.cur.nnz[base + block] = found;
                 if found != 0 {
                     self.cur.chroma_coded[plane] |= 1 << block;
@@ -1429,7 +1545,7 @@ impl<'a, P: Pixel> Work<'a, P> {
         // Bildens minne är kallt, så det som strax ska skrivas hämtas nu.
         let next = canvas.info.data.as_ptr().wrapping_add(index - canvas.info.start + 4);
         for line in 0..3 {
-            lanes::fetch(next.cast::<u8>().wrapping_add(64 * line));
+            lanes::fetch_to_write(next.cast::<u8>().wrapping_add(64 * line));
         }
         let info = &mut canvas.info.data[index - canvas.info.start];
         info.nz = c.nz;
@@ -1454,13 +1570,10 @@ impl<'a, P: Pixel> Work<'a, P> {
                 if rf < 0 {
                     return (UNUSED, surface::NO_REF);
                 }
-                let slot = if c.at.field { rf as usize >> 1 } else { rf as usize };
-                if slot >= s.lists[list].len() {
-                    return (rf, surface::NO_REF);
-                }
-                let entry = s.target(list, rf as usize, c.at.field, c.at.bottom);
-                self.seen.counts[seen::LONG_TERM] += u64::from(entry.long_term);
-                (rf, s.key(frame, entry))
+                let way = if c.at.field { 1 + usize::from(c.at.bottom) } else { 0 };
+                let (key, long_term) = self.keys[way][list][rf as usize % KEYS];
+                self.seen.counts[seen::LONG_TERM] += u64::from(long_term);
+                (rf, key)
             };
             // Överhoppat, eller direkt: ingen skillnad stod i strömmen.
             let still = c.flags & SKIP != 0 || c.direct == 15;

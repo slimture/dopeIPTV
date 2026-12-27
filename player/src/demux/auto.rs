@@ -96,6 +96,10 @@ struct Lane {
     head: Vec<u8>,
     /// Här kan något av ett annat slag börja.
     look: bool,
+    /// Det hör ihop med det förra, som inte är hämtat än när det syns.
+    joined: bool,
+    /// Tar över när allt från det förra är hämtat.
+    next: Option<(Format, Box<dyn Demuxer>)>,
     /// Läggs till alla tider.
     shift: i64,
     given: Keys,
@@ -114,6 +118,7 @@ impl Lane {
     }
 
     fn push(&mut self, data: &[u8]) {
+        self.change();
         if self.demuxer.is_some() && !self.look {
             return self.demuxer().unwrap().push(data);
         }
@@ -125,10 +130,23 @@ impl Lane {
         }
     }
 
+    /// Det förra är hämtat, och det nya börjar.
+    fn change(&mut self) {
+        if let Some(next) = self.next.take() {
+            self.demuxer = Some(next);
+            self.unlock();
+            let head = std::mem::take(&mut self.head);
+            self.demuxer().unwrap().push(&head);
+        }
+    }
+
     /// Nu vet vi vad det är, eller får gissa på TS.
     fn begin(&mut self) {
         self.look = false;
-        let found = format(&self.head);
+        let joined = std::mem::take(&mut self.joined);
+        // Mitt i en lista är det bara de här två som byts mot varandra. Allt annat kan
+        // vara något låst som råkar se ut så.
+        let found = format(&self.head).filter(|f| !joined || matches!(f, Format::Ts | Format::Mp4));
         if self.demuxer.is_none() || found.is_some_and(|f| self.demuxer.as_ref().is_some_and(|d| d.0 != f)) {
             let format = found.unwrap_or(Format::Ts);
             let demuxer: Box<dyn Demuxer> = match format {
@@ -162,6 +180,12 @@ impl Lane {
                 Format::Ogg => Box::new(OggDemuxer::new(self.length)),
                 Format::Wav | Format::Aiff => Box::new(PcmDemuxer::new(self.length)),
             };
+            if joined && let Some((_, old)) = &mut self.demuxer {
+                // Det sista i den förra hämtas medan dess spår ännu gäller.
+                old.finish();
+                self.next = Some((format, demuxer));
+                return;
+            }
             self.demuxer = Some((format, demuxer));
             self.unlock();
         }
@@ -176,14 +200,17 @@ impl Lane {
     }
 
     fn flush(&mut self) {
+        self.change();
         if !self.head.is_empty() {
             self.begin();
+            self.change();
         }
     }
 
     fn restart(&mut self) {
+        self.change();
         self.head.clear();
-        self.look = self.length.is_none();
+        (self.look, self.joined) = (self.length.is_none(), false);
         self.last = None;
         if let Some(demuxer) = self.demuxer() {
             demuxer.discontinuity();
@@ -503,6 +530,8 @@ impl Demuxer for Auto {
         lane.flush();
         if let Some(demuxer) = lane.demuxer() {
             demuxer.boundary();
+            // En lista kan gå från TS till MP4 utan att säga till.
+            (lane.look, lane.joined) = (lane.length.is_none(), true);
         }
     }
 

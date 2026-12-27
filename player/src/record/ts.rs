@@ -38,6 +38,17 @@ impl Container for TsFile {
         at
     }
 
+    /// Spåret behåller sitt nummer, så att den som spelar det fortsätter.
+    fn describe(&mut self, stream: usize, track: &Track) {
+        let sound = can_play(track.codec);
+        if (sound || track.codec.is_video()) && let Ok(shape) = Shape::new(track, Format::Ts) {
+            self.streams[stream].2 = true;
+            if self.writer.change(stream, shape.stream.0, shape.stream.1) {
+                self.tables = None;
+            }
+        }
+    }
+
     fn remove(&mut self, stream: usize) {
         self.streams[stream].2 = false;
         self.writer.remove(stream);

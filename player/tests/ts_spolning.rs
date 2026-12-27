@@ -289,3 +289,41 @@ fn filen_vaxer() {
     let all = straight(&data);
     assert!(out.len() == all.len() && out.iter().zip(&all).all(|(a, b)| a.data == b.data), "{} mot {}", out.len(), all.len());
 }
+
+/// Slutet läses i förväg, och kan ha en annan tabell. Varje paket ska ändå hämtas medan
+/// spåren där det står gäller, också när bytet kommer mitt i det som var läst.
+#[test]
+fn tabellen_galler_dar_den_star() {
+    let sound = |codec: &str, at: &str| tv(4, "testsrc=", &["-c:v", "mpeg2video", "-c:a", codec, "-ar", "48000", "-output_ts_offset", at]);
+    let first = sound("aac", "10");
+    let data = [&first[..], &sound("ac3", "14")].concat();
+    let whole = straight(&data);
+    let all = [[0xff, 0xf1], [0x0b, 0x77]].map(|start| whole.iter().filter(|p| p.data[..2] == start).count());
+    assert!(all[0] > 5 && all[1] > 10, "{all:?}");
+    for part in [2 << 10, 16 << 10, 64 << 10, first.len() + 1880, 4 << 20] {
+        let mut demuxer = TsFile::new(data.len() as u64);
+        let (mut at, mut seen, mut over) = (0, [0, 0], false);
+        loop {
+            match demuxer.jump() {
+                Some(to) => at = to as usize,
+                None if over => break,
+                None => {}
+            }
+            let end = (at + part).min(data.len());
+            if at < end { demuxer.push(&data[at..end]) } else { demuxer.finish() }
+            over = at == end;
+            at = end;
+            while let Some(packet) = demuxer.next_packet() {
+                let codec = demuxer.tracks().iter().find(|t| t.id == packet.track).map(|t| t.codec);
+                let (n, real) = match packet.data[..2] {
+                    [0xff, 0xf1] => (0, Codec::Aac),
+                    [0x0b, 0x77] => (1, Codec::Ac3),
+                    _ => continue,
+                };
+                seen[n] += 1;
+                assert_eq!(codec, Some(real), "{part}: {:?}", packet.pts);
+            }
+        }
+        assert_eq!(seen, all, "{part}");
+    }
+}

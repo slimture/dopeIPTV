@@ -569,9 +569,11 @@ impl Decoder {
         Self::with_threads(std::thread::available_parallelism().map_or(1, |n| n.get()).min(16))
     }
 
-    /// Med `threads` trådar. Med en eller ingen avkodas varje bild
-    /// färdigt där den lämnas in.
+    /// Så att ungefär `threads` trådar arbetar. Med en eller ingen avkodas
+    /// varje bild färdigt där den lämnas in. Annars startas en eller två till:
+    /// i snitt står ett par och väntar på rader ur en annan bild.
     pub fn with_threads(threads: usize) -> Self {
+        let threads = if threads > 1 { threads + (threads / 4).clamp(1, 2) } else { threads };
         let budget = Budget::default();
         Self {
             front: Frontend::new(),

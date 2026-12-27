@@ -309,6 +309,10 @@ impl<D: Unindexed> TsFile<D> {
         if let Some((inner, offset)) = self.paused.take() {
             self.inner = inner;
             (self.offset, self.jump) = (offset, Some(offset));
+            // Det som redan var läst hämtas nu, för nästa bit kan börja med nya spår.
+            while let Some(packet) = self.inner.next_packet() {
+                self.give(packet);
+            }
         }
     }
 
@@ -439,7 +443,11 @@ impl<D: Unindexed> Demuxer for TsFile<D> {
 
     fn tracks(&self) -> &[Track] {
         // Tills den första tiden är känd vet ingen om något.
-        if matches!(self.mode, Mode::Start) { &[] } else { self.inner.tracks() }
+        if matches!(self.mode, Mode::Start) {
+            return &[];
+        }
+        // Slutet kan ha en annan tabell. Den gäller först där den står.
+        self.paused.as_ref().map_or(&self.inner, |p| &p.0).tracks()
     }
 
     fn discontinuity(&mut self) {

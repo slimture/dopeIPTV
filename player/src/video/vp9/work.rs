@@ -312,6 +312,28 @@ impl Picture {
         if filtering {
             filter.begin(h, row * 8);
         }
+        // Så många rutor som är filtrerade.
+        let mut filtered = 0;
+        // Kantfiltret följer en ruta efter, medan punkterna ligger nära: rutan
+        // till höger bygger på dem som de är innan. Räcker inte raden
+        // ovanför till ännu får det vänta.
+        let mut follow = |filter: &filter::Rows, ready: usize, wait: bool| {
+            while filtered < ready {
+                // Rutan snett ovanför till höger ändrar punkter ovanför den här.
+                let need = (filtered + 2).min(squares);
+                if row > 0 {
+                    if wait {
+                        self.filtered[row - 1].wait(need);
+                    } else if self.filtered[row - 1].get() < need {
+                        return;
+                    }
+                }
+                // SAFETY: därmed är det bara den här tråden som rör rutan.
+                unsafe { filter.block::<P, E>(&planes, filtered * 8) };
+                filtered += 1;
+                self.filtered[row].reach(filtered);
+            }
+        };
         for column in 0..columns {
             let chunk = std::mem::take(&mut *lock(&self.chunks[row * columns + column]));
             let mut cursor = Cursor::default();
@@ -320,6 +342,7 @@ impl Picture {
                 if row > 0 {
                     self.recon[row - 1].wait(col / 8 + 1);
                 }
+                let first = cursor.block();
                 // SAFETY: rutan ovanför är klar, och den till vänster
                 // gjordes just.
                 unsafe {
@@ -329,9 +352,10 @@ impl Picture {
                     recon.save(row * 8, col);
                 }
                 self.recon[row].reach(col / 8 + 1);
-            }
-            if filtering {
-                chunk.blocks.iter().for_each(|b| filter.add(b));
+                if filtering {
+                    chunk.blocks[first..cursor.block()].iter().for_each(|b| filter.add(b));
+                    follow(filter, col / 8, false);
+                }
             }
             let mut chunks = lock(&spare.chunks);
             if chunks.len() < 256 && chunk.coefs.capacity() * size_of::<u32>() <= SPARE {
@@ -341,14 +365,8 @@ impl Picture {
         if row > 0 && !filtering {
             self.filtered[row - 1].wait(squares);
         }
-        for square in (0..squares).filter(|_| filtering) {
-            // Rutan snett ovanför till höger ändrar punkter ovanför den här.
-            if row > 0 {
-                self.filtered[row - 1].wait((square + 2).min(squares));
-            }
-            // SAFETY: därmed är det bara den här tråden som rör rutan.
-            unsafe { filter.block::<P, E::Eight>(&planes, square * 8, E::WIDE) };
-            self.filtered[row].reach(square + 1);
+        if filtering {
+            follow(filter, squares, true);
         }
         self.filtered[row].reach(squares);
         // Nästa rad filtrerar åtta punkter in i den här.

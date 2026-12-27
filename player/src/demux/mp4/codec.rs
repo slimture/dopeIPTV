@@ -34,11 +34,16 @@ impl<'a> Inside<'a> {
     }
 }
 
-/// Läser den första beskrivningen.
-pub fn describe(track: &mut Track, medium: Medium, stsd: &[u8], timescale: u32, (keys, going): (&Keys, bool)) -> Option<Notes> {
+/// Så många beskrivningar finns det. Fler än så här många är en trasig fil.
+pub fn count(stsd: &[u8]) -> usize {
+    Fields::full(stsd).map_or(0, |(_, _, f)| Boxes(f.0.get(4..).unwrap_or(&[])).take(256).count())
+}
+
+/// Läser en av beskrivningarna.
+pub fn describe(track: &mut Track, medium: Medium, (stsd, which): (&[u8], usize), timescale: u32, (keys, going): (&Keys, bool)) -> Option<Notes> {
     let (version, _, mut fields) = Fields::full(stsd)?;
     fields.u32()?;
-    let (mut kind, entry) = Boxes(fields.0).next()?;
+    let (mut kind, entry) = Boxes(fields.0).nth(which)?;
     let body = entry.get(8..)?;
     let mut notes = Notes::default();
     let mut locked = None;

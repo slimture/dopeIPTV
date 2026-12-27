@@ -72,6 +72,7 @@ impl Run {
             duration: i64::from(duration) * i64::from(count),
             key: flags & 0x1_0000 == 0,
             count,
+            setup: 0,
         })
     }
 

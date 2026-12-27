@@ -1,7 +1,9 @@
 //! De tyngsta stegen, för processorn som kör. Kärnorna skrivs en gång,
 //! över `Eight`, och byggs för varje processors egna register.
+use super::filter;
 use super::frame::Pixel;
 use super::motion::{self, Fetch};
+use super::seam::{self, Dots, Seams, seam};
 use super::transform::{self, Lanes, Plain, Sink};
 
 /// Hur det räknas. Utan annat besked på det snabbaste sättet som
@@ -61,6 +63,15 @@ pub trait Engine<P: Pixel>: Copy {
     /// # Safety
     /// Som `motion::fetch`.
     unsafe fn fetch(f: Fetch, from: *const P, from_stride: usize, to: *mut P, to_stride: usize);
+    /// Kantfiltret längs en skarv genom fyra rutor.
+    ///
+    /// # Safety
+    /// Som `seam::seam`.
+    #[inline(always)]
+    unsafe fn seam(at: *mut P, stride: usize, upright: bool, s: Seams, depth: u8) {
+        // SAFETY: lovat av den som anropar.
+        unsafe { filter::seam_words::<P, Self::Eight>(at, stride, upright, s, depth, Self::WIDE) }
+    }
 }
 
 /// Åtta tal om sexton bitar, eller två gånger åtta som räknas på en gång. Jämförelser ger alla bitar satta eller inga.
@@ -213,6 +224,24 @@ impl Eight for Array {
     }
 }
 
+/// Kantfiltret för en byte per punkt, med två rutor i registret.
+///
+/// # Safety
+/// Som `seam::seam`.
+#[inline(always)]
+pub unsafe fn seam_bytes<D: Dots>(at: *mut u8, stride: usize, upright: bool, s: Seams) {
+    // SAFETY: lovat av den som anropar.
+    unsafe {
+        let rest = Seams { kinds: s.kinds >> 16, levels: s.levels >> 16, limits: s.limits >> 16 };
+        if s.kinds as u16 != 0 {
+            if upright { seam::<D, true>(at, stride, s) } else { seam::<D, false>(at, stride, s) }
+        }
+        if rest.kinds != 0 {
+            if upright { seam::<D, true>(at.add(16 * stride), stride, rest) } else { seam::<D, false>(at.add(16), stride, rest) }
+        }
+    }
+}
+
 impl<P: Pixel> Engine<P> for Portable {
     type Eight = Array;
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut P, stride: usize, max: i32) {
@@ -229,6 +258,16 @@ impl<P: Pixel> Engine<P> for Portable {
     unsafe fn fetch(f: Fetch, from: *const P, from_stride: usize, to: *mut P, to_stride: usize) {
         // SAFETY: lovat av den som anropar.
         unsafe { motion::fetch(f, from, from_stride, to, to_stride) }
+    }
+    unsafe fn seam(at: *mut P, stride: usize, upright: bool, s: Seams, depth: u8) {
+        // SAFETY: lovat av den som anropar.
+        unsafe {
+            if P::BYTES == 1 {
+                seam_bytes::<seam::Array>(at.cast(), stride, upright, s);
+            } else {
+                filter::seam_words::<P, Array>(at, stride, upright, s, depth, false);
+            }
+        }
     }
 }
 
@@ -253,10 +292,6 @@ pub struct Eights<E>(pub E);
 impl<E: Steps> Lanes for Eights<E> {
     const COUNT: usize = 8;
     type Block = [Self; 128];
-    #[inline(always)]
-    fn block() -> Self::Block {
-        [Self::zero(); 128]
-    }
     #[inline(always)]
     unsafe fn load(from: *const i32) -> Self {
         // SAFETY: lovat av den som anropar.

@@ -175,6 +175,25 @@ pub fn fetch<P>(from: *const P) {
     let _ = from;
 }
 
+/// Samma, för minne som strax ska skrivas. På aarch64 sägs det till processorn.
+/// På x86-64 blir det en vanlig hämtning, för en egen instruktion till det finns
+/// inte på alla processorer.
+#[inline(always)]
+pub fn fetch_to_write<P>(to: *const P) {
+    // SAFETY: som i `fetch`. På processorer utan instruktionen gör den inget.
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        std::arch::x86_64::_mm_prefetch::<{ std::arch::x86_64::_MM_HINT_ET0 }>(to.cast())
+    }
+    // SAFETY: som i `fetch`.
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        std::arch::asm!("prfm pstl1keep, [{}]", in(reg) to, options(nostack, preserves_flags, readonly))
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    let _ = to;
+}
+
 /// Sexton byte, eller åtta. Får bara användas där processorn är känd.
 pub trait Bytes: Copy {
     fn all(value: u8) -> Self;
@@ -208,6 +227,19 @@ pub trait Reals: Copy {
     /// # Safety
     /// Åtta byte ska gå att läsa och skriva.
     unsafe fn lay(self, to: *mut u8, add: bool);
+    /// Som `lay`, för två rader.
+    ///
+    /// # Safety
+    /// Åtta byte ska gå att läsa och skriva på båda ställena.
+    #[inline(always)]
+    unsafe fn lay_two(rows: [Self; 2], to: [*mut u8; 2], add: bool) {
+        // SAFETY: lovat av den som anropar.
+        unsafe {
+            rows[0].lay(to[0], add);
+            rows[1].lay(to[1], add);
+        }
+    }
+    fn keep(self, to: &mut [f32; 8]);
 }
 
 impl Reals for [f32; 8] {
@@ -230,6 +262,10 @@ impl Reals for [f32; 8] {
     #[inline(always)]
     fn times(self, o: Self) -> Self {
         std::array::from_fn(|i| self[i] * o[i])
+    }
+    #[inline(always)]
+    fn keep(self, to: &mut [f32; 8]) {
+        *to = self;
     }
     #[inline(always)]
     unsafe fn lay(self, to: *mut u8, add: bool) {

@@ -357,6 +357,8 @@ impl State {
             let here = self.spare.iter().any(|p| Some(p.0) == audio && p.1.time >= next);
             if audio.and_then(lane_of).is_some() && !here && self.sound_begun {
                 self.coming = audio;
+            } else if self.is_onward(audio) {
+                self.take_over(audio);
             } else {
                 self.switch(audio);
             }
@@ -397,6 +399,32 @@ impl State {
     /// Vilka egna strömmar ljudet och texten ska komma från.
     pub fn apart(&self) -> (Option<usize>, Option<usize>) {
         (self.coming.or(self.audio_track).and_then(lane_of), [false, true].into_iter().find_map(|n| self.texts.id(n).and_then(lane)))
+    }
+
+    /// Är det sändningen som har bytt spår, och inte någon som valde? Tabellen läses långt
+    /// före det som hörs, och gäller först där den står. Inget förra spår är nästa låt, som
+    /// inte ska tonas in.
+    fn is_onward(&self, to: Option<u32>) -> bool {
+        let Some(from) = self.audio_track else { return false };
+        let there = self.tracks.iter().any(|t| t.id == from);
+        to.and_then(lane_of).is_none() && !self.audio.is_empty() && (!there || self.arrived.iter().any(|id| Some(*id) == to))
+    }
+
+    /// Det som är läst av det förra spåret hörs till slut, och sedan fortsätter det nya.
+    fn take_over(&mut self, to: Option<u32>) {
+        self.audio_track = to;
+        let last = self.audio.iter().rev().find_map(|p| p.time);
+        let mut first = true;
+        for (track, mut packet) in std::mem::take(&mut self.spare) {
+            if Some(track) != to || packet.time <= last {
+                self.spare.push_back((track, packet));
+                continue;
+            }
+            packet.item.discontinuity |= std::mem::take(&mut first);
+            self.audio_bytes += packet.item.data.len();
+            self.audio.push_back(packet);
+        }
+        self.audio_begins = first;
     }
 
     /// Byter ljud på samma ställe. Det som är läst i förväg finns kvar.

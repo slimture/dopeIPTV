@@ -47,6 +47,22 @@ pub fn filters(filter: u8) -> &'static [[i16; 8]; 16] {
     SUBPEL_FILTERS.get(usize::from(filter)).unwrap_or(&SIX)
 }
 
+/// Samma filter med en byte per tapp: ingen är större än 127, utom 128 i
+/// läge 0, som aldrig räknas.
+#[cfg(target_arch = "x86_64")]
+pub static BYTE_FILTERS: [[[i8; 8]; 16]; 5] = {
+    let mut all = [[[0; 8]; 16]; 5];
+    let mut i = 0;
+    while i < 5 * 16 * 8 {
+        let (filter, part, tap) = (i / 128, i / 8 % 16, i % 8);
+        let value = if filter < 4 { SUBPEL_FILTERS[filter][part][tap] } else { SIX[part][tap] };
+        assert!(value >= -128 && value < 128 || part == 0);
+        all[filter][part][tap] = value as i8;
+        i += 1;
+    }
+    all
+};
+
 #[inline(always)]
 fn tap8<P: Pixel>(filter: &[i16; 8], max: i32, at: impl Fn(usize) -> P) -> i32 {
     let mut sum = 64;
@@ -191,6 +207,41 @@ pub fn surround<P: Pixel>(plane: &Raw<P>, x: isize, y: isize, wide: usize, high:
     }
 }
 
+/// Så många punkter flyttas åt gången i `surround_block`.
+const STEP: usize = 16;
+
+/// Som `surround`, för ett block med högst `STRIDE - 7` punkter på raden.
+/// Punkterna flyttas i jämna steg och får gå förbi: det som hamnar fel
+/// skrivs över av nästa del eller nästa rad.
+pub fn surround_block<P: Pixel, const STRIDE: usize>(plane: &Raw<P>, x: isize, y: isize, wide: usize, high: usize, out: &mut [P]) {
+    assert!(wide <= STRIDE && out.len() >= STRIDE * (high + 1) + STEP && plane.width > 0 && plane.height > 0);
+    let (last_x, last_y) = (plane.width as isize - 1, plane.height as isize - 1);
+    // Punkterna som finns på varje rad.
+    let from = x.clamp(0, last_x);
+    let left = (-x).clamp(0, wide as isize) as usize;
+    let count = (x + wide as isize).min(last_x + 1).saturating_sub(x.max(0)).max(0) as usize;
+    for i in 0..high {
+        let row = (y + i as isize).clamp(0, last_y);
+        // SAFETY: raden är inom bilden, och efter varje rad finns minst
+        // `STEP` punkter till. Högst `wide` rundat uppåt skrivs i `out`.
+        unsafe {
+            let line = plane.data.offset(row * plane.stride as isize);
+            let to = out.as_mut_ptr().add(i * STRIDE);
+            for at in (0..left).step_by(STEP) {
+                to.add(at).cast::<[P; STEP]>().write_unaligned([*line; STEP]);
+            }
+            for at in (0..count).step_by(STEP) {
+                let some = line.offset(from).add(at).cast::<[P; STEP]>().read_unaligned();
+                to.add(left + at).cast::<[P; STEP]>().write_unaligned(some);
+            }
+            let end = *line.offset(last_x);
+            for at in (left + count..wide).step_by(STEP) {
+                to.add(at).cast::<[P; STEP]>().write_unaligned([end; STEP]);
+            }
+        }
+    }
+}
+
 /// Ett block ur en bild med annan storlek. `x` och `y` är läget i
 /// sextondelar, och `step` hur långt det är mellan punkterna.
 #[derive(Clone, Copy)]
@@ -230,6 +281,34 @@ pub unsafe fn fetch_scaled<P: Pixel>(f: Fetch, s: Scaled, plane: &Raw<P>, to: *m
                 let p = to.add(r * to_stride + c);
                 let value = if f.average { (p.read().to_i32() + value + 1) >> 1 } else { value };
                 p.write(P::from_i32(value));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runt och utanför alla kanter, också långt bort.
+    #[test]
+    fn blocket_med_kant_blir_som_det_enkla() {
+        for (width, height) in [(1, 1), (5, 3), (40, 30), (100, 20)] {
+            let stride = width + 64;
+            let mut data: Vec<u8> = (0..stride * height + 64).map(|i| (i * 7 % 251) as u8).collect();
+            let plane = Raw { data: data.as_mut_ptr(), stride, rows: height, width, height };
+            for (wide, high) in [(11, 11), (15, 11), (71, 39), (39, 71), (71, 71)] {
+                for y in [-200, -71, -9, -1, 0, 2, 11, 29, 200] {
+                    for x in -90..180 {
+                        let (mut plain, mut fast) = (vec![0; 6400], vec![0; 6400]);
+                        surround(&plane, x, y, wide, high, &mut plain, 80);
+                        surround_block::<u8, 80>(&plane, x, y, wide, high, &mut fast);
+                        for row in 0..high {
+                            let row = row * 80..row * 80 + wide;
+                            assert_eq!(plain[row.clone()], fast[row], "{width}x{height} {wide}x{high} {x} {y}");
+                        }
+                    }
+                }
             }
         }
     }

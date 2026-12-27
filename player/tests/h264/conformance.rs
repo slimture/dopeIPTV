@@ -304,3 +304,28 @@ fn standardens_provstrommar() {
         assert!(unexpected.is_empty(), "avböjda utan att stå i listan: {unexpected:?}");
     }
 }
+
+/// Skriver en summa per ström, för att se att en ändring ger samma bilder som
+/// före på varje väg. H264_SUMMOR pekar på en mapp med strömmar, i den eller i
+/// mappar under den, och H264_VAG väljer väg: 0 är den enkla koden.
+#[test]
+#[ignore = "behöver strömmar: se H264_SUMMOR"]
+fn summor() {
+    let root = std::env::var("H264_SUMMOR").expect("H264_SUMMOR ska peka på en mapp");
+    let threads = std::env::var("H264_THREADS").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
+    let ways = dopeplayer::video::lanes::Path::all();
+    let way = std::env::var("H264_VAG").ok().and_then(|v| v.parse().ok()).unwrap_or(ways.len() - 1);
+    ways[way].choose();
+    let mut all = Vec::new();
+    files(Path::new(&root), &mut all);
+    all.retain(|p| !is_yuv(p) && is_stream(p));
+    all.sort();
+    for path in all {
+        let (pictures, stats, damaged) = decode(&std::fs::read(&path).unwrap(), threads);
+        let sum = pictures.iter().zip(&damaged).fold(1u64, |sum, (picture, &damaged)| {
+            sum.wrapping_mul(0x0100_0000_01b3) ^ u64::from(adler(picture)) << 1 ^ u64::from(damaged)
+        });
+        let name = path.strip_prefix(&root).unwrap().display().to_string();
+        println!("{name}: {} bilder {sum:016x} {:?} {:?}", pictures.len(), stats.unsupported, stats.first_fault);
+    }
+}

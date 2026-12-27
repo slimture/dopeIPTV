@@ -3,7 +3,9 @@
 use super::bits::Reader;
 use super::cabac::{CODED, Cabac};
 use super::cavlc::{self, Context, TABLES, Tables};
+use super::pixel::Coef;
 use super::tables::{CBP_CHROMA, CBP_LUMA};
+use super::transform::Spread;
 use crate::video::h264::bits::{Fault, Res};
 
 /// Grannarnas bidrag till coded_block_pattern (9.3.3.1.1.4).
@@ -92,6 +94,17 @@ pub trait Source {
     /// coded_block_flag eller nC, och `max` är maxNumCoeff. Svaret är
     /// noll om blocket är tomt; med CAVLC är det annars TotalCoeff.
     fn block(&mut self, cat: usize, ctx: u32, max: usize, field: bool, put: impl FnMut(usize, i32)) -> Res<u8>;
+    /// Som `block`, men nivåerna skalas och läggs på plats i `out`. Den
+    /// andra delen av svaret är noll om inget annat än DC finns.
+    #[inline(always)]
+    fn spread<C: Coef>(&mut self, cat: usize, ctx: u32, field: bool, place: Spread, out: &mut [C; 16]) -> Res<(u8, usize)> {
+        let mut last = 0;
+        let found = self.block(cat, ctx, 16 - place.skip, field, |k, level| {
+            last |= k + place.skip;
+            place.put(out, k, level);
+        })?;
+        Ok((found, last))
+    }
     /// Har vi läst mer än som fanns?
     fn overrun(&self) -> bool;
     /// Slutade skivan där den skulle, på den avslutande ettan?
@@ -212,6 +225,17 @@ impl Source for CabacSource<'_> {
             return Ok(0);
         }
         if self.cabac.residual(cat, max, field, put) { Ok(1) } else { Err(Fault::Invalid("coeff_abs_level_minus1")) }
+    }
+
+    #[inline(always)]
+    fn spread<C: Coef>(&mut self, cat: usize, ctx: u32, field: bool, place: Spread, out: &mut [C; 16]) -> Res<(u8, usize)> {
+        if !self.cabac.decide(CODED[cat] + ctx as usize) {
+            return Ok((0, 0));
+        }
+        match self.cabac.residual_small(cat, field, place, out) {
+            0 => Err(Fault::Invalid("coeff_abs_level_minus1")),
+            places => Ok((1, places as usize >> 1)),
+        }
     }
 
     fn overrun(&self) -> bool {

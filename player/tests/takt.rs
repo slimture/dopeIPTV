@@ -15,6 +15,8 @@ mod cenc;
 mod bygge;
 #[path = "takt/aldre.rs"]
 mod aldre;
+#[path = "takt/byten.rs"]
+mod byten;
 #[path = "takt/borja.rs"]
 mod borja;
 #[path = "takt/av1.rs"]

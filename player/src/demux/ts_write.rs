@@ -85,10 +85,22 @@ impl TsWriter {
         self.streams.len() - 1
     }
 
-    /// Strömmen finns inte mer. Numret används aldrig igen.
+    /// Strömmen finns inte mer. Numret används aldrig till en annan.
     pub fn remove(&mut self, at: usize) {
         self.version = (self.version + 1) & 31;
         self.streams[at].listed = false;
+    }
+
+    /// Strömmen är något annat från och med nu, med samma nummer. Svarar om tabellerna
+    /// behöver skrivas.
+    pub fn change(&mut self, at: usize, kind: u8, about: Vec<u8>) -> bool {
+        let stream = &mut self.streams[at];
+        if stream.listed && (stream.kind, &stream.about) == (kind, &about) {
+            return false;
+        }
+        (stream.kind, stream.about, stream.listed) = (kind, about, true);
+        self.version = (self.version + 1) & 31;
+        true
     }
 
     /// Strömmen som `Head::clock` skrivs i.

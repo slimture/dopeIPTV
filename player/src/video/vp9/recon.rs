@@ -1,4 +1,6 @@
 //! Från avkodade block till bildpunkter, en rad av rutor om 64x64 i taget.
+use std::ops::Range;
+
 use super::frame::{FrameBuf, Pixel, Raw};
 use super::header::Header;
 use super::intra::{self, Edges};
@@ -53,6 +55,12 @@ impl<P: Pixel> Default for Bench<P> {
 pub struct Cursor {
     block: usize,
     coef: usize,
+}
+
+impl Cursor {
+    pub fn block(&self) -> usize {
+        self.block
+    }
 }
 
 pub struct Recon<'a, P> {
@@ -244,20 +252,21 @@ impl<P: Pixel> Recon<'_, P> {
                 whole = false;
                 continue;
             };
-            for plane in 0..3 {
-                let (sx, sy) = self.shift(plane);
+            // Färgplanen är lika stora och rör sig lika: läget räknas en gång.
+            for planes in [0..1, 1..3] {
+                let (sx, sy) = self.shift(planes.start);
                 let (x, y) = ((usize::from(b.col) * 8) >> sx, (usize::from(b.row) * 8) >> sy);
                 // SAFETY: lovat av den som anropar.
                 unsafe {
                     if b.size >= BLOCK_8X8 {
                         let area = (x, y, (usize::from(WIDE_4[size]) * 4) >> sx, (usize::from(HIGH_4[size]) * 4) >> sy);
-                        self.fetch::<E>(b, plane, reference, area, b.mv[0][list], list > 0, bench);
+                        self.fetch::<E>(b, planes, reference, area, b.mv[0][list], list > 0, bench);
                         continue;
                     }
                     let (wide, high) = (2 >> sx, 2 >> sy);
                     for i in 0..wide * high {
                         let mv = sub_mv(b, list, i, sx, sy);
-                        self.fetch::<E>(b, plane, reference, (x + i % wide * 4, y + i / wide * 4, 4, 4), mv, list > 0, bench);
+                        self.fetch::<E>(b, planes.clone(), reference, (x + i % wide * 4, y + i / wide * 4, 4, 4), mv, list > 0, bench);
                     }
                 }
             }
@@ -279,20 +288,21 @@ impl<P: Pixel> Recon<'_, P> {
         }
     }
 
-    /// Ett block ur en annan bild (8.5.2.2 till 8.5.2.4).
+    /// Ett block ur en annan bild (8.5.2.2 till 8.5.2.4), i plan som är lika
+    /// stora.
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     unsafe fn fetch<E: Engine<P>>(
         &self,
         b: &Block,
-        plane: usize,
+        planes: Range<usize>,
         reference: &Reference<P>,
         (x, y, wide, high): (usize, usize, usize, usize),
         mv: Mv,
         average: bool,
         bench: &mut Bench<P>,
     ) {
-        let (sx, sy) = self.shift(plane);
+        let (sx, sy) = self.shift(planes.start);
         let (mi_cols, mi_rows) = self.header.mi();
         let clamp = |v: i16, at: u16, n: u8, total: usize, shift: usize| {
             let (at, n) = (i32::from(at), i32::from(n));
@@ -303,11 +313,11 @@ impl<P: Pixel> Recon<'_, P> {
         };
         let dy = clamp(mv[0], b.row, HIGH_8[usize::from(b.size)], mi_rows, sy);
         let dx = clamp(mv[1], b.col, WIDE_8[usize::from(b.size)], mi_cols, sx);
-        let (from, to) = (&reference.planes[plane], &self.planes[plane]);
+        let from = &reference.planes[planes.start];
         let max = (1 << self.header.format.depth) - 1;
         let mut f = Fetch { wide, high, filter: b.filter, fx: 0, fy: 0, average, max };
         // SAFETY: blocket ligger i rutan, som ligger i planet.
-        let out = unsafe { to.data.add(y * to.stride + x) };
+        let out = |to: &Raw<P>| unsafe { to.data.add(y * to.stride + x) };
         if reference.scale != SAME {
             let along = |at: usize, shift: usize, d: i32, scale: i64| {
                 let part = ((16 * ((at as i64) << shift) * scale) >> 14) & 15;
@@ -321,8 +331,10 @@ impl<P: Pixel> Recon<'_, P> {
             };
             let last = ((s.y + s.step.1 * (high as i64 - 1)) >> 4) + 6;
             reference.buf.wait((last.clamp(1, from.height as i64) as usize) << sy);
-            // SAFETY: lovat av den som anropar.
-            unsafe { motion::fetch_scaled(f, s, from, out, to.stride) };
+            for (from, to) in reference.planes[planes.clone()].iter().zip(&self.planes[planes]) {
+                // SAFETY: lovat av den som anropar.
+                unsafe { motion::fetch_scaled(f, s, from, out(to), to.stride) };
+            }
             return;
         }
         let (px, py) = (x as i32 + (dx >> 4), y as i32 + (dy >> 4));
@@ -336,14 +348,16 @@ impl<P: Pixel> Recon<'_, P> {
             && py >= above
             && px + wide as i32 + right <= from.width as i32
             && py + high as i32 + below <= from.height as i32;
-        // SAFETY: området är inom bilden, eller i kopian.
-        unsafe {
-            if inside {
-                E::fetch(f, from.data.add(py as usize * from.stride + px as usize), from.stride, out, to.stride);
-            } else {
-                let copy = &mut bench.around[..];
-                motion::surround(from, px as isize - 3, py as isize - 3, wide + 7, high + 7, copy, AROUND);
-                E::fetch(f, copy.as_ptr().add(3 * AROUND + 3), AROUND, out, to.stride);
+        for (from, to) in reference.planes[planes.clone()].iter().zip(&self.planes[planes]) {
+            // SAFETY: området är inom bilden, eller i kopian.
+            unsafe {
+                if inside {
+                    E::fetch(f, from.data.add(py as usize * from.stride + px as usize), from.stride, out(to), to.stride);
+                } else {
+                    let copy = &mut bench.around[..];
+                    motion::surround_block::<P, AROUND>(from, px as isize - 3, py as isize - 3, wide + 7, high + 7, copy);
+                    E::fetch(f, copy.as_ptr().add(3 * AROUND + 3), AROUND, out(to), to.stride);
+                }
             }
         }
     }

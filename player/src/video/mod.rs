@@ -105,7 +105,7 @@ impl Decoder {
     pub fn with_threads(codec: Codec, private: &[u8], most: usize) -> Option<Self> {
         let threads = |usual: usize| std::thread::available_parallelism().map_or(1, |n| n.get()).min(usual).min(most).max(1);
         match codec {
-            Codec::Mpeg2Video => Some(Self::Mpeg2(Box::new(mpeg2::Decoder::new()))),
+            Codec::Mpeg2Video => Some(Self::Mpeg2(Box::new(mpeg2::Decoder::with_threads(threads(8))))),
             Codec::Mpeg4 => Some(Self::Mpeg4(Box::new(mpeg4::Decoder::new(private)))),
             Codec::H264 => {
                 let lengths = if private.is_empty() { None } else { AnnexB::new(codec, private) };

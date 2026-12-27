@@ -11,13 +11,14 @@ use crate::video::h264::bits::{Fault, Res};
 /// Slår upp ett kodord på de närmaste 16 bitarna, i två steg om åtta.
 pub struct Vlc {
     /// Längd i den övre byten och värde i den undre. Med högsta biten
-    /// satt är resten var nästa steg börjar.
-    table: Vec<u16>,
+    /// satt är resten var nästa steg börjar i `more`.
+    first: [u16; 256],
+    more: Vec<u16>,
 }
 
 impl Vlc {
     fn new(codes: impl IntoIterator<Item = (&'static str, u8)>) -> Self {
-        let mut table = vec![0u16; 256];
+        let (mut table, mut more) = ([0u16; 256], Vec::new());
         for (code, value) in codes {
             let length = code.len();
             let bits = usize::from_str_radix(code, 2).unwrap();
@@ -28,23 +29,22 @@ impl Vlc {
             } else {
                 let prefix = bits >> (length - 8);
                 if table[prefix] == 0 {
-                    table[prefix] = 0x8000 | table.len() as u16;
-                    table.resize(table.len() + 256, 0);
+                    table[prefix] = 0x8000 | more.len() as u16;
+                    more.resize(more.len() + 256, 0);
                 }
                 let first = usize::from(table[prefix] & 0x7fff) + ((bits << (16 - length)) & 0xff);
-                table[first..first + (1 << (16 - length))].fill(entry);
+                more[first..first + (1 << (16 - length))].fill(entry);
             }
         }
-        Self { table }
+        Self { first: table, more }
     }
 
     /// Kodordet överst i `window`: hur långt det är, och värdet.
     #[inline(always)]
     fn read(&self, window: u64) -> Res<(u32, usize)> {
-        let window = (window >> 48) as usize;
-        let mut entry = self.table[window >> 8];
+        let mut entry = self.first[(window >> 56) as usize];
         if entry & 0x8000 != 0 {
-            entry = self.table[usize::from(entry & 0x7fff) + (window & 0xff)];
+            entry = self.more[usize::from(entry & 0x7fff) + (window >> 48 & 0xff) as usize];
         }
         if entry == 0 {
             return Err(Fault::Invalid("kodord"));
@@ -59,7 +59,10 @@ pub struct Tables {
     token: [Vlc; 6],
     total_zeros: Vec<Vlc>,
     total_zeros_dc: [Vec<Vlc>; 2],
-    run_before: Vec<Vlc>,
+    /// För högst sex nollor kvar, och sedan för fler: de tre närmaste
+    /// bitarna ger längden i de fyra övre bitarna och värdet i de undre.
+    /// Med fler än sex nollor kvar är koderna från 7 bara nollor och en etta.
+    run_before: [[u8; 8]; 7],
 }
 
 pub static TABLES: LazyLock<Tables> = LazyLock::new(|| {
@@ -73,7 +76,14 @@ pub static TABLES: LazyLock<Tables> = LazyLock::new(|| {
         token: [token(&TOKEN_0), token(&TOKEN_2), token(&TOKEN_4), token(&TOKEN_8), token(&TOKEN_DC_420), token(&TOKEN_DC_422)],
         total_zeros,
         total_zeros_dc: [plain(&TOTAL_ZEROS_DC_420), plain(&TOTAL_ZEROS_DC_422)],
-        run_before: plain(&RUN_BEFORE),
+        run_before: std::array::from_fn(|left| {
+            let mut table = [0; 8];
+            for (run, code) in RUN_BEFORE[left].iter().enumerate().filter(|(_, code)| code.len() <= 3) {
+                let first = usize::from_str_radix(code, 2).unwrap() << (3 - code.len());
+                table[first..first + (8 >> code.len())].fill((code.len() << 4 | run) as u8);
+            }
+            table
+        }),
     }
 });
 
@@ -144,22 +154,24 @@ fn read(bits: &mut Reader, t: &Tables, context: Context, max: usize, found: &mut
         if prefix > 25 {
             return Err(Fault::Invalid("level_prefix"));
         }
-        let suffix_size = if prefix == 14 && suffix_length == 0 {
-            4
-        } else if prefix >= 15 {
-            prefix - 3
-        } else {
-            suffix_length
-        };
+        // Det vanliga är en kort början, och de långa är bara några få.
+        let (mut suffix_size, mut code) = (suffix_length, (prefix << suffix_length) as i32);
+        if prefix >= 14 {
+            if prefix >= 15 {
+                suffix_size = prefix - 3;
+                code = 15 << suffix_length;
+                if suffix_length == 0 {
+                    code += 15;
+                }
+                if prefix >= 16 {
+                    code += (1 << (prefix - 3)) - 4096;
+                }
+            } else if suffix_length == 0 {
+                suffix_size = 4;
+            }
+        }
         bits.skip(prefix + 1 + suffix_size);
-        let suffix = (window << (prefix + 1)) >> 1 >> (63 - suffix_size);
-        let mut code = (prefix.min(15) << suffix_length) as i32 + suffix as i32;
-        if prefix >= 15 && suffix_length == 0 {
-            code += 15;
-        }
-        if prefix >= 16 {
-            code += (1 << (prefix - 3)) - 4096;
-        }
+        code += ((window << (prefix + 1)) >> 1 >> (63 - suffix_size)) as i32;
         if i == ones && ones < 3 {
             code += 2;
         }
@@ -200,8 +212,16 @@ fn read(bits: &mut Reader, t: &Tables, context: Context, max: usize, found: &mut
                 bits.skip(used);
                 (window, used) = (bits.window(), 0);
             }
-            let (length, value) = t.run_before[zeros_left.min(7) - 1].read(window)?;
-            run = value;
+            let entry = t.run_before[zeros_left.min(7) - 1][(window >> 61) as usize];
+            let mut length = u32::from(entry >> 4);
+            run = usize::from(entry & 15);
+            if entry == 0 {
+                length = window.leading_zeros() + 1;
+                run = length as usize + 3;
+                if length > 11 {
+                    return Err(Fault::Invalid("run_before"));
+                }
+            }
             (window, used) = (window << length, used + length);
             if run > zeros_left {
                 return Err(Fault::Invalid("run_before"));

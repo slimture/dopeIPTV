@@ -146,7 +146,9 @@ fn read_track(trak: &[u8], movie_scale: u32, fragmented: bool, silence: Option<S
         _ => Medium::Other,
     };
     let stbl = find(find(mdia, b"minf")?, b"stbl")?;
-    let mut notes = codec::describe(&mut track, medium, find(stbl, b"stsd")?, timescale, keys)?;
+    let stsd = find(stbl, b"stsd")?;
+    let blank = track.clone();
+    let mut notes = codec::describe(&mut track, medium, (stsd, 0), timescale, keys)?;
     track.turn = turn(header, header_version);
     size(&mut track, header, header_version);
     let table = Table::new(stbl, notes.raw.map(|bytes| (bytes, GROUP)));
@@ -167,6 +169,17 @@ fn read_track(trak: &[u8], movie_scale: u32, fragmented: bool, silence: Option<S
         guard.tables(stbl, table.count);
     }
     let mut stream = Stream::new(&track, medium, (timescale, movie_scale), table, edits, readable, raw);
+    if matches!(medium, Medium::Video | Medium::Audio) && notes.raw.is_none() && notes.guard.is_none() && readable && !fragmented {
+        stream.setups = (0..codec::count(stsd)).map(|n| {
+            let mut other = blank.clone();
+            let notes = codec::describe(&mut other, medium, (stsd, n), timescale, keys)?;
+            other.turn = track.turn;
+            size(&mut other, header, header_version);
+            (other.frame_duration, other.seek_pre_roll) = (track.frame_duration, track.seek_pre_roll);
+            // Det som är låst eller saknar packning går inte att byta till mitt i.
+            (!notes.encrypted && notes.guard.is_none() && notes.raw.is_none()).then_some(other)
+        }).collect();
+    }
     (stream.guard, stream.signed) = (notes.guard, notes.signed);
     Some((track, stream, notes.encrypted))
 }

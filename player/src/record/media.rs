@@ -14,6 +14,8 @@ use crate::demux::{AudioInfo, Codec, ColourInfo, Track, VideoInfo};
 /// Det som avkodaren och den som visar behöver veta i förväg.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Setup {
+    /// Inget: spårets egen.
+    pub codec: Option<Codec>,
     pub private: Vec<u8>,
     pub video: Option<VideoInfo>,
     pub colour: Option<ColourInfo>,
@@ -79,6 +81,27 @@ pub struct Media {
     pub setups: Vec<Setup>,
     /// När nästa ram ljud borde komma.
     next: Option<f64>,
+    /// Det som gäller från och med nästa enhet, när det är något helt annat.
+    coming: Option<Track>,
+}
+
+/// Ligger ljudet utan huvud före varje ram?
+pub fn is_bare(track: &Track) -> bool {
+    track.codec == Codec::Aac && !track.private.is_empty() && adts(&track.private).is_none()
+}
+
+impl Way {
+    /// `before` är så många beskrivningar som redan finns.
+    fn of(track: &Track, before: usize) -> Self {
+        match track.codec {
+            Codec::H264 | Codec::Hevc => Self::Sets(Sets::new(track.codec, before)),
+            Codec::Aac if is_bare(track) => Self::Same,
+            Codec::Aac | Codec::MpegAudio | Codec::Ac3 | Codec::Eac3 => Self::Frames { rest: Vec::new(), open: None },
+            Codec::Opus if track.private.len() <= 1 => Self::Opus,
+            Codec::Mpeg2Video => Self::Mpeg2,
+            _ => Self::Same,
+        }
+    }
 }
 
 /// Ramens beskrivning, och hur mycket av den som bara är förpackning.
@@ -117,7 +140,7 @@ fn about(codec: Codec, data: &[u8], samples: u32, rate: u32, private: &[u8]) -> 
             (vec![4 - (data[1] >> 1 & 3)], 0)
         }
     };
-    Some((Setup { private, audio: Some(audio), ..Setup::default() }, strip))
+    Some((Setup { codec: Some(codec), private, audio: Some(audio), ..Setup::default() }, strip))
 }
 
 /// EC3SpecificBox (ETSI TS 102 366, F.6), och antalet kanaler.
@@ -179,7 +202,7 @@ fn mpeg2(data: &[u8]) -> Option<Setup> {
     // Hela huvudet, med det som hör till, fram till första bilden.
     let end = data[at..].windows(4).position(|w| w[..3] == [0, 0, 1] && matches!(w[3], 0 | 0xb8)).map_or(data.len(), |e| at + e);
     let video = Some(VideoInfo { width, height, display }).filter(|v| v.width > 0 && v.height > 0)?;
-    Some(Setup { private: data[at..end].to_vec(), video: Some(video), ..Setup::default() })
+    Some(Setup { codec: Some(Codec::Mpeg2Video), private: data[at..end].to_vec(), video: Some(video), ..Setup::default() })
 }
 
 /// Beskrivningen som Matroska vill ha (RFC 7845, 5.1), av koden i TS.
@@ -194,6 +217,11 @@ fn opus_head(code: &[u8]) -> Option<(Vec<u8>, u32)> {
         out.extend_from_slice(&layout.map);
     }
     Some((out, layout.channels as u32))
+}
+
+/// Så som källan själv säger det.
+fn told(track: &Track) -> Setup {
+    Setup { codec: Some(track.codec), private: track.private.clone(), video: track.video, colour: track.colour, audio: track.audio }
 }
 
 /// Så många värden i 48 kHz är paketet (RFC 6716, 3.1).
@@ -214,14 +242,7 @@ fn opus_length(data: &[u8]) -> u32 {
 impl Media {
     pub fn new(track: &Track) -> Self {
         let private = &track.private;
-        let way = match track.codec {
-            Codec::H264 | Codec::Hevc => Way::Sets(Sets::new(track.codec)),
-            Codec::Aac if !private.is_empty() && adts(private).is_none() => Way::Same,
-            Codec::Aac | Codec::MpegAudio | Codec::Ac3 | Codec::Eac3 => Way::Frames { rest: Vec::new(), open: None },
-            Codec::Opus if private.len() <= 1 => Way::Opus,
-            Codec::Mpeg2Video => Way::Mpeg2,
-            _ => Way::Same,
-        };
+        let way = Way::of(track, 0);
         let mut setups = Vec::new();
         match way {
             Way::Opus => setups.extend(opus_head(private).map(|(private, channels)| Setup {
@@ -229,21 +250,38 @@ impl Media {
                 audio: Some(AudioInfo { rate: 48_000, channels, bits: 0 }),
                 ..Setup::default()
             })),
-            Way::Same => setups.push(Setup { private: private.clone(), video: track.video, colour: track.colour, audio: track.audio }),
+            Way::Same => setups.push(told(track)),
             _ => {}
         }
-        Self { track: track.clone(), way, held: None, setups, next: None }
+        Self { track: track.clone(), way, held: None, setups, next: None, coming: None }
     }
 
-    /// Det avkodaren behöver veta är något annat från och med nu.
+    /// Det avkodaren behöver veta är något annat från och med nu. Spåret heter som det
+    /// gjorde när det började.
     pub fn describe(&mut self, track: &Track) {
-        self.track = track.clone();
-        if matches!(self.way, Way::Same) {
-            self.setups.push(Setup { private: track.private.clone(), video: track.video, colour: track.colour, audio: track.audio });
+        let old = &self.track;
+        let (language, name) = (old.language.clone().or(track.language.clone()), old.name.clone().or(track.name.clone()));
+        let new = Track { language, name, default: old.default, forced: old.forced, described: old.described, ..track.clone() };
+        let bare = matches!(self.way, Way::Same);
+        if track.codec != old.codec || !track.codec.is_video() && bare != matches!(Way::of(track, 0), Way::Same) {
+            self.coming = Some(new);
+            return;
+        }
+        (self.track, self.coming) = (new, None);
+        if bare && self.setups.last() != Some(&told(track)) {
+            self.setups.push(told(track));
         }
     }
 
     pub fn take(&mut self, unit: Unit, out: &mut Vec<Piece>) {
+        if let Some(track) = self.coming.take() {
+            self.finish(out);
+            (self.way, self.next) = (Way::of(&track, self.setups.len()), None);
+            if matches!(self.way, Way::Same) {
+                self.setups.push(told(&track));
+            }
+            self.track = track;
+        }
         if !self.track.codec.is_video() {
             return self.split(unit, out);
         }
@@ -290,7 +328,7 @@ impl Media {
             Way::Mpeg2 => {
                 if key && let Some(new) = mpeg2(&data) {
                     // Filen har bara en beskrivning. Kommer en annan står den i bilden.
-                    if self.setups.last().is_none_or(|s| s.video != new.video) {
+                    if self.setups.last().is_none_or(|s| (s.codec, s.video) != (new.codec, new.video)) {
                         self.setups.push(new);
                     }
                 }
@@ -387,7 +425,7 @@ impl Media {
             let from = if (pts as f64 - expected).abs() < SECOND as f64 / 1000.0 { expected } else { pts as f64 };
             self.next = Some(from + f64::from(piece.samples) * SECOND as f64 / f64::from(f.rate));
             (piece.pts, piece.order) = (Some(pts), pts);
-            let same = |s: &Setup| s.audio == setup.audio && (codec == Codec::Eac3 && s.private.get(2..) == setup.private.get(2..) || s.private == setup.private);
+            let same = |s: &Setup| s.codec == setup.codec && s.audio == setup.audio && (codec == Codec::Eac3 && s.private.get(2..) == setup.private.get(2..) || s.private == setup.private);
             piece.setup = match setups.iter().rposition(same) {
                 Some(at) => at,
                 None if setups.len() < 200 => {

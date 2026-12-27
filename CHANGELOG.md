@@ -43,6 +43,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A recording saved as MP4 or MKV keeps its sound and picture where the channel
+  changes language, codec or format on the way, and decoding without a graphics
+  card takes less of the processor.
 - A programme on the air, watched from its start, plays on where it had got to. It
   skipped to live once what had been sent as you began was over.
 - Left and Right in an archive programme go ten seconds, not up to a minute.

@@ -422,6 +422,14 @@ impl Reals for [float32x4_t; 2] {
         unsafe { [vmulq_f32(self[0], o[0]), vmulq_f32(self[1], o[1])] }
     }
     #[inline(always)]
+    fn keep(self, to: &mut [f32; 8]) {
+        // SAFETY: fältet har åtta tal.
+        unsafe {
+            vst1q_f32(to.as_mut_ptr(), self[0]);
+            vst1q_f32(to.as_mut_ptr().add(4), self[1]);
+        }
+    }
+    #[inline(always)]
     unsafe fn lay(self, to: *mut u8, add: bool) {
         // SAFETY: lovat av den som anropar.
         unsafe {
