@@ -141,6 +141,9 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   takes the tested Windows zip and installer together, and only the
   Flatpak handed on after the smoke test. Never overwrite a nightly tag.
   If publication stops after creating the tag, start a fresh run too.
+  Push no change under `.github/workflows/` while one builds, `[skip ci]` or
+  not: GitHub then refuses its tag (403), since no branch holds the workflow
+  files of the commit it was built from.
   When the Apple Silicon .dmg was not handed on - usually GitHub had no
   free Mac within 15 minutes - `macos-dmg-again` builds it once more, with
   the same steps, before the test build is published; the test build waits
