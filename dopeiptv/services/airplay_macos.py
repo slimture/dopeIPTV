@@ -98,6 +98,8 @@ DETECT_SETTLE_S = 3.0   # AVRouteDetector's first answer once it is on
 MENU_HINT_S = 8.0       # Apple's menu closed this long, and still no route
 OPEN_MENU_MS = 500      # the panel is on screen and the cast dialog gone before its menu opens
 BEGINS_S = 8.0          # on the TV this long, a pause nobody asked for is undone
+LOADS_S = 8.0           # on the TV this long and not ready: a stream here is ready in one
+LOADS_AGAIN = 2         # ... so many times it is handed over anew, before that is said
 BEGINS_AGAIN = 3        # ... so many times: the TV's own remote may pause it
 PANEL_HIDE_S = 4.0      # on the Apple TV this long: the panel steps aside
 ERROR_LOG_MAX = 20      # AVFoundation error-log entries logged per cast
@@ -629,6 +631,8 @@ class AirPlayReceiver(QObject):
         self._external_since = 0.0
         self._lost_at = 0.0
         self._opened_at = 0.0
+        self._loading_since = 0.0       # when the item now loading was handed over
+        self._loaded_again = 0
         #: What the player was last handed (the bridge's playlist or a
         #: direct address): a new bridge is the TV's to reach only once it is.
         self._opened_url = ""
@@ -898,6 +902,12 @@ class AirPlayReceiver(QObject):
                 if not duration and found["duration"] > 0 \
                         and req["live"] is not True:
                     duration = found["duration"]
+            if self._player is not None and not self._external and last is not None and not last.direct:
+                # What waits for an Apple TV goes with its bridge: picked now,
+                # the TV would be given an address nobody answers at.
+                gone = threading.Event()
+                self._gui("take_out", gone)
+                gone.wait(OPEN_WAIT_S)
             gen = req["generation"]
             self.preparing = True
             try:
@@ -1141,7 +1151,8 @@ class AirPlayReceiver(QObject):
                      "and the AirPlay window stay")
         self._offset, self._pos, self._note, self._note_error = (
             offset, 0.0, "", "")
-        self._opened_at = now
+        self._opened_at = self._loading_since = now
+        self._loaded_again = 0
         self._opened_url = target
         self._to_show = self._beside
         self._user_paused = False
@@ -1556,6 +1567,8 @@ class AirPlayReceiver(QObject):
             self._show_subtitle(item)
         if not self._route(p, now):
             return
+        if self._stuck(item, now):
+            return
         t = seconds(p.currentTime())
         if t is not None and item is not None:
             self._pos = max(0.0, t)
@@ -1583,6 +1596,26 @@ class AirPlayReceiver(QObject):
             log.info("airplay: the Apple TV has not reached the bridge")
             self.problem.emit("airplay_unreachable")
         self._show_row()
+
+    def _stuck(self, item: Any, now: float) -> bool:
+        """The bridge's stream on the TV and never ready to play, with no
+        error from AVPlayer either: handed over anew, LOADS_AGAIN times, and
+        then said - never a film standing at 0:00 without a word."""
+        if item is None or int(item.status()) == _READY or self._busy or not self.bridged() \
+                or not (self._external and self._raw_ext) or self._opened_url != self.bridge.url:
+            return False
+        if now - max(self._loading_since, self._external_since) < LOADS_S:
+            return False
+        log.info("airplay: the stream is not ready after %d s on the Apple TV - it has asked for %s",
+                 LOADS_S, self.bridge.asked_for())
+        if self._loaded_again >= LOADS_AGAIN:
+            self._finish("airplay_failed_play")
+            return True
+        again = self._loaded_again + 1
+        log.info("airplay: handing it over anew (%d of %d)", again, LOADS_AGAIN)
+        self._open(self._opened_url, self._offset, 0.0)
+        self._loaded_again = again
+        return True
 
     @staticmethod
     def _show_subtitle(item: Any) -> None:

@@ -90,8 +90,9 @@ MP4_PATHS = (".mp4", ".m4v", ".mov")
 SEGMENT_S = 6
 #: The least a playlist says its picture may peak at, in bits a second.
 PEAK_MIN = 20_000_000
-FILM_LEAD_S = 36.0      # a film is handed over with this much of it made
-FILM_LEAD_WAIT_S = 5.0  # ... or with what there is this long after its first segment
+ASKED_SAID = 12         # the receiver's first files, each named in the log
+FILM_LEAD_S = 24.0      # a film is handed over with this much of it made
+FILM_LEAD_WAIT_S = 3.0  # ... or with what there is this long after its first segment
 #: A seek's pieces (cast_feed) in shorter segments: the Apple TV wants
 #: LEAD of them before it takes a stream, so a moment gone back to is on
 #: the TV after 6 s of it converted rather than 18.
@@ -406,6 +407,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         if bridge.made is not None:
             bridge.made.asked(name)
         file = _hls_file(bridge.folder, name)
+        bridge.gave(who, name, file is not None)
         if file is None:
             self.send_error(404)
             return
@@ -468,6 +470,7 @@ class AirPlayBridge:
         #: first that asked for this run's stream - the Apple TV (admits).
         self._peer: str | None = None
         self._refused_told = self._subs_told = False
+        self._asked: dict[str, int] = {}    # what the receiver was given, by its name
         self._private_cap = 0
         #: A run on the disk stopped because private viewing began.
         self.private_stopped = False
@@ -557,7 +560,7 @@ class AirPlayBridge:
         self.plan, self.error, self.unfit, self.remote_seen = p, "", "", False
         self.reason, self._anew = 0, None
         self._peer, self._refused_told, self.private_stopped = None, False, False
-        self._subs_told = False
+        self._subs_told, self._asked = False, {}
         self._private_cap = private_cap(private_dir, PRIVATE_CAP) if private_dir else 0
         self._run += 1
         if private_dir:
@@ -791,6 +794,23 @@ class AirPlayBridge:
         if addr not in self._own and not self.remote_seen:
             self.remote_seen = True
             log.info("airplay bridge: the receiver is reading the stream")
+
+    def gave(self, addr: str, name: str, there: bool) -> None:
+        """What the receiver asked for, for the log: its first files, and
+        any that was not there."""
+        if addr in self._own:
+            return
+        with self._lock:
+            times = self._asked[name] = self._asked.pop(name, 0) + 1
+            count = len(self._asked)
+        if times == 1 and (count <= ASKED_SAID or not there):
+            log.debug("airplay bridge: the receiver asked for %s%s", name, "" if there else " - not there")
+
+    def asked_for(self) -> str:
+        """The receiver's files so far: how many, and the last one."""
+        with self._lock:
+            names = list(self._asked)
+        return f"{len(names)} file(s), the last {names[-1]}" if names else "nothing"
 
     def reads_subtitle(self, addr: str) -> None:
         """The receiver asked for a piece of the subtitle: said once a run -

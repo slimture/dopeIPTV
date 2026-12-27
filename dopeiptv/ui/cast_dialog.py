@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QVBoxLayout, QWidget,
 )
 
+from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import LocalizedError, tr
 from . import a11y
@@ -183,6 +184,7 @@ class CastDialog(QDialog):
         # a stop) and whether it was closed: it goes once both say so (exec).
         self._pending = 0
         self._closed = False
+        self._sent: tuple | None = None     # the cast on its way, as it was asked for
         self.setWindowTitle(tr("cast_title"))
         # The width it starts from on the list, never on the window: a
         # window given a minimum of its own leaves its layout's out, and
@@ -656,6 +658,12 @@ class CastDialog(QDialog):
         if not item:
             return
         name = item.text()
+        asked = (name, self.audio_box.currentIndex(), self.subs_box.currentIndex(), self._quality_for(name))
+        if self._sent == asked:
+            # Pressed again while the TV is given it: begun anew, the stream
+            # it is about to play would be taken from it.
+            log.info("cast: the same cast is on its way - not begun anew")
+            return
         # A Kodi whose login would go over plain http: asked first, before
         # the player here lets go of anything (mw_cast._kodi_plain_ask).
         ask = getattr(self.window, "_kodi_plain_ask", None)
@@ -747,10 +755,16 @@ class CastDialog(QDialog):
         touched = getattr(win.cast, "touched", None)
         if callable(going):
             going(True)
+        item = self.list.currentItem()
+        name = item.text() if item is not None else ""
+        sent = self._sent = (name, self.audio_box.currentIndex(), self.subs_box.currentIndex(),
+                             self._quality_for(name))
 
         def over(fn, *a) -> None:
             if callable(going):
                 going(False)
+            if self._sent is sent and not (fn is done and self._is_airplay(name)):
+                self._sent = None       # this window closes by itself on AirPlay
             fn(*a)
             again = getattr(win, "_cast_private_again", None)
             if callable(again):

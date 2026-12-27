@@ -1315,6 +1315,48 @@ def test_a_film_is_handed_over_with_more_than_its_first_segment(tmp_path, monkey
     b.made = None
 
 
+def test_a_stream_that_never_gets_ready_on_the_tv_is_handed_over_anew(qapp, macos):
+    """The Apple TV took the stream and stood at 0:00, with no error: it is
+    given it again, and then the person is told."""
+    am, _center = macos
+    rx, ended = am.AirPlayReceiver(), []
+    rx.ended.connect(ended.append)
+    rx.cast(am.NAME, "http://p/live/u/pw/1.m3u8", "SVT1", ["h264", "aac"])
+    p = _Player.made[-1]
+    p.route(True)
+    _pump(qapp)
+    _settle(am, rx)
+    rx.bridged = lambda: True
+    rx.bridge.url = rx._opened_url
+    for again in range(1, am.LOADS_AGAIN + 1):
+        item = p.item
+        item._status = 0
+        rx._sync()
+        assert p.item is item                       # it has its time first
+        rx._loading_since = rx._external_since = rx._loading_since - 2 * am.LOADS_S
+        rx._sync()
+        assert p.item is not item and p.item.url == item.url and rx._loaded_again == again
+    rx._sync()                                      # ready: it plays
+    assert not ended
+    p.item._status = 0
+    rx._loading_since = rx._external_since = rx._loading_since - 2 * am.LOADS_S
+    rx._sync()
+    assert ended == ["airplay_failed_play"]
+    rx.stop()
+
+
+def test_the_log_names_what_the_receiver_asked_for():
+    from dopeiptv.providers import airplay_bridge as ab
+    b = ab.AirPlayBridge()
+    assert b.asked_for() == "nothing"
+    b._own = {"127.0.0.1"}
+    b.gave("127.0.0.1", "main.m3u8", True)
+    assert b.asked_for() == "nothing"
+    b.gave("192.0.2.7", "main.m3u8", True)
+    b.gave("192.0.2.7", "main-00001.m4s", True)
+    assert b.asked_for() == "2 file(s), the last main-00001.m4s"
+
+
 def test_the_playlist_says_a_peak_the_film_stays_under():
     from dopeiptv.providers import airplay_bridge as ab
     line = b'#EXT-X-STREAM-INF:BANDWIDTH=9000000,AVERAGE-BANDWIDTH=8000000,CODECS="hvc1"\n'

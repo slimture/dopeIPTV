@@ -322,3 +322,24 @@ def test_a_cast_window_closed_early_waits_for_its_answer(monkeypatch):
     _flush_deletes()
     assert sip.isdeleted(d)
     win.deleteLater()
+
+
+def test_cast_pressed_again_on_its_way_is_not_begun_anew(monkeypatch):
+    """Nothing showed for seconds, so it was pressed again: the stream the
+    TV was about to play was taken from it."""
+    win = _window()
+    win.settings.setValue("cast_devices", "Living room\nBedroom")
+    from dopeiptv.ui.cast_dialog import CastDialog
+    dlg = CastDialog(win, "http://p/movie/u/pw/1.mkv", "Film", probe=False, managing=True)
+    sent = []
+    monkeypatch.setattr(dlg, "_later", lambda *a: sent.append(a))
+    dlg._cast()
+    dlg._cast()
+    assert len(sent) == 1
+    dlg.list.setCurrentRow(1)
+    dlg._cast()                         # another TV is another cast
+    assert len(sent) == 2
+    sent[1][2]("no")                    # it failed: pressed again, it is sent
+    dlg._cast()
+    assert len(sent) == 3
+    win.deleteLater()
