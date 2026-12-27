@@ -1625,6 +1625,9 @@ class _MittMixin:
             elif row.get(id_key) is None and row.get("_key") is not None:
                 row[id_key] = row["_key"]           # History keeps the id as its key
             self._show_detail_elsewhere(row, kind, ask=not quiet)
+            if not here and e.kind == mitt.FILM:
+                # Its Download all the same, from its own source.
+                self._dl_detail_show(self._mitt_dl_row(e), "movie", None, e.source)
             return
         row["_kind"] = _DETAIL_KIND[e.kind]
         row.setdefault("_key", e.ident)
@@ -2070,6 +2073,7 @@ class _MittMixin:
             self._mitt_local_menu(m, e, section, item)
         else:
             self._mitt_title_menu(m, e, section, item)
+        self._mitt_dl_actions(m, e)
         if section == "queue":
             m.addSeparator()
             m.addAction(tr("mitt_move_top"), partial(self._mitt_queue_move, item, 0))
@@ -2224,6 +2228,29 @@ class _MittMixin:
             row["container_extension"] = row.get("container_extension") or ext
         return {k: v for k, v in row.items()
                 if k not in ("_qid", "_new", "_section", "_group", "_kind", "_source")}
+
+    def _mitt_dl_row(self, e: mitt.Entry) -> dict:
+        """A film's or an episode's row as a download needs it (a History
+        row carries its id as _key, its file's ending in its address)."""
+        row = self._mitt_fav_row(e)
+        if e.kind == mitt.EPISODE and row.get("id") in (None, ""):
+            tail = str(row.get("_url") or "").rsplit(".", 1)
+            row["id"] = row.get("_key")
+            if len(tail) == 2 and 0 < len(tail[1]) <= 4:
+                row.setdefault("container_extension", tail[1])
+        return row
+
+    def _mitt_dl_actions(self, m: QMenu, e: mitt.Entry) -> None:
+        """Download on a film's, an episode's or a series' menu, another
+        source's too: downloaded from there, the source in use kept."""
+        source = "" if self._mitt_is_active(e) else e.source
+        if e.kind == mitt.SERIES:
+            self._dl_series_actions(m, self._mitt_fav_row(e), source)
+        elif e.kind in (mitt.FILM, mitt.EPISODE):
+            row = self._mitt_dl_row(e)
+            ctx = row.get("_series_ctx") if isinstance(row.get("_series_ctx"), dict) else None
+            kind = "movie" if e.kind == mitt.FILM else "episode"
+            self._dl_title_actions(m, kind, row, ctx, source)
 
     def _mitt_title_menu(self, m: QMenu, e: mitt.Entry, section: str,
                          item: Any = None) -> None:
@@ -2836,6 +2863,7 @@ class _MittMixin:
             self._stream_row_actions(m, e.row)
         else:
             self._mitt_title_menu(m, e, "folder")
+        self._mitt_dl_actions(m, e)
         m.addSeparator()
         many = f" ({len(batch)})" if len(batch) > 1 else ""
         sub = submenu(m, tr("ctx_move_to") + many)

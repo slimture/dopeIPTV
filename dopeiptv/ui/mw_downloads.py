@@ -799,12 +799,12 @@ class _DownloadsMixin:
         self.downloads.forget(item.source, item.kind, item.stream_id)
         return False
 
-    def _dl_job_for(self, kind: str, row: Any) -> dl.Job | None:
+    def _dl_job_for(self, kind: str, row: Any, source: str = "") -> dl.Job | None:
         d = getattr(self, "downloads", None)
         sid = self._dl_stream_id(kind, row)
         if d is None or not sid:
             return None
-        return d.job_of(self._dl_source_of(row), kind, sid)
+        return d.job_of(source or self._dl_source_of(row), kind, sid)
 
     def _dl_pills(self, kind: str, row: Any) -> tuple:
         """("dl",) for a title whose file is downloaded, else ()."""
@@ -822,7 +822,8 @@ class _DownloadsMixin:
         return any(i.kind == "episode" and i.source == src and i.series_id == sid
                    for i in d.items())
 
-    def _dl_allowed(self, kind: str, row: Any, series: Any = None) -> bool:
+    def _dl_allowed(self, kind: str, row: Any, series: Any = None,
+                    source: str = "") -> bool:
         """Whether this profile may download (and see the download of) a
         title: a kids profile only what its lists show."""
         if _srv(row):
@@ -830,6 +831,8 @@ class _DownloadsMixin:
         kids = getattr(self, "_profile_kids", None)
         if not (callable(kids) and kids()):
             return True
+        if source and source != self._dl_active():
+            return False            # its lists are not read here: never guessed
         test = dict(row) if isinstance(row, dict) else {}
         test["_kind"] = "vod" if kind == "movie" else "episode"
         if kind == "episode" and isinstance(series, dict):
@@ -903,22 +906,28 @@ class _DownloadsMixin:
 
     # -- asking for one ---------------------------------------------------------------------
 
-    def _dl_meta(self, kind: str, row: dict, series: dict | None) -> tuple[dict, str, str, str]:
+    def _dl_meta(self, kind: str, row: dict, series: dict | None,
+                 source: str = "") -> tuple[dict, str, str, str]:
         """(what its sidecar keeps, its title, its poster's and its series'
         poster's addresses) of a film or an episode as its row has them."""
         from ..core import film_view as fv
         from ..core import series_view as sv
-        pl = self.playlist_store.active() if getattr(self, "playlist_store", None) else None
+        store = getattr(self, "playlist_store", None)
+        # Another source's title: nothing of the source in use's taken for
+        # it by id (a name of one's own, a chosen cover, a category's name).
+        other = bool(source) and source != self._dl_active()
+        pl = None if store is None else store.get(source) if other else store.active()
         meta: dict[str, Any] = {"source_name": str((pl or {}).get("name") or "")}
         if kind == "movie":
-            title = str(self.channel_display_name(row) or row.get("name") or row.get("title")
-                        or "")
+            own = "" if other else self.channel_display_name(row)
+            title = str(own or row.get("name") or row.get("title") or "")
             meta.update(year=fv.year_of(row), plot=fv.plot_of(row),
                         length=fv.minutes_of(row) * 60 or None, rating=fv.rating_of(row),
                         category_id=row.get("category_id"), genre=row.get("genre"),
-                        category_name=self._dl_category_name("vod", row.get("category_id")))
+                        category_name="" if other else
+                        self._dl_category_name("vod", row.get("category_id")))
             try:
-                poster = str(self.cover.cover_url(row, "vod") or "")
+                poster = "" if other else str(self.cover.cover_url(row, "vod") or "")
             except Exception:
                 poster = ""
             poster = poster or str(row.get("stream_icon") or row.get("cover") or "")
@@ -934,11 +943,13 @@ class _DownloadsMixin:
                     season=season, episode=number, episode_title=ep_title,
                     plot=sv.plot_of(row), length=secs or None,
                     category_id=s.get("category_id"),
-                    series_category_name=self._dl_category_name("series", s.get("category_id")))
+                    series_category_name="" if other else
+                    self._dl_category_name("series", s.get("category_id")))
         se = tr("sp_se", s=season, e=number) if season is not None and number is not None else ""
         title = " · ".join(x for x in (stitle, se, ep_title) if x) or str(row.get("name") or "")
         try:
-            series_poster = str(self.cover.cover_url(s, "series") or "") if s else ""
+            series_poster = str(self.cover.cover_url(s, "series") or "") \
+                if s and not other else ""
         except Exception:
             series_poster = ""
         series_poster = series_poster or str(s.get("cover") or s.get("stream_icon") or "")
@@ -965,12 +976,16 @@ class _DownloadsMixin:
                 return str(c.get("category_name") or "")
         return ""
 
-    def _dl_title(self, kind: str, row: dict, series: dict | None = None) -> None:
+    def _dl_title(self, kind: str, row: dict, series: dict | None = None,
+                  source: str = "") -> None:
         """One film or episode into the downloads."""
-        self._dl_queue_many(kind, [row], series)
+        self._dl_queue_many(kind, [row], series, source)
 
-    def _dl_queue_many(self, kind: str, rows: list, series: dict | None = None) -> list[dl.Job]:
-        """Films or episodes into the downloads, in order: never while
+    def _dl_queue_many(self, kind: str, rows: list, series: dict | None = None,
+                       source: str = "") -> list[dl.Job]:
+        """Films or episodes into the downloads, in order, of the source in
+        use or of *source* (a title of another one, on Search or Home): never
+        while
         viewing privately, for a kids profile only what its lists show, the
         connection asked about first when the account has no room."""
         if privacy.private():
@@ -978,24 +993,24 @@ class _DownloadsMixin:
             return []
         if any(_srv(r) for r in rows):
             return self._dl_srv_queue(rows)
-        src = self._dl_active()
+        src = source or self._dl_active()
         if not src:
             return []
         made: list[dl.Job] = []
         for row in rows:
-            if not isinstance(row, dict) or not self._dl_allowed(kind, row, series):
+            if not isinstance(row, dict) or not self._dl_allowed(kind, row, series, src):
                 continue
             sid = self._dl_stream_id(kind, row)
             if not sid:
                 continue
-            meta, title, poster, series_poster = self._dl_meta(kind, row, series)
+            meta, title, poster, series_poster = self._dl_meta(kind, row, series, src)
             job = self.downloads.add(kind, src, sid, key=self._item_key(row), title=title,
                                      ext=str(row.get("container_extension") or ""), meta=meta,
                                      poster=poster, series_poster=series_poster)
             if job is not None:
                 made.append(job)
         if not made:
-            if rows and not any(self._dl_allowed(kind, r, series) for r in rows
+            if rows and not any(self._dl_allowed(kind, r, series, src) for r in rows
                                 if isinstance(r, dict)):
                 self._show_toast(tr("profile_kids_not_here"), 4000)
             return []
@@ -1007,7 +1022,7 @@ class _DownloadsMixin:
         if kind == "episode":
             # The series' episodes kept for its page offline (mw_offline).
             keep = getattr(self, "_offline_keep_page_episodes", None)
-            if callable(keep):
+            if callable(keep) and src == self._dl_active():
                 keep(series)
         self._dl_tick()                 # the beat back to every second
         if len(made) == 1:
@@ -1059,27 +1074,40 @@ class _DownloadsMixin:
             self._conn_server_room(None, first.source)
         return True
 
-    def _dl_series_all(self, series: dict, season: Any = None) -> None:
+    def _dl_series_all(self, series: dict, season: Any = None, source: str = "") -> None:
         """Every episode of *series* (of one season, *season*) into the
         downloads - its episodes asked of the source off the window's thread."""
         sid = series.get("series_id")
-        if sid is None or not self._dl_allowed("episode", {}, series):
+        if sid is None or not self._dl_allowed("episode", {}, series, source):
             return
         if privacy.private():
             self._show_toast(tr("dl_private_no"), 5000)
             return
         client = self.client
         series = dict(series)
+        # Another source's series: its episodes asked of a client of its own.
+        pl = None
+        if source and source != self._dl_active():
+            pl = self.playlist_store.get(source)
+            if pl is None:
+                return
+            pl = dict(pl)
+
+        def ask() -> Any:
+            if pl is None:
+                return client.series_info(sid)
+            from ..providers.client import make_client
+            return make_client(pl).series_info(sid)
 
         def done(info) -> None:
-            if self.client is not client:
+            if pl is None and self.client is not client:
                 return
             eps = self._episode_rows(info, series)
             if season is not None:
                 eps = [e for e in eps if str(e.get("season")) == str(season)]
-            self._dl_queue_many("episode", eps, series)
+            self._dl_queue_many("episode", eps, series, source)
 
-        run_async(self.pool, lambda: client.series_info(sid), done,
+        run_async(self.pool, ask, done,
                   lambda _e: self._show_toast(tr("err_series_open"), 4000))
 
     # -- the menus ---------------------------------------------------------------------------
@@ -1091,25 +1119,34 @@ class _DownloadsMixin:
             self._dl_title_actions(m, "movie", it)
         elif self.series_ctx and it.get("id") is not None:
             self._dl_title_actions(m, "episode", it, self.series_ctx)
-        elif content_kind == "series" and it.get("series_id") is not None \
-                and self._dl_allowed("episode", {}, it):
-            m.addSeparator()
-            m.addAction(tr("dl_all_episodes"), partial(self._dl_series_all, dict(it)))
+        elif content_kind == "series" and it.get("series_id") is not None:
+            self._dl_series_actions(m, it)
 
-    def _dl_title_actions(self, m: QMenu, kind: str, row: dict, series: dict | None = None) -> None:
-        """A title's download actions: Download; while it downloads Pause,
-        Resume or Cancel; once downloaded Delete download."""
-        if not self._dl_allowed(kind, row, series):
+    def _dl_series_actions(self, m: QMenu, series: dict, source: str = "") -> None:
+        """A series' download action: Download all episodes."""
+        if not self._dl_allowed("episode", {}, series, source):
             return
         m.addSeparator()
-        hit = self._dl_find(kind, row)
+        act = m.addAction(tr("dl_all_episodes"),
+                          partial(self._dl_series_all, dict(series), None, source))
+        act.setEnabled(not privacy.private())
+
+    def _dl_title_actions(self, m: QMenu, kind: str, row: dict, series: dict | None = None,
+                          source: str = "") -> None:
+        """A title's download actions: Download; while it downloads Pause,
+        Resume or Cancel; once downloaded Delete download."""
+        if not self._dl_allowed(kind, row, series, source):
+            return
+        m.addSeparator()
+        hit = self._dl_find(kind, row, source=source or None)
         if hit is not None:
             m.addAction(tr("dl_delete"), partial(self._dl_delete_asked, hit))
             return
-        job = self._dl_job_for(kind, row)
+        job = self._dl_job_for(kind, row, source)
         if job is None:
             act = m.addAction(tr("dl_download"), partial(self._dl_title, kind, dict(row),
-                                                          dict(series) if series else None))
+                                                          dict(series) if series else None,
+                                                          source))
             act.setEnabled(not privacy.private())
             return
         if job.state == dl.PAUSED:
@@ -1318,7 +1355,8 @@ class _DownloadsMixin:
 
     # -- the column under the video ----------------------------------------------------------------
 
-    def _dl_detail_show(self, row: Any = None, kind: str = "", series: Any = None) -> None:
+    def _dl_detail_show(self, row: Any = None, kind: str = "", series: Any = None,
+                        source: str = "") -> None:
         """What the detail column's film form says of a film's or an
         episode's download (None: nothing - another kind of row): its
         button drawn as the download stands - to download, how far, paused,
@@ -1328,13 +1366,13 @@ class _DownloadsMixin:
         if show is None:
             return
         if not isinstance(row, dict) or kind not in dl.KINDS \
-                or not self._dl_allowed(kind, row, series):
+                or not self._dl_allowed(kind, row, series, source):
             self._dl_detail_of = None
             show(None)
             return
-        self._dl_detail_of = (row, kind, series)
-        hit = self._dl_find(kind, row)
-        job = None if hit is not None else self._dl_job_for(kind, row)
+        self._dl_detail_of = (row, kind, series, source)
+        hit = self._dl_find(kind, row, source=source or None)
+        job = None if hit is not None else self._dl_job_for(kind, row, source)
         if hit is not None:
             text = tr("dl_downloaded_size", size=size_text(hit.size))
             if offline.on():
@@ -1348,7 +1386,7 @@ class _DownloadsMixin:
                 show("paused", frac, tr("dl_resume"), self._dl_state_text(job))
             else:
                 show("ring", frac, tr("dl_cancel"), self._dl_state_text(job))
-        elif not self._dl_source_of(row) or privacy.private():
+        elif not (source or self._dl_source_of(row)) or privacy.private():
             show(None)
         else:
             show("download", 0.0, tr("dl_download"), "")
@@ -1357,19 +1395,20 @@ class _DownloadsMixin:
         shown = self._dl_detail_of
         if shown is None:
             return
-        row, kind, series = shown
-        hit = self._dl_find(kind, row)
+        row, kind, series, source = shown
+        hit = self._dl_find(kind, row, source=source or None)
         if hit is not None:
             self._dl_delete_asked(hit)
         else:
-            job = self._dl_job_for(kind, row)
+            job = self._dl_job_for(kind, row, source)
             if job is None:
-                self._dl_title(kind, dict(row), dict(series) if isinstance(series, dict) else None)
+                self._dl_title(kind, dict(row), dict(series) if isinstance(series, dict) else None,
+                               source)
             elif job.state in (dl.PAUSED, dl.FAILED):
                 self._dl_resume(job.id)
             else:
                 self._dl_cancel(job.id)
-        self._dl_detail_show(row, kind, series)
+        self._dl_detail_show(row, kind, series, source)
 
     # -- the place ---------------------------------------------------------------------------------
 

@@ -705,6 +705,8 @@ class _SearchAllMixin:
         self._start_playback(url, row.get("name") or row.get("title") or "dopeIPTV",
                              row.get("stream_icon") or row.get("cover"),
                              self._item_key(row), "movie", item=row)
+        # The column under the video: the film that plays, with its Download.
+        self._show_detail_elsewhere(row, "vod", ask=not privacy.private())
 
     def _sa_vod_url(self, sid: Any, ext: Any) -> str:
         return self.client.vod_url(sid, ext) or ""
@@ -815,12 +817,15 @@ class _SearchAllMixin:
                 on = self.movie_favs.is_favorite(hit.row.get("stream_id"))
                 menu.addAction(tr("ctx_remove_from_favorites" if on else "ctx_add_to_favorites"),
                                partial(self._toggle_media_fav, hit.row, "movie", not on))
+            self._dl_title_actions(menu, "movie", hit.row,
+                                   source="" if here else hit.source.id)
         elif hit.group == "series":
             menu.addAction(tr("sa_open_series"), partial(self._sa_open_series, hit))
             if here:
                 on = self.series_favs.is_favorite(hit.row.get("series_id"))
                 menu.addAction(tr("ctx_remove_from_favorites" if on else "ctx_add_to_favorites"),
                                partial(self._toggle_media_fav, hit.row, "series", not on))
+            self._dl_series_actions(menu, hit.row, "" if here else hit.source.id)
         if not here:
             menu.addSeparator()
             note = menu.addAction(tr("sa_from_source", source=hit.source.name))
