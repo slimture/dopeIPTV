@@ -1268,6 +1268,9 @@ class _CastSeek(_CastAt):
     def bridged(self):
         return self.bridged_
 
+    def holds(self):
+        return getattr(self, "first", 0.0), self._pos + 5.0
+
     def seek(self, to):
         self.sought = to
 
@@ -2198,6 +2201,36 @@ def test_only_a_text_track_counts_as_the_subtitle_being_on():
     assert mc2.enabled == [], "a text track that is on is left alone"
 
 
+def test_the_tv_is_told_to_move_as_it_counts_itself(monkeypatch):
+    """From where the converted stream began - and only within what is made."""
+    m = _manager(monkeypatch)
+    m.scan()
+    m.active = m.devices[0]
+    told = []
+    monkeypatch.setattr(m.active.media_controller, "seek", told.append, raising=False)
+    m.position_offset = 1800.0
+    m.bridge.folder = type("F", (), {"seconds": 120.0})()
+    assert m.holds() == (1800.0, 1912.0)
+    m.seek(1860.0)
+    assert told == [60.0] and m.position() == 1860.0
+
+
+def test_the_ticks_leave_the_handle_to_the_hand_that_holds_it():
+    """The clock moved it back while it was dragged, and letting go of it sent
+    where the TV already was."""
+    w = _with_strip()
+    w._cast_device = "Alva TV"
+    w.cast = _CastAt(600.0, 6000.0)
+    w._cast_ctx = {"kind": "movie", "duration": 6000.0}
+    w.cast_bar_seek.setValue(500)
+    w.cast_bar_seek.dragging = True
+    w._show_cast_position()
+    assert w.cast_bar_seek.value() == 500 and "50:00" in w.cast_bar_time.text
+    w.cast_bar_seek.dragging = False
+    w._show_cast_position()
+    assert w.cast_bar_seek.value() == 100
+
+
 def test_a_playlist_is_seeked_rather_than_rebuilt():
     """Every segment is still there and named, so the receiver jumps within
     it by itself. Rebuilding the stream for that started the film over,
@@ -2219,6 +2252,12 @@ def test_a_playlist_is_seeked_rather_than_rebuilt():
         threading.Event().wait(0.02)
     assert w.cast.sought == 1800.0, "the receiver does its own seeking"
     assert again == [], "and the stream is not built again"
+
+    # Begun at half an hour in, it holds nothing before that.
+    w.cast.first, w.cast.sought = 1800.0, None
+    w._cast_seek(600.0)
+    assert again == [600.0] and w.cast.sought is None
+    again.clear()
 
     # A single long response cannot be seeked at all, so that one still is.
     w.cast = _CastSeek(3600.0, 6000.0, bridged=True)

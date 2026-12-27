@@ -666,13 +666,14 @@ class ChromecastManager:
                 with self._lock:
                     self._opening -= 1
 
-    @staticmethod
-    def _there(cc, device_name: str) -> None:
+    def _there(self, cc, device_name: str) -> None:
         """The device answers - else the person is told, in words."""
         try:
             cc.wait(timeout=10)
         except Exception as e:
             log.info("cast: %s is not there to be talked to (%s)", device_name, e)
+            if cc is not self.active:
+                cc.disconnect(timeout=0)    # not tried for as long as the app runs
             raise LocalizedError("cast_err_dlna_no_answer", name=device_name) from e
 
     def _cast_to(self, cc, device_name: str, url: str, title: str,
@@ -1265,14 +1266,26 @@ class ChromecastManager:
         except Exception as e:
             log.info("cast: the receiver would not pause (%s)", e)
 
+    #: Kept between a move and the newest that is made: at its very edge the
+    #: TV would wait for the converter.
+    EDGE_S = 8.0
+
+    def holds(self) -> tuple[float, float]:
+        """See CastHub.holds."""
+        folder = self.bridge.folder
+        made = folder.seconds if folder is not None else 0.0
+        return self.position_offset, self.position_offset + max(0.0, made - self.EDGE_S)
+
     def seek(self, seconds: float) -> None:
         """Move the picture on the TV to *seconds* into the title."""
         cc = self.active
         if cc is None:
             return
         try:
-            cc.media_controller.seek(max(0.0, seconds))
-            self.last_position = max(0.0, seconds) - self.position_offset
+            # The TV counts from where the converted stream began.
+            there = max(0.0, seconds - self.position_offset)
+            cc.media_controller.seek(there)
+            self.last_position = there
         except Exception as e:
             log.info("cast: the receiver would not seek (%s)", e)
 

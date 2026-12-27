@@ -164,6 +164,12 @@ class CastHub:
     def resume(self) -> None:
         self._current.resume()
 
+    def holds(self) -> tuple[float, float]:
+        """The stretch of the title the converter has ready for the TV to
+        move within by itself: from, to, in seconds into it."""
+        fn = getattr(self._current, "holds", None)
+        return fn() if callable(fn) else (0.0, self.position() + 5)
+
     def seek(self, seconds: float) -> None:
         self._current.seek(seconds)
 

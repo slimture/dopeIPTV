@@ -12,6 +12,7 @@ player itself, with real streams and a receiver that follows the playlist, is
 prov/cast.py.
 """
 import os
+import re
 import sys
 import threading
 import time
@@ -305,12 +306,31 @@ def test_the_playlist_holds_the_chosen_tracks_alone():
     assert lists == ["audio1.m3u8", "main.m3u8"] and "SUBTITLES" not in text and met
 
 
-def test_the_playlist_gives_a_receiver_nothing_to_hold_against_its_screen(tmp_path):
-    master = MASTER.replace("CODECS=", "RESOLUTION=3840x2160,FRAME-RATE=23.976,VIDEO-RANGE=PQ,CODECS=")
-    assert "VIDEO-RANGE=PQ" in master
-    sent = cast_player.Folder(str(tmp_path))._chosen(master.encode()).decode()
-    assert not any(word in sent for word in ("RESOLUTION", "FRAME-RATE", "VIDEO-RANGE")) and "CODECS=" in sent
-    assert "BANDWIDTH=" in sent and sent.count("#EXT-X-STREAM-INF:") == 1
+@pytest.mark.parametrize("subs", [None, {"index": 0, "number": 0}])
+def test_the_playlist_names_its_picture_on_a_line_of_its_own(tmp_path, subs):
+    """Apple reads HDR without VIDEO-RANGE as SDR and refuses it, and a line
+    run into the one before it is a playlist with nothing in it: every cast
+    over AirPlay ended at once (-12927, -12642)."""
+    master = MASTER.replace("CODECS=", "RESOLUTION=3840x2160,CODECS=")
+    master = re.sub(r"(#EXT-X-STREAM-INF:.*)", r"\1,FRAME-RATE=23.976,VIDEO-RANGE=PQ", master)
+    folder = cast_player.Folder(str(tmp_path), None, subs)
+    lines = folder._chosen(master.encode()).decode().splitlines()
+    at = next(n for n, line in enumerate(lines) if line.startswith("#EXT-X-STREAM-INF:"))
+    assert "main.m3u8" in lines[at + 1:]
+    assert "main.m3u8" not in lines[at] and "VIDEO-RANGE=PQ" in lines[at] and "RESOLUTION=3840x2160" in lines[at]
+
+
+def test_a_playlist_is_ready_by_its_seconds_too(tmp_path):
+    """A segment ends at a key frame: with ten seconds between them three
+    segments were half a minute of film to wait for."""
+    folder = cast_player.Folder(str(tmp_path))
+    folder._lists = {"main.m3u8"}
+    (tmp_path / cast_player.MASTER).write_text("#EXTM3U\n")
+    assert not folder.ready(3, 6)
+    folder._read(b"#EXTM3U\n#EXTINF:2.0,\nmain-00000.m4s\n")
+    assert not folder.ready(3, 6) and folder.ready(1)
+    folder._read(b"#EXTM3U\n#EXTINF:10.0,\nmain-00000.m4s\n")
+    assert folder.ready(3, 6) and not folder.ready(3)
 
 
 def test_the_wrong_subtitle_is_never_sent():

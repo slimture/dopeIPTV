@@ -2000,7 +2000,11 @@ class _CastMixin(_CastMomentMixin):
         pos = min(float(self.cast.position() or 0.0), dur)
         # Not while it is being dragged: the handle belongs to the hand
         # holding it until it is let go.
-        if not bar.isSliderDown():
+        # (dragging, not isSliderDown: the bar takes the mouse itself.) What
+        # is said then is where it would land.
+        if bar.dragging:
+            pos = bar.value() / 1000 * dur
+        else:
             bar.setValue(int(pos / dur * 1000))
         self.cast_bar_time.setStyleSheet("")
         self.cast_bar_time.setText(
@@ -2154,8 +2158,12 @@ class _CastMixin(_CastMomentMixin):
         # television looks like it moved on by a minute and stopped. Going
         # BACK is free, because those segments are all still there.
         playlist = getattr(getattr(self.cast, "bridge", None), "hls", False)
-        if playlist and to > self.cast.position() + 5:
-            playlist = False            # rebuild from there instead
+        # And a playlist begun part way into the film holds nothing before
+        # that.
+        if playlist:
+            first, last = self.cast.holds()
+            if not first <= to <= last:
+                playlist = False        # rebuild from there instead
         if self.cast.bridged() and not playlist:
             self._recast_with(ctx.get("audio"), ctx.get("subs"), start=to)
         else:

@@ -1130,10 +1130,10 @@ class CastBridge:
         deadline = time.monotonic() + self.HLS_WAIT
         made, late = self.folder, False
         while time.monotonic() < deadline and made is not None and made is self.folder:
-            if made.ready(self.HLS_LEAD):
+            if made.ready(self.HLS_LEAD, self.HLS_LEAD * HLS_SEGMENT):
                 self.hls_started = True
-                log.info("cast bridge: the playlist is ready, %d segments "
-                         "ahead of the television", made.count)
+                log.info("cast bridge: the playlist is ready, %d segments and %.0f s "
+                         "ahead of the television", made.count, made.seconds)
                 return True
             if self.fatal or not any(p.poll() is None for p in self._procs):
                 if made.ready(1):

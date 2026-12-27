@@ -55,9 +55,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
-- A film cast with a subtitle, or with another sound, no longer tells the TV of a
-  size and a range it may refuse for its screen. A TV that refuses all the same is
-  sent one MP4 by itself, the subtitle drawn into the picture.
+- A film cast with a subtitle, or with another sound, plays on a TV that refuses the
+  form these are sent in: it is sent one MP4 by itself, the subtitle drawn in.
+- The seek bar of a cast can be dragged: it no longer springs back, and a jump lands
+  where it was let go, also before the point the cast began at.
 - A cast with a subtitle begins in about half the time, and a Mac no longer pauses the
   TV by itself as it begins.
 - The options icon in the cast window and the player is clear at its small size.

@@ -439,17 +439,6 @@ def choose(master: str, audio: Wanted | None, subs: Wanted | None,
     return "\n".join(out) + "\n", named, met
 
 
-_SHAPE = re.compile(r",(?:RESOLUTION|FRAME-RATE|VIDEO-RANGE)=[^,]*")
-
-
-def without_shape(master: str) -> str:
-    """*master* silent on the picture's size, rate and range. They are there
-    to choose a picture by, and there is one: a receiver that holds them
-    against its screen refuses in a playlist what it plays as an MP4."""
-    return "".join(_SHAPE.sub("", line) if line.startswith("#EXT-X-STREAM-INF:") else line
-                   for line in master.splitlines(keepends=True))
-
-
 def start_at_beginning(playlist: bytes) -> bytes:
     """A playlist without its end yet reads as live to a player, which
     starts at its newest segments: the moment asked for is its first one.
@@ -523,7 +512,7 @@ class Folder:
             listed = hit.group(1) if hit else each.partition("-init")[0].removesuffix(".m3u8")
             if listed + ".m3u8" not in self._lists and each != MASTER:
                 Path(self.path, each).unlink(missing_ok=True)
-        return without_shape(text).encode()
+        return text.encode()
 
     def _sound(self, uri: str) -> str:
         try:
@@ -564,10 +553,12 @@ class Folder:
         """How long the playlist is."""
         return self._seconds
 
-    def ready(self, lead: int) -> bool:
+    def ready(self, lead: int, seconds: float = 0.0) -> bool:
         """Whether the TV can be handed the playlist: *lead* segments of it,
-        or all there is of something shorter."""
-        return self._lists is not None and (self.count >= lead or self.ended and self.count > 0) \
+        *seconds* of it - a segment is as long as the picture is from one key
+        frame to the next -, or all there is of something shorter."""
+        return self._lists is not None and (
+            self.count >= lead or self.count > 0 and (self.ended or self._seconds >= seconds > 0)) \
             and os.path.exists(os.path.join(self.path, MASTER))
 
 
