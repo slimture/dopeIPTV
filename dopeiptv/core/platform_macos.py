@@ -322,3 +322,21 @@ def appears_at_once(view: int, kit: Any = None, bridge: Any = None) -> None:
     except Exception as e:
         from .log import log
         log.debug("macOS: the window keeps its animation: %s", e)
+
+
+def set_window_level(view: int, level: int = 0, kit: Any = None, bridge: Any = None) -> int | None:
+    """The window of the NSView *view* on *level* (0: an ordinary window's):
+    what it was on, None where that could not be asked."""
+    try:
+        if kit is None or bridge is None:
+            import AppKit
+            import objc
+            kit, bridge = AppKit, objc
+        window = bridge.objc_object(c_void_p=view).window()
+        was = int(window.level())
+        window.setLevel_(level)
+        return was
+    except Exception as e:
+        from .log import log
+        log.debug("macOS: the window's level as it was: %s", e)
+        return None

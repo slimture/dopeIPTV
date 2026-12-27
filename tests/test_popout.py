@@ -430,7 +430,7 @@ w._fs_via_popout = True
 w._popout_macos(cover=True)
 spin()
 win, whole = w._popout_win, w.screen().geometry()
-assert seen[0] == (whole, ["at once", True]), "it showed before it was the whole screen"
+assert seen[0] == (whole, [True, "at once"]), "it showed before it was the whole screen"
 assert win.isFullScreen() and win.geometry() == whole
 # Another app's window may still come over it, and it has no frame.
 assert not win.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
@@ -446,8 +446,46 @@ win._fit_screen()
 assert win.geometry() == whole
 w._exit_popout()
 spin()
-assert asked == ["at once", True, False], "the Dock and the menu bar did not come back"
+assert asked == [True, "at once", False], "the Dock and the menu bar did not come back"
 assert w.settings.value("popout_geometry") == "10,20,400,300"
+
+# A pop-out of its own there and back: the same way, and where it was.
+import sys
+sys.platform = "darwin"
+levels = []
+setattr(mac, "set_window_level", lambda view, level=0: levels.append(level) or 3)
+w.settings.setValue("popout_frameless", "true")
+for _ in range(2):
+    del asked[:], levels[:]
+    w._fs_via_popout = False
+    if w._popout_win is None:
+        w._popout_macos()
+    spin()
+    win = w._popout_win
+    win.setGeometry(30, 40, 420, 260); spin()
+    at = win.geometry()
+    w._popout_fs_toggled_at = 0
+    w._toggle_popout_fullscreen(); spin()
+    assert win.isFullScreen() and win.geometry() == whole and asked == [True, "at once"]
+    assert levels == [0], "above every other app over the whole screen"
+    assert w._popout_mirror.geometry().top() == 32
+    w._popout_fs_toggled_at = 0
+    w._toggle_popout_fullscreen(); spin()
+    assert not win.isFullScreen() and win.geometry() == at and asked[-1] is False
+    assert levels == [0, 3] and w._popout_mirror.geometry().top() == 0
+# Docked from full screen: the window's own place is kept.
+w._popout_fs_toggled_at = 0
+w._toggle_popout_fullscreen(); spin()
+w._set_popout_on_top(False)
+w._exit_popout(); spin()
+assert w.settings.value("popout_geometry") == "30,40,420,260" and asked[-1] is False
+# With a title bar it is macOS's own.
+w.settings.setValue("popout_frameless", "false")
+w._popout_macos(); spin()
+del asked[:]
+w._popout_fs_toggled_at = 0
+w._toggle_popout_fullscreen()
+assert asked == ["macOS's own"]
 print("COVER_OK", flush=True)
 """
 

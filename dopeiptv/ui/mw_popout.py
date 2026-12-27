@@ -74,6 +74,8 @@ class _PopoutWindow(WindowChanges, QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         self._covers = False
+        self._cover_told: list = []     # the screen's signals, while it covers one
+        self._level: int | None = None  # what it was on, above the others
         self._resize_state = None
         self._edge_drag_active = False
         self._edge_cursor_widget = None
@@ -85,22 +87,26 @@ class _PopoutWindow(WindowChanges, QWidget):
     # -- the whole screen at once (macOS) ------------------------------------
 
     def cover_screen(self, screen) -> None:
-        """The whole of *screen* from the first moment, still hidden: no
-        window of its own first, and none of macOS's animation, which draws
-        the picture out of shape on its way to a space of its own. The Dock
-        and the menu bar step aside while it is up; a notch stays outside
-        the picture."""
+        """The whole of *screen* in one step, before it is shown or as it
+        is: none of macOS's animation, which draws the picture out of shape
+        on its way to a space of its own. The Dock and the menu bar step
+        aside while it is up; a notch stays outside the picture."""
         from ..core import platform_macos as mac
         self._covers = True
+        mac.screen_to_itself(True)
         self.setGeometry(screen.geometry())
         mac.appears_at_once(int(self.winId()))
+        if self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint:
+            # Above the others and the whole screen, no other app could be
+            # brought up over it.
+            self._level = mac.set_window_level(int(self.winId()))
         self._fit_screen()
-        self.windowHandle().screenChanged.connect(lambda _s: self._fit_screen())
-        for changed in (screen.geometryChanged, screen.availableGeometryChanged):
+        self._cover_told = [self.windowHandle().screenChanged, screen.geometryChanged,
+                            screen.availableGeometryChanged]
+        for changed in self._cover_told:
             changed.connect(self._fit_screen)
-        mac.screen_to_itself(True)
 
-    def _fit_screen(self, *_rect) -> None:
+    def _fit_screen(self, *_what) -> None:
         """On its screen whole, also when the screen changed its size or was
         unplugged."""
         screen = self.screen()
@@ -111,11 +117,26 @@ class _PopoutWindow(WindowChanges, QWidget):
         if self.geometry() != screen.geometry():
             self.setGeometry(screen.geometry())
 
-    def uncover(self) -> None:
-        if self._covers:
-            from ..core.platform_macos import screen_to_itself
-            self._covers = False
-            screen_to_itself(False)
+    def uncover(self, geometry: QRect | None = None) -> None:
+        """No longer the whole screen: a window at *geometry*, or on its way
+        out."""
+        if not self._covers:
+            return
+        from ..core import platform_macos as mac
+        self._covers = False
+        for changed in self._cover_told:
+            try:
+                changed.disconnect(self._fit_screen)
+            except (TypeError, RuntimeError):
+                pass                        # a screen unplugged since
+        self._cover_told = []
+        if geometry is not None:
+            self.layout().setContentsMargins(0, 0, 0, 0)
+            self.setGeometry(geometry)
+            if self._level is not None:
+                mac.set_window_level(int(self.winId()), self._level)
+        self._level = None
+        mac.screen_to_itself(False)
 
     def isFullScreen(self) -> bool:         # noqa: N802 - Qt's
         return self._covers or super().isFullScreen()
@@ -625,7 +646,7 @@ class _PopoutMixin:
         if win is None:
             return
         if getattr(win, "_covers", False):
-            return                      # kept for the next pop-out
+            return                      # once it is a window again
         geo = win.geometry()
         win.setWindowFlags(self._popout_flags())
         win.setGeometry(geo)       # setWindowFlags can drop the geometry
@@ -751,7 +772,17 @@ class _PopoutMixin:
         # is only a window-state change - don't touch the DOCKED player's
         # fullscreen UI (that hides its bar and would fight the docked view).
         mac_mirror = getattr(self, "_popout_mirror", None) is not None
-        if win.isFullScreen():
+        if getattr(win, "_covers", False):
+            win.uncover(self._popout_fs_geo)
+            hints = Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.FramelessWindowHint
+            if win.windowFlags() & hints != self._popout_flags() & hints:
+                self._apply_popout_flags()  # chosen while it was the whole screen
+        elif sys.platform == "darwin" and mac_mirror and not win.isFullScreen() \
+                and win.windowFlags() & Qt.WindowType.FramelessWindowHint:
+            # One with a title bar goes into macOS's own full screen.
+            self._popout_fs_geo = win.geometry()
+            win.cover_screen(win.screen())
+        elif win.isFullScreen():
             if not mac_mirror:
                 self.player.set_fullscreen_ui(False)
             win.showNormal()
@@ -763,9 +794,9 @@ class _PopoutMixin:
             if not mac_mirror:
                 self.player.set_fullscreen_ui(True)
             win.showFullScreen()
-            soon = getattr(self, "_refresh_soon", None)    # Nerd: the screen's rate (mw_refresh)
-            if soon is not None:
-                soon()
+        soon = getattr(self, "_refresh_soon", None)    # Nerd: the screen's rate (mw_refresh)
+        if soon is not None and win.isFullScreen():
+            soon()
         # Reset the cursor visible and re-arm the idle-hide across the
         # transition, so it neither sticks hidden nor stays up forever.
         if mac_mirror:
@@ -794,19 +825,21 @@ class _PopoutMixin:
         if self._popout_win is None:
             return
         m = QMenu(self._popout_win)
+        flags = (self._popout_flags() if getattr(self._popout_win, "_covers", False)
+                 else self._popout_win.windowFlags())
         # "Always on top" only where the client can actually set its stacking
         # (X11/XWayland/Windows/macOS). Native Wayland ignores the hint, so
         # point the user at the compositor's own title-bar menu instead.
         if "wayland" not in QApplication.platformName().lower():
             act = m.addAction(tr("popout_always_on_top"))
             act.setCheckable(True)
-            act.setChecked(bool(self._popout_win.windowFlags()
+            act.setChecked(bool(flags
                                 & Qt.WindowType.WindowStaysOnTopHint))
             act.toggled.connect(self._set_popout_on_top)
         else:
             hint = m.addAction(tr("popout_wayland_hint"))
             hint.setEnabled(False)
-        frameless = bool(self._popout_win.windowFlags()
+        frameless = bool(flags
                          & Qt.WindowType.FramelessWindowHint)
         bar = m.addAction(tr("popout_show_titlebar") if frameless
                           else tr("popout_hide_titlebar"))
