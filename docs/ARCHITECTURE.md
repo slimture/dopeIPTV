@@ -334,7 +334,8 @@ dopeiptv/
     shortcut_keys.py   Keyboard shortcuts: the actions, the app's keys, the
                        user's over them, never two on one key
     video_mode.py      How the picture is drawn: on a thread of its own unless
-                       turned off, and why when not
+                       turned off, and why when not; on a Mac with
+                       Metal or OpenGL
     log.py             Central logging (configure_logging, DOPEIPTV_LOG)
     platform_macos.py  macOS-specific helpers (OpenGL, paths)
     platform_windows.py Windows helpers (OpenGL, wakelock, shortcut)
@@ -386,7 +387,10 @@ dopeiptv/
     video_thread.py    ThreadedVideoSurface (the default): a native window
                        that thread, or a render thread of the app's, draws
                        the player's frames into; the overlays drawn into the picture by the player
-    video_macos.py     macOS's GL context for that thread: an NSOpenGLContext
+    video_metal.py     macOS's first choice: the CAMetalLayer the player's
+                       thread shows the picture in with Metal
+    video_macos.py     macOS's GL context for that thread where Metal is not
+                       used: an NSOpenGLContext
                        put on its view on the main thread, drawn into and
                        flushed on the render thread (PyObjC, CGL); the
                        picture's own NSView, never the mouse's

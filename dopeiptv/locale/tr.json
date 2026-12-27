@@ -924,6 +924,8 @@
   "set_page_av_sub": "Diller, altyazılar ve görüntünün nasıl göründüğü.",
   "set_next_stream_note": "Başlattığınız bir sonraki yayından itibaren geçerlidir.",
   "setting_hwdec_linux_note": "Linux'ta {direct}, ancak dopeIPTV yeniden başlatıldıktan sonra tam olarak geçerli olur.",
+  "setting_mac_picture": "Bu Mac'te görüntü",
+  "setting_mac_picture_hint": "Metal her kareyi tam zamanında gösterir ve en akıcı olanıdır. Görüntü siyahsa veya yanlış görünüyorsa OpenGL'i seçin. Hemen geçerli olur.",
   "hwdec_now_direct": "Şu an kullanılan: ekran kartı, doğrudan ({name})",
   "hwdec_now_copy": "Şu an kullanılan: ekran kartı, geri kopyalayarak ({name})",
   "hwdec_now_cpu": "Şu an kullanılan: işlemci (yazılım)",

@@ -935,6 +935,8 @@
   "set_page_av_sub": "Språk, undertexter och hur bilden ser ut.",
   "set_next_stream_note": "Gäller från nästa ström du startar.",
   "setting_hwdec_linux_note": "På Linux gäller {direct} helt först när dopeIPTV har startats om.",
+  "setting_mac_picture": "Bilden på den här Macen",
+  "setting_mac_picture_hint": "Metal visar varje bild på exakt rätt tid och ger jämnast rörelse. Välj OpenGL om bilden är svart eller ser fel ut. Ändringen gäller direkt.",
   "hwdec_now_direct": "Används nu: grafikkortet, direkt ({name})",
   "hwdec_now_copy": "Används nu: grafikkortet, med kopiering ({name})",
   "hwdec_now_cpu": "Används nu: processorn (mjukvara)",

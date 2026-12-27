@@ -9,6 +9,10 @@ could start; then the reason is kept here, for Nerd > Diagnostics and the
 error report. There is no setting for it: up to 2.0.4 `video_own_thread` was
 one, no longer read. DOPEIPTV_VIDEO_THREAD=0 is for finding a fault.
 
+macOS: the player's thread shows it with Metal (media/video_metal.py) unless
+OpenGL is chosen (`mac_picture`, Settings > Picture and sound) or Metal could
+not (`metal`).
+
 No Qt here: the player's side tells this module what it did.
 """
 
@@ -17,13 +21,17 @@ from __future__ import annotations
 import os
 
 ENV = "DOPEIPTV_VIDEO_THREAD"
+METAL_ENV = "DOPEIPTV_VIDEO_METAL"
+#: The Mac's choice: OPENGL, or anything else for METAL. This computer's.
+MAC_KEY = "mac_picture"
+METAL, OPENGL = "metal", "opengl"
 
 THREAD = "thread"
 WINDOW = "window"
 
 _OFF = frozenset({"0", "no", "off", "false"})
 
-_state: dict[str, str] = {"mode": "", "why": "", "failed": "", "chosen": ""}
+_state: dict[str, str] = {"mode": "", "why": "", "failed": "", "chosen": "", "mac": "", "no_metal": "", "with": ""}
 
 
 def wanted() -> tuple[bool, str]:
@@ -31,6 +39,41 @@ def wanted() -> tuple[bool, str]:
     if os.environ.get(ENV, "").strip().lower() in _OFF:
         return False, f"switched off ({ENV}=0)"
     return True, ""
+
+
+def mac_way(value: object) -> str:
+    """The stored choice as one of the two."""
+    return OPENGL if str(value or "").strip().lower() == OPENGL else METAL
+
+
+def choose_mac_way(value: object) -> bool:
+    """The Mac's choice as the settings hold it; True when it is another.
+    Chosen anew, Metal is tried again though it failed before."""
+    way = mac_way(value)
+    changed = way != mac_way(_state["mac"])
+    _state["mac"] = way
+    if changed:
+        _state["no_metal"] = ""
+    return changed
+
+
+def metal() -> tuple[bool, str]:
+    """(Metal shows the picture on a Mac, why not)."""
+    if os.environ.get(METAL_ENV, "").strip().lower() in _OFF:
+        return False, f"switched off ({METAL_ENV}=0)"
+    if mac_way(_state["mac"]) == OPENGL:
+        return False, "OpenGL chosen"
+    return not _state["no_metal"], _state["no_metal"]
+
+
+def note_metal_failed(reason: str) -> None:
+    """Every picture after that is shown with OpenGL in this run."""
+    _state["no_metal"] = reason or "unknown"
+
+
+def shown_with(what: str) -> None:
+    """What the Mac's picture is shown with now, for the report's line."""
+    _state["with"] = what
 
 
 def failed() -> str:
@@ -75,7 +118,8 @@ def line() -> str:
     (fallback: ...)", or nothing known yet."""
     m = _state["mode"]
     if m == THREAD:
-        return "Video: own thread"
+        what = f" ({_state['with']})" if _state["with"] else ""
+        return "Video: own thread" + what
     if m == WINDOW:
         return f"Video: window thread ({_state['why']})" if _state["why"] else "Video: window thread"
     if pending():
@@ -85,4 +129,4 @@ def line() -> str:
 
 def reset() -> None:
     """Tests only: as at start."""
-    _state.update(mode="", why="", failed="", chosen="")
+    _state.update(dict.fromkeys(_state, ""))

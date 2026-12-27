@@ -5,8 +5,9 @@ nothing on it is Python, so nothing the app does - a window being resized, a
 list being painted, a garbage collection - can make a picture late by holding
 Python's lock. The same on Linux, macOS and Windows; only the GL context
 differs. Linux and Windows: the player makes one of its own on the picture's
-native window. macOS: the app's NSOpenGLContext (media/video_macos.MacGL),
-which the window's thread puts on its view while the thread is held still.
+native window. macOS: Metal, in the app's layer (media/video_metal.MacMetal), or
+the app's NSOpenGLContext (media/video_macos.MacGL), which the window's thread
+puts on its view while the thread is held still.
 
 `ShowRenderer` stands where media/video_thread.py's `_Renderer` stands and
 answers to the same calls, all from the window's thread. Where the player
@@ -71,6 +72,8 @@ class ShowRenderer(QObject):
     def _make(gl: Any, fmt: QSurfaceFormat | None) -> Any:
         import dopeplayer
         if gl is not None:
+            if getattr(gl, "metal", False):
+                return dopeplayer.Show(gl.for_show(), metal=True)
             return dopeplayer.Show(gl.for_show())
         # The thread starts on a window never shown, let go of at once: the
         # picture's own has no native surface before there is a picture, and
@@ -122,7 +125,7 @@ class ShowRenderer(QObject):
             return
         # A window made again has another handle, or the same number anew:
         # then release() was told of the old one first.
-        handle = 1 if self._gl is not None else int(window.winId())
+        handle = getattr(self._gl, "handle", 1) if self._gl is not None else int(window.winId())
         self._core.picture_size(target.w, target.h)
         show.size(target.w, target.h)
         if handle != self._on:

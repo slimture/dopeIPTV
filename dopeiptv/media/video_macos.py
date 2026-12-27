@@ -7,7 +7,8 @@ makeCurrent attaches the context to the window's view
 (-[NSOpenGLContext setView:]), which AppKit allows on the main thread only
 - on any other thread AppKit stops the process (SIGTRAP). So on macOS
 media/video_thread.py's render thread draws with this one instead (`MacGL`,
-the strategy its renderer talks to there):
+the strategy its renderer talks to there) - where Metal does not show the
+picture (media/video_metal.py, the first choice):
 
 - the main thread makes it (`prepare`: a pixel format of its own - OpenGL
   4.1 core, double-buffered, a hardware renderer where there is one), puts
@@ -946,6 +947,13 @@ class PictureView:
                     v.removeFromSuperview()
         self._host, self._host_view, self._frame = 0, None, None
         self.shown = self.on_screen = False
+
+    def renew(self) -> None:
+        """Out of its host view, and another view made when it is placed
+        next: nothing of what drew in this one is left in it."""
+        self.unhost()
+        if threading.current_thread() is threading.main_thread():
+            self.nsview = None
 
     def remove(self) -> None:
         """For good (its surface goes or falls back): out of its window."""

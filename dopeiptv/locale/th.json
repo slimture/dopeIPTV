@@ -924,6 +924,8 @@
   "set_page_av_sub": "ภาษา คำบรรยาย และลักษณะของภาพ",
   "set_next_stream_note": "มีผลกับสตรีมถัดไปที่คุณเปิด",
   "setting_hwdec_linux_note": "บน Linux {direct} จะมีผลเต็มที่หลังจากเริ่ม dopeIPTV ใหม่เท่านั้น",
+  "setting_mac_picture": "ภาพบน Mac เครื่องนี้",
+  "setting_mac_picture_hint": "Metal แสดงทุกภาพตรงเวลาพอดีและลื่นไหลที่สุด เลือก OpenGL หากภาพเป็นสีดำหรือดูผิดปกติ มีผลทันที",
   "hwdec_now_direct": "ใช้งานอยู่: การ์ดจอ แบบโดยตรง ({name})",
   "hwdec_now_copy": "ใช้งานอยู่: การ์ดจอ แบบคัดลอกกลับ ({name})",
   "hwdec_now_cpu": "ใช้งานอยู่: โปรเซสเซอร์ (ซอฟต์แวร์)",

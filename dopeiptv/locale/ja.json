@@ -924,6 +924,8 @@
   "set_page_av_sub": "言語、字幕、映像の見え方。",
   "set_next_stream_note": "次に開始する配信から適用されます。",
   "setting_hwdec_linux_note": "Linux では、{direct} は dopeIPTV を再起動したあとで完全に有効になります。",
+  "setting_mac_picture": "この Mac での映像表示",
+  "setting_mac_picture_hint": "Metal は各フレームを正確なタイミングで表示し、最もなめらかです。映像が黒い、または正しく見えない場合は OpenGL を選んでください。すぐに反映されます。",
   "hwdec_now_direct": "現在使用中：グラフィックカード、ダイレクト（{name}）",
   "hwdec_now_copy": "現在使用中：グラフィックカード、コピーあり（{name}）",
   "hwdec_now_cpu": "現在使用中：プロセッサー（ソフトウェア）",

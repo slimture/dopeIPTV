@@ -2646,3 +2646,9 @@ redirect to the same host name, whatever the port, never from https to http and 
 to another host (`tests/test_stalker.py` asks both ways). The redirect itself is judged
 as before (`core/dest_guard.py`). A portal's catalogue is no longer paged through by
 features that look through it by themselves. No new host or input.
+
+### The Mac's picture with Metal
+
+A Core Animation layer of the system's in the picture's own view, drawn into by the
+app's player alone. The new setting is one of two words, read as Metal when it is
+anything else, and stays on this computer. No new host, input, file or dependency.

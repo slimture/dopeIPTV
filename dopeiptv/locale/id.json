@@ -924,6 +924,8 @@
   "set_page_av_sub": "Bahasa, subtitle, dan tampilan gambar.",
   "set_next_stream_note": "Berlaku mulai siaran berikutnya yang Anda putar.",
   "setting_hwdec_linux_note": "Di Linux, {direct} baru berlaku sepenuhnya setelah dopeIPTV dimulai ulang.",
+  "setting_mac_picture": "Gambar di Mac ini",
+  "setting_mac_picture_hint": "Metal menampilkan setiap gambar tepat pada waktunya dan paling mulus. Pilih OpenGL jika gambar hitam atau tampak salah. Langsung berlaku.",
   "hwdec_now_direct": "Dipakai sekarang: kartu grafis, langsung ({name})",
   "hwdec_now_copy": "Dipakai sekarang: kartu grafis, dengan menyalin kembali ({name})",
   "hwdec_now_cpu": "Dipakai sekarang: prosesor (perangkat lunak)",

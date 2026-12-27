@@ -154,7 +154,7 @@ def test_the_vpn_guard_is_asked_and_its_no_opens_nothing(players):
 
 def test_only_what_the_player_reads_is_handed_over():
     s = Settings({"volume": 50, "language": "sv", "sub_scale": 1.2, "nerd_enabled": "true",
-                  "nerd_proxy": "socks5://h:1", "video_own_thread": "true", "hwdec_mode": "auto-safe",
+                  "nerd_proxy": "socks5://h:1", "video_own_thread": "true", "hwdec_mode": "auto-safe", "mac_picture": "opengl",
                   "playlists": '[{"password": "s3cr3tword"}]', "trakt_token": "s3cr3tword",
                   "sub_api_token": "s3cr3tword", "nerd_mqtt_password": "s3cr3tword",
                   "nerd_server_token": "s3cr3tword", "opensubtitles_password": "s3cr3tword",
@@ -162,7 +162,7 @@ def test_only_what_the_player_reads_is_handed_over():
     got = window_handoff.settings_for(s)
     assert "s3cr3tword" not in json.dumps(got)
     assert set(got) == {"volume", "language", "sub_scale", "nerd_enabled", "nerd_proxy",
-                        "video_own_thread", "hwdec_mode"}
+                        "video_own_thread", "hwdec_mode", "mac_picture"}
 
 
 def test_a_window_plays_with_the_sources_options_and_the_streams_own_headers_and_keys():

@@ -179,6 +179,15 @@ The render context's calls (made, render, free) need the GL context current
 on the calling thread. Its `update_cb` is called from the player's picture
 thread: it only wakes, and never draws.
 
+macOS shows the picture with Metal (`media/video_metal.py`): the player hands
+each picture over with the moment it is to be seen, and the system keeps it.
+One CAMetalLayer lies in the picture's own view, and the pop-out's view gets
+the same one. No lock is shared with AppKit, so nothing a window does holds a
+picture back. Where Metal cannot start or stops, `_other_way` puts OpenGL in
+its place with the core and its stream left alone; the setting `mac_picture`
+goes the same way, and `DOPEIPTV_VIDEO_METAL=0` switches it off. What follows
+is that OpenGL.
+
 macOS: Qt's own context cannot be used on the render thread there - its
 `makeCurrent` puts the context on the window's view
 (`-[NSOpenGLContext setView:]`), which AppKit allows on the main thread

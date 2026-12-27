@@ -924,6 +924,8 @@
   "set_page_av_sub": "Jezici, titlovi i izgled slike.",
   "set_next_stream_note": "Važi od sledećeg prenosa koji pokreneš.",
   "setting_hwdec_linux_note": "Na Linuxu {direct} u potpunosti važi tek posle ponovnog pokretanja dopeIPTV-a.",
+  "setting_mac_picture": "Slika na ovom Macu",
+  "setting_mac_picture_hint": "Metal prikazuje svaku sliku tačno na vreme i najujednačeniji je. Izaberite OpenGL ako je slika crna ili izgleda pogrešno. Važi odmah.",
   "hwdec_now_direct": "Sada se koristi: grafička kartica, direktno ({name})",
   "hwdec_now_copy": "Sada se koristi: grafička kartica, uz kopiranje ({name})",
   "hwdec_now_cpu": "Sada se koristi: procesor (softverski)",

@@ -751,6 +751,10 @@ class _Placement(QObject):
         dpr = v.scale or 1.0
         return _Target(v, max(1, round(box.width() * dpr)), max(1, round(box.height() * dpr)), on)
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def covered(self) -> str:
         """Why the picture is not on screen, in the log's words."""
         top = self._top
@@ -1690,6 +1694,14 @@ _LIVE: "weakref.WeakSet[ThreadedVideoSurface]" = weakref.WeakSet()
 _QUIT_HOOKED = [False]
 
 
+def mac_way_chosen() -> None:
+    """macOS: Metal or OpenGL chosen in Settings (video_mode.choose_mac_way):
+    every surface goes over to it as it plays."""
+    for s in list(_LIVE):
+        if _alive(s) and s._renderer is not None and s._metal != video_mode.metal()[0] and not s._other_way():
+            s._render_failed("the picture could not go over to the other way")
+
+
 def _stop_all() -> None:
     """At quit: every surface's render thread ends (a QThread destroyed while
     it runs aborts the process)."""
@@ -1867,30 +1879,13 @@ class ThreadedVideoSurface(QWidget):
             self._give_up(f"mpv: {type(e).__name__}: {e}")
             return
         self._ending.core = self.mpv
-        # macOS: the context is the app's own, whoever draws with it.
-        gl, why = self._make_gl(mac) if mac else (None, "")
-        r = None if why else self._make_show(gl)
-        shows = r is not None
-        if r is None and not why and not mac:
-            gl, why = self._make_gl(mac)
-        if why:
-            self._kill_core()
-            self._give_up(why)
-            return
-        self._gl = gl
-        self._ending.gl = gl
-        if r is None:
-            r = _Renderer(self.mpv, self._offscreen, None, self._name, self._told, gl=gl,
-                          hwdec=hwdec_choice(self))
-        self._renderer = r
-        self._ending.renderer = r
-        r.start()
-        if not r.ready.wait(START_TIMEOUT_S) or r.error:
-            reason = r.error or "the render thread did not start"
+        reason = self._new_renderer(mac)
+        if reason:
             if self._stop_renderer():
                 self._kill_core()
             self._give_up(reason)
             return
+        shows = isinstance(self._renderer, ShowRenderer)
         _register_error_callback(self.mpv, self)
         told = self._told
 
@@ -1910,11 +1905,88 @@ class ThreadedVideoSurface(QWidget):
         log.info("video: drawn on %s (%s, %s, ready in %.0f ms)",
                  "the player's own thread" if shows else "a thread of its own",
                  self._name, QGuiApplication.platformName(), (time.monotonic() - t0) * 1000)
-        if mac:
-            log.info("video thread: NSOpenGLContext, %s (%s)", gl.info or "renderer unknown",
-                     gl.format)
         self._sync_box()
         self._window_changed()
+
+    def _new_renderer(self, mac: bool) -> str:
+        """What draws the core's picture, made and started ("" or why not)."""
+        r = None
+        if mac:
+            r = self._make_metal()
+            if r is None:
+                # The context is the app's own, whoever draws with it.
+                self._gl, why = self._make_gl(mac)
+                if why:
+                    return why
+        if r is None:
+            r = self._make_show(self._gl)
+        if r is None:
+            if not mac:
+                self._gl, why = self._make_gl(mac)
+                if why:
+                    return why
+            r = _Renderer(self.mpv, self._offscreen, None, self._name, self._told, gl=self._gl,
+                          hwdec=hwdec_choice(self))
+        self._ending.gl = self._gl
+        self._renderer = self._ending.renderer = r
+        r.start()
+        if not r.ready.wait(START_TIMEOUT_S) or r.error:
+            return r.error or "the render thread did not start"
+        if mac:
+            log.info("video thread: %s", self.gl_info)
+            video_mode.shown_with("Metal" if self._metal else "OpenGL")
+        return ""
+
+    @property
+    def _metal(self) -> bool:
+        return getattr(self._gl, "metal", False) is True
+
+    def _make_metal(self) -> ShowRenderer | None:
+        """macOS: the player's own thread with Metal, or None: OpenGL then."""
+        want, why = video_mode.metal()
+        if not want or not show_thread.wanted():
+            log.info("video thread: not with Metal (%s)", why or "not the player's own thread")
+            return None
+        from . import video_metal
+        layer = video_metal.MacMetal()
+        try:
+            why = layer.prepare()
+            if not why:
+                r = ShowRenderer(self.mpv, self._name, self._told, layer)
+                self._gl = layer
+                return r
+        except Exception as e:
+            why = f"{type(e).__name__}: {e}"
+        layer.close()
+        video_mode.note_metal_failed(why)
+        log.warning("video thread: not with Metal (%s) - with OpenGL", why)
+        return None
+
+    def _other_way(self) -> bool:
+        """macOS: the picture shown with what video_mode says now, the core
+        and its stream left alone. False when that could not be: the surface
+        is without anything that draws then."""
+        r = self._renderer
+        if r is None or _kind() != NSGL or self._shutting_down or r.finish() is False:
+            return False
+        if self._attach_timer is not None:
+            self._attach_timer.stop()
+        self._attach_tries, self._fail_why, self._sent = 0, "", None
+        self._stop_renderer()
+        m = self._live_mirror()
+        for place in (self._place, getattr(m, "_place", None)):
+            if place is not None:
+                if place.closed:            # its view itself failed
+                    return False
+                place.view.renew()
+        why = self._new_renderer(True)
+        if why:
+            log.warning("video thread: %s", why)
+            return False
+        self._started_at = time.monotonic()
+        self._renderer.set_blank(self._blank)
+        self._window_changed()
+        return True
 
     def _make_show(self, gl: Any) -> ShowRenderer | None:
         """The player's own thread for the picture, or None: then this
@@ -1955,7 +2027,10 @@ class ThreadedVideoSurface(QWidget):
     def gl_info(self) -> str:
         """What the render thread draws with, for the log ("" for Qt's)."""
         gl = self._gl
-        return f"NSOpenGLContext, {gl.info}" if gl is not None and gl.info else ""
+        if gl is None or _kind() != NSGL:
+            return ""
+        way = "Metal" if self._metal else f"NSOpenGLContext ({gl.format})"
+        return f"{way}, {gl.info or 'renderer unknown'}"
 
     def _give_up(self, reason: str) -> None:
         self._failed = reason
@@ -2170,6 +2245,11 @@ class ThreadedVideoSurface(QWidget):
         if self._failed or self._shutting_down:
             return
         log.error("video thread: %s", reason)
+        if self._metal:
+            video_mode.note_metal_failed(reason)
+            log.warning("video thread: Metal stopped - on with OpenGL, the stream left as it is")
+            if self._other_way():
+                return
         self._watchdog.stop()
         if self._attach_timer is not None:
             self._attach_timer.stop()
@@ -2395,10 +2475,21 @@ def _check_film(path: str, frames: int = 100, rate: int = 25) -> None:
 
 
 def video_check(seconds: float = 20.0) -> int:
-    """`--video-check`: can this machine draw the picture on a thread of its
+    """`--video-check`: _check_once - on macOS with Metal first, whose
+    failure is said but is no failure of the app's (it goes over to OpenGL),
+    then with OpenGL, whose answer is the check's."""
+    if _kind() == NSGL and video_mode.metal()[0] and not can_start():
+        if _check_once(seconds, "Metal") != CHECK_OK:
+            log.warning("video-check: nothing shown with Metal here")
+        video_mode.note_metal_failed("the check's second round")
+    return _check_once(seconds)
+
+
+def _check_once(seconds: float, way: str = "") -> int:
+    """Can this machine draw the picture on a thread of its
     own? A small window plays a generated test picture until the render
-    thread has shown frames - on macOS with the app's own NSOpenGLContext
-    (media/video_macos.py), the way the app draws there. CHECK_SKIPPED when
+    thread has shown frames - on macOS with the app's own layer or
+    NSOpenGLContext, the way the app draws there. CHECK_SKIPPED when
     it cannot try (no OpenGL on other threads or no PyObjC, no pixel format,
     no window on screen), CHECK_FAILED when it could and drew nothing - the
     app would fall back to the window's thread there."""
@@ -2444,6 +2535,9 @@ def video_check(seconds: float = 20.0) -> int:
         surface.mpv.play(film)
         spin(lambda: surface.frames_shown >= 3 or bool(errors) or bool(gave_up))
         shown = surface.frames_shown
+        if way and not surface.gl_info.startswith(way):
+            log.info("video-check: went over to %s", surface.gl_info or "the window's thread")
+            return CHECK_FAILED
         if shown >= 1 and not gave_up:
             where = QGuiApplication.platformName()
             if surface.gl_info:

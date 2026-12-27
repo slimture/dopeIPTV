@@ -1812,6 +1812,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "set_page_av_sub": {"en": "Languages, subtitles and how the picture looks."},
     "set_next_stream_note": {"en": "Applies from the next stream you start."},
     "setting_hwdec_linux_note": {"en": "On Linux, {direct} takes full effect once dopeIPTV starts again."},
+    "setting_mac_picture": {"en": "Picture on this Mac"},
+    "setting_mac_picture_hint": {"en": "Metal shows every picture at its exact moment and is the most even. If the picture is black or looks wrong, choose OpenGL. It takes effect at once."},
     "hwdec_now_direct": {"en": "In use now: the graphics card, directly ({name})"},
     "hwdec_now_copy": {"en": "In use now: the graphics card, copying back ({name})"},
     "hwdec_now_cpu": {"en": "In use now: the processor (software)"},

@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 
 from ..core import (
     channel_prefs, deinterlace, hwdec, night_mode, player_info, stream_address,
-    stream_extras,
+    stream_extras, video_mode,
 )
 from ..core.log import log, note_web
 from ..core.nerd import CertificateUnchecked
@@ -872,6 +872,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
         # Drawn on a thread of its own unless switched off or impossible
         # here (media/video_thread.py); else the window-thread surface.
+        if settings is not None:            # macOS: Metal or OpenGL, before the first picture
+            video_mode.choose_mac_way(settings.value(video_mode.MAC_KEY, ""))
         self.video = make_video_surface(self)
         # This player switches adaptive streams to the variant Nerd's cap
         # allows (_watch_variants): its core may open them on the smallest.

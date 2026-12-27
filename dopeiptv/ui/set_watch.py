@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
     QComboBox, QLabel, QListWidget, QListWidgetItem, QPushButton,
 )
 
-from ..core import channel_volume, deinterlace, mv_layout, night_mode, rec_mp4
+from ..core import channel_volume, deinterlace, mv_layout, night_mode, rec_mp4, video_mode
 from ..core.local_buffer import own_buffer
 from ..core.recording import format_size
 from ..core.workers import dir_size_bytes, run_async
@@ -385,6 +385,15 @@ def build_audio(ctx: SettingsContext) -> None:
         note += " " + tr("setting_hwdec_linux_note").format(direct=tr("option_hwdec_direct"))
     c.note(note)                    # one line under the row, not two rows of their own
     c = audio.card(tr("sec_video"), section=3)
+    # A Mac alone has the two; it goes over to OpenGL by itself where Metal
+    # cannot (media/video_thread.py), and this is the way back by hand.
+    mac_box = win._combo([(video_mode.METAL, "Metal"), (video_mode.OPENGL, "OpenGL")],
+                         video_mode.mac_way(win.settings.value(video_mode.MAC_KEY, "")))
+    if sys.platform == "darwin":
+        c.row(tr("setting_mac_picture"), mac_box, tr("setting_mac_picture_hint"),
+              search="Metal OpenGL graphics black picture stutter")
+        ctx.shown.add(mac_box, lambda: video_mode.mac_way(win.settings.value(video_mode.MAC_KEY, "")),
+                      video_mode.MAC_KEY)
     c.row(tr("setting_aspect_ratio"), aspect_box)
     # Off (the default), Automatic (interlaced pictures alone), Always -
     # core/deinterlace.py; "true" / "false" of the old switch read as chosen.
@@ -471,6 +480,12 @@ def build_audio(ctx: SettingsContext) -> None:
             # re-assign hwdec on the running stream, which would
             # reinitialise the decoder and glitch the video.
             win.player.video.hwdec_pref = hwdec_box.currentData()
+        # Metal and never set: no setting. Every picture goes over to it now.
+        if mac_box.currentData() != video_mode.mac_way(win.settings.value(video_mode.MAC_KEY, "")):
+            put(video_mode.MAC_KEY, mac_box.currentData())
+            if video_mode.choose_mac_way(mac_box.currentData()):
+                from ..media.video_thread import mac_way_chosen
+                mac_way_chosen()
         # Written only once changed: never written reads as the default, Off.
         if deint_box.currentData() != deinterlace.mode(win.settings.value(deinterlace.KEY)):
             put(deinterlace.KEY, deinterlace.stored(deint_box.currentData()))

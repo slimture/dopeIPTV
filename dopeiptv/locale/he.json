@@ -924,6 +924,8 @@
   "set_page_av_sub": "שפות, כתוביות ואיך התמונה נראית.",
   "set_next_stream_note": "חל מהשידור הבא שתפעיל.",
   "setting_hwdec_linux_note": "ב-Linux, {direct} נכנס לתוקף מלא רק לאחר הפעלה מחדש של dopeIPTV.",
+  "setting_mac_picture": "התמונה ב-Mac הזה",
+  "setting_mac_picture_hint": "Metal מציג כל תמונה בדיוק בזמן שלה והוא החלק ביותר. בחרו OpenGL אם התמונה שחורה או נראית שגויה. נכנס לתוקף מיד.",
   "hwdec_now_direct": "בשימוש כעת: כרטיס המסך, ישירות ({name})",
   "hwdec_now_copy": "בשימוש כעת: כרטיס המסך, עם העתקה חזרה ({name})",
   "hwdec_now_cpu": "בשימוש כעת: המעבד (תוכנה)",

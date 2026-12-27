@@ -924,6 +924,8 @@
   "set_page_av_sub": "Ngôn ngữ, phụ đề và cách hình ảnh hiển thị.",
   "set_next_stream_note": "Áp dụng từ luồng tiếp theo bạn mở.",
   "setting_hwdec_linux_note": "Trên Linux, {direct} chỉ có hiệu lực đầy đủ sau khi khởi động lại dopeIPTV.",
+  "setting_mac_picture": "Hình ảnh trên máy Mac này",
+  "setting_mac_picture_hint": "Metal hiển thị từng hình đúng thời điểm và mượt nhất. Chọn OpenGL nếu hình bị đen hoặc trông sai. Có hiệu lực ngay.",
   "hwdec_now_direct": "Đang dùng: card đồ họa, trực tiếp ({name})",
   "hwdec_now_copy": "Đang dùng: card đồ họa, có sao chép ngược ({name})",
   "hwdec_now_cpu": "Đang dùng: bộ xử lý (phần mềm)",

@@ -924,6 +924,8 @@
   "set_page_av_sub": "Języki, napisy i wygląd obrazu.",
   "set_next_stream_note": "Obowiązuje od następnej uruchomionej transmisji.",
   "setting_hwdec_linux_note": "W systemie Linux {direct} działa w pełni dopiero po ponownym uruchomieniu dopeIPTV.",
+  "setting_mac_picture": "Obraz na tym Macu",
+  "setting_mac_picture_hint": "Metal pokazuje każdy obraz dokładnie na czas i działa najpłynniej. Wybierz OpenGL, jeśli obraz jest czarny lub wygląda źle. Działa od razu.",
   "hwdec_now_direct": "Teraz używane: karta graficzna, bezpośrednio ({name})",
   "hwdec_now_copy": "Teraz używane: karta graficzna, z kopiowaniem ({name})",
   "hwdec_now_cpu": "Teraz używane: procesor (programowo)",

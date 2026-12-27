@@ -924,6 +924,8 @@
   "set_page_av_sub": "Talen, ondertitels en hoe het beeld eruitziet.",
   "set_next_stream_note": "Geldt vanaf de volgende stream die je start.",
   "setting_hwdec_linux_note": "Op Linux werkt {direct} pas volledig nadat dopeIPTV opnieuw is gestart.",
+  "setting_mac_picture": "Beeld op deze Mac",
+  "setting_mac_picture_hint": "Metal toont elk beeld precies op tijd en loopt het gelijkmatigst. Kies OpenGL als het beeld zwart is of er verkeerd uitziet. Werkt meteen.",
   "hwdec_now_direct": "Nu in gebruik: de videokaart, direct ({name})",
   "hwdec_now_copy": "Nu in gebruik: de videokaart, met terugkopiëren ({name})",
   "hwdec_now_cpu": "Nu in gebruik: de processor (software)",

@@ -924,6 +924,8 @@
   "set_page_av_sub": "Lugha, manukuu na jinsi picha inavyoonekana.",
   "set_next_stream_note": "Hutumika kuanzia mtiririko unaofuata utakaouanzisha.",
   "setting_hwdec_linux_note": "Kwenye Linux, {direct} hufanya kazi kikamilifu baada ya dopeIPTV kuanzishwa upya.",
+  "setting_mac_picture": "Picha kwenye Mac hii",
+  "setting_mac_picture_hint": "Metal huonyesha kila picha kwa wakati wake kamili na ndiyo laini zaidi. Chagua OpenGL ikiwa picha ni nyeusi au inaonekana vibaya. Hutumika mara moja.",
   "hwdec_now_direct": "Inatumika sasa: kadi ya michoro, moja kwa moja ({name})",
   "hwdec_now_copy": "Inatumika sasa: kadi ya michoro, kwa kunakili kurudi ({name})",
   "hwdec_now_cpu": "Inatumika sasa: kichakataji (programu)",

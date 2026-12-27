@@ -924,6 +924,8 @@
   "set_page_av_sub": "Idiomas, subtítulos y cómo se ve la imagen.",
   "set_next_stream_note": "Se aplica a partir de la próxima transmisión que inicies.",
   "setting_hwdec_linux_note": "En Linux, {direct} surte efecto por completo cuando dopeIPTV se reinicia.",
+  "setting_mac_picture": "Imagen en este Mac",
+  "setting_mac_picture_hint": "Metal muestra cada imagen en su momento exacto y es lo más fluido. Elige OpenGL si la imagen sale negra o se ve mal. Se aplica al instante.",
   "hwdec_now_direct": "En uso ahora: la tarjeta gráfica, directamente ({name})",
   "hwdec_now_copy": "En uso ahora: la tarjeta gráfica, copiando de vuelta ({name})",
   "hwdec_now_cpu": "En uso ahora: el procesador (software)",

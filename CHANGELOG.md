@@ -26,6 +26,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - On a Mac, *On - direct* shows VideoToolbox's picture straight from the graphics
   card, never through the computer's memory. Where that cannot be done the player
   goes back to copying by itself. Every other picture reaches the card faster too.
+- On a Mac the picture is shown with Metal, which puts every picture on the
+  screen at its exact moment. OpenGL is still there: Settings → Picture and
+  sound → *Picture on this Mac*. The app goes over to it by itself where Metal
+  cannot be used, without the stream starting over.
 - **Add another computer** (Settings → Sync) asks whether your playlists go along
   with their logins, where they do not sync yet, and makes the code once they are
   in the encrypted copy. Left out, it says that the provider is added on the new

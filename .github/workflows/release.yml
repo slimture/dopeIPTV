@@ -1576,7 +1576,9 @@ jobs:
           fi
           echo "::endgroup::"
           # The picture drawn on a thread of its own (media/video_thread.py),
-          # on macOS with the app's own NSOpenGLContext (media/video_macos.py:
+          # on macOS with Metal first (media/video_metal.py; what comes of it is
+          # said, and no failure: the app goes over to OpenGL), then with the
+          # app's own NSOpenGLContext (media/video_macos.py:
           # put on its view on the main thread, drawn into and flushed on the
           # render thread) and a generated test picture shown in a small
           # window. A runner that cannot try (no PyObjC or OpenGL framework,
@@ -1592,7 +1594,7 @@ jobs:
           cat "$VLOG"
           echo "::endgroup::"
           # What it drew with and how it ended, in the run's annotations.
-          VLINE=$(grep -E 'video-check: |video thread: NSOpenGLContext' "$VLOG" | sed 's/^\[dopeIPTV\] //' | tr '\n' ' ' || true)
+          VLINE=$(grep -E 'video-check: |video thread: (Metal|NSOpenGLContext|not with Metal)' "$VLOG" | sed 's/^\[dopeIPTV\] //' | tr '\n' ' ' || true)
           case "$VRC" in
             0) echo "::notice::video check (${{ matrix.arch }}): ${VLINE:-frames drawn on the render thread}" ;;
             3) echo "::notice::--video-check skipped (${{ matrix.arch }}): ${VLINE:-this runner cannot try the threaded video surface} (see the log above)" ;;

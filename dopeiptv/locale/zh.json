@@ -924,6 +924,8 @@
   "set_page_av_sub": "语言、字幕以及画面的显示效果。",
   "set_next_stream_note": "从下一个开始播放的流起生效。",
   "setting_hwdec_linux_note": "在 Linux 上，{direct} 需在 dopeIPTV 重新启动后才会完全生效。",
+  "setting_mac_picture": "此 Mac 上的画面",
+  "setting_mac_picture_hint": "Metal 在准确的时刻显示每一帧，最为流畅。如果画面变黑或显示不正常，请选择 OpenGL。立即生效。",
   "hwdec_now_direct": "当前使用：显卡，直通（{name}）",
   "hwdec_now_copy": "当前使用：显卡，复制回内存（{name}）",
   "hwdec_now_cpu": "当前使用：处理器（软件）",
