@@ -1528,19 +1528,26 @@ class MPV:
         if not self._restarted and begun and not (media.waiting and media.has_audio):
             self._restarted = True
             self._tell("playback-restart")
-        if self._seeking is not None and (state.shown > self._shown if seen else not media.waiting):
+        if self._seeking is not None and ((state.shown > self._shown if seen else not media.waiting)
+                                          or state.ended and time.monotonic() - self._seeking > 1.0):
+            # (over, and nothing more shown: moved to where the file has nothing)
             self._seeking = None
             self._tell("playback-restart")
         if state.ended and not self._eof and self._loaded and self._seeking is None:
-            if str(self._file.get("loop-file", "no")) not in ("no", "False", "0") and state.can_seek:
+            # Over before anything of it came is no end, but why nothing did.
+            never = ((player.error or "it ended before it began", player.reason)
+                     if state.position < 0 and state.first_frame_ms < 0 else None)
+            if not never and str(self._file.get("loop-file", "no")) not in ("no", "False", "0") and state.can_seek:
                 self._seek(0, "absolute")
-            elif str(self._file.get("keep-open", "no")) in ("yes", "always", "True"):
+            elif not never and str(self._file.get("keep-open", "no")) in ("yes", "always", "True"):
                 self._at_end()
             else:
                 player.stop()
                 if self._locked and media.has_video and state.first_frame_ms < 0:
                     self._no_fit()              # the end, and not one picture came through
                     self._end(MpvEventEndFile.ERROR, tr("diag_key_mismatch"))
+                elif never:
+                    self._fail(*never)
                 else:
                     self._end(MpvEventEndFile.EOF)
 

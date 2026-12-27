@@ -81,6 +81,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - A channel whose provider hangs up again and again after some seconds is connected
   to again at once, with no wait each time.
 - Linux: sound on a computer whose ALSA has no plugin for the sound server.
+- A film that ends before anything of it came says why. It looked as if it had
+  played to its end, and an episode could go on to the next one.
 - A `file://` address in a playlist opens also with spaces in its name, and on
   Windows.
 - Multiview: a cell whose channel stops coming shows its spinner while the player

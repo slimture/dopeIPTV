@@ -200,3 +200,28 @@ def test_at_its_end_the_player_itself_is_paused():
     core = NS(_apply_pause=lambda: told.append(core._paused), _eof=False, _paused=False)
     dope_core.MPV._at_end(core)
     assert core._eof and told == [True]
+
+
+def test_what_is_over_before_it_began_is_an_error_and_a_seek_into_nothing_ends():
+    """An MP4 whose index lies last, from a server that gives no part of it,
+    ended without a word; a seek into the part a cut file has not went on for ever."""
+    from types import SimpleNamespace as NS
+
+    told: list = []
+    core = NS(_files={}, _loaded=True, _tracks=[], _numbers={}, _unseen=False, _zero=0.0, _restarted=True,
+              _seeking=None, _shown=5, _eof=False, _file={"keep-open": "yes"}, _locked=False,
+              _in_memory=lambda: False, _tell=lambda name, **_k: told.append(name),
+              _fail=lambda *a: told.append(a), _at_end=lambda: told.append("end"))
+    player = NS(tracks=[], error="no index", reason=6, stop=lambda: told.append("stop"))
+    media = NS(has_video=1, has_audio=1, waiting=0, video_codec=b"H264")
+    follow = lambda **state: dope_core.MPV._follow(  # noqa: E731
+        core, player, NS(**{"can_seek": 1, "duration": 60.0, "shown": 5, "ended": 1, **state}), media)
+    follow(position=-1.0, first_frame_ms=-1)
+    assert told == ["stop", ("no index", 6)]
+    told.clear()
+    core._seeking = time.monotonic()
+    follow(position=50.0, first_frame_ms=10)
+    assert told == []                       # just asked for: it may still come
+    core._seeking -= 2
+    follow(position=50.0, first_frame_ms=10)
+    assert told == ["playback-restart", "end"] and core._seeking is None
