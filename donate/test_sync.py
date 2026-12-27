@@ -349,6 +349,8 @@ def test_writes_and_new_slots_have_limits_of_their_own():
     srv, _key, _stats, donate = _service()
     try:
         ip, path = "203.0.113.20", "/sync/" + SLOT
+        donate.SYNC_SLOT_WRITES_PER_WINDOW = donate.SYNC_WRITES_PER_WINDOW + 1
+        donate.SYNC_SLOT_PER_WINDOW = donate.SYNC_PER_WINDOW
         version, codes = 0, []
         for _ in range(donate.SYNC_WRITES_PER_WINDOW + 1):
             status, body = _call(srv, "PUT", path, None, {"version_seen": version, "blob": _blob()},
@@ -369,6 +371,37 @@ def test_writes_and_new_slots_have_limits_of_their_own():
         assert status == 200
         assert _call(srv, "PUT", "/sync/" + "aa" * 32, None,
                      {"version_seen": 0, "blob": _blob()}, ip="203.0.113.22")[0] == 200
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_a_household_has_a_limit_of_its_own_that_nobody_else_uses_up():
+    """Many households share a mobile network's address: one that asks too
+    much is slowed down alone, and only its own requests count."""
+    srv, _key, _stats, donate = _service()
+    try:
+        assert donate.SYNC_SLOT_PER_WINDOW * 5 <= donate.SYNC_PER_WINDOW
+        assert donate.SYNC_SLOT_WRITES_PER_WINDOW * 5 <= donate.SYNC_WRITES_PER_WINDOW
+        donate.SYNC_SLOT_WRITES_PER_WINDOW, donate.SYNC_SLOT_PER_WINDOW = 3, 6
+        ip, path = "203.0.113.30", "/sync/" + SLOT
+        mine, other = {"X-Sync-Auth": "12" * 32}, {"X-Sync-Auth": "34" * 32}
+
+        def put(where: str, seen: int, auth: dict, ip: str = ip) -> int:
+            return _call(srv, "PUT", where, None, {"version_seen": seen, "blob": _blob()},
+                         headers=auth, ip=ip)[0]
+
+        assert put(path, 0, mine) == 200
+        for _ in range(10):                     # somebody without its credential
+            assert put(path, 1, other, "203.0.113.31") == 403
+            assert _call(srv, "GET", path, headers=other, ip="203.0.113.31")[0] == 403
+        assert [put(path, 1, mine), put(path, 2, mine), put(path, 3, mine)] == [200, 200, 429]
+        assert put(path, 3, mine, "203.0.113.32") == 429        # from any address
+        got = [_call(srv, "GET", path, headers=mine, ip=ip)[0] for _ in range(4)]
+        assert got == [200, 200, 200, 429]
+        # The household beside it, behind the same address, goes on.
+        assert put("/sync/" + "cd" * 32, 0, other) == 200
+        assert _call(srv, "DELETE", path, headers=mine, ip=ip)[0] == 200      # ending it always may
     finally:
         srv.shutdown()
         srv.server_close()
