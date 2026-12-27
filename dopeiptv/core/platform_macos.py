@@ -231,9 +231,11 @@ def set_bundle_icon(bundle: str, png: bytes | None) -> bool:
 
 
 class WakeLockMacOS:
-    """Keeps the screen awake via a caffeinate child process."""
+    """Keeps the screen awake (*screen* False: the computer alone, the screen
+    may go dark) via a caffeinate child process."""
 
-    def __init__(self) -> None:
+    def __init__(self, screen: bool = True) -> None:
+        self._what = ["-d", "-i"] if screen else ["-i"]
         self._proc: subprocess.Popen | None = None
 
     @property
@@ -252,7 +254,7 @@ class WakeLockMacOS:
             exe = "caffeinate"
         try:
             self._proc = subprocess.Popen(
-                [exe, "-d", "-i", "-w", str(os.getpid())],
+                [exe, *self._what, "-w", str(os.getpid())],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception:

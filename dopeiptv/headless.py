@@ -762,6 +762,8 @@ def main(argv: list[str] | None = None) -> int:
     if lifetime is not None and host.recorder is None and standby_look(None, lifetime):
         stop.set()                      # at once: the window sees it gone and stays open
     look_every = int(POWER_LOOK_S / 0.25)
+    from .core import stay_awake
+    awake, awake_every = stay_awake.StayAwake(), int(stay_awake.LOOK_S / 0.25)
     ticks = [0]
     syncer = host.syncer = None if standby_mod.FLAG in argv or demo is not None \
         else start_sync(host)
@@ -781,6 +783,9 @@ def main(argv: list[str] | None = None) -> int:
                 and standby_look(host.recorder, lifetime):
             stop.set()
             return
+        if ticks[0] % awake_every == 0:
+            jobs = getattr(getattr(host.recorder, "rec", None), "jobs", ())
+            awake.look(server.media_traffic.sent(), stay_awake.records(jobs))
         if counting[0] is None and ticks[0] % 4 == 0:
             counting[0] = power_off_asked(host.recorder)
         countdown = counting[0]
@@ -801,6 +806,7 @@ def main(argv: list[str] | None = None) -> int:
             app.exec()
     finally:
         timer.stop()
+        awake.close()
         if syncer is not None:
             syncer.close()              # a round that runs ends whole first
         recorder, host.recorder = host.recorder, None

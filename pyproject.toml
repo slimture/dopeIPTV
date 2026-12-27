@@ -343,6 +343,7 @@ files = [
     "dopeiptv/core/player_info.py",
     "dopeiptv/core/mem_report.py",
     "dopeiptv/core/wakelock.py",
+    "dopeiptv/core/stay_awake.py",
     "dopeiptv/core/gcguard.py",
     "dopeiptv/core/settings_files.py",
     "dopeiptv/core/contest.py",

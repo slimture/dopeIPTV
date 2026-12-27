@@ -322,6 +322,29 @@ class _ServerMixin:
     #: A browser asking to watch is being asked about (ui/web_asks_ui.py).
     _web_asking: bool = False
 
+    # -- the computer awake for others ------------------------------------------------
+    def _init_stay_awake(self) -> None:
+        """The computer does not go to sleep by itself while a device plays
+        through the server or a recording goes on (core/stay_awake.py)."""
+        self._awake: Any = None         # made at the first look, not at start
+        t = self._awake_timer = QTimer(self)
+        t.setInterval(30000)
+        t.timeout.connect(self._stay_awake_look)
+        t.start()
+
+    def _stay_awake_look(self) -> None:
+        from ..core import stay_awake
+        if self._awake is None:
+            self._awake = stay_awake.StayAwake()
+        srv = self._home
+        self._awake.look(srv.media_traffic.sent() if srv is not None else 0,
+                         stay_awake.records(getattr(getattr(self, "rec", None), "jobs", ())))
+
+    def _stay_awake_close(self) -> None:
+        self._awake_timer.stop()
+        if self._awake is not None:
+            self._awake.close()
+
     # -- on and off (the window's thread) -----------------------------------------------
     def _server_apply(self, wanted: bool | None = None) -> dict[str, Any]:
         """Start or stop the server to match *wanted* (the settings when

@@ -31,33 +31,43 @@ def setup_opengl() -> None:
 
 
 class WakeLockWindows:
-    """Keep the display and system awake via SetThreadExecutionState."""
+    """Keep the display and system awake via SetThreadExecutionState
+    (*screen* False: the system alone). Windows keeps one state a thread, so
+    what every lock wants is told together: one let go of leaves the other's."""
 
     ES_CONTINUOUS = 0x80000000
     ES_SYSTEM_REQUIRED = 0x00000001
     ES_DISPLAY_REQUIRED = 0x00000002
 
-    def __init__(self) -> None:
+    _wants: dict[int, int] = {}
+
+    def __init__(self, screen: bool = True) -> None:
         self._held = False
+        self._flags = self.ES_SYSTEM_REQUIRED | (self.ES_DISPLAY_REQUIRED if screen else 0)
+
+    def _tell(self) -> None:
+        import ctypes
+        flags = self.ES_CONTINUOUS
+        for each in self._wants.values():
+            flags |= each
+        ctypes.windll.kernel32.SetThreadExecutionState(flags)  # type: ignore[attr-defined,unused-ignore]
 
     @property
     def held(self) -> bool:
         return self._held
 
     def acquire(self, reason: str = "Playing video") -> None:
-        import ctypes
+        self._wants[id(self)] = self._flags
         try:
-            ctypes.windll.kernel32.SetThreadExecutionState(  # type: ignore[attr-defined,unused-ignore]
-                self.ES_CONTINUOUS | self.ES_SYSTEM_REQUIRED
-                | self.ES_DISPLAY_REQUIRED)
+            self._tell()
             self._held = True
         except Exception:
-            pass
+            self._wants.pop(id(self), None)
 
     def release(self) -> None:
-        import ctypes
+        self._wants.pop(id(self), None)
         try:
-            ctypes.windll.kernel32.SetThreadExecutionState(self.ES_CONTINUOUS)  # type: ignore[attr-defined,unused-ignore]
+            self._tell()
         except Exception:
             pass
         self._held = False

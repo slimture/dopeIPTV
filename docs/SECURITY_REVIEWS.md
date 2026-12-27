@@ -2658,3 +2658,9 @@ anything else, and stays on this computer. No new host, input, file or dependenc
 The app asks macOS whether its own window is seen, and tells it that the app is at
 work so that it is not slowed down; the computer still goes to sleep as it is set to.
 No new host, input, file or dependency.
+
+### The computer awake while its server is used
+
+A count of bytes the server already kept says whether a device is served; nothing of who
+or what. The system's own programs and buses are asked, with fixed words and no title or
+name in them. The person can always put the computer to sleep. No new host or input.

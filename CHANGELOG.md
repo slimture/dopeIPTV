@@ -36,6 +36,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   again; it could stand still for seconds.
 - On a Mac the app is no longer slowed down by the system while its window is
   hidden: the home server, recordings and the phone remote go on as ever.
+- The computer no longer goes to sleep by itself while a device plays through the
+  home server, or while something is recorded. The screen may still go dark, and
+  the computer sleeps as it is set to five minutes after the last. (Not in the
+  Flatpak.)
 - **Add another computer** (Settings → Sync) asks whether your playlists go along
   with their logins, where they do not sync yet, and makes the code once they are
   in the encrypted copy. Left out, it says that the provider is added on the new

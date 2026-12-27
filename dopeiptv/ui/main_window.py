@@ -384,6 +384,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # are what is downloaded of it.
         self._init_offline()
         self.wake = WakeLock()
+        self._init_stay_awake()
         self._init_donate()
         # Settings sync between a person's computers (off until started).
         self._init_sync()
@@ -4921,6 +4922,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._stats_close()
         clock.mark("saving")
         self.wake.release()
+        self._stay_awake_close()
         self._stop_media_session()
         self._sm_end(lift=False)      # the music beside a video (mw_side_music)
         self._together_close()
