@@ -42,3 +42,16 @@ def test_nothing_on_the_site_points_there():
     assert all(f.startswith("public/android/test/") for f in out), out
     kept = subprocess.run(["git", "ls-files", "public/android"], cwd=ROOT, capture_output=True, text=True).stdout
     assert ".apk" not in kept
+
+
+def test_every_picture_the_android_page_names_is_there():
+    # site/android.json names files under public/android/shots/: a missing one
+    # is a broken picture on the page, one too many is sent for nothing.
+    import json
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    with open(os.path.join(root, "site", "android.json"), encoding="utf-8") as fh:
+        conf = json.load(fh)
+    named = {shot[side] for shots in [*conf["shots"].values(), conf["front"].values()]
+             for shot in shots for side in ("light", "dark") if side in shot}
+    folder = os.path.join(root, "public", "android", "shots")
+    assert named == {"/android/shots/" + name for name in os.listdir(folder)}

@@ -13,8 +13,76 @@
     "langs"
   ],
   "shots": {
-    "tv": [],
-    "tablet": [],
-    "phone": []
+    "tv": [
+      {
+        "light": "/android/shots/tv-home-dark.webp",
+        "alt": "apple_alt_home"
+      },
+      {
+        "light": "/android/shots/tv-guide-dark.webp",
+        "alt": "apple_alt_guide"
+      },
+      {
+        "light": "/android/shots/tv-film-dark.webp",
+        "alt": "apple_alt_movie"
+      }
+    ],
+    "tablet": [
+      {
+        "light": "/android/shots/tablet-home-light.webp",
+        "dark": "/android/shots/tablet-home-dark.webp",
+        "alt": "apple_alt_home"
+      },
+      {
+        "light": "/android/shots/tablet-guide-light.webp",
+        "dark": "/android/shots/tablet-guide-dark.webp",
+        "alt": "apple_alt_guide"
+      }
+    ],
+    "phone": [
+      {
+        "light": "/android/shots/phone-home-light.webp",
+        "dark": "/android/shots/phone-home-dark.webp",
+        "alt": "apple_alt_home"
+      },
+      {
+        "light": "/android/shots/phone-player-light.webp",
+        "dark": "/android/shots/phone-player-dark.webp",
+        "alt": "apple_alt_player"
+      },
+      {
+        "light": "/android/shots/phone-guide-light.webp",
+        "dark": "/android/shots/phone-guide-dark.webp",
+        "alt": "apple_alt_guide"
+      },
+      {
+        "light": "/android/shots/phone-live-light.webp",
+        "dark": "/android/shots/phone-live-dark.webp",
+        "alt": "apple_alt_channels"
+      },
+      {
+        "light": "/android/shots/phone-film-light.webp",
+        "dark": "/android/shots/phone-film-dark.webp",
+        "alt": "apple_alt_movie"
+      }
+    ]
+  },
+  "_shots": "The pictures on /android/, per device, as apple.json's: each {light, dark, alt} - files under /android/shots/ (public/android/shots/), alt a key in site/lang/. The television's app is dark in both themes: one file, given as light alone. front: the three in the front page's section. Taken by the Android app's own project from emulators, with made-up channels and films and photographs in the public domain, as WebP: television 1920x1080, tablet 1376x860, phone 660x1467.",
+  "front": {
+    "tv": {
+      "light": "/android/shots/tv-home-dark.webp",
+      "dark": "/android/shots/tv-home-dark.webp",
+      "alt": "apple_alt_home"
+    },
+    "tablet": {
+      "light": "/android/shots/tablet-guide-light.webp",
+      "dark": "/android/shots/tablet-guide-dark.webp",
+      "alt": "apple_alt_guide"
+    },
+    "phone": {
+      "light": "/android/shots/phone-live-light.webp",
+      "dark": "/android/shots/phone-live-dark.webp",
+      "alt": "apple_alt_channels"
+    }
   }
 }

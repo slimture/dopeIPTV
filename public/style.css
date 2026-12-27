@@ -3157,6 +3157,7 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
    in the middle while it has no pictures. */
 .apsec-2 { background: linear-gradient(180deg, var(--band-ap), var(--bg)); }
 .apsec-2 .apsec-text { order: 2; }
+@media (min-width: 901px) { .apsec-2:not(.apsec-words) .apsec-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); } }
 .apsec-words .apsec-grid { grid-template-columns: minmax(0, 1fr); }
 .apsec-words .apsec-text { text-align: center; }
 .apsec-words .apsec-lede { margin-inline: auto; text-wrap: balance; }
@@ -3179,8 +3180,6 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
     radial-gradient(58% 74% at 88% 70%, color-mix(in srgb, var(--ap-d) 90%, transparent), transparent 72%),
     radial-gradient(70% 60% at 50% 100%, var(--ap-c), transparent 78%), var(--ap-a); }
 .ap-hero { position: relative; overflow: hidden; padding: 84px 0 0; text-align: center; }
-/* No pictures on the band yet (/android/): room under its button. */
-.ap-hero-plain { padding-bottom: 84px; }
 .ap-hero h1 { max-width: 15ch; margin: 0 auto; font-size: clamp(2.3rem, 6vw, 4.4rem);
   font-weight: 700; letter-spacing: -.04em; line-height: 1.03; text-wrap: balance; }
 .ap-hero .lede { max-width: 34em; color: #fff; font-weight: 550; }
@@ -3237,6 +3236,9 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
 .ap-group-tv .ap-frame { aspect-ratio: 16 / 9; border-width: 6px; border-radius: 14px; }
 .ap-group-ipad .ap-frame { aspect-ratio: 4 / 3; border-width: 10px; border-radius: 26px; }
 .ap-group-iphone .ap-frame { aspect-ratio: 1320 / 2868; border-width: 6px; border-radius: 32px; }
+/* Android's tablet and phone are of other shapes. */
+.ap-and.ap-group-ipad .ap-frame { aspect-ratio: 16 / 10; }
+.ap-and.ap-group-iphone .ap-frame { aspect-ratio: 1080 / 2400; }
 .ap-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* A row that does not fit, with a mouse (nav.js): a round button at either
    end steps one picture on, gone at the row's start or end; the row fades

@@ -571,11 +571,11 @@ screenshots=$(cd "$PUB/screenshots" 2>/dev/null && for f in */*.webp; do
     [ -f "$f" ] && echo "${f%.webp}"
 done | jq -R . | jq -cs .)
 # One version for the app's pictures (here, public/help-shots/ and the Apple
-# app's in public/apple/shots/): their names and sizes, so a picture
+# app's and the Android app's in public/apple/shots/, android/shots/): their names and sizes, so a picture
 # replaced on a deploy gets a new address at once - nginx lets browsers keep
 # a .webp a week. The release's version alone stayed the same, and the old
 # pictures stayed on screen.
-pics_v=$( (cd "$PUB" && find screenshots help-shots apple/shots -type f -name '*.webp' \
+pics_v=$( (cd "$PUB" && find screenshots help-shots apple/shots android/shots -type f -name '*.webp' \
     -exec ls -ln {} + 2>/dev/null) | awk '{print $5, $NF}' | sort | md5 -q | cut -c1-10)
 sums=""
 [ -f "$FILES/SHA256SUMS" ] && sums=1

@@ -32,6 +32,7 @@ website/
 │   ├── android/test/       the Android app's hidden test page (en, and sv/): linked from nowhere, noindex. open.txt holds
 │   │                       the test's last day, asked for by the test app at start and every hour: without the line or
 │   │                       the file every test app closes. The two .apk files are put there by hand (git-ignored)
+│   ├── android/shots/      the Android app's pictures (site/android.json), as apple/shots/ has the Apple app's
 │   └── apple/source/       FFmpeg's source for the Apple app, as the LGPL asks: per release <version>/ with the
 │                           source from ffmpeg.org, its signature, the build script and the licence (/apple/source/)
 ├── site/                   what the pages are made from - not web-served
@@ -49,6 +50,8 @@ website/
 │                           address there, and the same places point to the store; source, the FFmpeg releases
 │                           the app has included (each file's size and SHA-256), for /apple/source/ - a new one
 │                           added above, an old one kept at least three years after the last app that has it
+│   ├── android.json        dopeIPTV for Android, an app of its own: its Google Play address (empty: in beta, with a
+│   │                       waiting list), what it does, its pictures on /android/ and on the front page
 │   ├── formats.json        dates and numbers per language, as ICU 76.1 writes them
 │   ├── spots.json          where each feature picture shows its feature, per language (the same tool;
 │                           the front page no longer uses it since its December 2026 look)
@@ -157,7 +160,9 @@ the same page - the link that removes the address, shown once, or the form
 again with each error beside its field; the same answer whether the address
 was on the list or not. The list is kept beside the statistics
 (`<STATS_DIR>/waitlist.json`), never in git, and shown on the admin page's
-Waiting list tab (`donate/admin/waitlist.js`). Nothing is mailed from here:
+Waiting list tab (`donate/admin/waitlist.js`). The Android app's test has a
+list of its own the same way (`android_waitlist`, `/android/waitlist`,
+`waitlist-android.json`). Nothing is mailed from here:
 TestFlight sends the invitations. The privacy policy's section on it
 (`site/legal/*/privacy.html`, `#vantelistan` / `#waitlist`) says what the
 code does.

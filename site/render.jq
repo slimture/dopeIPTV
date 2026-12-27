@@ -337,8 +337,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # the middle until then.
   def android_section:
     (($ARGS.named.pics_v // "") | if test("^[A-Za-z0-9]{1,32}$") then "?v=" + . else "" end) as $q
-    | ([[["tv", "apsec-tv", 1920, 1080, "android_tv"], ["tablet", "apsec-ipad", 1376, 1032, "android_tablet"],
-         ["phone", "apsec-phone", 660, 1428, "android_phone"]][] as [$k, $cls, $w, $hh, $dev]
+    | ([[["tv", "apsec-tv", 1920, 1080, "android_tv"], ["tablet", "apsec-ipad", 1376, 860, "android_tablet"],
+         ["phone", "apsec-phone", 660, 1467, "android_phone"]][] as [$k, $cls, $w, $hh, $dev]
         | ($ANDROID.front // {})[$k] as $s
         | select(($s | type) == "object" and ([$s.light, $s.dark] | all(type == "string" and test("^/android/shots/[A-Za-z0-9_-]{1,80}\\.webp$"))))
         | "        <picture class=\"\($cls)\"><source srcset=\"\($s.dark)\($q)\" media=\"(prefers-color-scheme: dark)\">"
@@ -1402,7 +1402,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                   | select(.light != null)]}] as $groups
     | (if ([$groups[].shots | length] | add) == 0 then "      <p class=\"ap-shots-soon\">\(t("apple_shots_soon") | h)</p>\n" else "" end)
       + ([$groups[] as $g
-          | "      <div class=\"ap-group ap-group-\($g.k)\">\n"
+          | "      <div class=\"ap-group ap-and ap-group-\($g.k)\">\n"
             + "        <h3 class=\"ap-group-h\">\($g.name | h) <span>\(t($g.where) | h)</span></h3>\n"
             + "        <ul class=\"ap-row\">\n"
             + (if ($g.shots | length) == 0 then
@@ -1418,6 +1418,16 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                end)
             + "        </ul>\n"
             + "      </div>\n"] | add);
+  # The app on its three screens under the headline, as apple_stage: the dark
+  # pictures in both themes.
+  def android_stage:
+    def pic($dev; $cls; $name; $alt; $w; $hh):
+      "        <span class=\"ap-st \($cls)\"><img src=\"\("/android/shots/\($name)-dark.webp" | apple_shot_v)\" width=\"\($w)\" height=\"\($hh)\" alt=\"\(t($alt) | gsub("%DEVICE%"; t($dev)) | h)\" decoding=\"async\"></span>\n";
+    "      <div class=\"wrap ap-stage\">\n"
+    + pic("android_tv"; "ap-st-tv"; "tv-home"; "apple_alt_home"; 1920; 1080)
+    + pic("android_tablet"; "ap-st-ipad"; "tablet-guide"; "apple_alt_guide"; 1376; 860)
+    + pic("android_phone"; "ap-st-phone"; "phone-player"; "apple_alt_player"; 660; 1467)
+    + "      </div>\n";
   def android_does:
     apple_does_icons as $IC
     | "      <ul class=\"ap-does-list\">\n"
@@ -1443,7 +1453,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | $tpl
     | expand(common + {canonical: (url($path; $lang) | h)};
         {hreflang: hreflang($path), nav: nav("android"),
-         gallery: android_gallery, does: android_does, facts: app_facts(t("android_private_p"); ""; " " + (t("android_need_more") | h)),
+         stage: android_stage, gallery: android_gallery, does: android_does, facts: app_facts(t("android_private_p"); ""; " " + (t("android_need_more") | h)),
          waitlist: android_waitlist,
          store: (if $PLAY_STORE == "" then
            "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"#waitlist\"><svg class=\"btn-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 5v13m0 0-5-5m5 5 5-5\"/></svg>\(t("wl_join") | h)</a></div>\n"
