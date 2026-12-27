@@ -157,6 +157,29 @@ def test_how_it_goes_is_said_once_each_time(made, monkeypatch):
     assert len(failed) == 1
 
 
+def test_a_picture_the_screen_takes_too_few_of_is_said_once_with_what_the_system_says(made, monkeypatch):
+    r, show, _core = made
+    said = []
+    monkeypatch.setattr(show_thread.log, "info", lambda text, *args: said.append(text % args))
+    window = _QWindow(0xA)
+    window.covered = lambda: False
+    r.set_target(_Target(window, 640, 360, True))
+    show.count = 100
+    r._look(), r._look()                            # the first picture; then as it goes
+    said.clear()
+    show.count, show.waits = 103, 900.0
+    r._look()
+    show.count = 105
+    r._look()
+    assert len([s for s in said if "few pictures" in s]) == 1 and "its window seen" in said[0]
+    show.count, show.waits, show.gap = 200, 0.0, 9000.0
+    r._look()
+    assert "stood still for 9.0 s" in said[-1]
+    said.clear()
+    r._look()                                       # paused: none wait, nothing to say
+    assert not said
+
+
 def test_a_picture_only_waits_where_there_is_a_window(made):
     r, show, _core = made
     show.waits = 500.0

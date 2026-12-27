@@ -22,7 +22,7 @@ import threading
 import time
 from typing import Any
 
-from PyQt6.QtCore import QObject, QTimer
+from PyQt6.QtCore import QObject, Qt, QTimer
 from PyQt6.QtGui import QGuiApplication, QSurface, QSurfaceFormat, QWindow
 
 from ..core.log import log
@@ -59,6 +59,7 @@ class ShowRenderer(QObject):
         self._on = 0                    # its native handle, as the thread has it
         self._shown = 0
         self._back: QTimer | None = None
+        self._few = False
         self._first = self._failed = self._stopping = False
         self._entry: Any = None
         self._show: Any = self._make(gl, fmt)
@@ -231,6 +232,14 @@ class ShowRenderer(QObject):
         timer.timeout.connect(look)
         timer.start()
 
+    def _seen_how(self) -> str:
+        front = QGuiApplication.applicationState() == Qt.ApplicationState.ApplicationActive
+        ask = getattr(self._window, "covered", None)
+        covered = ask() if callable(ask) else None
+        return "the app %s, its window %s" % (
+            "in front" if front else "behind",
+            "seen or not is not said" if covered is None else "covered" if covered else "seen")
+
     def _look(self) -> None:
         if self._show is None:
             return
@@ -251,6 +260,16 @@ class ShowRenderer(QObject):
         same, self._entry = entry == self._entry, entry
         shown, self._shown = n.shown - self._shown, n.shown
         gap = worst.longest_ms
+        if same and usual and gap >= STOP_MS:
+            log.info("video: it stood still for %.1f s and goes on (%d pictures, %s) (%s)",
+                     gap / 1000, shown, self._seen_how(), self.objectName())
+        # macOS takes next to no pictures of one that is covered, and need not
+        # say that it is covered: what it does say, once each time.
+        few = bool(same and usual and self._on and n.waiting_ms and shown * usual < LOOK_MS / 2)
+        if few and not self._few:
+            log.info("video: few pictures reach the screen (%d in %.0f s, %s) (%s)",
+                     shown, LOOK_MS / 1000, self._seen_how(), self.objectName())
+        self._few = few
         if not same or not usual or not max(usual * LATE_TIMES, usual + LATE_MS) < gap < STOP_MS:
             return
         # Everywhere measured; in an ordinary log only on macOS, as before.
