@@ -43,6 +43,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A recording picked in Recordings says its name, channel, day, length and size in
+  the column on the right, where there was an empty box.
 - The picture no longer waits for the window. It is drawn by a thread in the
   player itself, on Linux, macOS and Windows: resizing, dragging, the pop-out
   and full screen no longer cost pictures.

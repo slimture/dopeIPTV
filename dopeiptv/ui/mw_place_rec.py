@@ -475,6 +475,11 @@ class _PlaceRecMixin(RecServer):
         place = self._rp_page
         if place is not None and not sip.isdeleted(place) and self._place_rec_active():
             place.view.redress()
+            if self._current_key in (out or {}):        # its frame and length, in the column too
+                it = next((r for r in self.list_model.items()
+                           if r.get("_key") == self._current_key), None)
+                if it is not None:
+                    self._show_rec_detail(it, str(it.get("name") or ""))
         if self.__dict__.get("_rp_wanted") and self._rp_probe_timer is not None:
             self._rp_probe_timer.start()
 

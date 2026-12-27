@@ -101,6 +101,10 @@ for away in ("tv", "mitt"):
     w._jump_to_now_playing()
     settle(lambda: w._place == "rec" and list_row() == target["_key"]
            and card_on_screen(w._rp_page, target["_key"]), what="the recording from " + away)
+    # its column says what its card says, not an empty box
+    settle(lambda: "Football" in w.media_plot.text() and not w.media_info.isHidden(),
+           what="the recording's own words in the column")
+    assert " B" in w.media_plot.text() or "KB" in w.media_plot.text(), w.media_plot.text()
 # -- a local file deep in a long folder -----------------------------------------------
 path = os.path.join(lib, "Big", "Clip 517.mkv")
 playing("local", "local", path, {"name": "Clip 517.mkv", "_key": path, "_path": path})

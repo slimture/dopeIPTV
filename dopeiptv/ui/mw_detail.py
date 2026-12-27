@@ -8,6 +8,7 @@ the source for a cast member's page (mw_person.py).
 
 from __future__ import annotations
 
+import os
 import re
 import time
 import weakref
@@ -176,13 +177,7 @@ class _DetailMixin:
             self._show_music_detail(it, name)
             return
         if mode == "rec":
-            # Show the user-entered description (if any) in the info panel.
-            desc = (it.get("_desc") or "").strip()
-            self.media_plot.setTextFormat(Qt.TextFormat.PlainText)
-            self.media_plot.setText(desc)
-            self.media_plot.setVisible(bool(desc))
-            self.media_meta.setVisible(False)
-            self.media_info.setVisible(bool(desc))
+            self._show_rec_detail(it, name)
             return
         if form == "channel":
             self._dc_begin(it)
@@ -253,6 +248,25 @@ class _DetailMixin:
         self.d_logo.setPixmap(QPixmap())
         self.d_logo.setStyleSheet(self.PLACEHOLDER_LOGO_STYLE)
         self.d_logo.setText(str(name or "").strip()[:1].upper())
+
+    def _show_rec_detail(self, it: dict, name: str) -> None:
+        """A recording: its name, what its card says (channel, day, length,
+        size), its frame, and the person's own words about it."""
+        import html
+        from .list_place import PlaceCard
+        card = PlaceCard(title=name, data=it)
+        self._rp_dress(card)
+        lines = [f"<b>{html.escape(card.title)}</b>"] if card.title else []
+        lines += [html.escape(x) for x in (card.line, str(it.get("_desc") or "").strip()) if x]
+        self.media_plot.setTextFormat(Qt.TextFormat.RichText)
+        self.media_plot.setText("<br>".join(lines).replace("\n", "<br>"))
+        self.media_plot.setVisible(bool(lines))
+        self.media_meta.setVisible(False)
+        self.media_info.setVisible(bool(lines))
+        if card.image and os.path.isabs(card.image):
+            pm = QPixmap(card.image)
+            if not pm.isNull():
+                self._set_detail_logo(pm)
 
     def _show_music_detail(self, it: dict, name: str) -> None:
         """Music: TMDB is a film and TV database - it knows nothing about
