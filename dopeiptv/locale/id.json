@@ -3408,6 +3408,7 @@
   "local_search_more": "Hanya {n} pertama yang ditampilkan - ketik lebih banyak untuk mempersempit.",
   "local_search_partial": "Tidak semua subfolder dicari - buka salah satunya untuk mencari di sana.",
   "list_filter_placeholder": "Saring daftar ini…",
+  "tv_filter_placeholder": "Saluran atau acara yang sedang tayang…",
   "local_search_placeholder": "Cari di folder ini dan subfoldernya…",
   "cat_find_live": "Temukan kategori menurut nama atau saluran…",
   "cat_find_vod": "Temukan kategori menurut nama atau film…",

@@ -291,13 +291,14 @@ class _EverySourceMixin:
         text = self.search.text().lower().strip()
         name = self._display_name_fn()
         hidden = self.channel_ov.anything_hidden()
+        answers = self._filter_keep(text) if text else None
 
         def keep(sec: es.Section, rows: list[dict]) -> list[dict]:
             if sec.here and hidden:
                 # Hidden by hand since it was read (its menu): out at once.
                 rows = [r for r in rows if not self._channel_hidden(r, "live")]
-            if text:
-                rows = [r for r in rows if text in name(r).lower()]
+            if answers is not None:
+                rows = [r for r in rows if answers(r)]
             return rows if together else self._sorted(rows)
 
         rows, blocks, total = es.arrange(

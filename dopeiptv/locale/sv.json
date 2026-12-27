@@ -3420,6 +3420,7 @@
   "local_search_more": "Bara de första {n} visas - skriv mer för att snäva in.",
   "local_search_partial": "Alla undermappar söktes inte igenom - öppna en för att söka i den.",
   "list_filter_placeholder": "Filtrera listan…",
+  "tv_filter_placeholder": "Kanal eller program som sänds nu…",
   "local_search_placeholder": "Sök i mappen och dess undermappar…",
   "cat_find_live": "Hitta kategorier efter namn eller kanal…",
   "cat_find_vod": "Hitta kategorier efter namn eller film…",

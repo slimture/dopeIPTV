@@ -250,6 +250,9 @@ class _PlaceTvMixin:
         """A guide came in: what is on asked again."""
         try:
             self.delegate.forget_guide()
+            self._titles_kept = None
+            if self.search.text().strip() and self.mode in ("live", "fav"):
+                self._search_timer.start(220)       # what is on answers the filter too
             if self._place_tv_top is not None and self._place_tv_active():
                 self.listw.viewport().update()
                 self._place_tv_top.favs.refresh()

@@ -3408,6 +3408,7 @@
   "local_search_more": "Solo se muestran los {n} primeros; escribe más para afinar.",
   "local_search_partial": "No se buscó en todas las subcarpetas; abre una para buscar en ella.",
   "list_filter_placeholder": "Filtrar esta lista…",
+  "tv_filter_placeholder": "Canal o programa en emisión…",
   "local_search_placeholder": "Buscar en esta carpeta y sus subcarpetas…",
   "cat_find_live": "Buscar categorías por nombre o canal…",
   "cat_find_vod": "Buscar categorías por nombre o película…",

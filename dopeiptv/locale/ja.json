@@ -3408,6 +3408,7 @@
   "local_search_more": "最初の {n} 件のみ表示しています。絞り込むにはさらに入力してください。",
   "local_search_partial": "すべてのサブフォルダーは検索していません。検索するにはフォルダーを開いてください。",
   "list_filter_placeholder": "このリストを絞り込む…",
+  "tv_filter_placeholder": "チャンネルまたは放送中の番組…",
   "local_search_placeholder": "このフォルダーとサブフォルダーを検索…",
   "cat_find_live": "名前またはチャンネルでカテゴリーを探す…",
   "cat_find_vod": "名前または映画でカテゴリーを探す…",

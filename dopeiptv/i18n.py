@@ -758,6 +758,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     # ── Search ────────────────────────────────────────────────────────────
 
     "list_filter_placeholder": {"en": "Filter this list…"},
+    "tv_filter_placeholder": {"en": "Channel or programme on now…"},
     "local_search_placeholder": {"en": "Search this folder and its subfolders…"},
 
     # ── Detail panel / metadata labels ────────────────────────────────────

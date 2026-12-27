@@ -45,7 +45,8 @@ def test_the_box_over_the_list_says_it_filters_the_list():
     for mode in ("live", "vod", "series", "fav", "history", "rec", "radio"):
         w = _win(mode, _current_cat="12")
         w._sync_search_hint()
-        assert w.search.placeholder == "Filter this list…", mode
+        words = "Channel or programme on now…" if mode == "live" else "Filter this list…"
+        assert w.search.placeholder == words, mode
         assert w.search.name == w.search.placeholder, mode     # what a screen reader says
 
 
@@ -70,7 +71,7 @@ def test_under_radio_search_it_names_the_directory():
     assert w.search.placeholder == tr("radio_search_placeholder")
     w.mode = "live"                     # left Radio: not radio's words still
     w._sync_search_hint()
-    assert w.search.placeholder == "Filter this list…"
+    assert w.search.placeholder == "Channel or programme on now…"
 
 
 def test_the_sidebar_box_says_what_it_finds_and_its_toggle_too():
@@ -108,7 +109,7 @@ def test_in_local_files_the_sidebar_box_filters_the_list():
         _sorted=lambda x: x, _set_list_status=lambda *a: None,
         _count_text=lambda k, n: str(n))
     for n in ("_run_category_search", "_render_item_search", "_content_kind",
-              "_display_name_fn", "_local_walk_mode", "_local_view"):
+              "_display_name_fn", "_filter_keep", "_local_walk_mode", "_local_view"):
         setattr(w, n, getattr(MainWindow, n).__get__(w))
     w._run_category_search()
     assert [r["_key"] for r in shown[-1]] == ["b"]

@@ -3408,6 +3408,7 @@
   "local_search_more": "Prikazano je samo prvih {n} - upiši više da suziš izbor.",
   "local_search_partial": "Nisu pretražene sve podmape - otvori jednu da je pretražiš.",
   "list_filter_placeholder": "Filtriraj ovaj popis…",
+  "tv_filter_placeholder": "Kanal ili ono što je sada na programu…",
   "local_search_placeholder": "Traži u ovoj mapi i njezinim podmapama…",
   "cat_find_live": "Pronađi kategorije po nazivu ili kanalu…",
   "cat_find_vod": "Pronađi kategorije po nazivu ili filmu…",

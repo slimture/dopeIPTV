@@ -3408,6 +3408,7 @@
   "local_search_more": "Chỉ hiện {n} kết quả đầu tiên - gõ thêm để thu hẹp.",
   "local_search_partial": "Chưa tìm hết mọi thư mục con - mở một thư mục để tìm trong đó.",
   "list_filter_placeholder": "Lọc danh sách này…",
+  "tv_filter_placeholder": "Kênh hoặc chương trình đang phát…",
   "local_search_placeholder": "Tìm trong thư mục này và các thư mục con…",
   "cat_find_live": "Tìm danh mục theo tên hoặc kênh…",
   "cat_find_vod": "Tìm danh mục theo tên hoặc phim…",

@@ -26,6 +26,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - On a Mac, *On - direct* shows VideoToolbox's picture straight from the graphics
   card, never through the computer's memory. Where that cannot be done the player
   goes back to copying by itself. Every other picture reaches the card faster too.
+- The box over the TV list finds a channel by the programme it sends now too, not
+  only by its name.
 - On a Mac the picture is shown with Metal, which puts every picture on the
   screen at its exact moment. OpenGL is still there: Settings → Picture and
   sound → *Picture on this Mac*. The app goes over to it by itself where Metal

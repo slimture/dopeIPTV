@@ -30,6 +30,7 @@ from ..i18n import tr
 from .channel_list import OWN_ROLE
 from .mw_fav_folders import FAV_NEW, fav_cat_group
 from .mw_local import ADD_ROWS
+from .tv_place import guide_now_next
 from .mw_smart_folders import _SmartFoldersMixin, origin as folder_origin
 
 
@@ -1078,12 +1079,52 @@ class _ListsMixin(_SmartFoldersMixin):
     # -- grouped, headed "All / combined" views ------------------------------
 
     def _search_filter(self, items: list) -> list:
-        """Filter items by the current search text on their display name."""
+        """Filter items by the current search text (_filter_keep)."""
         text = self.search.text().lower().strip()
         if not text:
             return items
+        keep = self._filter_keep(text)
+        return [it for it in items if keep(it)]
+
+    def _filter_keep(self, text: str):
+        """Whether a row of the current list answers *text*: its name, and a
+        channel also by the programme it sends now, as its row shows it (the
+        guide in memory; nothing is fetched)."""
         name = self._display_name_fn()
-        return [it for it in items if text in name(it).lower()]
+        if self._content_kind() not in ("live", "fav"):
+            return lambda it: text in name(it).lower()
+        on = self._titles_now()
+        return lambda it: text in name(it).lower() or text in on(it)
+
+    def _titles_now(self):
+        """A channel's programme now, in small letters ("" without one), as
+        one function. What it found is kept for the minute, so each letter
+        typed does not ask the guide for every channel again."""
+        main = getattr(self, "xmltv", None)
+        guide_of = getattr(self, "_guide_for_row", None)
+        minute = int(time.time() // 60)
+        kept: dict = getattr(self, "_titles_kept", None) or {}
+        loaded: dict[int, bool] = {}
+
+        def ask(it: dict) -> str:
+            guide = guide_of(it) if guide_of is not None else main
+            if guide is None or it.get("_header"):
+                return ""
+            if id(guide) not in loaded:
+                loaded[id(guide)] = bool(guide.is_loaded()) if hasattr(guide, "is_loaded") else True
+            if not loaded[id(guide)]:
+                return ""
+            key = (id(guide), id(it))
+            got = kept.get(key)
+            if got is None or got[0] != minute:
+                nn = guide_now_next(guide, it)
+                # The row is kept with it: its id is nobody else's meanwhile.
+                got = kept[key] = (minute, nn.title.lower() if nn is not None else "", it)
+            return got[1]
+        if kept and next(iter(kept.values()))[0] != minute:
+            kept.clear()
+        self._titles_kept = kept
+        return ask
 
     def _grouped(self, sections: list) -> list:
         """Build a headed list from ordered (header_key, ekind, kind, items)
@@ -1625,8 +1666,8 @@ class _ListsMixin(_SmartFoldersMixin):
             # category named for them - "All" and "Recently added" too.
             items = [it for it in items if kids(it)]
         if text:
-            name = self._display_name_fn()
-            filtered = [it for it in items if text in name(it).lower()]
+            keep = self._filter_keep(text)
+            filtered = [it for it in items if keep(it)]
         else:
             filtered = items
         if kind in ("vod", "series") and getattr(self, "_smart_active", None):

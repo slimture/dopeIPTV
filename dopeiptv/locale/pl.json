@@ -3408,6 +3408,7 @@
   "local_search_more": "Pokazano tylko pierwsze {n} - wpisz więcej, aby zawęzić.",
   "local_search_partial": "Nie przeszukano wszystkich podfolderów - otwórz jeden, aby go przeszukać.",
   "list_filter_placeholder": "Filtruj tę listę…",
+  "tv_filter_placeholder": "Kanał lub trwający program…",
   "local_search_placeholder": "Szukaj w tym folderze i jego podfolderach…",
   "cat_find_live": "Znajdź kategorie po nazwie lub kanale…",
   "cat_find_vod": "Znajdź kategorie po nazwie lub filmie…",

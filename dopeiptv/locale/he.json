@@ -3408,6 +3408,7 @@
   "local_search_more": "מוצגים רק {n} הראשונים - הקלד עוד כדי לצמצם.",
   "local_search_partial": "לא נסרקו כל תיקיות המשנה - פתח אחת כדי לחפש בה.",
   "list_filter_placeholder": "סנן רשימה זו…",
+  "tv_filter_placeholder": "ערוץ או מה שמשודר עכשיו…",
   "local_search_placeholder": "חפש בתיקייה זו ובתיקיות המשנה שלה…",
   "cat_find_live": "מצא קטגוריות לפי שם או ערוץ…",
   "cat_find_vod": "מצא קטגוריות לפי שם או סרט…",

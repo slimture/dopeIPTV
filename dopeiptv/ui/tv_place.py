@@ -787,8 +787,8 @@ class TvPlaceTop(QWidget):
     def retranslate(self) -> None:
         self.favs.set_title(tr("nav_favorites"))
         self.recent.set_title(tr("tv_recent"))
-        self.filter.setPlaceholderText(tr("list_filter_placeholder"))
-        self.filter.setAccessibleName(tr("list_filter_placeholder"))
+        self.filter.setPlaceholderText(tr("tv_filter_placeholder"))
+        self.filter.setAccessibleName(tr("tv_filter_placeholder"))
         self.header.set_sizes(size_options(), self._size)
         self.header.set_views([("grid", tr("card_grid")), ("list", tr("card_list"))],
                               self._layout)

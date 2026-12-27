@@ -42,6 +42,8 @@ class _SearchMixin:
         elif (mode == "radio" and getattr(self, "_current_cat", None) == PODCASTS
               and getattr(self, "_podcast_open", None) is None):
             key = "podcast_search_placeholder"
+        elif mode == "live":
+            key = "tv_filter_placeholder"
         else:
             key = "list_filter_placeholder"
         self.search.setPlaceholderText(tr(key))
@@ -100,10 +102,9 @@ class _SearchMixin:
         kids = getattr(self, "_kids_keep", lambda _m: None)(kind)
         if kids is not None:
             items = [it for it in items if kids(it)]
-        name = self._display_name_fn()
-        if text:
-            items = [it for it in items if text in name(it).lower()]
-        items = [it for it in items if q in name(it).lower()]
+        for words in filter(None, (text, q)):
+            keep = self._filter_keep(words)
+            items = [it for it in items if keep(it)]
         self.list_model.set_items(self._sorted(items), kind)
         self._set_list_status(self._count_text(kind, len(items)))
 
