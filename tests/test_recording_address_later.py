@@ -93,6 +93,9 @@ class Store:
 class Window(_SeriesMixin, _RecordingMixin, _DetailMixin):
     """The mixins on a stand-in for the window: what they read of it."""
 
+    _lock_may = staticmethod(lambda *a: True)     # no parental lock here
+    _item_key = staticmethod(lambda it: it.get("stream_id"))
+
     def __init__(self, client, rec, store) -> None:
         self.client = client
         self.rec = rec

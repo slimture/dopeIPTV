@@ -1708,6 +1708,21 @@ class RecordingManager(QObject):
 
         QTimer.singleShot(1500, validate)
 
+    def playback_stopped(self) -> list[str]:
+        """The person stopped what plays: a recording of it with an end time
+        of its own goes on from the buffer, over the connection the player had
+        - one until stopped ends. The titles of those that go on."""
+        now, on = time.time(), []
+        for j in list(self.jobs):
+            stop = j.get("stop")
+            if (j.get("inplayer") and j["status"] == "recording" and stop is not None
+                    and stop - now >= self.RETRY_LEAST_S
+                    and getattr(j.get("recorder"), "alive", False) is True
+                    and self.keep_in_background(j["id"])):
+                on.append(str(j.get("title") or ""))
+        self.finish_all_inplayer("playback stopped")
+        return on
+
     def finish_all_inplayer(self, reason: str = "") -> None:
         """The recordings of what the player plays end - one read from its
         rewind buffer, when the picture ended with an error, goes on by

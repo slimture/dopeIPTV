@@ -217,6 +217,17 @@ def test_the_persons_own_stop_ends_it(rec, tmp_path, why):
     assert j["status"] == "done" and not rec.spawned
 
 
+def test_stop_ends_what_was_recorded_until_stopped_and_not_what_has_an_end(rec, tmp_path):
+    until, timed = _Reader("", alive=True), _Reader("", alive=True)
+    a, b = _by_hand(rec, tmp_path, None, until), _by_hand(rec, tmp_path, 1800, timed)
+    over = _by_hand(rec, tmp_path, 5, _Reader("", alive=True))
+    assert rec.playback_stopped() == ["Now"]
+    assert a["status"] == "done" and until.stopping and over["status"] == "done"
+    assert b["status"] == "recording" and b["background"] and not b["inplayer"] and not timed.stopping
+    rec.finish_all_inplayer("channel changed")              # no longer the player's
+    assert b["status"] == "recording"
+
+
 def _window(rec, reconnect):
     from tests.test_recording_due import Buffer, Window
     w = Window(rec)

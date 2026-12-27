@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "ολοκληρώθηκε",
   "rec_reason_size_limit": "συμπληρώθηκε το όριο μεγέθους",
   "rec_reason_recorder_died": "το πρόγραμμα εγγραφής σταμάτησε απροσδόκητα",
+  "rec_goes_on": "Η εγγραφή συνεχίζεται: {title}",
   "rec_reason_playback_stopped": "η αναπαραγωγή σταμάτησε",
   "rec_reason_channel_changed": "το κανάλι άλλαξε",
   "rec_reason_stream_error": "σφάλμα ροής",

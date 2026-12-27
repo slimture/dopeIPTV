@@ -66,6 +66,7 @@ def _counting(limit=None, player=None, casting=None, jobs=()):
     from dopeiptv.ui.mw_recording import _RecordingMixin
 
     class W(_ConnectionsMixin, _RecordingMixin):
+        _lock_may = staticmethod(lambda *a: True)     # no parental lock here
         def __init__(self):
             self.client = SimpleNamespace(max_connections=limit)
             self.player = player
@@ -1858,6 +1859,7 @@ def test_a_recording_continued_over_a_new_connection_keeps_its_source():
             return False
 
     class W(_source_window(), _RecordingMixin):
+        _lock_may = staticmethod(lambda *a: True)     # no parental lock here
         def playback_mode(self):
             return "embedded"
 
@@ -1974,6 +1976,7 @@ def test_record_now_says_recording_only_once_it_started(monkeypatch):
             return "/recordings"
 
     class W(mw_recording._RecordingMixin):
+        _lock_may = staticmethod(lambda *a: True)     # no parental lock here
         def __init__(self, held):
             self.rec = Rec(held)
             self.client = SimpleNamespace(live_url=lambda sid, ext: f"http://a.invalid/live/u/p/{sid}.ts")

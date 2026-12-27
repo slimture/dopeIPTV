@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "已完成",
   "rec_reason_size_limit": "已达到大小上限",
   "rec_reason_recorder_died": "录制工具意外停止",
+  "rec_goes_on": "仍在录制：{title}",
   "rec_reason_playback_stopped": "播放已停止",
   "rec_reason_channel_changed": "频道已切换",
   "rec_reason_stream_error": "流错误",

@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "klaar",
   "rec_reason_size_limit": "groottelimiet bereikt",
   "rec_reason_recorder_died": "de recorder stopte onverwacht",
+  "rec_goes_on": "Neemt nog op: {title}",
   "rec_reason_playback_stopped": "weergave gestopt",
   "rec_reason_channel_changed": "zender gewisseld",
   "rec_reason_stream_error": "streamfout",

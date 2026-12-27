@@ -97,6 +97,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   Stop and the volume did nothing from then on.
 - Home server: a quick channel change on an account with one connection waits for
   the last channel to close, instead of an error.
+- Parental lock: a locked channel shown before the lock was shut, or before a
+  profile switch, could still be played and recorded from the column beside the list.
+- Stop, or a profile switch, no longer ends a scheduled recording, or one with an end
+  time, of the channel that was watched. It goes on, and the app says so.
+- The guide opened from Home was empty with no favourite channels.
+- After TV mode the list is at the channel zapped to.
 - Play after Stop keeps an episode in its series, so the next one follows it.
 - Saving a clip from the rewind buffer worked only once something had been recorded.
 - The connection test and the error under a channel say so when the provider sends

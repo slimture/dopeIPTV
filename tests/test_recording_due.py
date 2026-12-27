@@ -98,6 +98,7 @@ class Buffer:
 
 
 class Window(_RecordingMixin, _ConnectionsMixin, _SourceLabelMixin):
+    _lock_may = staticmethod(lambda *a: True)     # no parental lock here
     def __init__(self, rec):
         self.rec = rec
         self.playlist_store = Store()

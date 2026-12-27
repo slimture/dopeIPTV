@@ -231,6 +231,8 @@ def test_record_now_takes_it_before_anything_here():
     from dopeiptv.ui.mw_recording import _RecordingMixin
 
     class W(_RecordingMixin):
+        _lock_may = staticmethod(lambda *a: True)     # no parental lock here
+        _item_key = staticmethod(lambda it: it.get("stream_id"))
         took: list = []
 
         def _rnow_take(self, it, minutes, title, *, source=None):  # noqa: ANN001
@@ -293,6 +295,7 @@ def two_sources(app):
     from dopeiptv.ui.mw_recording import _RecordingMixin
 
     class W(Window, _RecordingMixin):
+        _lock_may = staticmethod(lambda *a: True)     # no parental lock here
         _record_now = _RecordingMixin._record_now
         active = "b"
         playing = "a"

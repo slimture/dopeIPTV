@@ -310,10 +310,14 @@ class _GuideMixin:
             chans = kids(own(self.all_items) if callable(own) else self.all_items)
             return ("live", src, title, _lineup_sig(chans)), title, chans
         # In Favorites, scope the guide to the favorite CHANNELS shown (a
-        # folder, or all of them) - movies/series have no EPG. Other Trakt/
+        # folder, or all of them; none of them: the whole line-up below) -
+        # movies/series have no EPG. Other Trakt/
         # media sections simply have no live channels to guide.
         if not global_scope and self.mode == "fav":
             chans = kids(self._favorite_channels_for_guide())
+        else:
+            chans = []
+        if chans:
             cat = self.cat_list.currentItem()
             title = cat.text().strip() if cat else tr("nav_favorites")
             return ("fav", src, title, _lineup_sig(chans)), title, chans

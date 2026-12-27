@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "تمام شد",
   "rec_reason_size_limit": "به محدودیت اندازه رسید",
   "rec_reason_recorder_died": "ضبط‌کننده به‌طور غیرمنتظره متوقف شد",
+  "rec_goes_on": "ضبط ادامه دارد: {title}",
   "rec_reason_playback_stopped": "پخش متوقف شد",
   "rec_reason_channel_changed": "کانال عوض شد",
   "rec_reason_stream_error": "خطای پخش",

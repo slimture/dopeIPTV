@@ -703,6 +703,10 @@ class _RecordingMixin(_TimeshiftMixin):
         add = getattr(self, "_conn_with_warning", None)
         return add(body, verdict) if add is not None and verdict is not None else body
 
+    def _rec_playback_stopped(self) -> None:
+        for title in self.rec.playback_stopped():
+            self._show_toast(tr("rec_goes_on", title=title), 5000)
+
     def _guard_buffer_ask(self, j: dict, title: str) -> Callable[[], None] | None:
         """Another channel, while the one on screen is recorded from its
         rewind buffer: stop, or let the recording go on in the background -
@@ -1420,7 +1424,7 @@ class _RecordingMixin(_TimeshiftMixin):
         On the paired server, here or both as chosen (mw_rec_now_server;
         *where* HERE: this computer alone) - "server" when it went there
         alone."""
-        if it.get("stream_id") is None:
+        if it.get("stream_id") is None or not self._lock_may("live", it, self._item_key(it)):
             return None
         if source is None:
             # TV mode and the phone pass the player's exact row. Programme
@@ -1595,6 +1599,8 @@ class _RecordingMixin(_TimeshiftMixin):
         """A recording of *it* at the times asked - on this computer, or
         (*on_server*) on the paired server at home (mw_home_server)."""
         if it.get("stream_id") is None or not (on_server or self._recorder_ready()):
+            return
+        if not self._lock_may("live", it, self._item_key(it)):
             return
         if not on_server and not self._within_storage_cap():
             return

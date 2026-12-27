@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "completata",
   "rec_reason_size_limit": "limite di dimensione raggiunto",
   "rec_reason_recorder_died": "il registratore si è fermato all'improvviso",
+  "rec_goes_on": "La registrazione continua: {title}",
   "rec_reason_playback_stopped": "riproduzione interrotta",
   "rec_reason_channel_changed": "canale cambiato",
   "rec_reason_stream_error": "errore dello stream",

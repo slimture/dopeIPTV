@@ -419,6 +419,9 @@ class _TvMixin:
                 # Back on Home: the lists' panes get their widths when they
                 # are shown again (hidden, the splitter has no width of its own).
                 self._tv_sizes_later = list(before.sizes)
+        if getattr(self, "_playing_group", None) == "live":
+            # The list and the column at the channel zapped to in TV mode.
+            self._try_select_key(self._playing_key)
         handle = getattr(self, "_player_resize", None)
         if handle is not None and before.player_height:
             handle._preferred = before.player_height

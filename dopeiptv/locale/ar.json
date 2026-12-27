@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "اكتمل",
   "rec_reason_size_limit": "بلغ حدّ الحجم",
   "rec_reason_recorder_died": "توقفت أداة التسجيل بشكل غير متوقع",
+  "rec_goes_on": "التسجيل مستمر: {title}",
   "rec_reason_playback_stopped": "توقف التشغيل",
   "rec_reason_channel_changed": "تغيّرت القناة",
   "rec_reason_stream_error": "خطأ في البث",

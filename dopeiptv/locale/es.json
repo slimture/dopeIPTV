@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "terminada",
   "rec_reason_size_limit": "se alcanzó el límite de tamaño",
   "rec_reason_recorder_died": "el grabador se detuvo de forma inesperada",
+  "rec_goes_on": "Sigue grabando: {title}",
   "rec_reason_playback_stopped": "reproducción detenida",
   "rec_reason_channel_changed": "cambio de canal",
   "rec_reason_stream_error": "error en la transmisión",

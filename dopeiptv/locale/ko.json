@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "완료됨",
   "rec_reason_size_limit": "크기 제한에 도달함",
   "rec_reason_recorder_died": "녹화 도구가 예기치 않게 정지됨",
+  "rec_goes_on": "녹화 계속 중: {title}",
   "rec_reason_playback_stopped": "재생이 정지됨",
   "rec_reason_channel_changed": "채널이 변경됨",
   "rec_reason_stream_error": "스트림 오류",

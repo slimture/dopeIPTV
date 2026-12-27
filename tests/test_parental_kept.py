@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from types import SimpleNamespace
+
 import pytest
 
 pytest.importorskip("PyQt6.QtWidgets")
@@ -251,6 +253,35 @@ def test_the_list_history_leaves_a_locked_title_out(settings):
     _watched(settings)
     w = Win(settings)
     assert [h["name"] for h in w._lock_filter(w.history.items())] == ["News One"]
+
+
+def test_what_a_shut_lock_holds_plays_and_records_only_with_the_pin(settings):
+    """From what was shown before the lock shut: the column beside the
+    list, a menu left open."""
+    w, asked = Win(settings), []
+    w._request_unlock = lambda: asked.append(1) or False
+    assert w._lock_may("live", NEWS) and w._lock_may("local", {"path": "/x"}) and not asked
+    assert not w._lock_may("live", ADULT) and not w._lock_may("movie", FILM) and len(asked) == 2
+    # What plays goes on: its reconnect asks nothing.
+    w._playing_group, w._playing_key = "live", 700
+    assert w._lock_may("live", ADULT, 700) and len(asked) == 2
+    w._playing_group = None                                 # stopped
+    assert not w._lock_may("live", ADULT, 700)
+    # Asked from a phone: refused there, no box on a screen nobody is at.
+    said: list = []
+    w._phone_ask_hook = SimpleNamespace(note=said.append)
+    assert not w._lock_may("live", ADULT) and said and len(asked) == 3
+    w._phone_ask_hook = None
+    # Another source's row is judged by that source's own locks.
+    CategoryOverrides(settings, "category_overrides_p2").update("live", "1", locked=True)
+    w._failover_source, w._failover_row_for = {"id": "p2"}, lambda key: NEWS if key == "p2:100" else None
+    w._mitt_shut = lambda pid, unlocked: {} if unlocked else {
+        "live": CategoryOverrides(settings, f"category_overrides_{pid}").locked_ids("live")}
+    assert not w._lock_may("live", NEWS, "p2:100") and w._lock_may("live", NEWS, 100)
+    w._request_unlock = lambda: True
+    assert w._lock_may("live", ADULT)
+    w.parental.session_unlocked, w._request_unlock = True, None
+    assert w._lock_may("live", ADULT)
 
 
 class ContinueWin(_ListsMixin, _MediaServerMixin):

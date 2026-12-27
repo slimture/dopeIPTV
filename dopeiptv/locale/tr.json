@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "tamamlandı",
   "rec_reason_size_limit": "boyut sınırına ulaşıldı",
   "rec_reason_recorder_died": "kaydedici beklenmedik şekilde durdu",
+  "rec_goes_on": "Kayıt sürüyor: {title}",
   "rec_reason_playback_stopped": "oynatma durduruldu",
   "rec_reason_channel_changed": "kanal değiştirildi",
   "rec_reason_stream_error": "yayın hatası",

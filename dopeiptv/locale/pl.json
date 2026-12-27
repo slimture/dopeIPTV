@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "zakończono",
   "rec_reason_size_limit": "osiągnięto limit rozmiaru",
   "rec_reason_recorder_died": "nagrywarka nieoczekiwanie się zatrzymała",
+  "rec_goes_on": "Nagrywanie trwa: {title}",
   "rec_reason_playback_stopped": "odtwarzanie zatrzymane",
   "rec_reason_channel_changed": "zmieniono kanał",
   "rec_reason_stream_error": "błąd strumienia",

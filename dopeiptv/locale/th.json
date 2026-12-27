@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "เสร็จแล้ว",
   "rec_reason_size_limit": "ถึงขีดจำกัดขนาดแล้ว",
   "rec_reason_recorder_died": "ตัวบันทึกหยุดทำงานโดยไม่คาดคิด",
+  "rec_goes_on": "ยังบันทึกอยู่: {title}",
   "rec_reason_playback_stopped": "หยุดเล่นแล้ว",
   "rec_reason_channel_changed": "เปลี่ยนช่องแล้ว",
   "rec_reason_stream_error": "สตรีมผิดพลาด",

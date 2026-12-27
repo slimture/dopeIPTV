@@ -1392,6 +1392,39 @@ class _ListsMixin(_SmartFoldersMixin):
                 out[mode] = ids
         return out
 
+    def _lock_may(self, kind: str, item: Any, key: Any = None) -> bool:
+        """The parental lock's door before anything plays or records: True
+        when *item* is of no category locked now, or the PIN was given. The
+        lists leave its rows out, but what was shown before the lock shut -
+        the column beside them, a menu left open - still names one. What
+        plays already goes on: its reconnect asks nothing."""
+        if kind not in ("live", "movie", "episode") or not isinstance(item, dict):
+            return True
+        if (key is not None and getattr(self, "_playing_group", None)
+                and key == getattr(self, "_playing_key", None)):
+            return True
+        parental = getattr(self, "parental", None)
+        if parental is None or getattr(self, "overrides", None) is None:
+            return True
+        other = getattr(self, "_failover_row_for", lambda _k: None)(key) is not None
+        if other:
+            shut = self._mitt_shut(str((self._failover_source or {}).get("id") or ""),
+                                   parental.session_unlocked)
+        else:
+            shut = self._lock_shut()
+        if not shut:
+            return True
+        row = {**item, "_kind": kind}
+        if kind == "episode" and isinstance(getattr(self, "series_ctx", None), dict):
+            row.setdefault("_series_ctx", self.series_ctx)
+        if not lock_hides(row, shut, {} if other else self._lock_known()):
+            return True
+        ask = getattr(self, "_phone_ask_hook", None)
+        if ask is not None:
+            ask.note(tr("parental_enter_pin"))      # nobody is at this screen
+            return False
+        return bool(self._request_unlock())
+
     def _lock_filter(self, rows) -> list:
         """*rows* the stores kept of the source in use - History's, Continue
         watching's - as the lists may show them: none of a category locked

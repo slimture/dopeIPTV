@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "imekamilika",
   "rec_reason_size_limit": "kikomo cha ukubwa kimefikiwa",
   "rec_reason_recorder_died": "kirekodi kilisimama bila kutarajiwa",
+  "rec_goes_on": "Bado inarekodi: {title}",
   "rec_reason_playback_stopped": "uchezaji umesimamishwa",
   "rec_reason_channel_changed": "chaneli imebadilishwa",
   "rec_reason_stream_error": "hitilafu ya mtiririko",

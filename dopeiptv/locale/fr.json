@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "terminé",
   "rec_reason_size_limit": "limite de taille atteinte",
   "rec_reason_recorder_died": "l'enregistreur s'est arrêté de façon inattendue",
+  "rec_goes_on": "L’enregistrement continue : {title}",
   "rec_reason_playback_stopped": "lecture arrêtée",
   "rec_reason_channel_changed": "chaîne changée",
   "rec_reason_stream_error": "erreur de flux",

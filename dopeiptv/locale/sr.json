@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "završeno",
   "rec_reason_size_limit": "dostignuto ograničenje veličine",
   "rec_reason_recorder_died": "snimač se neočekivano zaustavio",
+  "rec_goes_on": "Snimanje se nastavlja: {title}",
   "rec_reason_playback_stopped": "reprodukcija zaustavljena",
   "rec_reason_channel_changed": "kanal promenjen",
   "rec_reason_stream_error": "greška prenosa",

@@ -567,6 +567,7 @@ class _ProfilesMixin:
             pass
         self._refresh_places("profile")
         self._profile_place()
+        self._show_detail(None)           # what the profile before had picked
         tv = getattr(self, "_tv_page", None)
         # TV mode's page stays made once it is left: its screens read the
         # new profile's anew even while it is off, or the next time it is

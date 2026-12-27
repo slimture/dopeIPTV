@@ -3193,6 +3193,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # asked (mw_profiles).
         if not self._kids_may_play(kind, item, key):
             return False
+        if not self._lock_may(kind, item, key):
+            return False
         # Offline mode: a file or a stream at home, nothing from the internet.
         if not self._offline_may_play(url, kind):
             return False

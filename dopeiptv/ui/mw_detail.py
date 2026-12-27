@@ -936,6 +936,8 @@ class _DetailMixin:
     def _record_programme(self, ch, post, start_ts, stop_ts, *, extra: int = 0) -> None:
         if type(extra) is not int or not 0 <= extra <= 120:
             return
+        if not self._lock_may("live", ch, self._item_key(ch)):
+            return
         end = stop_ts + extra * 60
         # The local storage cap is this computer's: a programme the server
         # records is not held by it.

@@ -1941,6 +1941,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "rec_reason_finished": {"en": "finished"},
     "rec_reason_size_limit": {"en": "size limit reached"},
     "rec_reason_recorder_died": {"en": "the recorder stopped unexpectedly"},
+    "rec_goes_on": {"en": "Still recording: {title}"},
     "rec_reason_playback_stopped": {"en": "playback stopped"},
     "rec_reason_channel_changed": {"en": "channel changed"},
     "rec_reason_stream_error": {"en": "stream error"},

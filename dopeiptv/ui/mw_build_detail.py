@@ -125,8 +125,7 @@ class _BuildDetailMixin:
             self.player.timeshift_menu.connect(self._player_timeshift_menu)
             self.player.record_menu.connect(self._player_record_menu)
             self.rec.stop_inplayer_cb = self.player.stop_stream_record
-            self.player.stop_btn.clicked.connect(
-                lambda: self.rec.finish_all_inplayer("playback stopped"))
+            self.player.stop_btn.clicked.connect(lambda: self._rec_playback_stopped())
             self.player.stop_btn.clicked.connect(self._release_wake)
             self.player.stop_btn.clicked.connect(self._trakt_stop_current)
             self.player.stop_btn.clicked.connect(self._simkl_stop_current)

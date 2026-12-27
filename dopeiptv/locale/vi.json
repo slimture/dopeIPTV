@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "đã hoàn tất",
   "rec_reason_size_limit": "đã đạt giới hạn dung lượng",
   "rec_reason_recorder_died": "trình ghi dừng đột ngột",
+  "rec_goes_on": "Vẫn đang ghi: {title}",
   "rec_reason_playback_stopped": "đã dừng phát",
   "rec_reason_channel_changed": "đã đổi kênh",
   "rec_reason_stream_error": "lỗi luồng",

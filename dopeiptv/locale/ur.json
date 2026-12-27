@@ -1040,6 +1040,7 @@
   "rec_reason_finished": "مکمل ہو گئی",
   "rec_reason_size_limit": "سائز کی حد پوری ہو گئی",
   "rec_reason_recorder_died": "ریکارڈر اچانک رک گیا",
+  "rec_goes_on": "ریکارڈنگ جاری ہے: {title}",
   "rec_reason_playback_stopped": "پلے بیک رک گیا",
   "rec_reason_channel_changed": "چینل بدل گیا",
   "rec_reason_stream_error": "اسٹریم کی خرابی",

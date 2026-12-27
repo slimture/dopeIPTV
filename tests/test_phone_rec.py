@@ -138,6 +138,7 @@ def window(tmp_path, monkeypatch):
     R = _RecordingMixin
 
     class W(_PhoneMixin):
+        _lock_may = staticmethod(lambda *a: True)     # no parental lock here
         _choice_dialog = R._choice_dialog
         _rec_warn = R._rec_warn
         _recorder_ready = R._recorder_ready
