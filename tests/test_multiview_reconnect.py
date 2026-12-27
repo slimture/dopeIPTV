@@ -92,6 +92,23 @@ waits = []
 assert len(ma.plays()) == 1
 
 # -- a drop: let go of at once, the spinner, one try waiting ---------------------
+# The player's own try for it, while it stands still: the spinner, till it goes on.
+from dopeiptv.ui import multiview_cell as mc
+mc.STALL_S = 0.0
+ma.paused_for_cache, ma.core_idle = True, True
+tick(a, 2)
+assert not a._loading.isHidden() and not a._again.waiting
+ma.paused_for_cache = False; ma.going(); tick(a, 2)
+assert a._loading.isHidden() and len(ma.plays()) == 1
+mc.STALL_S = 60.0
+ma.paused_for_cache = True; tick(a, 2)
+assert a._loading.isHidden()                   # a hiccup shows nothing
+ma.paused_for_cache = False
+# Tracks picked in the cell are that channel's alone.
+a.set_audio(3); a.set_sub(None)
+assert (ma["aid"], ma["sid"]) == (3, "no")
+a._forget_tracks()
+assert (ma["aid"], ma["sid"], a._want_aid, a._want_sid) == ("auto", "auto", None, None)
 drop(a, ma)
 assert a._again.waiting and ma.did[-1] == ("stop",), ma.did
 assert waits == [1000] and not a._loading.isHidden()

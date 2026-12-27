@@ -94,6 +94,8 @@ assert tr("ab_to_here") not in got and tr("ab_stop") in got     # not past A yet
 object.__setattr__(core, "playback_time", 160.0)
 got, _t = loop_entries()
 got[tr("ab_to_here")].trigger()
+assert core.cmds == [("seek", 100.0, "absolute+exact")]      # round at once
+core.cmds.clear()
 assert core.get("ab-loop-b") == 160.0 and p.seek._span == (100.0 / 600, 160.0 / 600)
 # A after B: B goes.
 object.__setattr__(core, "playback_time", 200.0)

@@ -1078,7 +1078,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "nerd_ck_rw_missing": {"en": "Nothing at the rewritten address (HTTP {code})."},
     "nerd_card_hls": {"en": "Adaptive streams (HLS)"},
     "nerd_hls_quality": {"en": "Highest quality for adaptive streams"},
-    "nerd_hls_quality_hint": {"en": "An HLS stream comes in several qualities; the player takes the best one up to this. In multiview only Lowest and the highest bitrate apply. Other streams are not affected."},
+    "nerd_hls_quality_hint": {"en": "An HLS stream comes in several qualities; the player takes the best one up to this. Other streams are not affected."},
     "nerd_hls_best": {"en": "Best (as the stream offers)"},
     "nerd_hls_lowest": {"en": "Lowest"},
     "nerd_hls_max_rate": {"en": "Highest bitrate"},

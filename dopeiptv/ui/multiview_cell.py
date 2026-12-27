@@ -25,6 +25,9 @@ from ..media.seek_slider import _SeekSlider
 from ..media.video_thread import make_video_surface, swap_for_fallback
 from .multiview_reconnect import CellReconnect
 
+#: A stream that has stood still this long shows its spinner (s): a hiccup never does.
+STALL_S = 1.5
+
 
 def _fmt(secs: float) -> str:
     secs = int(max(0, secs))
@@ -256,6 +259,7 @@ class _MultiviewCell(QWidget):
         # inside its ring on hover.
         self._loading = LoadingOverlay(self.video, compact=True)
         self._loading_on = False
+        self._stalled_at = 0.0
         self._loading_timer = QTimer(self)
         self._loading_timer.setSingleShot(True)
         self._loading_timer.setInterval(300)
@@ -456,8 +460,7 @@ class _MultiviewCell(QWidget):
         self._ts_cand_idx = 0
         # A new channel: its track ids have nothing to do with the previous
         # one's, so drop any remembered audio/subtitle choice.
-        self._want_aid = None
-        self._want_sid = None
+        self._forget_tracks()
         # Catch-up capable? Needs the provider flag, a real depth, a stream id
         # and a client that can build archive URLs - not a portal, whose
         # archive is asked for by programme (the main player's alone).
@@ -677,6 +680,20 @@ class _MultiviewCell(QWidget):
                 self._num.raise_()
 
     @quiet
+    def _stall_look(self, m, paused: bool) -> None:
+        """The stream stopped coming and the player tries again by itself: its
+        spinner too, once that has taken STALL_S - gone as the picture goes on."""
+        if paused or getattr(m, "paused_for_cache", None) is not True:
+            self._stalled_at = 0.0
+            return
+        now = time.monotonic()
+        self._stalled_at = self._stalled_at or now
+        if now - self._stalled_at >= STALL_S:
+            self._stalled_at = 0.0
+            self._loading_on = True
+            self._loading_due()
+
+    @quiet
     def _loading_check(self, m, paused: bool) -> None:
         """The state poll, while the stream starts: it plays (mpv is no
         longer idle), so the spinner goes; paused, the pause mark has the
@@ -875,6 +892,18 @@ class _MultiviewCell(QWidget):
             return f"{lang} — {title}"
         return lang or title or f"#{t.get('id')}"
 
+    def _forget_tracks(self) -> None:
+        """Another channel: its own tracks, never the numbers picked for the
+        one before it."""
+        m = self.video.mpv
+        for want, option in (("_want_aid", "aid"), ("_want_sid", "sid")):
+            if getattr(self, want, None) is not None and m is not None:
+                try:
+                    m[option] = "auto"
+                except Exception as e:
+                    log.debug("multiview: %s not put back: %s", option, e)
+            setattr(self, want, None)
+
     def set_audio(self, tid) -> None:
         m = self.video.mpv
         if m is None:
@@ -1042,6 +1071,8 @@ class _MultiviewCell(QWidget):
         self._sync_pause_btn()
         if getattr(self, "_loading_on", False):
             self._loading_check(m, paused)
+        else:
+            self._stall_look(m, paused)
         # Controls (pause + timeline + offset + LIVE) follow the overlay
         # auto-hide: revealed on hover, gone 2 s after the mouse rests - same
         # rhythm as the docked player's floating bars.

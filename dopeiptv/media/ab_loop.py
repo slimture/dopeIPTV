@@ -74,7 +74,10 @@ class AbLoopMixin:
         if got is None or self._ab_a is None or got[0] < self._ab_a + MIN_SPAN:
             return False
         try:
-            self.video.mpv["ab-loop-b"] = got[0]
+            m = self.video.mpv
+            m["ab-loop-b"] = got[0]
+            # The picture is at B already: round from here, never waited for.
+            m.command("seek", self._ab_a, "absolute+exact")
         except Exception as e:
             log.debug("A-B loop: B not set: %s", e)
             return False

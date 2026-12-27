@@ -68,6 +68,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   and the time shown stands still.
 - A `file://` address in a playlist opens also with spaces in its name, and on
   Windows.
+- Multiview: a cell whose channel stops coming shows its spinner while the player
+  tries again, and a track picked in a cell no longer follows to its next channel.
+- Nerd's A–B loop begins at once when B is set.
 - With the stats shown, frames came late while the picture was made larger or
   smaller: the text was fitted anew at every step.
 - TV mode: the mouse over the picture brings up TV mode's own bar, no longer
