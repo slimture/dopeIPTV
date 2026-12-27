@@ -1,0 +1,109 @@
+"""What the player says that the person or the log has to know of: no sound
+output at all, a private playback's server, and a picture standing still on
+a system without a load average."""
+from __future__ import annotations
+
+import os
+import time
+from types import SimpleNamespace as NS
+
+import pytest
+
+from dopeiptv.core import privacy, sound_output
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from dopeiptv.media import dope_core, play_log
+
+
+def _core(**more):
+    return NS(_soundless=None, _diary=NS(say=lambda *_a, **_k: None), _heard=0, _decodes="no", _card="vulkan", **more)
+
+
+def test_a_missing_sound_output_is_told_after_a_while_and_taken_back(monkeypatch):
+    core, media = _core(), NS(has_audio=1, failed=0)
+    told = dope_core._READ["dope-soundless"]
+    hear = lambda error: dope_core.MPV._hear(core, NS(error=error), media)
+    hear("Ljudkortet: No such file or directory")
+    since = core._soundless
+    assert since is not None
+    hear("Ljudkortet: No such file or directory")
+    assert core._soundless == since
+    assert not told(core)
+    core._soundless -= dope_core.SOUNDLESS_S + 1
+    assert told(core)
+    hear(None)
+    assert core._soundless is None
+    hear("Undertexten: ingen text")
+    assert core._soundless is None
+
+
+def test_the_words_looked_for_are_the_players():
+    source = os.path.join(os.path.dirname(__file__), "..", "player", "src", "audio", "output.rs")
+    with open(source, encoding="utf-8") as fh:
+        assert f'format!("{dope_core._NO_OUTPUT}{{error}}")' in fh.read()
+
+
+@pytest.mark.parametrize("private", [False, True])
+def test_a_private_playbacks_server_is_not_in_the_log(monkeypatch, private):
+    said = []
+    monkeypatch.setattr(privacy, "withheld", lambda: private)
+    monkeypatch.setattr(dope_core.log, "info", lambda text, *a: said.append(text % a))
+    event = "0.0 s: försöker igen: http://tv.example.com: servern svarade 503"
+    dope_core.MPV._listen(_core(), NS(events=lambda _n: [(1, event)]))
+    assert ("tv.example.com" in said[0]) is not private and "503" in said[0]
+
+
+def test_a_hitch_is_told_where_there_is_no_load_average(monkeypatch):
+    monkeypatch.delattr(os, "getloadavg", raising=False)
+    log = play_log.PlayLog()
+    log.drawn(time.monotonic(), (100, 100), False)
+    log._drawn = (log._drawn[0] - 1, *log._drawn[1:])
+    log.drawn(time.monotonic(), (100, 100), False)
+    assert "stood still" in log._hitch and "threads" not in log._hitch
+
+
+@pytest.mark.parametrize("old, listed, now", [
+    ("pulse/alsa_output.usb", ["alsa/pulse:alsa_output.usb", "alsa/hw:0"], "alsa/pulse:alsa_output.usb"),
+    ("pipewire/alsa_output.usb", ["alsa/pulse:alsa_output.usb"], "alsa/pulse:alsa_output.usb"),
+    ("wasapi/{ab-1}", ["alsa/{0.0.0.00000000}.{ab-1}"], "alsa/{0.0.0.00000000}.{ab-1}"),
+    ("coreaudio/USB:1", ["alsa/USB:1"], "alsa/USB:1"),
+    ("pulse/usb", ["alsa/pulse:other-usb"], "pulse/usb"),
+    ("pulse/usb", [], "pulse/usb"),
+    ("alsa/pulse:gone", ["alsa/pulse:here"], "alsa/pulse:gone"),
+])
+def test_an_output_chosen_in_2_0_is_the_same_device_now(old, listed, now):
+    assert sound_output.renamed(old, [{"name": n} for n in listed]) == now
+
+
+def test_the_window_says_that_there_is_no_sound_output():
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui.mw_player_tools import _PlayerToolsMixin
+    said = []
+    window = NS(player=NS(isVisible=lambda: True, current_url="x", show_number_entry=lambda text, _ms: said.append(text)))
+    _PlayerToolsMixin._sound_missing(window)
+    assert said == [tr("sound_missing")]
+
+
+def test_each_core_is_followed_once():
+    from dopeiptv.media.sound_output import SoundOutputMixin
+
+    class Core:
+        def __init__(self):
+            self.heard = []
+
+        def observe_property(self, name, handler):
+            self.heard.append((name, handler))
+
+    class Player:
+        told = 0
+
+        @property
+        def sound_missing(self):
+            return NS(emit=lambda: setattr(self, "told", self.told + 1))
+    player, first, second = Player(), Core(), Core()
+    for core in (first, first, second, second):
+        SoundOutputMixin._hear_soundless(player, core)
+    assert [len(c.heard) for c in (first, second)] == [1, 1]
+    second.heard[0][1]("dope-soundless", False)
+    second.heard[0][1]("dope-soundless", True)
+    assert player.told == 1

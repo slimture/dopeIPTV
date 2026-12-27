@@ -4020,6 +4020,7 @@
   "opt_sound_output": "Saída de som",
   "opt_sound_default": "Padrão do sistema",
   "sound_device_gone": "A saída de som que você escolheu não está conectada - o padrão do sistema toca no lugar.",
+  "sound_missing": "Não foi possível abrir nenhuma saída de som, então isto toca sem som.",
   "setting_channel_volume": "Lembrar o volume de cada canal",
   "setting_channel_volume_hint": "Abaixe ou aumente um canal logo depois de mudar para ele, e ele mantém essa diferença na próxima vez - um canal mais alto que os outros continua mais baixo. Mudanças feitas depois, e tudo o que não é canal nem estação de rádio, mudam o volume de todos os canais. Nada é guardado no modo privado.",
   "ab_from_here": "Repetir a partir daqui (A)",

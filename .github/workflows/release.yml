@@ -732,7 +732,7 @@ jobs:
             --description "Modern IPTV player for Xtream Codes with EPG" \
             --url https://dopeiptv.org/ \
             --depends libgl1 --depends libegl1 --depends libxcb-cursor0 \
-            --depends libpulse0 \
+            --depends libpulse0 --depends "libasound2t64 | libasound2" \
             --depends libwayland-client0 --depends libwayland-cursor0 \
             --depends libwayland-egl1 --depends libwayland-server0 \
             --depends libfontconfig1 --depends libfreetype6 \

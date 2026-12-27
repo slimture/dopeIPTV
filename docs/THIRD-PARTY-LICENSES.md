@@ -29,7 +29,6 @@ other part below can be combined with it.
 | **PyWinRT** (`winrt-*`) | Windows: the system's media controls | MIT | Windows |
 | **whisper.cpp** and **ggml** | `whisper-cli`: subtitles from the sound | MIT | the packages it built in |
 | **wireguard-go**, **gVisor** and Go's libraries | `dopeiptv-wg`: WireGuard in the server | MIT; Apache-2.0; BSD-3-Clause | every package |
-
 | **AppImage's runtime** (type2-runtime) | What runs first in the AppImage: unpacks and starts the app | MIT, with the libraries built into it under their own terms | AppImage |
 | **NSIS** | The Windows installer's own program | zlib/libpng | Windows installer |
 

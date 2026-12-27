@@ -74,6 +74,7 @@ class _PlayerToolsMixin:
         p.save_clip = self._save_clip
         p.clip_key = lambda: self._tool_key_text("clip")
         p.sound_device_gone.connect(self._sound_device_gone)
+        p.sound_missing.connect(self._sound_missing)
 
     def _tool_key_text(self, sid: str) -> str:
         """The key in force for *sid* as this system writes it, for the
@@ -309,11 +310,17 @@ class _PlayerToolsMixin:
     # -- the sound output --------------------------------------------------------------
 
     def _sound_device_gone(self) -> None:
+        _PlayerToolsMixin._say_of_sound(self, tr("sound_device_gone"))
+
+    def _sound_missing(self) -> None:
+        _PlayerToolsMixin._say_of_sound(self, tr("sound_missing"))
+
+    def _say_of_sound(self, text: str) -> None:
         p = getattr(self, "player", None)
         if p is not None and p.isVisible() and p.current_url:
-            p.show_number_entry(tr("sound_device_gone"), 5000)
+            p.show_number_entry(text, 5000)
         else:
-            self._flash_status(tr("sound_device_gone"))
+            self._flash_status(text)
 
     # -- Nerd: one frame at a time ------------------------------------------------------
 

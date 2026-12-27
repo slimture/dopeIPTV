@@ -35,7 +35,7 @@ from ..core.own_convert import why_key
 from ..i18n import tr
 from .channel_memory import ChannelMemory
 from .own_player import OwnPlayer
-from .play_log import PlayLog
+from .play_log import PlayLog, clean
 
 _FORMAT = 6         # DOPE_REASON_FORMAT: what came cannot be played, however often it is asked for
 #: DOPE_REASON_KEY: what is encrypted, and its key missing or not the one.
@@ -135,6 +135,10 @@ _CONTAINERS = {"MPEG-TS": "mpegts", "Matroska": "matroska,webm", "MP4": "mov,mp4
 #: Whose fault it is, as the player says it (DOPE_FAULT in dopeplayer.h).
 # How the player names the way to the card, and hwdec-current's name for it.
 _CARDS = (("VideoToolbox", "videotoolbox"), ("(D3D11VA)", "d3d11va"), ("(VA-API)", "vaapi"))
+#: How the player's error begins when no sound output opens (player/src/audio/output.rs),
+#: and how long that lasts before it is told: a device being changed is back sooner.
+_NO_OUTPUT = "Ljudkortet: "
+SOUNDLESS_S = 3.0
 _FAULTS = {1: "the connection", 2: "the server", 3: "the stream", 4: "too slow", 5: "the account"}
 
 _said: set[str] = set()
@@ -145,6 +149,11 @@ def _once(what: str) -> None:
     if what not in _said:
         _said.add(what)
         log.info("dopeplayer: %s", what)
+
+
+def _for_log(words: str) -> str:
+    """The player's own words, with no server named while a private playback is on."""
+    return clean(words) if privacy.withheld() else words
 
 
 _listed: tuple[float, list[dict]] = (-1e9, [])
@@ -340,6 +349,7 @@ class MPV:
         self._locked = self._misfit = False     # it plays with keys, which do not fit
         self._keeps = 0                         # MB of the channel kept to go back in
         self._untouched = ""                    # what it said of sound sent as it is
+        self._soundless: float | None = None    # since when no sound output could be opened
         self._decodes = "no"                    # who decodes, as mpv's hwdec-current says it
         self._card = "vulkan"
         self._learning = ""                     # the channel's address, for its memory
@@ -1003,7 +1013,7 @@ class MPV:
         if entry != self._entry:
             return                      # a newer one is already asked for
         self._learnt()
-        self._decodes, self._untouched = "no", ""
+        self._decodes, self._untouched, self._soundless = "no", "", None
         self._end(MpvEventEndFile.ABORTED)
         self._path, self._file = url, options
         self._playing, self._coming, self._title = entry, None, ""
@@ -1334,7 +1344,7 @@ class MPV:
     def _listen(self, player: dopeplayer.Player) -> None:
         for number, event in player.events(self._heard):
             self._heard = number
-            log.info("stream: %s", event)
+            log.info("stream: %s", _for_log(event))
             self._diary.say(event)
             if event.partition(": ")[2].startswith("bilden avkodas "):
                 self._card = next((way for said, way in _CARDS if said in event), "vulkan")
@@ -1345,6 +1355,17 @@ class MPV:
                 self._decodes = self._card
             elif event.partition(": ")[2].startswith("bilden går genom") and self._decodes != "no":
                 self._decodes = f"{self._card}-copy"
+
+    def _hear(self, player: dopeplayer.Player, media: dopeplayer.Media) -> None:
+        """The picture goes on without its sound when no output can be opened,
+        and the player asks for one again and again: said here, or nobody knows why."""
+        error = (player.error or "") if media.has_audio and not media.failed else ""
+        if not error.startswith(_NO_OUTPUT):
+            self._soundless = None
+        elif self._soundless is None:
+            self._soundless = time.monotonic()
+            log.warning("no sound output could be opened: %s", _for_log(error))
+            self._diary.say(error)
 
     def _look(self) -> None:
         """What has happened since the last look."""
@@ -1370,6 +1391,7 @@ class MPV:
                 self._fail(why, reason)
             else:
                 self._follow(player, state, media)
+                self._hear(player, media)
                 self._blame(player)
                 self._given_up(player, media)
                 self._mistrust(state)
@@ -1421,7 +1443,7 @@ class MPV:
                 new = True
         for gone in files - {t.id for t in tracks if t.kind == dopeplayer.TEXT} if self._loaded else ():
             self._files.pop(gone, None)
-            log.warning("dopeplayer: a subtitle file was not read: %s", player.error or "no text in it")
+            log.warning("dopeplayer: a subtitle file was not read: %s", _for_log(player.error or "no text in it"))
         self._tracks = tracks
         if not self._loaded and (media.has_video or media.has_audio):
             self._loaded = True
@@ -1655,6 +1677,7 @@ _READ: dict[str, Callable[[MPV], Any]] = {
     "ffmpeg-version": lambda s: "8.1",           # no FFmpeg, but it takes a key for each track as 8.1 does
     "audio-device-list": lambda s: _outputs(),
     "audio-codec-name": lambda s: next((t["codec"] for t in s._track_list() if t["type"] == "audio" and t["selected"]), None),
+    "dope-soundless": lambda s: s._soundless is not None and time.monotonic() - s._soundless > SOUNDLESS_S,
     "dope-untouched": lambda s: s._untouched,
     "dope-api": lambda s: dopeplayer._lib.dope_api(),
     "dope-figures": lambda s: s._figures(),

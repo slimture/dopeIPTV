@@ -153,9 +153,10 @@ class PlayLog:
         window = late > (now - before[0]) / 2
         slow = "the picture's own thread had to wait" if where == "its own" else "the window drew late"
         why = slow if window else "the player gave no picture"
+        load = getattr(os, "getloadavg", None)      # not on Windows
         self._hitch = (f"{'after a seek: ' if now - self._moved < 2 else 'hitch: '}the picture stood still {(now - before[0]) * 1000:.0f} ms, {why} ({late * 1000:.0f} ms)"
                        f"{', the window changed size' if size != before[1] else ''}"
-                       f", {os.getloadavg()[0]:.0f} threads want to run"
+                       f"{f', {load()[0]:.0f} threads want to run' if load else ''}"
                        f"{f' | the window was busy with {busy}' if window and busy else ''}")
 
     def moved(self) -> None:

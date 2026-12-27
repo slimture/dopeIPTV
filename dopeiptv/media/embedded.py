@@ -712,6 +712,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # The sound output chosen is not here: the system's default plays, and
     # the window says so - once per device and run (media/sound_output.py).
     sound_device_gone = pyqtSignal()
+    # (the player's thread) No sound output could be opened: the picture plays
+    # without its sound.
+    sound_missing = pyqtSignal()
 
     OVERLAY_HIDE_MS = 3000
     VIDEO_BOX_HEIGHT = 260

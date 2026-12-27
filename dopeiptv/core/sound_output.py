@@ -14,6 +14,7 @@ the device is used again once it is back.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Protocol
 
 KEY = "audio_device"
@@ -87,6 +88,21 @@ def devices(raw: Any) -> list[tuple[str, str]]:
         if len(out) >= DEVICES_MAX:
             break
     return out
+
+
+#: How 2.0 and earlier named an output: the sound system, then the device.
+_OLD = ("pulse/", "pipewire/", "wasapi/", "coreaudio/")
+
+
+def renamed(name: str, raw: Any) -> str:
+    """The device now listed that *name*, chosen in 2.0 or earlier, is: the
+    same one under the player's name for it. *name* itself when it is listed
+    as it is, is no such name, or its device is not there now."""
+    if present(name, raw) or not name.startswith(_OLD):
+        return name
+    own = name.partition("/")[2]
+    alike = [n for n, _d in devices(raw) if own and re.search(rf"[/:.]{re.escape(own)}$", n)]
+    return alike[0] if len(alike) == 1 else name
 
 
 def present(name: str, raw: Any) -> bool:

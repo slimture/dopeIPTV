@@ -57,10 +57,15 @@ class SoundOutputMixin:
         way to the system's default, said once. Never raises."""
         if m is None:
             return
+        SoundOutputMixin._hear_soundless(self, m)
         try:
             want = sound_output.chosen(self._settings)
             core = self._dev_core() if self._dev_core is not None else None
             given = self._dev_given if core is m else sound_output.AUTO
+            if want != sound_output.AUTO:
+                now = sound_output.renamed(want, m.audio_device_list)
+                if now != want:
+                    want = sound_output.store(self._settings, now)
             if want != sound_output.AUTO \
                     and not sound_output.present(want, m.audio_device_list):
                 if want not in self._dev_gone_told:
@@ -75,6 +80,26 @@ class SoundOutputMixin:
             self._dev_given = want
         except Exception as e:
             log.debug("sound output not set: %s", e)
+
+    def _hear_soundless(self, m) -> None:
+        """Told once by each core when no output at all could be opened."""
+        observe = getattr(m, "observe_property", None)
+        if not callable(observe) or getattr(self, "_soundless_core", lambda: None)() is m:
+            return
+        me = weakref.ref(self)
+
+        def changed(_name, value) -> None:          # the player's thread
+            player = me()
+            if value and player is not None:
+                try:
+                    player.sound_missing.emit()
+                except (RuntimeError, AttributeError):
+                    pass
+        try:
+            observe("dope-soundless", changed)
+            self._soundless_core = weakref.ref(m)
+        except Exception as e:
+            log.debug("a missing sound output is not followed: %s", e)
 
     def set_sound_output(self, name: str) -> None:
         """The menu's pick: kept for this computer, onto the core at once."""

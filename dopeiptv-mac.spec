@@ -61,6 +61,8 @@ OWN = own_player.for_spec()
 WHISPER_BINARIES, WHISPER_DATAS = _find_whisper()
 binaries = OWN["binaries"] + _find_wireguard() + WHISPER_BINARIES
 datas = list(WHISPER_DATAS)
+# The licences go with every package (docs/THIRD-PARTY-LICENSES.md).
+datas += [('LICENSE', '.'), ('docs/THIRD-PARTY-LICENSES.md', '.')]
 # Our own package data: the add-on locale JSONs (i18n loads them at import).
 datas += collect_data_files('dopeiptv')
 # Belt-and-suspenders: add the locale JSONs explicitly too, so the languages

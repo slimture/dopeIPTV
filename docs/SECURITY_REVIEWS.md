@@ -2590,3 +2590,10 @@ The player loads the system's OpenGL framework by its full path for one more cal
 size checked as before. No new host, listening interface or input. The player's
 tests compare it point for point with the copied picture on an M1 Pro; interlaced
 pictures take the way through memory.
+
+### What the player says, while watching privately
+
+A hunt through the new player's edges found that its events went to the log as they
+were: a private playback's trouble named its server, though never the path or the
+login. While something plays privately the addresses are now taken out first. No new
+host or input. Every package now holds the licences.

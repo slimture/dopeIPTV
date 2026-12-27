@@ -4020,6 +4020,7 @@
   "opt_sound_output": "Izlaz zvuka",
   "opt_sound_default": "Zadano sustavom",
   "sound_device_gone": "Izlaz zvuka koji si odabrao nije spojen - umjesto njega svira zadani izlaz sustava.",
+  "sound_missing": "Nijedan izlaz zvuka nije se mogao otvoriti, pa ovo svira bez zvuka.",
   "setting_channel_volume": "Zapamti glasnoću za svaki kanal",
   "setting_channel_volume_hint": "Utišaj ili pojačaj kanal ubrzo nakon što prijeđeš na njega i on sljedeći put zadržava tu razliku - kanal glasniji od ostalih ostaje tiši. Kasnije promjene, i sve što nije kanal ili radijska postaja, mijenjaju glasnoću za sve kanale. Tijekom privatnog gledanja ništa se ne pamti.",
   "ab_from_here": "Ponavljaj odavde (A)",

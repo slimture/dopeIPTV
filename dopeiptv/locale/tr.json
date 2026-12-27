@@ -4020,6 +4020,7 @@
   "opt_sound_output": "Ses çıkışı",
   "opt_sound_default": "Sistem varsayılanı",
   "sound_device_gone": "Seçtiğiniz ses çıkışı bağlı değil - yerine sistem varsayılanı çalıyor.",
+  "sound_missing": "Hiçbir ses çıkışı açılamadı, bu yüzden sessiz çalıyor.",
   "setting_channel_volume": "Ses düzeyini kanal başına hatırla",
   "setting_channel_volume_hint": "Bir kanala geçtikten kısa süre sonra sesini kısar ya da açarsanız, bir dahaki sefere bu farkı korur - diğerlerinden yüksek bir kanal daha kısık kalır. Sonraki değişiklikler ve kanal ya da radyo istasyonu olmayan her şey, tüm kanalların ses düzeyini değiştirir. Gizli izlemede hiçbir şey saklanmaz.",
   "ab_from_here": "Buradan itibaren döngü (A)",

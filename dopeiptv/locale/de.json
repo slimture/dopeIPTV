@@ -4020,6 +4020,7 @@
   "opt_sound_output": "Tonausgabe",
   "opt_sound_default": "Systemstandard",
   "sound_device_gone": "Die gewählte Tonausgabe ist nicht angeschlossen - stattdessen spielt die Systemstandardausgabe.",
+  "sound_missing": "Keine Tonausgabe ließ sich öffnen, daher läuft dies ohne Ton.",
   "setting_channel_volume": "Lautstärke pro Sender merken",
   "setting_channel_volume_hint": "Stellst du einen Sender kurz nach dem Umschalten leiser oder lauter, behält er diesen Unterschied beim nächsten Mal - ein Sender, der lauter ist als die anderen, bleibt leiser. Spätere Änderungen und alles, was kein Sender und keine Radiostation ist, ändern die Lautstärke für alle Sender. Beim privaten Ansehen wird nichts behalten.",
   "ab_from_here": "Schleife ab hier (A)",
