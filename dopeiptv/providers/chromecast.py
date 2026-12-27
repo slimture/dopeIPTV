@@ -997,7 +997,8 @@ class ChromecastManager:
         unfit, self._why = self.bridge.unfit, self.bridge.why()
         kept = self.bridge.sound != "aac"
         if self.bridge.hls:
-            log.info("cast %s: it had been handed %s", device_name, ", ".join(self.bridge.handed) or "nothing")
+            log.info("cast %s: it had been handed %s of %s", device_name, ", ".join(self.bridge.handed) or "nothing",
+                     self.bridge.described())
             if feed is None and self.bridge.hls_started and not unfit and not self._why \
                     and (subs is None or cast_picture.ready()):
                 # Not every receiver plays a playlist of MP4 pieces, though it
@@ -1030,6 +1031,8 @@ class ChromecastManager:
     # Long enough for a slow provider to get going: the wait ends the moment
     # the state turns, so it only ever costs time on a stream in trouble.
     VERDICT_WAIT = 12.0
+    # ... and at most this long for a converter to have a playlist to hand over.
+    PLAYLIST_WAIT = 60.0
 
     def _play_and_verify(self, mc, url: str, ctype: str, title: str,
                          wait: float | None = None, start: float = 0.0,
@@ -1103,12 +1106,20 @@ class ChromecastManager:
         self._ask_for_the_subtitle(mc)
         deadline = time.monotonic() + (
             self.VERDICT_WAIT if wait is None else wait)
-        while time.monotonic() < deadline:
+        # A playlist is judged only once it is there to be read, which takes
+        # the converter its time: the wait counts from then. And BUFFERING is
+        # no verdict on one - its pieces may still be refused.
+        listed = converted and self.bridge.hls
+        most = time.monotonic() + self.PLAYLIST_WAIT
+        state = "?"
+        while (now := time.monotonic()) < deadline:
+            if listed and not self.bridge.hls_started and not self.bridge.fatal and now < most:
+                deadline = now + (self.VERDICT_WAIT if wait is None else wait)
             time.sleep(0.3)
             self.turn.check()
             state = getattr(mc.status, "player_state", "?")
             why = getattr(mc.status, "idle_reason", None)
-            if state in ("PLAYING", "BUFFERING"):
+            if state == "PLAYING" or state == "BUFFERING" and not listed:
                 return True
             # INTERRUPTED is our own load replacing an earlier one - it says
             # nothing about the stream, so it is not a refusal.
@@ -1116,7 +1127,7 @@ class ChromecastManager:
                 continue            # the last stream's end, as it was told
             if state == "IDLE" and why in ("ERROR", "CANCELLED"):
                 return False
-        return None
+        return True if state == "BUFFERING" else None
 
     def _report_receiver_ui(self, mc) -> None:
         """Write down what the receiver says it is doing with what we sent.

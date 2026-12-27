@@ -37,6 +37,7 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -1154,6 +1155,14 @@ class CastBridge:
             return True
         log.info("cast bridge: no playlist - nothing to hand the receiver")
         return False
+
+    def described(self) -> str:
+        """What the playlist says of its picture and sound, for the log."""
+        try:
+            text = Path(self.hls_dir or "", cast_player.MASTER).read_text()
+        except OSError:
+            return "no playlist"
+        return " ".join(re.findall(r'CODECS="[^"]*"', text)) or "no codecs"
 
     def _again(self) -> bool:
         """Another try at an HLS run that gave nothing: at once when it is

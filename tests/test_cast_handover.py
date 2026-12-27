@@ -927,6 +927,28 @@ def test_a_refused_playlist_is_followed_by_one_mp4_and_remembered(monkeypatch):
     assert asked == [(False, 69.0, subs), (True, 69.0, subs), (True, 69.0, subs)]
 
 
+def test_a_playlist_that_took_long_to_make_is_still_heard_refused(monkeypatch):
+    """The refusal comes once the playlist can be read, later than a verdict
+    is waited for: counted from the hand-over, it was missed and the cast
+    was said to play. Buffering says nothing yet either."""
+    m = _manager(monkeypatch)
+    m.scan()
+    dev, m.VERDICT_WAIT = m.devices[0], 1.5
+    m.active, m.bridge.hls, m.bridge.hls_started = dev, True, False
+    st = dev.media_controller.status
+    monkeypatch.setattr(dev.media_controller, "play_media", lambda *a, **k: None)
+    st.player_state, st.idle_reason = "IDLE", None
+
+    def later():
+        time.sleep(2)
+        m.bridge.hls_started = True
+        st.player_state = "BUFFERING"
+        time.sleep(0.4)
+        st.idle_reason, st.player_state = "ERROR", "IDLE"
+    threading.Thread(target=later, daemon=True).start()
+    assert m._play_and_verify(dev.media_controller, "http://me/master.m3u8", "x", "Film", converted=True) is False
+
+
 def test_silence_is_not_treated_as_a_refusal(monkeypatch):
     """A second load replaces whatever the receiver is doing. A channel that
     is merely slow to start would be killed by the retry meant to save it, so

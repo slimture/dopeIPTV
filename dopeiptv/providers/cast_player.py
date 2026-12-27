@@ -425,6 +425,17 @@ def choose(master: str, audio: Wanted | None, subs: Wanted | None,
     return "\n".join(out) + "\n", named, met
 
 
+_SHAPE = re.compile(r",(?:RESOLUTION|FRAME-RATE|VIDEO-RANGE)=[^,]*")
+
+
+def without_shape(master: str) -> str:
+    """*master* silent on the picture's size, rate and range. They are there
+    to choose a picture by, and there is one: a receiver that holds them
+    against its screen refuses in a playlist what it plays as an MP4."""
+    return "".join(_SHAPE.sub("", line) if line.startswith("#EXT-X-STREAM-INF:") else line
+                   for line in master.splitlines(keepends=True))
+
+
 def start_at_beginning(playlist: bytes) -> bytes:
     """A playlist without its end yet reads as live to a player, which
     starts at its newest segments: the moment asked for is its first one.
@@ -498,7 +509,7 @@ class Folder:
             listed = hit.group(1) if hit else each.partition("-init")[0].removesuffix(".m3u8")
             if listed + ".m3u8" not in self._lists and each != MASTER:
                 Path(self.path, each).unlink(missing_ok=True)
-        return text.encode()
+        return without_shape(text).encode()
 
     def _sound(self, uri: str) -> str:
         try:

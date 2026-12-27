@@ -304,6 +304,14 @@ def test_the_playlist_holds_the_chosen_tracks_alone():
     assert lists == ["audio1.m3u8", "main.m3u8"] and "SUBTITLES" not in text and met
 
 
+def test_the_playlist_gives_a_receiver_nothing_to_hold_against_its_screen(tmp_path):
+    master = MASTER.replace("CODECS=", "RESOLUTION=3840x2160,FRAME-RATE=23.976,VIDEO-RANGE=PQ,CODECS=")
+    assert "VIDEO-RANGE=PQ" in master
+    sent = cast_player.Folder(str(tmp_path))._chosen(master.encode()).decode()
+    assert not any(word in sent for word in ("RESOLUTION", "FRAME-RATE", "VIDEO-RANGE")) and "CODECS=" in sent
+    assert "BANDWIDTH=" in sent and sent.count("#EXT-X-STREAM-INF:") == 1
+
+
 def test_the_wrong_subtitle_is_never_sent():
     """Teletext is one track a page, and a subtitle that is a picture has no
     place in the playlist: numbers count among the texts alone, and a
