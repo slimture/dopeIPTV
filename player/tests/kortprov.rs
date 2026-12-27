@@ -1,0 +1,471 @@
+//! Provar grafikkortet medan en film spelas i programvara: varje svar som provet kan ge,
+//! det som avbryter det, och att det aldrig stör det som spelas.
+#[path = "common/kort.rs"]
+mod common;
+#[path = "gpu/mod.rs"]
+mod gpu;
+#[allow(dead_code)]
+#[path = "common/mod.rs"]
+mod verktyg;
+
+use common::{Break, Log, choice};
+use dopeplayer::audio::silent::Silent;
+use dopeplayer::player::{Load, Player, Poll, Source, Trial};
+use dopeplayer::video::card::trial::{LEAST, Outcome, Verdict};
+use dopeplayer::video::card::{Choice, Fault, Maker};
+use gpu::drivrutin::{Fail, Setup};
+use std::io::Cursor;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+/// Bara ett prov i taget går i en process, och proven mäter verklig tid. Tappas en bild för att
+/// datorn lät våra trådar vänta görs det om: då är det rätt att provet avbryts.
+fn alone(test: impl Fn()) {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    verktyg::fair(test);
+}
+
+const X264: [&str; 6] = ["-c:v", "libx264", "-preset", "veryfast", "-x264-params", "keyint=25:bframes=2:threads=2"];
+const X265: [&str; 6] = ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none:pools=2:frame-threads=1:keyint=25:bframes=2"];
+
+fn film(seconds: u32, size: &str, format: &str, extra: &[&str]) -> Vec<u8> {
+    let picture = format!("testsrc2=size={size}:rate=25:duration={seconds}");
+    let sound = format!("sine=frequency=440:sample_rate=48000:duration={seconds}");
+    let mut args = vec!["-f", "lavfi", "-i", &picture, "-f", "lavfi", "-i", &sound, "-pix_fmt", format];
+    args.extend(extra);
+    if !extra.contains(&"-f") {
+        args.extend(["-c:a", "mp2", "-f", "mpegts"]);
+    }
+    verktyg::ffmpeg(&args, &[])
+}
+
+static H264: LazyLock<Vec<u8>> = LazyLock::new(|| film(45, "320x240", "yuv420p", &X264));
+
+fn source(film: &[u8]) -> Source {
+    Source::Stream(Box::new(Cursor::new(film.to_vec())))
+}
+
+fn player(film: &[u8]) -> Player {
+    Player::open(source(film), Box::new(|| Box::new(Silent::new(1.0))))
+}
+
+/// Spelar vidare tills `done` säger ja, och ger så lång tid det tog.
+fn play(player: &Player, most: f64, mut done: impl FnMut(&Player) -> bool) -> Duration {
+    let begun = Instant::now();
+    while !done(player) {
+        assert!(begun.elapsed().as_secs_f64() < most, "blir aldrig klart: {:?}, {:?}", player.trial(), events(player));
+        match player.poll(Instant::now()) {
+            Poll::Show(_) => {}
+            Poll::Wait(time) => std::thread::sleep(time.min(Duration::from_millis(5))),
+            Poll::Ended => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    begun.elapsed()
+}
+
+fn events(player: &Player) -> Vec<String> {
+    let mut after = 0;
+    std::iter::from_fn(|| player.event(after).map(|(n, _, event)| (after = n, event.to_string()).1)).collect()
+}
+
+fn begin(player: &Player) {
+    play(player, 20.0, |p| p.stats().shown > 10);
+}
+
+fn answer(player: &Player) -> Option<Outcome> {
+    if let Trial::Done { outcome, .. } = player.trial() { Some(outcome) } else { None }
+}
+
+/// Provar kortet, och ger svaret. Uppspelningen får inte ha tappat något.
+fn tried(player: &Player, maker: Maker, what: &str) -> Outcome {
+    assert!(player.try_card_on(maker), "{what}: {:?}", player.trial());
+    let time = play(player, 25.0, |p| answer(p).is_some());
+    let outcome = answer(player).unwrap();
+    println!("{what}: {outcome:?} efter {:.1} s, {:?}", time.as_secs_f64(), player.load());
+    outcome
+}
+
+fn untouched(player: &Player, what: &str) {
+    let stats = player.stats();
+    assert_eq!((stats.dropped, stats.damaged), (0, 0), "{what}: {stats:?}");
+    assert!(events(player).iter().all(|e| !e.contains("http")));
+}
+
+fn fake(log: &Arc<Log>, fails: Option<(usize, Break)>) -> Maker {
+    let Choice::Engine(maker, _) = choice(log, Duration::from_secs(600), move |_| fails) else { unreachable!() };
+    maker
+}
+
+fn vulkan(setup: Setup) -> (Maker, gpu::Cards) {
+    let cards = gpu::cards(Duration::from_secs(600), move |_| setup);
+    let Choice::Engine(maker, _) = &cards.choice else { unreachable!() };
+    (maker.clone(), cards)
+}
+
+#[test]
+fn varje_format_klarar_det() {
+    alone(varje_format_klarar_det_en_gang);
+}
+
+fn varje_format_klarar_det_en_gang() {
+    let mkv = ["-c:a", "aac", "-f", "matroska"];
+    let vp9 = ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "1M", "-g", "25"];
+    let av1 = ["-c:v", "libsvtav1", "-preset", "12", "-crf", "40", "-g", "25"];
+    for (what, format, extra) in [
+        ("H.264", "yuv420p", X264.to_vec()),
+        ("HEVC", "yuv420p", X265.to_vec()),
+        ("HEVC, tio bitar", "yuv420p10le", X265.to_vec()),
+        ("VP9", "yuv420p", [&vp9[..], &mkv].concat()),
+        ("AV1", "yuv420p", [&av1[..], &mkv].concat()),
+        ("AV1, tio bitar", "yuv420p10le", [&av1[..], &mkv].concat()),
+    ] {
+        let film = film(30, "320x240", format, &extra);
+        let player = player(&film);
+        begin(&player);
+        let (maker, cards) = vulkan(Setup::default());
+        #[cfg_attr(target_vendor = "apple", allow(unused_mut))]
+        let mut makers = vec![("Vulkan", maker)];
+        #[cfg(not(target_vendor = "apple"))]
+        let surfaces = gpu::ytor::makers(gpu::ytor::Setup::default());
+        #[cfg(not(target_vendor = "apple"))]
+        makers.extend(surfaces.iter().map(|(name, maker, _)| (*name, maker.clone())));
+        for (name, maker) in makers {
+            let what = format!("{what}, {name}");
+            let outcome = tried(&player, maker, &what);
+            assert_eq!(outcome.verdict, Verdict::Good, "{what}: {outcome:?}");
+            assert!(outcome.compared >= 40 && outcome.time > 0.0 && !outcome.name.is_empty() && !outcome.driver.is_empty(), "{what}: {outcome:?}");
+            let Trial::Done { software, interval, .. } = player.trial() else { unreachable!() };
+            assert!((interval - 40.0).abs() < 0.5 && software > 0.0, "{what}: {interval} {software}");
+            untouched(&player, &what);
+        }
+        assert!(cards.sound(what) > 40);
+        #[cfg(not(target_vendor = "apple"))]
+        for (name, _, worlds) in &surfaces {
+            worlds.lock().unwrap().iter().for_each(|w| assert_eq!(*w.wrong.lock().unwrap(), Vec::<String>::new(), "{what}, {name}"));
+        }
+    }
+}
+
+/// H.264 i tio bitar har inget kort, och avkodaren säger det själv.
+#[test]
+fn tio_bitar_i_h264() {
+    alone(tio_bitar_i_h264_en_gang);
+}
+
+fn tio_bitar_i_h264_en_gang() {
+    let film = film(12, "320x240", "yuv420p10le", &X264);
+    let player = player(&film);
+    begin(&player);
+    let (maker, _cards) = vulkan(Setup::default());
+    let outcome = tried(&player, maker, "H.264, tio bitar");
+    assert_eq!(outcome.verdict, Verdict::Unsupported, "{outcome:?}");
+    untouched(&player, "H.264, tio bitar");
+}
+
+#[test]
+fn varje_svar() {
+    alone(varje_svar_en_gang);
+}
+
+fn varje_svar_en_gang() {
+    let player = player(&H264);
+    begin(&player);
+    let log = Arc::new(Log::default());
+    for (what, fails, verdict) in [
+        ("rätt", None, Verdict::Good),
+        ("en punkt fel", Some((20, Break::Flip)), Verdict::Wrong),
+        ("långsamt", Some((0, Break::Slow)), Verdict::Slow),
+        ("klarar inte strömmen", Some((0, Break::Never)), Verdict::Unsupported),
+        ("tappas", Some((5, Break::Answer)), Verdict::NotNow),
+        ("vår kod går sönder", Some((5, Break::Panic)), Verdict::NotNow),
+    ] {
+        let outcome = tried(&player, fake(&log, fails), what);
+        assert_eq!(outcome.verdict, verdict, "{what}: {outcome:?}");
+        assert_eq!(outcome.why.is_empty(), verdict == Verdict::Good);
+        if matches!(verdict, Verdict::Good | Verdict::Wrong | Verdict::Slow) {
+            assert!(outcome.compared >= LEAST && outcome.name == "låtsaskort");
+        }
+        untouched(&player, what);
+        common::sound(&log);
+    }
+    let missing: Maker = Arc::new(|_| Err(Fault::Missing("inget kort".into())));
+    assert_eq!(tried(&player, missing, "inget kort").verdict, Verdict::NoCard);
+    untouched(&player, "inget kort");
+    let told = events(&player).iter().filter(|e| e.contains("provet av grafikkortet")).count();
+    assert_eq!(told, 7, "{:?}", events(&player));
+}
+
+/// Kortet svarar aldrig på en bild. Vår egen kod märker det efter ett par sekunder.
+#[test]
+fn en_bild_som_aldrig_blir_klar() {
+    alone(en_bild_som_aldrig_blir_klar_en_gang);
+}
+
+fn en_bild_som_aldrig_blir_klar_en_gang() {
+    let player = player(&H264);
+    begin(&player);
+    let (hangs, _cards) = vulkan(Setup { fail: Some((Fail::Hang, 10)), ..Setup::default() });
+    for (what, maker) in [("låtsaskort", fake(&Arc::default(), Some((10, Break::Hang)))), ("Vulkan", hangs)] {
+        assert_eq!(tried(&player, maker, what).verdict, Verdict::Silent);
+        untouched(&player, what);
+    }
+}
+
+/// Släpper drivrutinen, också när provet faller.
+struct Free(Arc<AtomicBool>);
+
+impl Drop for Free {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// En drivrutin som inte kommer tillbaka från ett anrop förrän den släpps.
+fn stuck() -> (Maker, Free) {
+    let free = Arc::new(AtomicBool::new(false));
+    let wait = free.clone();
+    let maker: Maker = Arc::new(move |_| {
+        while !wait.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err(Fault::Gone("till slut".into()))
+    });
+    (maker, Free(free))
+}
+
+#[test]
+fn en_drivrutin_som_sitter_fast() {
+    alone(en_drivrutin_som_sitter_fast_en_gang);
+}
+
+fn en_drivrutin_som_sitter_fast_en_gang() {
+    let player = player(&H264);
+    begin(&player);
+    let (maker, free) = stuck();
+    assert_eq!(tried(&player, maker, "sitter fast").verdict, Verdict::Silent);
+    untouched(&player, "sitter fast");
+    // Inget nytt prov fastnar på samma ställe, och svaret kommer direkt.
+    assert!(!player.try_card_on(fake(&Arc::default(), None)));
+    assert_eq!(answer(&player).unwrap().verdict, Verdict::Silent);
+    // Den som har valt kortet får programvaran i stället för att fastna.
+    player.use_card(Choice::parse("auto").unwrap());
+    player.change(source(&H264));
+    begin(&player);
+    assert!(events(&player).iter().any(|e| e.contains("svarar inte")), "{:?}", events(&player));
+    player.use_card(Choice::No);
+    let begun = Instant::now();
+    drop(player);
+    assert!(begun.elapsed() < Duration::from_millis(400), "{:?}", begun.elapsed());
+    drop(free);
+    std::thread::sleep(Duration::from_millis(100));
+    let again = self::player(&H264);
+    begin(&again);
+    assert_eq!(tried(&again, fake(&Arc::default(), None), "efteråt").verdict, Verdict::Good);
+}
+
+/// Bryter på olika ställen i provet: medan det samlar, och medan kortet avkodar.
+#[test]
+fn byte_och_stangning_mitt_i() {
+    alone(byte_och_stangning_mitt_i_en_gang);
+}
+
+fn byte_och_stangning_mitt_i_en_gang() {
+    let log = Arc::new(Log::default());
+    for wait in [0, 1500, 2600, 3200] {
+        for close in [false, true] {
+            let player = player(&H264);
+            begin(&player);
+            assert!(player.try_card_on(fake(&log, Some((0, Break::Slow)))));
+            assert!(player.try_card_on(fake(&log, None)), "ett prov pågår redan");
+            let begun = Instant::now();
+            play(&player, 10.0, |_| begun.elapsed() >= Duration::from_millis(wait));
+            let begun = Instant::now();
+            if close {
+                drop(player);
+                assert!(begun.elapsed() < Duration::from_millis(400), "{:?}", begun.elapsed());
+            } else {
+                player.change(source(&H264));
+                assert!(begun.elapsed() < Duration::from_millis(100), "{:?}", begun.elapsed());
+                assert_eq!(player.trial(), Trial::None);
+                begin(&player);
+                assert_eq!((player.trial(), player.stats().dropped), (Trial::None, 0));
+                // Det förra provet är borta, så ett nytt går att göra.
+                assert_eq!(tried(&player, fake(&log, None), "efter bytet").verdict, Verdict::Good);
+                untouched(&player, "efter bytet");
+            }
+            let begun = Instant::now();
+            while log.alive.load(Ordering::Relaxed) > 0 {
+                assert!(begun.elapsed().as_secs() < 5, "kortet släpps inte");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+    common::sound(&log);
+}
+
+#[test]
+fn det_som_inte_gar_att_prova() {
+    alone(det_som_inte_gar_att_prova_en_gang);
+}
+
+fn det_som_inte_gar_att_prova_en_gang() {
+    let log = Arc::new(Log::default());
+    let quiet = Player::new(Box::new(|| Box::new(Silent::new(1.0))));
+    assert_eq!(quiet.trial(), Trial::None);
+    assert!(!quiet.try_card_on(fake(&log, None)));
+    assert_eq!(answer(&quiet).unwrap().verdict, Verdict::NotNow);
+    // Inget kort avkodar formatet.
+    let old = film(8, "320x240", "yuv420p", &["-c:v", "mpeg2video", "-g", "12"]);
+    let player = player(&old);
+    begin(&player);
+    assert!(!player.try_card_on(fake(&log, None)));
+    assert_eq!(answer(&player).unwrap().verdict, Verdict::Unsupported);
+    // Kortet avkodar redan.
+    player.use_card(choice(&log, Duration::from_secs(600), |_| None));
+    player.change(source(&H264));
+    begin(&player);
+    assert!(player.load().on_card && !player.try_card_on(fake(&log, None)));
+    assert_eq!(answer(&player).unwrap().verdict, Verdict::NotNow);
+    // Filmen är slut innan det finns något att prova.
+    player.use_card(Choice::No);
+    player.change(source(&film(4, "320x240", "yuv420p", &X264)));
+    play(&player, 20.0, |p| p.stats().shown > 85);
+    assert!(player.try_card_on(fake(&log, None)) || answer(&player).is_some());
+    play(&player, 25.0, |p| answer(p).is_some());
+    assert_eq!(answer(&player).unwrap().verdict, Verdict::NotNow);
+    assert_eq!(log.opened.load(Ordering::Relaxed), 1, "kortet öppnades bara av spelaren");
+}
+
+/// Den som visar bilderna hinner inte: då avbryts provet genast.
+#[test]
+fn en_bild_for_sent_avbryter() {
+    alone(en_bild_for_sent_avbryter_en_gang);
+}
+
+fn en_bild_for_sent_avbryter_en_gang() {
+    let log = Arc::new(Log::default());
+    let player = player(&H264);
+    begin(&player);
+    assert!(player.try_card_on(fake(&log, Some((0, Break::Slow)))));
+    let begun = Instant::now();
+    play(&player, 10.0, |_| begun.elapsed() > Duration::from_millis(500));
+    assert_eq!(player.trial(), Trial::Working);
+    std::thread::sleep(Duration::from_millis(300));
+    play(&player, 1.0, |p| answer(p).is_some());
+    let outcome = answer(&player).unwrap();
+    assert_eq!(outcome.verdict, Verdict::NotNow, "{outcome:?}");
+    assert!(outcome.why.contains("för sent"), "{outcome:?}");
+    // Bilder har tappats nyss, så nu avbryter bara det som är värre än förut.
+    let before = player.stats().dropped;
+    assert_eq!(tried(&player, fake(&log, None), "efter tappade bilder").verdict, Verdict::Good);
+    assert_eq!(player.stats().dropped, before);
+}
+
+/// Så mycket minne processen har, i kB.
+fn memory() -> Option<i64> {
+    let text = std::fs::read_to_string("/proc/self/status").ok()?;
+    text.lines().find_map(|l| l.strip_prefix("VmRSS:"))?.trim().trim_end_matches(" kB").parse().ok()
+}
+
+#[test]
+fn manga_prov_i_rad_vaxer_inte() {
+    alone(manga_prov_i_rad_vaxer_inte_en_gang);
+}
+
+fn manga_prov_i_rad_vaxer_inte_en_gang() {
+    let film = film(60, "640x360", "yuv420p", &X264);
+    let player = player(&film);
+    begin(&player);
+    let log = Arc::new(Log::default());
+    let mut sizes = Vec::new();
+    for n in 0..14 {
+        assert_eq!(tried(&player, fake(&log, None), &format!("prov {n}")).verdict, Verdict::Good);
+        sizes.extend(memory());
+    }
+    untouched(&player, "många prov");
+    common::sound(&log);
+    println!("minne efter varje prov, kB: {sizes:?}");
+    // Trådarnas förråd växer i enstaka steg på några MB. Något som blir kvar växer varje gång:
+    // paketen från ett prov är flera hundra kB, och en enda bild 345.
+    let grew = sizes.windows(2).skip(3).filter(|w| w[1] - w[0] > 200).count();
+    assert!(grew <= 4, "{sizes:?}");
+}
+
+/// Talen som säger hur nära gränsen programvaran är.
+#[test]
+fn belastningen_ar_rimlig() {
+    alone(belastningen_ar_rimlig_en_gang);
+}
+
+fn belastningen_ar_rimlig_en_gang() {
+    let player = player(&H264);
+    assert_eq!(player.load().share, None);
+    begin(&player);
+    play(&player, 10.0, |p| p.load().share.is_some());
+    let Load { share, picture, interval, cores, skipped, lately, on_card, .. } = player.load();
+    assert!(share.is_some_and(|s| s > 0.0 && s < 0.3) && picture > 0.0 && (interval - 40.0).abs() < 1.0 && cores > 0, "{:?}", player.load());
+    assert_eq!((skipped, lately, on_card), (0, 0, false));
+    player.set_speed(2.0);
+    let fast = player.load();
+    assert!((fast.interval - 20.0).abs() < 1.0 && fast.share > share, "{fast:?}");
+}
+
+/// Var gränsen går: höjer farten ett steg i taget tills bilder hoppas över. Körs för sig med
+/// olika många kärnor, som `taskset -c 8,9 ... mat_gransen --ignored`. DOPE_MATFILM är en egen film,
+/// och DOPE_MATFART farterna, som "0.5 0.75 1".
+#[test]
+#[ignore]
+fn mat_gransen() {
+    let film = std::env::var("DOPE_MATFILM").map_or_else(|_| film(60, "1920x1080", "yuv420p", &X264), |f| std::fs::read(f).unwrap());
+    let player = player(&film);
+    begin(&player);
+    let mut before = player.stats().dropped;
+    let speeds = std::env::var("DOPE_MATFART").unwrap_or("0.5 0.75 1 1.5 2 3 4".into());
+    for speed in speeds.split(' ').map(|n| n.parse().unwrap()) {
+        player.set_speed(speed);
+        let begun = Instant::now();
+        let (mut most, mut strain) = (0f64, Vec::new());
+        while begun.elapsed().as_secs() < 5 && !matches!(player.poll(Instant::now()), Poll::Ended) {
+            std::thread::sleep(Duration::from_millis(1));
+            let load = player.load();
+            most = most.max(load.share.unwrap_or(0.0));
+            if strain.last() != Some(&load.strain()) {
+                strain.push(load.strain());
+            }
+        }
+        let (load, dropped) = (player.load(), player.stats().dropped);
+        println!("fart {speed:.2}: {:.2}, som mest {most:.2}, {:.1} ms av {:.1} på {} kärnor, {} överhoppade, {} knappa, {} tappade, {strain:?}",
+            load.share.unwrap_or(0.0), load.picture, load.interval, load.cores, load.lately, load.thin, dropped - before);
+        before = dropped;
+    }
+}
+
+/// Vad provet kostar i tid och minne, med en stor film. DOPE_MATFILM som ovan.
+#[test]
+#[ignore]
+fn mat_kostnaden() {
+    let film = std::env::var("DOPE_MATFILM").map_or_else(|_| film(60, "3840x2160", "yuv420p10le", &X265), |f| std::fs::read(f).unwrap());
+    let player = player(&film);
+    begin(&player);
+    let ticks = || {
+        let text = std::fs::read_to_string("/proc/self/stat").unwrap();
+        let rest: Vec<f64> = text.rsplit(')').next().unwrap().split_whitespace().skip(11).take(2).map(|n| n.parse().unwrap()).collect();
+        (rest[0] + rest[1]) * 10.0
+    };
+    // Öppnas och slår fel direkt: det som är kvar är att samla och räkna.
+    let collects: Maker = Arc::new(|_| Err(Fault::Never("bara samlar".into())));
+    for (what, maker) in [("inget prov", None), ("bara samlar", Some(collects)), ("låtsaskort", Some(fake(&Arc::default(), None))), ("inget prov", None)] {
+        let (cpu, begun, start) = (ticks(), Instant::now(), memory().unwrap_or(0));
+        let mut most = start;
+        if let Some(maker) = maker {
+            assert!(player.try_card_on(maker));
+        }
+        play(&player, 10.0, |p| {
+            most = most.max(memory().unwrap_or(0));
+            begun.elapsed().as_secs() >= 8 && p.trial() != Trial::Working
+        });
+        println!("{what}: {:.0} ms processortid på {:.1} s, minnet {} MB och som mest {} MB, {:?}, {:?}", ticks() - cpu, begun.elapsed().as_secs_f64(), start / 1024, most / 1024, player.trial(), player.stats().dropped);
+    }
+}

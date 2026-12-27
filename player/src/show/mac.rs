@@ -28,7 +28,7 @@ unsafe extern "C" {
 }
 
 /// Tråden väcks på den tid den har bett om. Går det inte är den som förut.
-fn punctual() {
+pub(super) fn punctual() {
     const TIME_CONSTRAINT: u32 = 2;
     let mut base = Timebase { up: 1, down: 1 };
     // SAFETY: gäller bara trådens egen turordning, och pekarna gäller under anropen.

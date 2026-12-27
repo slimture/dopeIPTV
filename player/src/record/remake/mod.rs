@@ -178,7 +178,9 @@ pub struct Remake {
 
 impl Remake {
     pub fn new(format: Format, options: &Options) -> Self {
-        Self { wanted: options.pictures.clone(), piece: (format == Format::Hls).then_some(options.segment), front: i64::MIN, ..Self::default() }
+        // Lite före gränsen, för nyckelbilden är den första bilden efter den tiden.
+        let piece = options.most.map_or(options.segment, |most| options.segment.min(most - most.min(1.0) / 10.0));
+        Self { wanted: options.pictures.clone(), piece: (format == Format::Hls).then_some(piece), front: i64::MIN, ..Self::default() }
     }
 
     /// Kan bilden behöva göras om?

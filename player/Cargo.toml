@@ -15,6 +15,11 @@ name = "dopeplayer"
 path = "src/prov/main.rs"
 required-features = ["prov"]
 
+# Öppnar fönster, och måste köras i programmets första tråd.
+[[test]]
+name = "fonster_mac"
+harness = false
+
 [features]
 default = ["prov"]
 # Provfönstret kräver SDL3 och finns bara för Linux. Biblioteket behöver det inte.

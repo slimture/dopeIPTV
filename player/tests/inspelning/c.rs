@@ -93,7 +93,7 @@ assert p.record(sys.argv[7], sys.argv[4])
 while p.recording.state < 3: time.sleep(0.01)
 # Bilden görs om till H.264, och händelserna säger hur.
 for name, value in {"record-video": "h264", "record-video-height": 120, "record-video-rate": 13, "record-video-bitrate": 200000,
-                    "record-video-threads": 2, "record-video-hwdec": "auto", "record-live": "no", "record-segment": 2}.items():
+                    "record-video-threads": 2, "record-video-hwdec": "auto", "record-live": "no", "record-segment": 2, "record-segment-most": 2.5}.items():
     p.set(name, value)
 for name, value in {"record-video": "vp9", "record-video-height": 5000, "record-video-rate": 0, "record-video-hwdec": "direct", "record-burn-text": -1, "record-live": "ja"}.items():
     try: p.set(name, value)

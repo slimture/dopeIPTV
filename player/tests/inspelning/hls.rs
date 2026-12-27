@@ -2,7 +2,7 @@
 use super::common::{Temp, ffmpeg, ffprobe};
 use super::server::{Server, file, respond};
 use super::{Keys, alike, film, lines, net, pictures, whole};
-use dopeplayer::record::{Format, Goal, Options, Phase, Sound, Status, start_as};
+use dopeplayer::record::{Format, Goal, Options, Phase, Pictures, Sound, Status, Way, start_as};
 use dopeplayer::player::Source;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -275,4 +275,87 @@ fn takten_i_listan_ar_filmens() {
         let master = text(&files, "master.m3u8");
         assert!(master.contains(&format!("FRAME-RATE={right}")), "{rate}: {master}");
     }
+}
+
+/// Med en hård gräns är ingen bit längre, var nyckelbilderna än ligger, och inget går förlorat.
+#[test]
+fn ingen_bit_ar_langre_an_gransen() {
+    let long = ["-map", "0", "-map", "1", "-c:v", "libx264", "-preset", "veryfast", "-g", "250", "-keyint_min", "250", "-sc_threshold", "0", "-bf", "3", "-c:a", "aac"];
+    let hevc = ["-map", "0", "-map", "1", "-c:v", "libx265", "-x265-params", "log-level=none:keyint=250:min-keyint=250:scenecut=0:bframes=3", "-preset", "ultrafast", "-c:a", "ac3"];
+    let often = [PICTURE, &["-map", "1", "-c:a", "aac"]].concat();
+    let sound = ["-map", "1", "-c:a", "aac"];
+    let h264 = || Pictures { way: Some(Way::H264), ..Pictures::default() };
+    let same = Pictures::default;
+    std::thread::scope(|scope| {
+        for (name, args, rate, segment, most, target, pictures_how) in [
+            ("glest", &long[..], "25", 6.0, 2.5, 3, same()),
+            ("glest, två sekunder", &long, "25", 2.0, 2.0, 2, same()),
+            ("glest, en halv", &long, "25", 6.0, 0.5, 1, same()),
+            ("glest, 23,976", &long, "24000/1001", 6.0, 2.0, 2, same()),
+            ("hevc", &hevc, "50", 6.0, 3.0, 3, same()),
+            ("tätt", &often, "25", 2.0, 2.5, 3, same()),
+            ("bara ljud", &sound, "25", 6.0, 2.0, 2, same()),
+            ("omgjord", &long, "24000/1001", 6.0, 2.0, 2, h264()),
+        ] {
+            scope.spawn(move || {
+                let film = film(12, &[&["-r", rate], args, &["-f", "matroska"]].concat());
+                let remade = pictures_how.way.is_some();
+                let (files, status) = hls(name, vec![whole(&film)], Options { segment, most: Some(most), pictures: pictures_how, ..Options::default() });
+                let first = if name == "bara ljud" { "audio1" } else { "main" };
+                let list = text(&files, &format!("{first}.m3u8"));
+                let long: Vec<f64> = list.lines().filter_map(|l| l.strip_prefix("#EXTINF:")?.trim_end_matches(',').parse().ok()).collect();
+                println!("{name}: {long:?}");
+                assert!(list.contains(&format!("TARGETDURATION:{target}\n")) && !text(&files, "master.m3u8").contains("INDEPENDENT"), "{name}: {list}");
+                // En millisekund är avrundningen i Matroska. Den sista kan få med lite mer ljud.
+                assert!(long[..long.len() - 1].iter().all(|&s| s <= most + 0.0011) && long[long.len() - 1] <= most + 0.1, "{name}: {long:?}");
+                assert!((long.iter().sum::<f64>() - 12.0).abs() < 0.15 && (status.seconds - 12.0).abs() < 0.15, "{name}: {status:?}");
+                // Bara så många som behövs: inte små bitar som blev över.
+                assert!(long.len() <= (12.0 / (most.min(segment) - 0.25)).ceil() as usize + 1, "{name}: {long:?}");
+                let folder = Folder::new(&format!("gräns-{}", name.replace([',', ' '], "-")), &files);
+                let key = |n: usize| {
+                    let part = [&files[&format!("{first}-init.mp4")][..], &files[&format!("{first}-{n:05}.m4s")]].concat();
+                    let part = Temp::with(&format!("gräns-{}-{n}.mp4", name.replace([',', ' '], "-")), &part);
+                    ffprobe(&["-select_streams", "v", "-show_entries", "packet=flags"], &part.0)[0]["flags"].starts_with('K')
+                };
+                if name == "tätt" || remade {
+                    assert!((0..long.len() - 1).all(key), "{name}: börjar inte på nyckelbilder");
+                }
+                if remade || first != "main" {
+                    return;
+                }
+                let plain = Temp::with(&format!("gräns-in-{}.mkv", name.replace([',', ' '], "-")), &film);
+                assert_eq!(pictures(&plain.0), pictures(&format!("{}/master.m3u8", folder.0)), "{name}");
+                let facit = Temp::with(&format!("gräns-facit-{}.ts", name.replace([',', ' '], "-")), &ffmpeg(&["-i", &plain.0, "-map", "0", "-c", "copy", "-f", "mpegts"], &[]));
+                let server = give(files);
+                let to = Temp::new(&format!("gräns-ut-{}.ts", name.replace([',', ' '], "-")));
+                let status = super::all(name, net(&server.url("/master.m3u8")), Keys::default(), &to.0);
+                assert_eq!((status.joined, status.skipped), (0, 0), "{name}");
+                alike(name, &facit.0, &to.0);
+            });
+        }
+    });
+}
+
+/// Ljudet går vidare i sju sekunder när bilden är slut.
+#[test]
+fn gransen_galler_ocksa_nar_bara_ljudet_ar_kvar() {
+    let data = ffmpeg(&["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=5", "-f", "lavfi", "-i", "anoisesrc=duration=12:r=48000:seed=1:a=0.3",
+        "-c:v", "libx264", "-preset", "veryfast", "-g", "250", "-bf", "2", "-c:a", "aac", "-f", "matroska"], &[]);
+    let (files, status) = hls("långt ljud", vec![whole(&data)], Options { most: Some(2.0), ..Options::default() });
+    let long: Vec<f64> = text(&files, "main.m3u8").lines().filter_map(|l| l.strip_prefix("#EXTINF:")?.trim_end_matches(',').parse().ok()).collect();
+    println!("{long:?}");
+    assert!(long.iter().all(|&s| s <= 2.1) && (long.iter().sum::<f64>() - 12.0).abs() < 0.1, "{long:?} {status:?}");
+    let folder = Folder::new("långt-ljud", &files);
+    let list = lines(&format!("{}/main.m3u8", folder.0));
+    let film = Temp::with("långt-ljud.mkv", &data);
+    let right = lines(&film.0);
+    let hash = |all: &[super::Line], n: usize| -> Vec<String> { all[n].pieces.iter().map(|p| p.hash.clone()).collect() };
+    // Det första paketet i AAC är bara uppstarten, och ligger före noll.
+    let (right, ours) = (hash(&right, 1), hash(&list, 1));
+    assert!(right.ends_with(&ours) && right.len() - ours.len() <= 1, "{} {}", right.len(), ours.len());
+    assert_eq!(pictures(&film.0), pictures(&format!("{}/main.m3u8", folder.0)));
+    let server = give(files);
+    let to = Temp::new("långt-ljud-ut.ts");
+    let status = super::all("långt ljud", net(&server.url("/master.m3u8")), Keys::default(), &to.0);
+    assert!((status.seconds - 12.0).abs() < 0.1 && (status.joined, status.skipped) == (0, 0), "{status:?}");
 }

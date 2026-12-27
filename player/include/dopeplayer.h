@@ -373,6 +373,12 @@ int32_t dope_record_open(dope_player *player, const char *address, const char *p
  *                           närmaste som finns, högst 640000, och AAC högst 512000
  *   "record-segment"        så långa bitar i HLS, i sekunder, annars 6. De börjar på en
  *                           nyckelbild om det går, och kan därför bli längre
+ *   "record-segment-most"   längre än så blir ingen bit i HLS, inte heller den första, 0,5 till
+ *                           60 sekunder. En bit klipps då mellan nyckelbilderna när det
+ *                           behövs, och går bara att spela efter den före. EXT-X-TARGETDURATION
+ *                           blir talet, avrundat. Är det lite längre än "record-segment" är det
+ *                           oftare en nyckelbild först. Den sista biten kan få med en
+ *                           tiondels sekund till av ljudet. 0 (vanligt) är som ovan
  *   "record-window"         så många bitar står kvar i listan i en sändning, minst 3. Äldre
  *                           filer tas bort. 0 (vanligt) är som för en film: allt står kvar
  *   "record-text"           vilken undertext som ska till "vtt", räknat från 0
@@ -607,6 +613,74 @@ void dope_get_media(dope_player *player, dope_media *media);
 /* size är sizeof(dope_info). */
 void dope_get_info(dope_player *player, dope_info *info, size_t size);
 
+/* Hur nära gränsen avkodningen ligger, i medel över de senaste fyra sekunderna film. Räknas
+ * alltid, och kostar ingenting att fråga om: gör det gärna varannan sekund, från samma tråd som
+ * dope_get_state. Kan växa i slutet, så ge alltid storleken. */
+#define DOPE_STRAIN_NONE 0
+/* Inget hoppas över än, men en tyngre scen kan bli för mycket: load är minst 0,7, eller så har
+ * de färdiga bilderna nästan tagit slut flera gånger de senaste 10 s. */
+#define DOPE_STRAIN_NEAR 1
+#define DOPE_STRAIN_SKIPPING 2 /* bilder har hoppats över de senaste 10 s */
+typedef struct dope_load {
+    /* Den del av processorn som avkodningen behöver för att hinna med bildtakten, av de kärnor
+     * den kan använda. Vid 1 går det precis inte. 0 är okänt, som den första sekunden film.
+     * Farten i dope_set räknas in. Det som andra program tar syns inte här, men i strain. */
+    double load;
+    double picture_ms;  /* processortid för en bild, i alla trådar tillsammans */
+    double interval_ms; /* tiden mellan två bilder, så som de spelas */
+    /* Bilder som inte syntes för att avkodningen inte hann, sedan dope_open, och de senaste 10 s.
+     * dropped i dope_state räknar också det som den som ritar inte hann. */
+    uint64_t skipped;
+    int32_t skipped_lately;
+    int32_t strain;     /* ett DOPE_STRAIN: det som programmet kan gå efter */
+    int32_t cores;      /* så många kärnor kan avkodaren använda */
+    int32_t on_card;    /* 1 när grafikkortet avkodar. Då gäller talen bara det som är kvar */
+} dope_load;
+/* size är sizeof(dope_load). Allt är noll när inget spelas. */
+void dope_get_load(dope_player *player, dope_load *load, size_t size);
+
+/* Provar i bakgrunden om grafikkortet klarar det som spelas just nu, utan att något byts: ett
+ * par sekunder av strömmen avkodas en gång till på kortet, och varje bild jämförs punkt för
+ * punkt med programvarans. "hwdec" ändras aldrig härifrån. Ingen ny förbindelse öppnas.
+ *
+ * Anropas när en bild spelas, från vilken tråd som helst, och väntar aldrig på kortet. Fråga
+ * sedan dope_get_try då och då, till exempel varannan sekund. Svaret brukar ta 3 till 15 s: provet
+ * väntar på en bild att börja från. Det görs med lägsta prioritet och avbryts när en bild kommer
+ * för sent. dope_open, dope_stop och dope_free avbryter det också, och de två sista
+ * väntar då högst en kvarts sekund på det.
+ *
+ * 0 när provet har börjat eller redan pågår, annars -1, och då står svaret i dope_get_try.
+ *
+ * En drivrutin som hänger låser varken spelaren eller programmet, men en som kraschar tar med
+ * sig hela programmet. Skriv därför på disken att ett prov pågår före anropet, och ta bort det
+ * när svaret har kommit. Finns det kvar vid nästa start ska programmet inte prova igen. */
+int32_t dope_try_card(dope_player *player);
+
+#define DOPE_TRY_NONE 0        /* inget prov av det som spelas nu */
+#define DOPE_TRY_WORKING 1
+#define DOPE_TRY_GOOD 2        /* klarar det: varje bild var exakt lika, och tog högst 60 % av bildtakten */
+#define DOPE_TRY_SLOW 3        /* rätt, men för långsamt. Kan bero på annat som körs: prova igen en annan dag */
+#define DOPE_TRY_WRONG 4       /* bilden blev inte som i programvaran */
+#define DOPE_TRY_UNSUPPORTED 5 /* kortet avkodar inte formatet, eller inte i den storleken */
+#define DOPE_TRY_NO_CARD 6     /* inget kort som går att använda */
+#define DOPE_TRY_NOT_NOW 7     /* blev inte av eller avbröts. Säger inget om kortet: försök senare */
+#define DOPE_TRY_NO_ANSWER 8   /* drivrutinen svarar inte. Prova inte igen förrän programmet startats om */
+/* Kan växa i slutet, så ge alltid storleken. */
+typedef struct dope_try {
+    int32_t state;      /* ett DOPE_TRY. 0 igen efter dope_open och dope_stop */
+    int32_t compared;   /* så många bilder jämfördes */
+    double card_ms;     /* så lång tid tog en bild på kortet, tills den låg i datorns minne */
+    double software_ms; /* processortid för en bild i programvara, som picture_ms i dope_load */
+    double interval_ms; /* tiden mellan två bilder i vanlig fart. Tiderna är 0 när de är okända */
+    /* Kortet och drivrutinen med version, för att minnas svaret tills någon av dem byts. Tomma när
+     * provet inte kom så långt. */
+    char card[128];
+    char driver[128];
+    char why[256];      /* varför, i klartext och utan adress. Tom när kortet klarar det */
+} dope_try;
+/* size är sizeof(dope_try). */
+void dope_get_try(dope_player *player, dope_try *out, size_t size);
+
 /* Det senaste felet, eller varför det står still just nu. Skriver högst size
  * bytes, med avslutande nolla, och ger textens hela längd. 0 är inget fel. */
 size_t dope_error(dope_player *player, char *text, size_t size);
@@ -711,6 +785,29 @@ dope_show *dope_show_windows(void *hwnd, char *error, size_t size);
  * den ordningen. Bytet väntar inte på skärmen. NULL om det inte går. Varför skrivs i error, om
  * den inte är NULL. */
 dope_show *dope_show_mac(const void *context, char *error, size_t size);
+/* macOS, med Metal i stället för OpenGL: bilden lämnas i förväg med sin tid, och shown i
+ * dope_show_numbers räknar när den syntes. layer är ett CAMetalLayer som programmet har i sin vy,
+ * och som inget annat ritar i. NULL direkt om det inte går, som utan kort med Metal. Varför skrivs
+ * i error, och då går det att ta dope_show_mac i stället. Går det sönder senare blir running 0:
+ * släpp den då och börja om med den ena eller den andra.
+ *
+ * I huvudtråden: den här, dope_show_free, och dope_show_window med ett nytt lager.
+ * I vilken tråd som helst: allt annat.
+ * - Spelaren ställer in lagrets kort, format, färgrymd, antal ytor och drawableSize. Programmet
+ *   rör inget av det, och inte heller presentsWithTransaction. Plats och contentsScale är vyns.
+ * - Ny storlek, helskärm eller en skärm med annan skala: dope_show_size med bredd och höjd i
+ *   skärmens punkter, när vyn har ändrats. framebuffer och turned används inte. Tills nästa bild
+ *   är ritad sträcks den förra ut av systemet.
+ * - Flyttas vyn med sitt lager till ett annat fönster eller en annan skärm behövs inget mer.
+ * - Får vyn ett nytt lager: dope_show_window(show, (uint64_t)lagret, ...). Före det släpps det
+ *   gamla med 0, eller så byts det direkt. 0 också om det inte är ett CAMetalLayer.
+ * - Är fönstret dolt eller sover skärmen står bilden still, och filmen går vidare. Anropa
+ *   dope_show_redraw när fönstret syns igen, annars kan det ta upp till fem sekunder.
+ * - dope_show_lock behövs inte: tråden rör aldrig vyn eller fönstret. Att hålla låset gör inget.
+ *   Efter dope_show_pause kan en bild som redan är lämnad synas några hundradelar till.
+ * - Ett dolt fönster får aldrig dope_show_free, dope_show_player eller dope_show_pause att vänta. Men
+ *   spelaren kan hålla kvar det gamla lagret upp till en sekund till, utan att röra det. */
+dope_show *dope_show_metal(const void *layer, char *error, size_t size);
 #endif
 /* Spelaren som ska visas, eller NULL för svart. Den förra används inte mer efter anropet, och får
  * då släppas. En spelare hör till högst en dope_show. */
@@ -718,7 +815,8 @@ void dope_show_player(dope_show *show, dope_player *player);
 /* Byter fönster medan filmen går: ett nummer i X11, en wl_surface eller ett HWND. 0 släpper det
  * som är, och ska göras innan ett fönster (i Wayland dess yta) försvinner eller görs om. Efter 1
  * används det förra inte mer. Efter 0 hann tråden inte släppa det på timeout_ms, men gör det så
- * fort den kan. Anropas i Windows i fönstrets egen tråd. Behövs inte på en Mac. */
+ * fort den kan. Anropas i Windows i fönstrets egen tråd. Behövs inte på en Mac, utom för ett nytt
+ * lager med dope_show_metal. */
 int32_t dope_show_window(dope_show *show, uint64_t window, int32_t timeout_ms);
 /* Storleken i skärmens punkter, och framebuffer och turned som i dope_gl_draw. Inget ritas
  * före det första anropet. Väntar aldrig på ritningen, som ritar om när något ändrades. */
@@ -735,14 +833,14 @@ void dope_show_resume(dope_show *show);
 /* Hur visningen går. Tiderna från longest_ms och nedåt gäller den bild som kom längst efter den förra
  * sedan den senaste frågan, och visar vad den väntade på. */
 typedef struct {
-    uint64_t shown;    /* nya bilder som har visats */
+    uint64_t shown;    /* nya bilder som har visats. Med dope_show_metal de som verkligen har synts */
     uint64_t drawn;    /* allt som har ritats, också omritningar och svart */
     double waiting_ms; /* så länge har en bild väntat på att visas, som under en paus. 0 är ingen */
     double longest_ms; /* längsta tiden mellan två bilder, också när spelaren själv stod still */
     double late_ms;    /* tråden väcktes så mycket för sent */
     double lock_ms;    /* väntan på sammanhangets lås */
     double draw_ms;
-    double swap_ms;    /* med väntan på dope_show_lock */
+    double swap_ms;    /* med väntan på dope_show_lock, eller på en ledig yta med dope_show_metal */
     double upload_ms;  /* den del av draw_ms som la bilden hos kortet. 0 när inget behövde läggas dit */
     int32_t running;   /* 0 när tråden har slutat för ett fel, eller när inget har gått att visa på 5 s */
     int32_t reserved;

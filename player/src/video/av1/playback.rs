@@ -2,7 +2,7 @@
 use crate::video::hold::{Hold, Holding};
 use super::{Decoder, Frame, Settings, Shown};
 use crate::demux::{ColourInfo, Mastering, Packet};
-use crate::video::card::{Av1, Choice, Hybrid, Out, Route, Whole};
+use crate::video::card::{Av1, Choice, Fault, Hybrid, Out, Route, Whole};
 use crate::video::budget::Budget;
 use crate::video::vpx::Pace;
 use crate::video::{Colour, Kind, Memory, Picture, Pixels, Sampling, VideoFormat, View};
@@ -51,6 +51,10 @@ impl Playback {
 
     pub fn news(&mut self) -> Option<Route> {
         if let Core::Card(card) = &mut self.core { card.news() } else { None }
+    }
+
+    pub fn lost(&self) -> Option<Fault> {
+        if let Core::Card(card) = &self.core { card.lost.clone() } else { None }
     }
 
     pub fn describe(&mut self, colour: Option<ColourInfo>) {

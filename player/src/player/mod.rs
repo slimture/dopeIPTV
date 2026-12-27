@@ -16,6 +16,7 @@ mod gapless;
 mod growth;
 pub(crate) mod join;
 mod leap;
+mod load;
 mod locked;
 pub mod memory;
 mod measure;
@@ -30,6 +31,7 @@ mod subtitles;
 mod tape;
 mod tidy;
 pub mod tracks;
+mod trial;
 mod trim;
 pub mod unplayable;
 
@@ -40,7 +42,7 @@ use crate::net::{Cause, Chunk, Feed, Listed, cancel::Cancel, http::{Note, Notes,
 use crate::record::{Recording, Tap};
 use crate::text::{self, Cue, Look};
 use crate::video::card::{self, Route};
-use crate::video::{Decoder, Picture, Pixels, budget};
+use crate::video::{Decoder, Picture, Pixels, budget, effort};
 use behind::Behind;
 use captions::Captions;
 use hurry::Hurry;
@@ -56,9 +58,11 @@ use growth::Turn;
 pub use gapless::Opener;
 use join::{Join, Which};
 use memory::Memory;
+pub use load::{Load, Strain};
 pub use measure::Info;
 pub use pace::{FASTEST as FASTEST_DISPLAY, SLOWEST as SLOWEST_DISPLAY};
 pub use subtitles::TextFrom;
+pub use trial::Trial;
 use pulse::{Event, Journal, Pulse};
 use unplayable::Unplayable;
 use tracks::{Choice, Id, Pick, Texts, Wishes};
@@ -379,6 +383,9 @@ struct State {
     pulse: Pulse,
     distance: Distance,
     measured: measure::Measured,
+    load: load::Meter,
+    /// Provet av grafikkortet, på det som spelas nu.
+    trial: Option<Arc<trial::Attempt>>,
     journal: Journal,
     unplayable: Unplayable,
     /// Farten som är vald. Gäller tills någon ändrar den, också efter kanalbyte.
@@ -800,6 +807,7 @@ impl Player {
         let look = state.texts.look();
         state.queue.cancel();
         let (supply, kept) = if let Source::Net(feed) = &input { (Some(feed.supply()), feed.is_kept()) } else { (None, false) };
+        state.forget_trial();
         let mut old_state = std::mem::take(&mut *state);
         let heavy = old_state.empty();
         *state = State { start, net, supply, kept, epoch, sound_epoch, set, input: number, started: Some(Instant::now()), trouble, notes, journal, speed: old_state.speed, pace: old_state.pace.carried(), ..State::default() };
@@ -1069,6 +1077,9 @@ impl Drop for Player {
         let mut state = self.shared.lock();
         state.quit = true;
         state.queue.cancel();
+        if let Some(trial) = &state.trial {
+            trial.give_up("spelaren stängs");
+        }
         let heavy = state.empty();
         drop(state);
         self.shared.changed.notify_all();
@@ -1078,6 +1089,7 @@ impl Drop for Player {
             reader.stop();
         }
         self.stop_fetching().into_iter().for_each(Reader::stop);
+        self.end_trial();
         tidy::end(&self.shared);
     }
 }
@@ -1163,6 +1175,9 @@ fn choose(s: &mut State, now: Instant) -> Poll {
     }
     // Är kön full är det den som visar som är sen.
     let starved = s.speed.0 <= 1.0 && s.pictures.front().is_some_and(|p| s.pictures.len() < reserve(&p.1));
+    if let Some(room) = s.pictures.front().map(|p| reserve(&p.1)) {
+        s.load.ready(s.pictures.len(), room, !s.video.is_empty(), now);
+    }
     let mut late = 0;
     // Är nästa också redan dags hinner den här inte synas.
     while s.pictures.get(1).is_some_and(|next| {
@@ -1175,6 +1190,9 @@ fn choose(s: &mut State, now: Instant) -> Poll {
     let skipped = std::mem::take(&mut s.skipped);
     s.stats.dropped += late + u64::from(skipped);
     // Bara den som ska visas nu är klar, och avkodaren har mer att göra.
+    s.load.missed(late as u32 + skipped, if starved { late as u32 } else { 0 }, now);
+    let behind = s.pictures.front().map_or(0.0, |p| clock - p.0 as f64);
+    s.disturbed(late + u64::from(skipped), behind, now);
     let waiting = s.pictures.len() == 1 && !s.video.is_empty() && s.speed.0 <= 1.0;
     if let Some(height) = s.pictures.front().map(|p| p.1.format.height)
         && (s.behind.shown(-ahead, waiting, height, now) | s.behind.counted(skipped + if starved { late as u32 } else { 0 }, height, now))
@@ -1813,6 +1831,7 @@ fn report(shared: &Shared, epoch: u64, routes: impl IntoIterator<Item = Route>) 
     for route in routes {
         let mut state = shared.lock();
         if state.epoch == epoch {
+            state.load.on_card = route.card.is_some();
             state.journal.add(Event::Decoder(route), Instant::now());
         }
     }
@@ -1828,6 +1847,9 @@ fn decode_pictures(shared: &Arc<Shared>) {
     let mut epoch = 0;
     let (mut finished, mut broken) = (false, false);
     let mut hurry = Hurry::default();
+    let mut tap = trial::Tap::default();
+    let work = Arc::new(effort::Effort::default());
+    effort::join(Some(work.clone()));
     let (mut before, mut refused, mut input) = (locked::Before::default(), refused::Refused::default(), 0);
     loop {
         let job = {
@@ -1857,6 +1879,7 @@ fn decode_pictures(shared: &Arc<Shared>) {
                     {
                         continue;
                     }
+                    tap.follow(state.trial.as_ref());
                     break Job::Packet(packet);
                 }
                 if state.read && !finished {
@@ -1871,16 +1894,23 @@ fn decode_pictures(shared: &Arc<Shared>) {
         match job {
             Job::Quit => return,
             Job::Flush => {
+                tap.cut(false);
                 if let Some(decoder) = &mut decoder {
                     decoder.finish();
                 }
             }
             Job::Restart(new) => {
+                tap.cut(false);
                 decoder = None;
                 (fields, shots, arrival) = Default::default();
                 hurry = Hurry::default();
                 (next_time, epoch, finished) = (None, new, false);
-                let now = shared.lock().input;
+                let now = {
+                    let mut state = shared.lock();
+                    state.load.restart();
+                    state.input
+                };
+                work.take();
                 let same = std::mem::replace(&mut input, now) == now;
                 before.restart(same);
                 refused.restart(same);
@@ -1896,6 +1926,7 @@ fn decode_pictures(shared: &Arc<Shared>) {
                     playing = packet.format.take();
                     playing.iter().for_each(|format| refused.begins(format));
                     decoder = playing.as_ref().and_then(|(codec, private, _)| Decoder::new(*codec, private));
+                    shared.lock().load.cores = playing.as_ref().map_or(0, |p| Decoder::threads(p.0));
                     if let Some(decoder) = &mut decoder {
                         let choice = shared.card.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         decoder.set_memory(shared.memory_limit.load(Ordering::Relaxed));
@@ -1914,8 +1945,13 @@ fn decode_pictures(shared: &Arc<Shared>) {
                 packet.item.pts = packet.time.map(|t| t as u64);
                 sure = before.takes(&packet, playing.as_ref().map(|p| p.0));
                 sure |= playing.as_ref().is_some_and(|format| refused.takes(&packet.item, format));
+                if let Some(format) = &playing {
+                    tap.packet(&packet.item, format);
+                }
                 if let Some(decoder) = &mut decoder {
+                    effort::skip();
                     decoder.push(&packet.item);
+                    effort::tick();
                 }
             }
             Job::Finish => {
@@ -1926,17 +1962,25 @@ fn decode_pictures(shared: &Arc<Shared>) {
             }
         }
         // När allt är inmatat väntar vi in de bilder som är på gång.
-        while let Some(picture) = decoder.as_mut().and_then(|d| d.next_picture(finished || flush || sure)) {
+        let next = |decoder: &mut Option<Decoder>| {
+            effort::skip();
+            let picture = decoder.as_mut()?.next_picture(finished || flush || sure);
+            effort::tick();
+            picture
+        };
+        while let Some(picture) = next(&mut decoder) {
             let (count, per) = picture.format.rate;
             let halves = if picture.repeat_first && !picture.format.progressive { 3 } else { 2 };
             let length = SECOND * i64::from(per) * halves / (2 * i64::from(count));
             if picture.pts == Some(HIDDEN) {
                 continue;
             }
+            tap.picture(&picture);
             let Some(time) = picture.pts.map(|t| t as i64).or(next_time) else { continue };
             next_time = Some(time + length);
             {
                 let mut state = shared.lock();
+                state.load.picture(time, work.take());
                 refused.picture(time, &mut state);
                 if !before.picture(time, &picture, playing.as_ref().map(|p| p.0), &mut state) {
                     continue;
@@ -1971,6 +2015,9 @@ fn decode_pictures(shared: &Arc<Shared>) {
             shared.lock().useless = now;
         }
         report(shared, epoch, decoder.iter_mut().flat_map(|d| std::iter::from_fn(|| d.news())));
+        if finished {
+            tap.cut(true);
+        }
         if finished || flush {
             fields.finish(&mut shots);
             show(shared, epoch, &mut arrival, &mut shots);

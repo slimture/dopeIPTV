@@ -88,6 +88,11 @@ def main(red, blue, music):
     assert abs(info.av_sync) < 0.04 and 10_000 < info.video_bitrate < 4_000_000 and info.net_speed == 0, (info.av_sync, info.video_bitrate)
     assert info.container == b"MPEG-TS", info.container
     assert [getattr(info, n) for n in ("depth", "sampling", "transfer", "range")] == [8, 420, 1, 1], info.depth
+    load, card = video.player.load, video.player.card_try
+    assert (load.strain, load.on_card, load.skipped, card.state) == (0, 0, 0, dopeplayer.TRY_NONE)
+    # Filmen är MPEG-2, som inget kort avkodar hos oss. Då blir det inget prov.
+    assert not video.player.try_card() and video.player.card_try.state == dopeplayer.TRY_UNSUPPORTED
+    assert video.player.card_try.why and dopeplayer.TRY_NO_ANSWER == 8
     print(f"{shown} bilder på 2 s, {video.drawn - drawn} ritade, {after.dropped} för sena, {missed} kom medan ritningen väntade")
     # Spelaren ska lämna alla i tid. Ritas färre, eller är någon tappad för att den aldrig
     # ritades, ska det bero på att datorn var upptagen.

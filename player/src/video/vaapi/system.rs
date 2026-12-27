@@ -229,7 +229,7 @@ pub struct Device(Arc<Shared>);
 
 impl Device {
     pub fn new(codec: Codec) -> Res<Self> {
-        load()?;
+        load().map_err(Fault::Missing)?;
         let mut why = Vec::new();
         for path in (128..136).map(|n| format!("/dev/dri/renderD{n}")).filter(|path| std::path::Path::new(path).exists()) {
             match Shared::open(&path) {
@@ -238,8 +238,15 @@ impl Device {
                 Err(fault) => why.push(fault.why().to_string()),
             }
         }
-        Err(Fault::Never(if why.is_empty() { "VA-API hittar inget grafikkort".into() } else { why.join(", ") }))
+        Err(if why.is_empty() { Fault::Missing("VA-API hittar inget grafikkort".into()) } else { Fault::Never(why.join(", ")) })
     }
+}
+
+/// Det första kortets drivrutin, vad den än avkodar.
+pub fn identity() -> Option<(String, String)> {
+    load().ok()?;
+    let name = (128..136).find_map(|n| Shared::open(&format!("/dev/dri/renderD{n}")).ok())?.name.clone();
+    Some((name.clone(), name))
 }
 
 impl System for Device {
@@ -247,6 +254,11 @@ impl System for Device {
     type Words = Va;
 
     fn name(&self) -> String {
+        self.0.name.clone()
+    }
+
+    /// Texten är drivrutinens egen, och har versionen i sig.
+    fn driver(&self) -> String {
         self.0.name.clone()
     }
 
@@ -513,7 +525,7 @@ mod tests {
                 Ok(device) => println!("{codec:?}: {}, tio bitar: {}", device.name(), device.0.supports(codec, 10, None)),
                 Err(why) => {
                     println!("{codec:?}: {}", why.why());
-                    assert!(matches!(why, Fault::Never(_)) && !why.why().is_empty());
+                    assert!(matches!(why, Fault::Never(_) | Fault::Missing(_)) && !why.why().is_empty());
                 }
             }
         }

@@ -18,15 +18,14 @@ fn select<T: Copy>(condition: bool, yes: T, no: T) -> T {
 #[inline(never)]
 fn refill(data: &[u8], mut pos: usize, mut window: u64, ahead: i32) -> (usize, u64, i32) {
     // Nästa oinlästa bit hör hemma på plats 47 - ahead.
-    let mut shift = 40 - ahead;
-    if shift >= 32 && pos + 8 <= data.len() {
-        // Fyra byte i taget medan det finns gott om data.
-        let bytes = &data[pos..pos + 4];
-        let word = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-        window |= u64::from(!word) << (shift - 24);
-        pos += 4;
-        shift -= 32;
+    if let Some(bytes) = data.get(pos..).and_then(|rest| rest.first_chunk::<8>()) {
+        // Hela byte räknas som inlästa. Bitarna ur nästa byte som också får plats
+        // hamnar rätt redan nu, och att lägga dit dem igen ändrar inget.
+        let window = window | !u64::from_be_bytes(*bytes) >> (16 + ahead);
+        let more = (48 - ahead) >> 3;
+        return (pos + more as usize, window, ahead + 8 * more);
     }
+    let mut shift = 40 - ahead;
     while shift >= 0 {
         let byte = data.get(pos).copied().unwrap_or(0);
         window |= u64::from(byte ^ 0xff) << shift;
@@ -88,15 +87,15 @@ impl<const N: usize, const L: usize> Cdf<N, L> {
 /// mest arbetar i en egen och lämnar tillbaka den när de är klara.
 #[derive(Clone)]
 pub struct SymbolDecoder<'a> {
-    data: &'a [u8],
+    pub(super) data: &'a [u8],
     /// Nästa byte att läsa in. Räknar också de nollor som läses efter slutet.
-    pos: usize,
+    pub(super) pos: usize,
     /// SymbolValue i bitarna 48 till 63, kommande bitar under.
-    window: u64,
+    pub(super) window: u64,
     /// SymbolRange.
-    span: u32,
+    pub(super) span: u32,
     /// Antal inlästa bitar under SymbolValue.
-    ahead: i32,
+    pub(super) ahead: i32,
     update: bool,
 }
 
@@ -133,7 +132,7 @@ impl<'a> SymbolDecoder<'a> {
         if L == 2 {
             return self.two::<UPDATE>(&mut cdf.0[..]);
         }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if L == 4 {
             return self.four::<N, UPDATE>(cdf.0.first_chunk_mut().unwrap());
         }
@@ -155,8 +154,9 @@ impl<'a> SymbolDecoder<'a> {
         let [f, count]: &mut [u16; 2] = cdf.try_into().unwrap();
         let (old, times) = (u32::from(*f), u32::from(*count));
         let limit = (((self.span >> 8) * (old >> 6)) >> 1) + 4;
-        let one = ((self.window >> 48) as u32) < limit;
-        self.take(select(one, limit, self.span), select(one, 0, limit));
+        // SymbolValue är under gränsen när hela fönstret är det.
+        let (rest, one) = self.window.overflowing_sub(u64::from(limit) << 48);
+        self.renorm(select(one, limit, self.span - limit), select(one, self.window, rest));
         if UPDATE {
             let rate = 4 + (times >> 4);
             *f = select(one, old + ((32768 - old) >> rate), old - (old >> rate)) as u16;
@@ -203,10 +203,9 @@ impl<'a> SymbolDecoder<'a> {
     /// efter den här, och bara det, så gränserna räknas och väljs med vanliga
     /// register: vägen genom ett brett register och minnet är nästan dubbelt
     /// så lång. Tabellen anpassas brett, för den väntar ingen på.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline(always)]
     fn four<const N: usize, const UPDATE: bool>(&mut self, cdf: &mut [u16; 4]) -> usize {
-        use std::arch::x86_64::*;
         let value = (self.window >> 48) as u32;
         let range = self.span >> 8;
         // Efter tabellens sista tal är gränsen noll, som alltid är nådd.
@@ -221,27 +220,56 @@ impl<'a> SymbolDecoder<'a> {
         let prev = select(before[0], prev, self.span);
         let symbol = usize::from(before[0]) + usize::from(before[1]) + usize::from(before[2]);
         if UPDATE {
-            let rate = Self::rate::<N>(cdf[3]);
-            // SAFETY: SSE2 finns alltid på x86-64, och tabellen har fyra tal.
-            unsafe {
-                let f = _mm_loadl_epi64(cdf.as_ptr().cast());
-                // Båda svaren räknas medan symbolen väljs: läser nästa symbol
-                // samma tabell väntar den på det här också.
-                let rate = _mm_cvtsi32_si128(rate as i32);
-                let up = _mm_add_epi16(f, _mm_srl_epi16(_mm_sub_epi16(_mm_set1_epi16(i16::MIN), f), rate));
-                let down = _mm_sub_epi16(f, _mm_srl_epi16(f, rate));
-                // Satt från och med symbolen.
-                let reached = _mm_cvtsi64_si128((u64::MAX << (16 * symbol as u32)) as i64);
-                let new = _mm_or_si128(_mm_and_si128(reached, down), _mm_andnot_si128(reached, up));
-                // Räknaren ett steg upp, tills den är 32. Takten är så hög att
-                // den själv skiftas bort ovan.
-                let one = _mm_setr_epi16(0, 0, 0, 1, 0, 0, 0, 0);
-                let one = _mm_and_si128(_mm_cmpgt_epi16(_mm_set1_epi16(32), f), one);
-                _mm_storel_epi64(cdf.as_mut_ptr().cast(), _mm_add_epi16(new, one));
-            }
+            Self::adapt_four::<N>(cdf, symbol);
         }
         self.take(prev, cur);
         symbol
+    }
+
+    /// Anpassar tabellen i `four` efter symbolen.
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    fn adapt_four<const N: usize>(cdf: &mut [u16; 4], symbol: usize) {
+        use std::arch::x86_64::*;
+        let rate = Self::rate::<N>(cdf[3]);
+        // SAFETY: SSE2 finns alltid på x86-64, och tabellen har fyra tal.
+        unsafe {
+            let f = _mm_loadl_epi64(cdf.as_ptr().cast());
+            // Båda svaren räknas medan symbolen väljs: läser nästa symbol
+            // samma tabell väntar den på det här också.
+            let rate = _mm_cvtsi32_si128(rate as i32);
+            let up = _mm_add_epi16(f, _mm_srl_epi16(_mm_sub_epi16(_mm_set1_epi16(i16::MIN), f), rate));
+            let down = _mm_sub_epi16(f, _mm_srl_epi16(f, rate));
+            // Satt från och med symbolen.
+            let reached = _mm_cvtsi64_si128((u64::MAX << (16 * symbol as u32)) as i64);
+            let new = _mm_or_si128(_mm_and_si128(reached, down), _mm_andnot_si128(reached, up));
+            // Räknaren ett steg upp, tills den är 32. Takten är så hög att
+            // den själv skiftas bort ovan.
+            let one = _mm_setr_epi16(0, 0, 0, 1, 0, 0, 0, 0);
+            let one = _mm_and_si128(_mm_cmpgt_epi16(_mm_set1_epi16(32), f), one);
+            _mm_storel_epi64(cdf.as_mut_ptr().cast(), _mm_add_epi16(new, one));
+        }
+    }
+
+    /// Som ovan med NEON.
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    fn adapt_four<const N: usize>(cdf: &mut [u16; 4], symbol: usize) {
+        use std::arch::aarch64::*;
+        const ONE: [u16; 4] = [0, 0, 0, 1];
+        let rate = Self::rate::<N>(cdf[3]);
+        // SAFETY: NEON finns alltid på aarch64, och fälten har fyra tal.
+        unsafe {
+            let f = vld1_u16(cdf.as_ptr());
+            let rate = vdup_n_s16(-(rate as i16));
+            let up = vadd_u16(f, vshl_u16(vsub_u16(vdup_n_u16(0x8000), f), rate));
+            let down = vsub_u16(f, vshl_u16(f, rate));
+            // Satt från och med symbolen.
+            let reached = vcreate_u16(u64::MAX << (16 * symbol as u32));
+            // Räknaren ett steg upp, tills den är 32.
+            let one = vand_u16(vclt_u16(f, vdup_n_u16(32)), vld1_u16(ONE.as_ptr()));
+            vst1_u16(cdf.as_mut_ptr(), vadd_u16(vbsl_u16(reached, down, up), one));
+        }
     }
 
     /// Fler än fyra symboler: alla gränser räknas på en gång, åtta tal per
@@ -383,8 +411,9 @@ impl<'a> SymbolDecoder<'a> {
     #[inline(always)]
     pub fn bool(&mut self) -> bool {
         let limit = ((self.span >> 8) << 7) + 4;
-        let one = ((self.window >> 48) as u32) < limit;
-        self.take(select(one, limit, self.span), select(one, 0, limit));
+        // SymbolValue är under gränsen när hela fönstret är det.
+        let (rest, one) = self.window.overflowing_sub(u64::from(limit) << 48);
+        self.renorm(select(one, limit, self.span - limit), select(one, self.window, rest));
         one
     }
 

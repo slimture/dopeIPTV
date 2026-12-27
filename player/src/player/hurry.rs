@@ -20,6 +20,13 @@ pub struct Hurry {
     jumped: Option<Instant>,
 }
 
+impl State {
+    fn skip(&mut self, count: u32, now: Instant) {
+        self.skipped += count;
+        self.load.skip(count, now);
+    }
+}
+
 impl Hurry {
     /// En bild blev klar så långt före sin tid. Inget när klockan står.
     pub fn done(&mut self, ahead: Option<f64>) {
@@ -48,13 +55,13 @@ impl Hurry {
                     state.video_bytes -= gone.item.data.len();
                 }
                 state.video[0].item.discontinuity = true;
-                state.skipped += count as u32 + 1;
+                state.skip(count as u32 + 1, now);
                 self.lost = false;
                 return true;
             }
         }
         if used == Use::Alone {
-            state.skipped += 1;
+            state.skip(1, now);
         }
         used == Use::Alone
     }

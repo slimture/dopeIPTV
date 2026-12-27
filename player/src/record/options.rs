@@ -37,6 +37,8 @@ pub struct Options {
     pub bitrate: Option<u32>,
     /// Så långa bitar i HLS, i sekunder. De börjar på en nyckelbild och kan bli längre.
     pub segment: f64,
+    /// Längre än så får ingen bit i HLS bli. Då börjar inte alla på en nyckelbild.
+    pub most: Option<f64>,
     /// Så många bitar står kvar i listan. Med noll står alla kvar.
     pub window: usize,
     /// Så många sekunder in i filmen börjar det, om det går att spola.
@@ -53,7 +55,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { format: None, sound: None, bitrate: None, segment: 6.0, window: 0, start: 0.0, text: 0, languages: Vec::new(), sounds: Vec::new(), pictures: Pictures::default() }
+        Self { format: None, sound: None, bitrate: None, segment: 6.0, most: None, window: 0, start: 0.0, text: 0, languages: Vec::new(), sounds: Vec::new(), pictures: Pictures::default() }
     }
 }
 

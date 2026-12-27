@@ -207,21 +207,8 @@ impl Drop for Pipe {
 
 /// Låter det som spelas gå före. Trådarna som startas härifrån ärver det i Linux.
 fn yield_to_others() {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        unsafe extern "C" {
-            fn setpriority(which: std::ffi::c_int, who: u32, value: std::ffi::c_int) -> std::ffi::c_int;
-        }
-        // SAFETY: noll är tråden själv. Går det inte är den redan så långt bak.
-        unsafe { setpriority(0, 0, 10) };
-    }
-    #[cfg(target_vendor = "apple")]
-    {
-        unsafe extern "C" {
-            fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
-        }
-        // SAFETY: gäller bara tråden själv. 0x11 är QOS_CLASS_UTILITY.
-        unsafe { pthread_set_qos_class_self_np(0x11, 0) };
+    if !cfg!(windows) {
+        crate::video::effort::give_way();
     }
 }
 

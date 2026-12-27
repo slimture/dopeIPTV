@@ -40,6 +40,7 @@ use self::surface::{Pool, Progress, Surface, Writer};
 use super::{Event, Frontend, Picture, Shown, Structure, Trust};
 use crate::demux::{ColourInfo, Packet};
 use crate::video as shared;
+use crate::video::effort;
 use crate::video::lanes::Path;
 use crate::video::budget::{Budget, Ledger, TOO_MUCH};
 
@@ -114,8 +115,9 @@ impl Threads {
         });
         let handles = (0..if count > 1 { count } else { 0 })
             .map(|_| {
-                let crew = crew.clone();
+                let (crew, effort) = (crew.clone(), effort::here());
                 std::thread::spawn(move || {
+                    effort::join(effort);
                     loop {
                         let task = {
                             let mut queue = lock(&crew.queue);
@@ -130,6 +132,7 @@ impl Threads {
                             }
                         };
                         crew.run(task);
+                        effort::tick();
                         crew.done();
                     }
                 })

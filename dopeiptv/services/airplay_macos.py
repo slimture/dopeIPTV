@@ -888,7 +888,7 @@ class AirPlayReceiver(QObject):
             # The next film or episode: its sound and subtitle in the
             # person's languages, from what is in it.
             self._tv_lets_go(req)
-            found = ab.probe(src, agent, timeout=8.0, headers=self._headers())
+            found = self._asked(src, agent, req)
             sound, subs = choose(found.get("tracks") or {})
             if subs is not None:
                 subs = self._kept_subtitle(found, subs)
@@ -899,7 +899,7 @@ class AirPlayReceiver(QObject):
             # Its number alone is known: what kind it is, the stream says.
             if found is None:
                 self._tv_lets_go(req)
-                found = ab.probe(src, agent, timeout=8.0, headers=self._headers())
+                found = self._asked(src, agent, req)
             subs = self._kept_subtitle(found, subs)
             codecs = codecs or _codecs_of(found)
         p = ab.plan(url, src, codecs, req["live"], req["track"],
@@ -919,6 +919,9 @@ class AirPlayReceiver(QObject):
             if req.get("again") and self.bridge.running():
                 self._tv_lets_go(req)
             self.bridge.stop()
+            if req.get("quick"):
+                # The TV asks for itself, once: the provider has all its moment.
+                time.sleep(SETTLE_S - ZAP_SETTLE_S)
             target, offset, seek_to = p.url, 0.0, req["start"]
             log.info("airplay: the Apple TV fetches the stream itself (%s)",
                      p.why)
@@ -935,7 +938,7 @@ class AirPlayReceiver(QObject):
                 if self.bridge.running():
                     self.bridge.stop()
                 time.sleep(ZAP_SETTLE_S)
-            elif req.get("quick"):
+            elif req.get("quick") and self.bridge.running():
                 self.bridge.stop()
                 time.sleep(ZAP_SETTLE_S)
             elif not force_bridge and (req.get("again") or subs is not None and self._tv_fetches()):
@@ -1044,8 +1047,17 @@ class AirPlayReceiver(QObject):
             done.wait(OPEN_WAIT_S)
         else:
             return
-        time.sleep(SETTLE_S)
-        req["settle"] = False
+        time.sleep(ZAP_SETTLE_S)
+        req.update(settle=False, quick=True)
+
+    def _asked(self, source: str, agent: str, req: dict[str, Any]) -> dict[str, Any]:
+        """What the stream holds (ab.probe) - asked once more, when the
+        provider still counted the connection that was just let go."""
+        found = ab.probe(source, agent, timeout=8.0, headers=self._headers())
+        if req.get("quick") and not _codecs_of(found):
+            time.sleep(SETTLE_S - ZAP_SETTLE_S)
+            found = ab.probe(source, agent, timeout=8.0, headers=self._headers())
+        return found
 
     @staticmethod
     def _key(address: str) -> str:

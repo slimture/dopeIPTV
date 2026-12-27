@@ -12,6 +12,7 @@ use std::thread::JoinHandle;
 use super::grain::GrainScratch;
 use super::lr::LrScratch;
 use super::recon::ReconScratch;
+use crate::video::effort;
 
 pub(super) type Waker = Arc<dyn Fn() + Send + Sync>;
 
@@ -126,6 +127,7 @@ impl Shared {
             state.running += 1;
             drop(state);
             let ok = catch_unwind(AssertUnwindSafe(|| task.run(step, scratch))).is_ok();
+            effort::tick();
             if !ok {
                 // Arbetsminnet kan vara lämnat halvfärdigt.
                 *scratch = Scratch::new();
@@ -171,8 +173,9 @@ impl Engine {
         let mut workers = Vec::new();
         if threads > 1 {
             for index in 0..threads {
-                let shared = shared.clone();
+                let (shared, effort) = (shared.clone(), effort::here());
                 let spawned = std::thread::Builder::new().name(format!("av1-{index}")).spawn(move || {
+                    effort::join(effort);
                     let mut scratch = Scratch::new();
                     shared.run(&mut scratch, true);
                 });

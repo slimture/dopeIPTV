@@ -68,7 +68,7 @@ cores=$(getconf _NPROCESSORS_ONLN)
 live() { if [ "$cores" -lt 12 ]; then (export RUST_TEST_THREADS="${PROVA_TRADAR:-2}"; run "$@"); else run "$@" & fi; }
 for test in $tests; do
     case $test in
-    */takt-* | */net-* | */text-* | */vpx-* | */kort-* | */c-* | */python-* | */inspelning-* | */bibliotek-* | */visning_mac-*) ;;
+    */takt-* | */net-* | */kortprov-* | */text-* | */vpx-* | */kort-* | */c-* | */python-* | */inspelning-* | */bibliotek-* | */visning_mac-*) ;;
     *) run "$test" & ;;
     esac
     # AV1 en gång till på vägen för processorer utan AVX2 (cpu::best). Andra processorer struntar i det.
@@ -97,7 +97,7 @@ done
 # Takten och nätet mäts i verklig tid och störs av de andra. Av varandra bara på
 # en dator med få kärnor: på en M1 Pro med åtta föll fyra prov av 66.
 for test in $tests; do
-    case $test in */takt-* | */net-*) live "$test" ;; esac
+    case $test in */takt-* | */net-* | */kortprov-*) live "$test" ;; esac
 done
 wait
 # Mäter vad en stor bild kostar, och behöver datorn för sig själv.

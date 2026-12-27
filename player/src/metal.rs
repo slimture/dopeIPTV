@@ -16,6 +16,8 @@ use std::ptr::null;
 use std::sync::Arc;
 
 mod overlays;
+#[cfg(target_os = "macos")]
+pub(crate) mod timed;
 
 #[link(name = "Metal", kind = "framework")]
 unsafe extern "C" {
@@ -503,36 +505,13 @@ impl Renderer {
         }
     }
 
-    /// Ställer in lagret för HDR eller vanlig bild.
+    /// Ställer in lagret för HDR eller vanlig bild, om det inte redan är det.
     unsafe fn prepare(&mut self, layer: Raw, wide: bool) {
-        if self.layer == Some((layer, wide)) {
-            return;
+        if self.layer != Some((layer, wide)) {
+            // SAFETY: enligt den som anropar.
+            unsafe { dress(self.device.raw(), layer, wide) };
+            self.layer = Some((layer, wide));
         }
-        // SAFETY: som i `new`. Det som inte finns i alla system frågas efter först.
-        unsafe {
-            let can = |name: &CStr| send!(layer, c"respondsToSelector:", selector(name) => Raw; i8) != 0;
-            send!(layer, c"setDevice:", self.device.raw() => Raw);
-            send!(layer, c"setPixelFormat:", if wide { BGR10A2 } else { BGRA8 } => usize);
-            // Vanlig bild märks som sRGB, så att den inte blir för mättad på en skärm med fler färger.
-            if let Some(space) = Object::new(CGColorSpaceCreateWithName(if wide { kCGColorSpaceITUR_2100_PQ } else { kCGColorSpaceSRGB })) {
-                send!(layer, c"setColorspace:", space.0 => Raw);
-            }
-            if can(c"setWantsExtendedDynamicRangeContent:") {
-                send!(layer, c"setWantsExtendedDynamicRangeContent:", i8::from(wide) => i8);
-            }
-            let metadata = class(c"CAEDRMetadata");
-            if can(c"setEDRMetadata:") && !metadata.is_null() {
-                // Vitt i vanlig bild ligger på 203 cd/m². Systemet sköter det som skärmen inte orkar.
-                let kind = if wide {
-                    let white = light::WHITE as f32;
-                    send!(metadata, c"HDR10MetadataWithMinLuminance:maxLuminance:opticalOutputScale:", 0.005 => f32, 1000.0 => f32, white => f32; Raw)
-                } else {
-                    null()
-                };
-                send!(layer, c"setEDRMetadata:", kind => Raw);
-            }
-        }
-        self.layer = Some((layer, wide));
     }
 
     fn pipeline(&mut self, format: usize) -> Result<usize, String> {
@@ -731,6 +710,37 @@ impl Renderer {
             send!(draw, c"endEncoding");
             self.slots[self.slot].work = Own::shared(work.raw());
             Ok(work)
+        }
+    }
+}
+
+/// Lagrets inställningar för HDR eller vanlig bild.
+///
+/// # Safety
+/// `device` är en levande MTLDevice, och `layer` ett levande CAMetalLayer.
+unsafe fn dress(device: Raw, layer: Raw, wide: bool) {
+    // SAFETY: som i `Renderer::new`. Det som inte finns i alla system frågas efter först.
+    unsafe {
+        let can = |name: &CStr| send!(layer, c"respondsToSelector:", selector(name) => Raw; i8) != 0;
+        send!(layer, c"setDevice:", device => Raw);
+        send!(layer, c"setPixelFormat:", if wide { BGR10A2 } else { BGRA8 } => usize);
+        // Vanlig bild märks som sRGB, så att den inte blir för mättad på en skärm med fler färger.
+        if let Some(space) = Object::new(CGColorSpaceCreateWithName(if wide { kCGColorSpaceITUR_2100_PQ } else { kCGColorSpaceSRGB })) {
+            send!(layer, c"setColorspace:", space.0 => Raw);
+        }
+        if can(c"setWantsExtendedDynamicRangeContent:") {
+            send!(layer, c"setWantsExtendedDynamicRangeContent:", i8::from(wide) => i8);
+        }
+        let metadata = class(c"CAEDRMetadata");
+        if can(c"setEDRMetadata:") && !metadata.is_null() {
+            // Vitt i vanlig bild ligger på 203 cd/m². Systemet sköter det som skärmen inte orkar.
+            let kind = if wide {
+                let white = light::WHITE as f32;
+                send!(metadata, c"HDR10MetadataWithMinLuminance:maxLuminance:opticalOutputScale:", 0.005 => f32, 1000.0 => f32, white => f32; Raw)
+            } else {
+                null()
+            };
+            send!(layer, c"setEDRMetadata:", kind => Raw);
         }
     }
 }

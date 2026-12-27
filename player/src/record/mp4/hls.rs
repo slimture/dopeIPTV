@@ -82,6 +82,12 @@ pub struct Hls {
     master: String,
     prefix: String,
     wish: i64,
+    /// Längre får ingen bit bli, var nyckelbilderna än ligger.
+    most: Option<i64>,
+    /// Där den förra bilden började, och det längsta av de två senaste stegen: är tiderna
+    /// avrundade är vartannat lite för kort.
+    before: Option<i64>,
+    steps: [i64; 2],
     window: usize,
     streams: Vec<Stream>,
     tracks: Vec<Track>,
@@ -116,11 +122,13 @@ fn quoted(text: &str) -> String {
 impl Hls {
     /// `name` är huvudlistans namn. De andra börjar likadant.
     pub fn new(options: &Options, name: &str) -> Self {
+        let time = |seconds: f64| (seconds.clamp(0.5, 60.0) * SECOND as f64) as i64;
+        let most = options.most.map(time);
         let stem = name.rsplit_once('.').map_or(name, |n| n.0);
         Self {
             master: if name.is_empty() { "master.m3u8".into() } else { name.into() },
             prefix: if stem.is_empty() { String::new() } else { format!("{stem}-") },
-            wish: (options.segment.clamp(0.5, 60.0) * SECOND as f64) as i64, window: options.window,
+            wish: time(options.segment).min(most.unwrap_or(i64::MAX)), most, before: None, steps: [0; 2], window: options.window,
             streams: Vec::new(), tracks: Vec::new(), lists: Vec::new(), video: None, from: None, delay: 0, cut: None, hurry: false, target: None,
             parts: VecDeque::new(), count: 0, breaks: 0, seconds: 0.0, leaves: Vec::new(),
         }
@@ -153,11 +161,22 @@ impl Hls {
             let next = piece.order + self.delay;
             let good = piece.key && (self.hurry || pts - from >= self.wish - EARLY.min(self.wish / 10));
             // Hellre en bit som inte börjar på en nyckelbild än en som är för lång.
-            let late = next - from > limit - SECOND / 10;
+            let late = match self.most {
+                // Med nästa bild också blir den för lång.
+                Some(most) => {
+                    let step = self.before.map_or(0, |before| next - before);
+                    next + step.max(self.steps[0]).max(self.steps[1]) - from > most
+                }
+                None => next - from > limit - SECOND / 10,
+            };
             if good || late {
                 let pictures = self.video.and_then(|v| self.media(v)).map_or(0, |m| m.waiting.len());
                 self.cut = Some(Cut { at: if good || !video { pts } else { next }, pictures });
             }
+        }
+        if leads {
+            let next = piece.order + self.delay;
+            self.steps = [self.steps[1], self.before.replace(next).map_or(0, |before| (next - before).clamp(0, SECOND))];
         }
         if video {
             self.delay = if piece.key { pts - piece.order } else { self.delay };
@@ -312,7 +331,11 @@ impl Hls {
         self.seconds += seconds;
         self.count += 1;
         let first = self.target.is_none();
-        self.target.get_or_insert((seconds.max(self.wish as f64 / SECOND as f64) - 0.001).ceil() as i64);
+        self.target.get_or_insert(match self.most {
+            // Löftet räknas i hela sekunder, avrundat som i standarden.
+            Some(most) => (seconds.max(most as f64 / SECOND as f64).round() as i64).max(1),
+            None => (seconds.max(self.wish as f64 / SECOND as f64) - 0.001).ceil() as i64,
+        });
         self.slide();
         for n in 0..self.lists.len() {
             let text = self.playlist(n, all);
@@ -620,6 +643,15 @@ impl Container for Hls {
             pieces.into_iter().for_each(|p| self.piece(n, p));
         }
         self.end_part(true);
+        // Ljudet kan räcka mycket längre än bilden. Är det bara lite får det vara med i den sista.
+        while let (Some(from), Some(most)) = (self.from, self.most) {
+            let last = self.streams.iter().filter_map(|s| if let Stream::Media(m) = s { m.waiting.back()?.pts } else { None }).max();
+            if last.is_none_or(|last| last - from <= most + SECOND / 10) {
+                break;
+            }
+            let pictures = self.video.and_then(|v| self.media(v)).map_or(0, |m| m.waiting.len());
+            self.part(Cut { at: from + most, pictures }, false);
+        }
         if let Some(at) = self.from {
             self.part(Cut { at, pictures: 0 }, true);
         }

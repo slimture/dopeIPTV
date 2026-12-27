@@ -426,7 +426,7 @@ int main(int argc, char **argv) {
     dope_player *p = dope_new("null");
     struct both b = { fopen(argv[1], "rb"), fopen(argv[2], "wb"), 0, 0, 0 };
     dope_job job = { .read = from, .write = to, .user = &b };
-    assert(dope_set(p, "record-format", "ogg") == -1 && dope_set(p, "record-window", "2") == -1 && dope_set(p, "record-x", "") == -1);
+    assert(dope_set(p, "record-format", "ogg") == -1 && dope_set(p, "record-window", "2") == -1 && dope_set(p, "record-segment-most", "61") == -1 && dope_set(p, "record-segment-most", "0") == 0 && dope_set(p, "record-x", "") == -1);
     assert(dope_set(p, "record-format", "ts") == 0 && dope_set(p, "record-audio", "eac3") == 0 && dope_set(p, "record-audio-bitrate", "640000") == 0 && dope_set(p, "record-audio", "aac") == 0 && dope_set(p, "record-audio-bitrate", "128000") == 0);
     assert(dope_record_job(p, &job, sizeof job) == 0);
     dope_recording first = end(p);

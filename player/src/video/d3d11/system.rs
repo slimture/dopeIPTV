@@ -176,6 +176,7 @@ struct Device {
     video: Com,
     decoding: Com,
     name: String,
+    driver: String,
     /// En bild ska lämnas in klart innan en annan ström börjar på sin.
     turn: Mutex<()>,
 }
@@ -184,7 +185,7 @@ type CreateDevice = unsafe extern "system" fn(*mut c_void, u32, *mut c_void, u32
 
 impl Device {
     fn open() -> Res<Self> {
-        let found = crate::library::system32("d3d11.dll", c"D3D11CreateDevice").ok_or("Direct3D 11 finns inte på datorn")?;
+        let found = crate::library::system32("d3d11.dll", c"D3D11CreateDevice").ok_or_else(|| Fault::Missing("Direct3D 11 finns inte på datorn".into()))?;
         // SAFETY: funktionen har den typen.
         let create = unsafe { std::mem::transmute::<*mut c_void, CreateDevice>(found) };
         const HARDWARE: u32 = 1;
@@ -193,18 +194,19 @@ impl Device {
         let (mut device, mut context) = (null_mut(), null_mut());
         // SAFETY: utpekarna lever, och resten får vara tomt.
         let code = unsafe { create(null_mut(), HARDWARE, null_mut(), VIDEO_SUPPORT, null(), 0, SDK_VERSION, &mut device, null_mut(), &mut context) };
-        let device = made(code, device).map_err(|code| Fault::Never(format!("Direct3D 11 startar inte ({code:#010x})")))?;
+        let device = made(code, device).map_err(|code| Fault::Missing(format!("Direct3D 11 startar inte ({code:#010x})")))?;
         let context = made(code, context).map_err(|_| "Direct3D 11 gav ingen kontext")?;
         let video = device.query(&VIDEO_DEVICE).ok_or("kortet avkodar inte bild")?;
         let decoding = context.query(&VIDEO_CONTEXT).ok_or("kortet avkodar inte bild")?;
         let shared = device.query(&MULTITHREAD).ok_or("kortet går inte att dela mellan trådar")?;
         // SAFETY: SetMultithreadProtected.
         unsafe { shared.method::<unsafe extern "system" fn(*mut c_void, i32) -> i32>(5)(shared.0, 1) };
-        let name = Self::name(&device).unwrap_or_else(|| "grafikkortet".into());
-        Ok(Self { device, context, video, decoding, name, turn: Mutex::new(()) })
+        let (name, driver) = Self::name(&device).unwrap_or_else(|| ("grafikkortet".into(), String::new()));
+        Ok(Self { device, context, video, decoding, name, driver, turn: Mutex::new(()) })
     }
 
-    fn name(device: &Com) -> Option<String> {
+    /// Kortets namn och drivrutinens version.
+    fn name(device: &Com) -> Option<(String, String)> {
         let dxgi = device.query(&DXGI_DEVICE)?;
         let mut adapter = null_mut();
         // SAFETY: IDXGIDevice::GetAdapter.
@@ -214,7 +216,12 @@ impl Device {
         // SAFETY: IDXGIAdapter::GetDesc.
         let code = unsafe { adapter.method::<unsafe extern "system" fn(*mut c_void, *mut AdapterDesc) -> Hresult>(8)(adapter.0, &mut desc) };
         let end = desc.description.iter().position(|&c| c == 0).unwrap_or(128);
-        (code >= 0 && end > 0).then(|| String::from_utf16_lossy(&desc.description[..end]))
+        let mut version = [0u16; 4];
+        // SAFETY: IDXGIAdapter::CheckInterfaceSupport, som ger versionen som ett tal i 64 bitar.
+        let told = unsafe { adapter.method::<unsafe extern "system" fn(*mut c_void, *const Guid, *mut [u16; 4]) -> Hresult>(9)(adapter.0, &DXGI_DEVICE, &mut version) };
+        let [d, c, b, a] = version;
+        let driver = if told >= 0 { format!("{a}.{b}.{c}.{d}") } else { String::new() };
+        (code >= 0 && end > 0).then(|| (String::from_utf16_lossy(&desc.description[..end]), driver))
     }
 
     /// Är kortet borttaget, eller drivrutinen omstartad?
@@ -302,11 +309,26 @@ impl Direct3d {
             None => Arc::new(Device::open()?),
         };
         *opened = Some(device.clone());
+        drop(opened);
+        Self::on(device, codec)
+    }
+
+    /// Ett eget, som inte delas med någon och stängs när det släpps.
+    pub fn fresh(codec: Codec) -> Res<Self> {
+        Self::on(Arc::new(Device::open()?), codec)
+    }
+
+    fn on(device: Arc<Device>, codec: Codec) -> Res<Self> {
         if !device.supports(codec, 8) {
             return Err(Fault::Never(format!("{} avkodar inte {codec:?}", device.name)));
         }
         Ok(Self(device))
     }
+}
+
+pub fn identity() -> Option<(String, String)> {
+    let device = Device::open().ok()?;
+    Some((device.name.clone(), device.driver.clone()))
 }
 
 impl System for Direct3d {
@@ -315,6 +337,10 @@ impl System for Direct3d {
 
     fn name(&self) -> String {
         self.0.name.clone()
+    }
+
+    fn driver(&self) -> String {
+        self.0.driver.clone()
     }
 
     fn open(&self, needs: &Needs) -> Res<Session> {

@@ -78,6 +78,11 @@ pub struct Card {
     av1: Vec<Parameters<av1::header::SequenceHeader, av1::header::SequenceHeader>>,
 }
 
+pub fn identity() -> Option<(String, String)> {
+    let card = Device::first().ok()?;
+    Some((format!("{} (Vulkan)", card.name), card.driver.clone()))
+}
+
 impl Engine for Card {
     fn show_direct(&mut self) {
         self.direct = true;
@@ -94,6 +99,10 @@ impl Engine for Card {
 
     fn name(&self) -> String {
         format!("{} (Vulkan)", self.device.card.name)
+    }
+
+    fn driver(&self) -> String {
+        self.device.card.driver.clone()
     }
 
     fn h264(&mut self, fields: &[&h264::Picture], reply: Reply) -> Result<(), Fault> {

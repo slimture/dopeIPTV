@@ -250,6 +250,7 @@ impl State {
         q.passed += 1;
         let old = q.cancels.len().saturating_sub(1);
         q.cancels.drain(..old);
+        self.forget_trial();
         self.journal.add(Event::Next, now);
     }
 

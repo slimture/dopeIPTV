@@ -1,0 +1,221 @@
+//! Visningen på en Mac i ett CAMetalLayer som programmet har i sin vy. Bilden lämnas lite i
+//! förväg med den tid då den ska synas, och systemet säger när den gjorde det.
+//!
+//! `nextDrawable` kan vänta en sekund när alla ytor är på väg till en skärm som inte tar emot dem,
+//! som när fönstret är dolt. Därför frågar en egen tråd, och den som ritar går att väcka hela
+//! tiden. Så slipper programmet vänta på någon av dem.
+use super::flight::{Fetch, Flight, Got};
+use super::{Mark, Painted, Screen, Shared, Showing};
+use crate::block::Block;
+use crate::apple::objc::{Own, Raw, send};
+use crate::metal::{Renderer, timed};
+use std::ffi::{CStr, c_void};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+/// Så många ms efter sin egen tid begärs varje bild, så att den alltid är klar i samma skärmbyte.
+/// Med 0 och 10 avgjorde kortets takt, och bilder hamnade i fel byte. Mätt på 120 Hz, se `docs/ide.md`.
+/// Noll lämnar den utan tid. Ändras bara av den som mäter.
+pub static AHEAD: AtomicU32 = AtomicU32::new(25);
+
+/// När varje bild lämnades, och när kortet började och slutade rita den. Bara medan `MARKS` samlar.
+pub static WORKS: Mutex<Vec<[Instant; 3]>> = Mutex::new(Vec::new());
+
+/// Alla lämnade ytor, också omritningar: när de lämnades och syntes. Bara medan `MARKS` samlar.
+pub static SEEN: Mutex<Vec<(Instant, Option<Instant>)>> = Mutex::new(Vec::new());
+
+/// Så långt får ritningen vänta på en yta. När ytorna räcker till tar det tiondels ms.
+const PATIENCE: Duration = Duration::from_millis(30);
+
+fn open(flight: &Mutex<Flight>) -> MutexGuard<'_, Flight> {
+    flight.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub struct Metal {
+    renderer: Renderer,
+    /// Har lagret som visas, och ger ytor ur det.
+    fetch: Option<Fetch<Own>>,
+    size: [i32; 2],
+    /// Kortet kunde inte rita det förra, och har inte lyckats sedan dess.
+    bad: bool,
+    /// När den förra bilden lämnades.
+    handed: Option<Instant>,
+    /// Den senaste tiden som har begärts.
+    asked: Option<Instant>,
+    /// Delas med blocken som systemet har, och de kan leva längre än visningen.
+    flight: Arc<Mutex<Flight>>,
+    shared: Option<Arc<Shared>>,
+}
+
+impl Metal {
+    /// Ställer in lagret, och ska därför anropas i fönstrets tråd.
+    ///
+    /// # Safety
+    /// `layer` är noll eller ett levande objekt.
+    pub unsafe fn new(layer: Raw) -> Result<Self, String> {
+        // SAFETY: enligt ovan.
+        unsafe {
+            let layer = timed::layer(layer).ok_or("lagret saknas, eller är inget CAMetalLayer")?;
+            let renderer = Renderer::new(send!(layer.raw(), c"device"; Raw))?;
+            timed::set_up(renderer.device().raw(), layer.raw());
+            let flight = Flight::new(timed::SURFACES);
+            Ok(Self { renderer, fetch: None, size: [0; 2], bad: false, handed: None, asked: None, flight: Arc::new(Mutex::new(flight)), shared: None })
+        }
+    }
+
+    /// Kortet som ritar, för nästa lager.
+    pub(crate) fn card(&self) -> Option<Own> {
+        // SAFETY: kortet lever så länge ritaren gör det.
+        unsafe { Own::shared(self.renderer.device().raw()) }
+    }
+}
+
+/// Ställer in ett nytt lager innan det ges till visningen. I fönstrets tråd. Falskt om det inte är ett.
+///
+/// # Safety
+/// `layer` är ett levande objekt.
+pub(crate) unsafe fn prepare(card: &Own, layer: Raw) -> bool {
+    // SAFETY: enligt ovan.
+    unsafe { timed::layer(layer).inspect(|layer| timed::set_up(card.raw(), layer.raw())).is_some() }
+}
+
+impl Screen for Metal {
+    fn raise(&self) {
+        crate::audio::urgent::raise();
+        super::mac::punctual();
+    }
+
+    fn meet(&mut self, shared: &Arc<Shared>) {
+        self.shared = Some(shared.clone());
+    }
+
+    fn window(&mut self, window: usize) {
+        // SAFETY: programmet lovar att lagret lever tills det har bytts bort.
+        let layer = unsafe { Own::shared(window as Raw) };
+        self.fetch = layer.and_then(|layer| {
+            let (mut given, mut begun, shared) = ([0; 2], false, self.shared.clone());
+            let get = move |size: [i32; 2]| {
+                if !std::mem::replace(&mut begun, true) {
+                    crate::audio::urgent::raise();
+                    super::mac::punctual();
+                }
+                // SAFETY: lagret lever, och storleken ändras bara här.
+                unsafe { timed::next(layer.raw(), (std::mem::replace(&mut given, size) != size).then_some(size)) }
+            };
+            Fetch::new(get, move || shared.iter().for_each(|s| s.wake())).ok()
+        });
+        open(&self.flight).forget();
+    }
+
+    fn size(&mut self, size: [i32; 2]) {
+        self.size = size;
+    }
+
+    fn paints(&self) -> bool {
+        true
+    }
+
+    fn ready(&mut self, asked: bool, fresh: bool) -> Result<(), Duration> {
+        open(&self.flight).ready(self.fetch.as_ref(), asked, fresh)
+    }
+
+    fn paint(&mut self, picture: Showing, mut mark: Mark, fresh: bool) -> Painted {
+        let Self { renderer, fetch, size, bad, handed, asked, flight, shared } = self;
+        // Tråden gick inte att starta.
+        let Some(fetch) = fetch else { return Painted::Failed };
+        *bad = renderer.finished().map_or(*bad, |fine| !fine);
+        // Den förra bilden är klar nu, om kortet hinner med.
+        if let Some(handed) = handed.take()
+            && super::MARKS.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+            && let Some([from, to]) = renderer.worked()
+        {
+            WORKS.lock().unwrap_or_else(PoisonError::into_inner).push([handed, from, to]);
+        }
+        let ahead = AHEAD.load(Relaxed);
+        let timed = fresh && ahead > 0;
+        let at = super::in_turn(asked, timed.then(|| mark.wanted + Duration::from_millis(ahead.into())));
+        let mut told = true;
+        let leave = |drawable: Raw, parts: timed::Parts| {
+            (mark.swap, mark.draw, mark.upload, mark.handed) = (parts.wait, parts.draw, parts.upload, Instant::now());
+            *handed = Some(mark.handed);
+            // SAFETY: ytan lever, och blocket är av den sort som metoden vill ha.
+            unsafe {
+                told = timed::tells(drawable);
+                if !told {
+                    return;
+                }
+                let round = open(flight).left(timed);
+                let (flight, shared) = (flight.clone(), shared.clone());
+                // Körs i en av systemets trådar, och får aldrig gå sönder.
+                let block = Block::new1(move |drawable: Raw| {
+                    let seen = timed::seen(drawable);
+                    if super::MARKS.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
+                        SEEN.lock().unwrap_or_else(PoisonError::into_inner).push((mark.handed, seen));
+                    }
+                    let wake = open(&flight).back(round, timed);
+                    let Some(shared) = &shared else { return };
+                    if fresh && seen.is_some() {
+                        shared.seen(&Mark { seen, ..mark });
+                    }
+                    if wake {
+                        shared.wake();
+                    }
+                });
+                send!(drawable, c"addPresentedHandler:", block.raw() => *const c_void);
+            }
+        };
+        let mut late = false;
+        let next = || match fetch.take(*size, PATIENCE) {
+            Got::One(drawable) => Some(drawable),
+            Got::Late => {
+                late = true;
+                None
+            }
+            Got::Nothing => None,
+        };
+        let drawn = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: ytorna kommer från lagret, och bara den här tråden ritar i dem.
+            unsafe {
+                let (picture, text) = picture.set_up(renderer);
+                renderer.hand_over(next, picture.as_ref(), text.as_ref(), at, leave)
+            }
+        }));
+        match drawn {
+            // Tills kortet har lyckats igen räknas det som ett fel.
+            Ok(Ok(true)) if *bad => Painted::Failed,
+            Ok(Ok(true)) => {
+                // Ett äldre system säger inte när bilden syns, och då räknas den när den är lämnad.
+                if let Some(shared) = shared.as_ref().filter(|_| fresh && !told) {
+                    shared.seen(&mark);
+                }
+                Painted::Done
+            }
+            Ok(Ok(false)) => {
+                if !late {
+                    open(flight).none();
+                }
+                Painted::Later
+            }
+            _ => Painted::Failed,
+        }
+    }
+
+    // Det som hör till OpenGL används aldrig.
+    fn address(&self, _: &CStr) -> *const c_void {
+        std::ptr::null()
+    }
+
+    fn begin(&mut self) -> bool {
+        false
+    }
+
+    fn swap(&mut self) -> bool {
+        false
+    }
+
+    fn end(&mut self) {}
+
+    fn leave(&mut self) {}
+}

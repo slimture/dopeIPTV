@@ -529,6 +529,68 @@ fn forminskad_ar_medelvardet() {
     }
 }
 
+/// Samma film och storlek som `visning_metall` jämför med Metal. OpenGL förminskar åtta bitar med
+/// färdiga mellanstorlekar, och tio bitar med medelvärdet, som Metal alltid räknar.
+#[test]
+fn atta_bitar_forminskas_mindre_noga_an_tio() {
+    let _context = Context::new(GL, (3, 3), true);
+    // SAFETY: sammanhanget är aktivt.
+    let mut renderer = unsafe { careful() };
+    let (w, h, high) = (700, 500, 393);
+    let film = ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=1280x718:r=1:d=1,format=yuv420p", "-c:v", "libx264", "-qp", "12", "-preset", "ultrafast", "-f", "h264"], &[]);
+    let raw = ffmpeg(&["-i", "pipe:0", "-f", "rawvideo", "-pix_fmt", "yuv420p"], &film);
+    let start = [0, 1280 * 718, 1280 * 718 * 5 / 4];
+    let colour = Colour { matrix: Matrix::Bt709, ..Colour::default() };
+    let shape = VideoFormat { colour, ..format(1280, 718, (0, 0)) };
+    let picture = made(shape, |n, x, y| raw[start[n] + y * if n == 0 { 1280 } else { 640 } + x].into());
+    // Vad ett steg i varje plan ger på skärmen, enligt standarden.
+    let four = made(VideoFormat { sampling: Sampling::C444, width: 4, height: 2, ..shape }, |n, x, _| if x == n + 1 { 129 } else { 128 });
+    let four = signals(&four);
+    let planes = [0, 1, 2].map(|n| numbers(&picture, n).0);
+    // Medelvärdet av det som ryms, räknat i planets egna punkter. Färgen ligger en halv punkt åt vänster.
+    let mean = |n: usize, x: i32, y: i32| {
+        let (part, aside) = if n == 0 { (1.0, 0.0) } else { (2.0, 0.25) };
+        let (wide, tall) = (1280.0 / part, 718.0 / part);
+        // Minst en hel punkt, som ritaren gör.
+        let range = |n: i32, step: f64, aside: f64| {
+            let (middle, half) = ((f64::from(n) + 0.5) * step + aside, step.max(1.0) / 2.0);
+            (middle - half, middle + half)
+        };
+        let (across, down) = (range(x, wide / f64::from(w), aside), range(y, tall / f64::from(high), 0.0));
+        let (mut sum, mut whole) = (0.0, 0.0);
+        for b in down.0.max(0.0) as usize..down.1.ceil() as usize {
+            for a in across.0.max(0.0) as usize..across.1.ceil() as usize {
+                let share = |(from, to): (f64, f64), p: usize| (to.min(p as f64 + 1.0) - from.max(p as f64)).max(0.0);
+                let much = share(across, a) * share(down, b);
+                sum += much * planes[n][b.min(tall as usize - 1) * wide as usize + a.min(wide as usize - 1)];
+                whole += much;
+            }
+        }
+        sum / whole - 128.0
+    };
+    let right: Vec<[f64; 3]> = (0..high).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| {
+        let means = [0, 1, 2].map(|n| mean(n, x, y));
+        [0, 1, 2].map(|c| four[0][c] + (0..3).map(|n| means[n] * (four[n + 1][c] - four[0][c])).sum::<f64>())
+    }).collect();
+    let mut drawn = |picture: &Arc<Picture>| {
+        let target = Target::new(w, h);
+        renderer.draw(Some(picture), None, target.framebuffer, w, h, true);
+        let all = target.read();
+        let top = all.chunks_exact(w as usize).position(|row| row.iter().any(|p| *p != [0; 3])).unwrap();
+        all[top * w as usize..][..(w * high) as usize].to_vec()
+    };
+    let (eight, ten) = (drawn(&picture), drawn(&deeper(&picture)));
+    let far = |shown: &[[u8; 3]]| {
+        let all: Vec<f64> = shown.iter().flatten().zip(right.iter().flatten()).map(|(a, b)| (f64::from(*a) - b.clamp(0.0, 1.0) * 255.0).abs()).collect();
+        (all.iter().copied().fold(0.0, f64::max), all.iter().sum::<f64>() / all.len() as f64, all.iter().filter(|v| **v > 3.0).count())
+    };
+    let (a, b) = (far(&eight), far(&ten));
+    println!("mot medelvärdet, störst/i medel/över tre steg: åtta bitar {a:.2?}, tio bitar {b:.2?}");
+    let between = eight.iter().flatten().zip(ten.iter().flatten()).map(|(a, b)| a.abs_diff(*b));
+    println!("åtta mot tio bitar: störst {}, {} byte skiljer", between.clone().max().unwrap(), between.filter(|v| *v > 0).count());
+    assert!(b.0 < 1.5 && a.0 > 30.0);
+}
+
 #[test]
 fn skarm_som_tar_emot_hdr() {
     let _context = Context::new(GL, (3, 3), true);

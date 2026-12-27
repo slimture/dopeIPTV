@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::streams::Stream;
 use super::track::{Track, Waker};
-use super::{Choice, Fault, Maker, Route};
+use super::{Choice, Fault, Maker, Route, TIRED};
 use crate::demux::ColourInfo;
 use crate::video::Picture;
 
@@ -33,6 +33,9 @@ pub struct Hybrid<C: Stream> {
     /// Strömmen är slut.
     ended: bool,
     news: VecDeque<Route>,
+    /// Programvaran ska aldrig ta över, och varför kortet i så fall slutade.
+    only: bool,
+    pub lost: Option<Fault>,
     /// Någon annan avkodar än nyss, och har inte de äldre bilderna.
     moved: bool,
     pub described: Option<ColourInfo>,
@@ -40,12 +43,13 @@ pub struct Hybrid<C: Stream> {
 
 impl<C: Stream> Hybrid<C> {
     pub fn new(soft: C::Soft) -> Self {
-        Self { soft, track: None, maker: None, waker: None, retry: None, losses: 0, ended: false, news: VecDeque::new(), moved: false, described: None }
+        Self { soft, track: None, maker: None, waker: None, retry: None, losses: 0, ended: false, news: VecDeque::new(), only: false, lost: None, moved: false, described: None }
     }
 
     /// Avkodar på kortet härifrån, om det går. Ska komma före första paketet.
     pub fn use_card(&mut self, choice: &Choice) {
         self.maker = choice.maker();
+        self.only = matches!(choice, Choice::Only(_));
         if self.maker.is_some() {
             let front = std::mem::take(C::front(&mut self.soft));
             self.start(front, VecDeque::new());
@@ -61,6 +65,7 @@ impl<C: Stream> Hybrid<C> {
                 self.news.push_back(Route { card: Some(engine.name()), why: String::new() });
                 self.track = Some(Track::new(front, events, engine, self.waker.clone()));
             }
+            Err(fault) if self.only => self.lost = Some(fault),
             Err(fault) => {
                 C::resume(&mut self.soft, front, events);
                 self.leave(fault);
@@ -71,8 +76,13 @@ impl<C: Stream> Hybrid<C> {
     /// Programvaran tar över.
     fn leave(&mut self, fault: Fault) {
         self.moved = true;
+        if self.only {
+            self.track = None;
+            self.lost = Some(fault);
+            return;
+        }
         self.retry = match &fault {
-            Fault::Never(_) => None,
+            Fault::Never(_) | Fault::Missing(_) => None,
             Fault::Gone(_) => {
                 self.losses += 1;
                 let wait = self.maker.as_ref().map_or(Duration::ZERO, |maker| maker.1);
@@ -94,7 +104,7 @@ impl<C: Stream> Hybrid<C> {
     pub fn give_up(&mut self) -> bool {
         let used = self.track.is_some();
         if used {
-            self.leave(Fault::Gone("för många trasiga bilder".into()));
+            self.leave(Fault::Gone(TIRED.into()));
         }
         used
     }
@@ -121,6 +131,9 @@ impl<C: Stream> Hybrid<C> {
     /// Matar förledet, vem som än avkodar.
     pub fn feed(&mut self, f: impl FnOnce(&mut C::Front)) {
         self.ended = false;
+        if self.lost.is_some() {
+            return;
+        }
         match &mut self.track {
             Some(track) => {
                 f(&mut track.front);
@@ -135,6 +148,9 @@ impl<C: Stream> Hybrid<C> {
 
     pub fn finish(&mut self, f: impl FnOnce(&mut C::Front)) {
         self.ended = true;
+        if self.lost.is_some() {
+            return;
+        }
         match &mut self.track {
             Some(track) => f(&mut track.front),
             None => C::finish(&mut self.soft),
@@ -148,6 +164,9 @@ impl<C: Stream> Hybrid<C> {
     /// Nästa bild i visningsordning, hel eller inte.
     pub fn next(&mut self, wait: bool) -> Option<Out> {
         loop {
+            if self.lost.is_some() {
+                return None;
+            }
             if let Some(track) = &mut self.track {
                 let next = track.next(wait);
                 if let Some(fault) = track.fault().filter(|_| next.is_none()) {

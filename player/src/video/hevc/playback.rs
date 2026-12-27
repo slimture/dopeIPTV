@@ -94,6 +94,10 @@ impl Playback {
         self.decoder.news()
     }
 
+    pub fn lost(&self) -> Option<card::Fault> {
+        self.decoder.lost.clone()
+    }
+
     /// Det filen säger om färgerna.
     pub fn describe(&mut self, colour: Option<ColourInfo>) {
         self.decoder.described = colour;

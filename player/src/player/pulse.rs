@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::audio::passthrough::Kind;
-use crate::video::card::Route;
+use crate::video::card::{Route, trial::{Outcome, Verdict}};
 
 /// Så ojämnt kommer allt, för att ljud och bild ligger i klumpar.
 const USUAL: f64 = 0.15;
@@ -65,6 +65,8 @@ pub enum Event {
     Drawn { simply: bool },
     /// Vem som avkodar bilden, och varför.
     Decoder(Route),
+    /// Grafikkortet provas på det som spelas, eller hur det gick.
+    Trial(Option<Outcome>),
     Failed(String),
     /// En inspelning tog slut, med så många bytes, och varför om det var ett fel.
     Recorded { bytes: u64, seconds: f64, error: Option<String> },
@@ -129,6 +131,26 @@ impl std::fmt::Display for Event {
             Self::Apart(why) => write!(f, "ljudet från en egen adress går inte att hämta: {why}"),
             Self::Disk(why) => write!(f, "det går inte att spara på disken för spolning: {why}"),
             Self::Decoder(route) => route.fmt(f),
+            Self::Trial(None) => write!(f, "provar grafikkortet i bakgrunden"),
+            Self::Trial(Some(o)) => {
+                let how = match o.verdict {
+                    Verdict::Good => "klarar det",
+                    Verdict::Slow => "för långsamt",
+                    Verdict::Wrong => "fel bild",
+                    Verdict::Unsupported => "stöds inte",
+                    Verdict::NoCard => "inget kort",
+                    Verdict::NotNow => "blev inte av",
+                    Verdict::Silent => "svarar inte",
+                };
+                write!(f, "provet av grafikkortet: {how}")?;
+                if !o.why.is_empty() {
+                    write!(f, ", {}", o.why)?;
+                }
+                if o.compared > 0 {
+                    write!(f, ". {} bilder jämförda, {:.1} ms för en bild", o.compared, o.time)?;
+                }
+                if o.name.is_empty() { Ok(()) } else { write!(f, " ({}, {})", o.name, o.driver) }
+            }
             Self::Failed(why) => write!(f, "ger upp: {why}"),
             Self::Silent { times, length, ready, stored, margin } => {
                 write!(f, "ljudkortet blev utan ljud")?;

@@ -16,6 +16,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 pub use super::card::{Codec, Fault};
 pub use card::Card;
+#[cfg(target_vendor = "apple")]
+pub use card::version;
 pub use surface::{Buffer, Surface};
 
 /// Bilden, och om den är hel. Kommer i den ordning bilderna lämnades in, från

@@ -12,7 +12,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::pixels::planes;
-use super::{Codec, Engine, Fault, Reply, lists};
+use super::{Codec, Engine, Fault, Reply, SILENT, lists};
 use crate::video::gpu::params;
 use crate::video::{Pixels, av1, h264, hevc, vp9};
 
@@ -76,6 +76,7 @@ pub trait System: Send {
     type Session: Session;
     type Words: Words;
     fn name(&self) -> String;
+    fn driver(&self) -> String;
     fn open(&self, needs: &Needs) -> Res<Self::Session>;
 }
 
@@ -150,7 +151,7 @@ impl<T: Session> Shared<T> {
                 return Err(Fault::Gone("strömmen är slut".into()));
             }
             if start.elapsed() > PATIENCE {
-                return Err(Fault::Gone("kortet svarar inte".into()));
+                return Err(Fault::Gone(SILENT.into()));
             }
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -284,6 +285,10 @@ impl<S: System> Card<S> {
 impl<S: System> Engine for Card<S> {
     fn name(&self) -> String {
         format!("{} ({})", self.system.name(), S::Words::NAME)
+    }
+
+    fn driver(&self) -> String {
+        self.system.driver()
     }
 
     fn h264(&mut self, fields: &[&h264::Picture], reply: Reply) -> Res<()> {

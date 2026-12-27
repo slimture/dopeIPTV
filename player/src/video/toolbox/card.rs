@@ -31,6 +31,29 @@ fn hinder() -> Option<&'static str> {
     None
 }
 
+/// Datorns modell och systemets version, som "MacBookPro18,3, 26.1 (25B78)".
+#[cfg(target_vendor = "apple")]
+pub fn version() -> String {
+    use std::ffi::{CStr, c_char, c_int, c_void};
+    unsafe extern "C" {
+        fn sysctlbyname(name: *const c_char, old: *mut c_void, size: *mut usize, new: *const c_void, length: usize) -> c_int;
+    }
+    let read = |name: &CStr| {
+        let mut text = [0u8; 64];
+        let mut size = text.len();
+        // SAFETY: `size` är så mycket som får plats i `text`.
+        let code = unsafe { sysctlbyname(name.as_ptr(), text.as_mut_ptr().cast(), &mut size, std::ptr::null(), 0) };
+        let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+        if code == 0 { String::from_utf8_lossy(&text[..end]).into_owned() } else { "?".into() }
+    };
+    format!("{}, {} ({})", read(c"hw.model"), read(c"kern.osproductversion"), read(c"kern.osversion"))
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn version() -> String {
+    String::new()
+}
+
 fn answer(reply: Reply) -> super::Answer {
     Box::new(move |result| match result {
         Ok((pixels, sound)) => reply.done(pixels, sound),
@@ -41,6 +64,11 @@ fn answer(reply: Reply) -> super::Answer {
 impl<S: System> card::Engine for Card<S> {
     fn name(&self) -> String {
         "VideoToolbox".into()
+    }
+
+    /// Avkodaren följer med systemet.
+    fn driver(&self) -> String {
+        version()
     }
 
     fn show_direct(&mut self) {

@@ -23,6 +23,23 @@ pub unsafe extern "C" fn dope_show_mac(context: *const c_void, out: *mut c_char,
 }
 
 /// # Safety
+/// `layer` är ett levande CAMetalLayer eller noll, och anropet görs i fönstrets tråd. `out` som ovan.
+#[cfg(target_os = "macos")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dope_show_metal(layer: *const c_void, out: *mut c_char, size: usize) -> *mut Show {
+    let made = guard(Err("internt fel".into()), || {
+        // SAFETY: enligt huvudfilen.
+        let screen = unsafe { show::metal::Metal::new(layer) }?;
+        let card = screen.card();
+        let mut show = Show::on(Box::new(screen), layer as usize)?;
+        show.card = card;
+        Ok(show)
+    });
+    // SAFETY: enligt ovan.
+    unsafe { give(made, out, size) }
+}
+
+/// # Safety
 /// `window` är ett levande fönster hos den X-server som `display` säger, som är en text eller
 /// noll. `out` rymmer `size` bytes eller är noll.
 #[cfg(target_os = "linux")]
@@ -67,6 +84,14 @@ pub unsafe extern "C" fn dope_show_window(show: *mut Show, window: u64, timeout_
         #[cfg(windows)]
         // SAFETY: som ovan.
         unsafe { show::wgl::prepare(window as usize as *mut c_void) };
+        // Ett nytt lager ställs in här, för det hör till fönstrets tråd.
+        #[cfg(target_os = "macos")]
+        if let Some(card) = show.card.as_ref().filter(|_| window != 0)
+            // SAFETY: som ovan.
+            && !unsafe { show::metal::prepare(card, window as usize as *const c_void) }
+        {
+            return 0;
+        }
         show.set_window(window as usize, time(timeout_ms)).into()
     })
 }

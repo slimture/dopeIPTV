@@ -122,15 +122,20 @@ def test_a_channel_rolls_a_film_keeps_and_a_seek_is_quick(player):
         o = player.runs[-1].options
         assert (o["record-format"], o["record-audio"], o["user-agent"]) == ("hls", "fit", "X")
         assert (o["record-segment"], o["record-window"]) == (ab.LIVE_SEGMENT_S, ab.LIVE_WINDOW_S // ab.LIVE_SEGMENT_S)
+        assert int(o["record-segment-most"] + 0.5) == ab.LIVE_SEGMENT_S, "called two seconds, as HLS rounds"
+        b.start(ab.plan("", "/films/Ocean's Eleven.mkv", ["hevc", "dts"]))
+        whole = player.runs[-1].options
+        assert whole["record-segment"] == ab.SEGMENT_S and "record-segment-most" not in whole
         b.start(ab.plan("", "/films/Ocean's Eleven.mkv", ["hevc", "dts"]), start=1830.5)
         run = player.runs[-1]
         assert run.source == "/films/Ocean's Eleven.mkv" and run.start == 1830.5
         assert (run.options["record-audio"], run.options["record-window"]) == ("aac", 0)
+        assert (run.options["record-segment"], run.options["record-segment-most"]) == (2, ab.SEGMENT_MOST_S)
         assert b.wait_ready(5)
         assert b"#EXT-X-START:TIME-OFFSET=0" in Path(b.folder, "main.m3u8").read_bytes()
         feed = cast_feed.Feed(lambda m: ("http://127.0.0.1:9/t/1.ts", 0.0, m), 100.0, clock=lambda: 0.0)
         b.start(ab.plan("", "http://p/1.ts", live=True), feed=feed)
-        run = next(r for r in player.runs[2:] if r.options["record-format"] == "hls")
+        run = next(r for r in player.runs[3:] if r.options["record-format"] == "hls")
         assert (run.options["record-segment"], run.options["record-window"]) == (ab.LIVE_SEGMENT_S, 0) == (2, 0)
         assert callable(run.source)
     finally:

@@ -5,13 +5,17 @@
 //! låses och hur bufferten byts. Beskrivet i `include/dopeplayer.h`, vid `dope_show`.
 #[cfg(target_os = "linux")]
 pub mod egl;
+#[cfg(any(test, target_os = "macos"))]
+mod flight;
 #[cfg(target_os = "macos")]
 pub mod mac;
+#[cfg(target_os = "macos")]
+pub mod metal;
 #[cfg(windows)]
 pub mod wgl;
 
 use crate::audio::urgent;
-use crate::c::{self, Handle};
+use crate::c::{self, Handle, Showing};
 use crate::gl::Renderer;
 use std::ffi::{CStr, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -52,7 +56,55 @@ pub trait Screen: Send {
     fn end(&mut self);
     /// Tråden slutar, och sammanhanget är inte aktivt någonstans efter det.
     fn leave(&mut self);
+    /// Sant när skärmen ritar själv, utan OpenGL: då anropas `paint` i stället för `begin`,
+    /// `swap` och `end`.
+    fn paints(&self) -> bool {
+        false
+    }
+    /// Den som ska väckas och räkna när en bild har synts. Anropas en gång, först av allt.
+    fn meet(&mut self, _shared: &Arc<Shared>) {}
+    /// Går det att rita nu? Annars väcker skärmen tråden när det gör det, och den frågar igen senast
+    /// efter tiden som ges. `asked`: programmet har bett om en ny bild. `fresh`: det är en ny bild
+    /// ur filmen. Får inte vänta.
+    fn ready(&mut self, _asked: bool, _fresh: bool) -> Result<(), Duration> {
+        Ok(())
+    }
+    /// Ritar och lämnar bilden. Är den ny räknar den som ser den synas `mark`.
+    fn paint(&mut self, _picture: Showing, _mark: Mark, _fresh: bool) -> Painted {
+        Painted::Failed
+    }
 }
+
+/// Hur `Screen::paint` gick.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Painted {
+    Done,
+    /// Det finns ingen yta just nu, som när fönstret är dolt. Det är inget fel.
+    Later,
+    Failed,
+}
+
+/// En ny bilds väg till skärmen.
+#[derive(Clone, Copy, Debug)]
+pub struct Mark {
+    /// När den skulle visas, enligt spelaren.
+    pub wanted: Instant,
+    /// Tråden väcktes så mycket för sent.
+    pub late: Duration,
+    pub begun: Instant,
+    pub lock: Duration,
+    pub draw: Duration,
+    pub swap: Duration,
+    pub upload: Duration,
+    /// När vi var klara med den.
+    pub handed: Instant,
+    /// När den syntes, där systemet säger det.
+    pub seen: Option<Instant>,
+    era: u64,
+}
+
+/// Alla nya bilder, för den som mäter (`tests/fonster_mac.rs`). Annars tom.
+pub static MARKS: Mutex<Option<Vec<Mark>>> = Mutex::new(None);
 
 /// Det som programmet får veta, `dope_show_numbers` i huvudfilen.
 #[repr(C)]
@@ -108,7 +160,34 @@ struct State {
     /// När den bild som väntar på att ritas kom, och när den förra visades.
     since: Option<Instant>,
     last: Option<Instant>,
+    /// Ökar varje gång `last` glöms, så att en bild som syns sent inte räknas till det nya.
+    era: u64,
+    /// Programmet har bett om en ny bild.
+    asked: bool,
     numbers: Numbers,
+}
+
+impl State {
+    fn forget(&mut self) {
+        self.last = None;
+        self.era += 1;
+    }
+
+    /// Räknar en ny bild som har visats.
+    fn tally(&mut self, mark: &Mark) {
+        let shown = mark.seen.unwrap_or(mark.handed);
+        self.numbers.shown += 1;
+        let last = if mark.era == self.era { self.last.replace(shown) } else { None };
+        let gap = ms(last.map_or(Duration::ZERO, |last| shown.saturating_duration_since(last)));
+        let n = &mut self.numbers;
+        if gap > n.longest_ms {
+            (n.longest_ms, n.late_ms, n.lock_ms) = (gap, ms(mark.late), ms(mark.lock));
+            (n.draw_ms, n.swap_ms, n.upload_ms) = (ms(mark.draw), ms(mark.swap), ms(mark.upload));
+        }
+        if let Some(all) = &mut *MARKS.lock().unwrap_or_else(PoisonError::into_inner) {
+            all.push(*mark);
+        }
+    }
 }
 
 /// Det som programmet och visningstråden delar. Låset hålls aldrig medan något väntar.
@@ -138,6 +217,12 @@ impl Shared {
         self.change(|_| {});
     }
 
+    /// En ny bild har synts. Får komma från vilken tråd som helst, också sedan visningen har stängts.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn seen(&self, mark: &Mark) {
+        self.state().tally(mark);
+    }
+
     fn settle(&self, state: &mut State) {
         (state.held, state.drawing) = (Shown(null_mut()), false);
         self.settled.notify_all();
@@ -147,6 +232,9 @@ impl Shared {
 pub struct Show {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<Box<dyn Screen>>>,
+    /// Kortet som ritar, när programmet visar i ett CAMetalLayer.
+    #[cfg(target_os = "macos")]
+    pub(crate) card: Option<crate::apple::objc::Own>,
 }
 
 impl Show {
@@ -159,7 +247,7 @@ impl Show {
     pub fn on(screen: Box<dyn Screen>, window: usize) -> Result<Self, String> {
         let state = State {
             player: Shown(null_mut()), window: (window, 1), attached: (0, 0), target: Target::default(), black: false, pauses: 0, redraw: true, changed: false, quit: false, held: Shown(null_mut()),
-            drawing: false, since: None, last: None, numbers: Numbers { running: 1, ..Numbers::default() },
+            drawing: false, since: None, last: None, era: 0, asked: false, numbers: Numbers { running: 1, ..Numbers::default() },
         };
         let shared = Arc::new(Shared { state: Mutex::new(state), woken: Condvar::new(), settled: Condvar::new() });
         let (tell, told) = mpsc::channel();
@@ -167,6 +255,7 @@ impl Show {
         let run = move || {
             let mut screen = screen;
             screen.raise();
+            screen.meet(&own);
             // Går något sönder ska programmet få veta det, och inte vänta för alltid.
             let whole = catch_unwind(AssertUnwindSafe(|| serve(&own, &mut *screen, &tell)));
             let mut state = own.state();
@@ -179,7 +268,12 @@ impl Show {
             screen
         };
         let thread = std::thread::Builder::new().name("dope-visa".into()).spawn(run).map_err(|e| format!("tråden gick inte att starta: {e}"))?;
-        let show = Self { shared, thread: Some(thread) };
+        let show = Self {
+            shared,
+            thread: Some(thread),
+            #[cfg(target_os = "macos")]
+            card: None,
+        };
         told.recv().unwrap_or_else(|_| Err("internt fel".into()))?;
         Ok(show)
     }
@@ -197,7 +291,10 @@ impl Show {
                 c::set_waker(player, Some(self.shared.clone()));
             }
         }
-        self.shared.change(|s| (s.redraw, s.since, s.last) = (true, None, None));
+        self.shared.change(|s| {
+            (s.redraw, s.since) = (true, None);
+            s.forget();
+        });
         let state = self.shared.state();
         drop(self.shared.settled.wait_while(state, |s| !old.0.is_null() && old.0 != player && s.held == old));
     }
@@ -206,7 +303,8 @@ impl Show {
     pub fn set_window(&self, window: usize, most: Duration) -> bool {
         self.shared.change(|s| {
             s.window = (window, s.window.1 + 1);
-            (s.redraw, s.last) = (true, None);
+            s.redraw = true;
+            s.forget();
         });
         let state = self.shared.state();
         let wanted = state.window.1;
@@ -218,6 +316,7 @@ impl Show {
         let new = Target { framebuffer, size: [width, height], turned };
         self.shared.change(|s| {
             s.redraw |= s.target != new;
+            s.asked |= s.target != new;
             s.target = new;
         });
     }
@@ -230,7 +329,7 @@ impl Show {
     }
 
     pub fn redraw(&self) {
-        self.shared.change(|s| s.redraw = true);
+        self.shared.change(|s| (s.redraw, s.asked) = (true, true));
     }
 
     /// Inget ritas efter det här, om svaret är sant. Annars hann bilden inte bli klar i tid.
@@ -248,7 +347,8 @@ impl Show {
         self.shared.change(|s| {
             s.pauses = s.pauses.saturating_sub(1);
             // Pausen var programmets egen, och räknas inte som en sen bild.
-            (s.redraw, s.last) = (true, None);
+            (s.redraw, s.asked) = (true, true);
+            s.forget();
         });
     }
 
@@ -291,6 +391,12 @@ fn attach(shared: &Shared, screen: &mut dyn Screen) {
 
 fn serve(shared: &Shared, screen: &mut dyn Screen, tell: &mpsc::Sender<Result<(), String>>) {
     attach(shared, screen);
+    if screen.paints() {
+        let _ = tell.send(Ok(()));
+        draw_all(shared, screen, None);
+        screen.leave();
+        return;
+    }
     let made = if screen.begin() {
         // SAFETY: sammanhanget är aktivt.
         let made = catch_unwind(AssertUnwindSafe(|| unsafe { Renderer::new(&|name| screen.address(name)) }));
@@ -308,7 +414,7 @@ fn serve(shared: &Shared, screen: &mut dyn Screen, tell: &mpsc::Sender<Result<()
         }
     };
     let _ = tell.send(Ok(()));
-    let whole = catch_unwind(AssertUnwindSafe(|| draw_all(shared, screen, &mut renderer)));
+    let whole = catch_unwind(AssertUnwindSafe(|| draw_all(shared, screen, Some(&mut renderer))));
     // Det som ritaren har hos kortet går bara att släppa med sammanhanget aktivt.
     if screen.begin_last() {
         drop(renderer);
@@ -322,11 +428,13 @@ fn serve(shared: &Shared, screen: &mut dyn Screen, tell: &mpsc::Sender<Result<()
     }
 }
 
-fn draw_all(shared: &Shared, screen: &mut dyn Screen, renderer: &mut Renderer) {
+fn draw_all(shared: &Shared, screen: &mut dyn Screen, mut renderer: Option<&mut Renderer>) {
     // När tråden borde ha vaknat för nästa bild.
     let mut wanted: Option<Instant> = None;
     // Inget har gått att visa sedan dess.
     let mut failing: Option<Instant> = None;
+    // När den bild som väntar på att ritas skulle visas.
+    let mut aim: Option<Instant> = None;
     loop {
         let mut state = shared.state();
         shared.settle(&mut state);
@@ -347,24 +455,34 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, renderer: &mut Renderer) {
         // SAFETY: `held` gör att den som byter spelare väntar.
         let due = unsafe { c::due(player.0) };
         let now = Instant::now();
-        let late = wanted.take().map_or(Duration::ZERO, |wanted| now.saturating_duration_since(wanted));
+        let woke = wanted.take();
+        let late = woke.map_or(Duration::ZERO, |wanted| now.saturating_duration_since(wanted));
         let mut state = shared.state();
         match due {
             Some(Ok(picture)) => {
                 state.redraw = true;
                 if picture {
                     state.since.get_or_insert(now);
+                    aim = Some(woke.unwrap_or(now).min(now));
                 }
             }
             Some(Err(_)) | None => {}
         }
-        let wait = match due {
+        let mut wait = match due {
             Some(Ok(_)) => Duration::ZERO,
             Some(Err(wait)) => wait.min(LONG),
             None => LONG,
         };
         let open = |s: &State| s.pauses == 0 && !s.quit && s.window.0 != 0 && s.window == s.attached && s.target.size.iter().all(|&v| v > 0);
-        if !(state.redraw && open(&state)) {
+        // Skärmen frågas bara när något ska ritas, så att det programmet bad om inte går förlorat.
+        let mut can = state.redraw && open(&state);
+        if can {
+            let fresh = state.since.is_some() && !state.black;
+            if let Err(most) = screen.ready(std::mem::take(&mut state.asked), fresh) {
+                (can, wait) = (false, wait.min(most));
+            }
+        }
+        if !can {
             shared.settle(&mut state);
             if !wait.is_zero() {
                 wanted = Some(now + wait);
@@ -388,7 +506,7 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, renderer: &mut Renderer) {
             continue;
         }
         state.drawing = true;
-        let (target, since) = (state.target, state.since);
+        let (target, since, era) = (state.target, state.since, state.era);
         drop(state);
 
         let begun = Instant::now();
@@ -400,6 +518,39 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, renderer: &mut Renderer) {
             shared.settle(&mut state);
             drop(shared.woken.wait_timeout_while(state, AGAIN, |s| !s.changed));
             failing.get_or_insert(begun).elapsed() > HOPELESS
+        };
+        let wanted_at = aim.take().unwrap_or(begun);
+        let Some(renderer) = renderer.as_deref_mut() else {
+            let zero = Duration::ZERO;
+            let mark = Mark { wanted: wanted_at, late, begun, lock: zero, draw: zero, swap: zero, upload: zero, handed: begun, seen: None, era };
+            let painted = screen.paint(picture, mark, since.is_some() && !hidden);
+            if painted == Painted::Failed {
+                if failed() {
+                    return;
+                }
+                continue;
+            }
+            failing = None;
+            if painted == Painted::Done {
+                // SAFETY: spelaren lever, för den är `held`.
+                unsafe { c::handed(player.0) };
+            }
+            let mut state = shared.state();
+            if painted == Painted::Later {
+                state.redraw = true;
+                if state.since.is_some() {
+                    aim = Some(wanted_at); // Den ska fortfarande synas då.
+                }
+                continue;
+            }
+            state.numbers.drawn += 1;
+            if since.is_some() {
+                state.since = None;
+                if hidden {
+                    state.forget();
+                }
+            }
+            continue;
         };
         if !screen.begin() {
             if failed() {
@@ -428,19 +579,24 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, renderer: &mut Renderer) {
         let mut state = shared.state();
         state.numbers.drawn += 1;
         if since.is_some() && hidden {
-            (state.since, state.last) = (None, None);
+            state.since = None;
+            state.forget();
         } else if since.is_some() {
             state.since = None;
-            state.numbers.shown += 1;
-            let last = state.last.replace(shown);
-            let gap = ms(last.map_or(Duration::ZERO, |last| shown - last));
-            let n = &mut state.numbers;
-            if gap > n.longest_ms {
-                (n.longest_ms, n.late_ms, n.lock_ms) = (gap, ms(late), ms(locked - begun));
-                (n.draw_ms, n.swap_ms, n.upload_ms) = (ms(drawn - locked), ms(shown - drawn), ms(upload));
-            }
+            let mark = Mark {
+                wanted: wanted_at, late, begun, lock: locked - begun, draw: drawn - locked, swap: shown - drawn, upload, handed: shown, seen: None, era: state.era,
+            };
+            state.tally(&mark);
         }
     }
+}
+
+/// Tiden att begära för en bild. Den förra kan ha en tid som inte har varit än, och skulle annars
+/// kunna komma fram efter det svarta, den nya filmen eller skylten som ritades efter den.
+#[cfg(any(test, target_os = "macos"))]
+fn in_turn(last: &mut Option<Instant>, at: Option<Instant>) -> Option<Instant> {
+    *last = at.max(*last);
+    *last
 }
 
 /// Ett lås för alla sammanhang i programmet, som får tas och släppas i olika anrop. Apples
@@ -468,4 +624,213 @@ pub fn unlock() {
 pub(crate) unsafe fn of<'a>(show: *const Show) -> Option<&'a Show> {
     // SAFETY: enligt ovan.
     NonNull::new(show.cast_mut()).map(|show| unsafe { show.as_ref() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+
+    /// En skärm som ritar själv, som Metal på en Mac.
+    #[derive(Default)]
+    struct Told {
+        full: AtomicBool,
+        hidden: AtomicBool,
+        broken: AtomicBool,
+        asked: AtomicUsize,
+        painted: AtomicUsize,
+        shared: Mutex<Option<Arc<Shared>>>,
+    }
+
+    struct Fake(Arc<Told>);
+
+    impl Screen for Fake {
+        fn address(&self, _: &CStr) -> *const c_void {
+            unreachable!()
+        }
+        fn begin(&mut self) -> bool {
+            unreachable!()
+        }
+        fn swap(&mut self) -> bool {
+            unreachable!()
+        }
+        fn end(&mut self) {}
+        fn leave(&mut self) {}
+        fn paints(&self) -> bool {
+            true
+        }
+        fn meet(&mut self, shared: &Arc<Shared>) {
+            *self.0.shared.lock().unwrap() = Some(shared.clone());
+        }
+        fn ready(&mut self, asked: bool, _: bool) -> Result<(), Duration> {
+            self.0.asked.fetch_add(asked.into(), SeqCst);
+            if self.0.full.load(SeqCst) { Err(LONG) } else { Ok(()) }
+        }
+        fn paint(&mut self, _: Showing, _: Mark, fresh: bool) -> Painted {
+            assert!(!fresh, "utan spelare finns ingen ny bild");
+            if self.0.broken.load(SeqCst) {
+                return Painted::Failed;
+            }
+            if self.0.hidden.load(SeqCst) {
+                self.0.full.store(true, SeqCst);
+                return Painted::Later;
+            }
+            self.0.painted.fetch_add(1, SeqCst);
+            Painted::Done
+        }
+    }
+
+    fn until(what: &str, most: u64, done: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(most);
+        while !done() {
+            assert!(Instant::now() < end, "{what}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn ingen_bild_begars_fore_den_forra() {
+        let now = Instant::now();
+        let at = |ms| Some(now + Duration::from_millis(ms));
+        let mut last = None;
+        assert_eq!(in_turn(&mut last, None), None, "så fort det går");
+        assert_eq!(in_turn(&mut last, at(25)), at(25));
+        assert_eq!(in_turn(&mut last, None), at(25), "det svarta får vänta på bilden före");
+        assert_eq!(in_turn(&mut last, at(20)), at(25), "en ny film eller ett hopp");
+        assert_eq!(in_turn(&mut last, at(45)), at(45));
+    }
+
+    #[test]
+    fn en_skarm_som_ritar_sjalv_far_vanta_pa_en_yta() {
+        let told = Arc::new(Told::default());
+        let show = Show::on(Box::new(Fake(told.clone())), 1).unwrap();
+        let painted = || told.painted.load(SeqCst);
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(painted(), 0, "ingen storlek än");
+        show.set_target(0, 64, 36, false);
+        until("den första", 2, || painted() == 1);
+        assert_eq!(told.asked.load(SeqCst), 1);
+
+        // Alla ytor är upptagna: inget ritas, och den som väcker får det gjort.
+        told.full.store(true, SeqCst);
+        show.redraw();
+        until("frågan", 2, || told.asked.load(SeqCst) == 2);
+        assert!(show.pause(Duration::from_secs(1)));
+        show.resume();
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(painted(), 1);
+        told.full.store(false, SeqCst);
+        told.shared.lock().unwrap().as_ref().unwrap().wake();
+        until("den andra", 2, || painted() == 2);
+
+        // Ett dolt fönster är inget fel, hur länge det än är dolt.
+        told.hidden.store(true, SeqCst);
+        show.redraw();
+        until("dolt", 2, || told.full.load(SeqCst));
+        std::thread::sleep(HOPELESS + Duration::from_millis(300));
+        assert_eq!(show.numbers().running, 1);
+        (told.hidden.store(false, SeqCst), told.full.store(false, SeqCst));
+        show.redraw();
+        until("syns igen", 2, || painted() == 3);
+        assert_eq!((show.numbers().drawn, show.numbers().shown), (3, 0));
+
+        // Men ett kort som inte kan rita är det.
+        told.broken.store(true, SeqCst);
+        show.redraw();
+        until("tråden slutar", 8, || show.numbers().running == 0);
+    }
+
+    /// En skärm med ytor som ibland inte finns, och där frågan då hänger en sekund, som i Metal.
+    struct Slow {
+        flight: flight::Flight,
+        fetch: Option<flight::Fetch<()>>,
+        hidden: Arc<AtomicBool>,
+        painted: Arc<AtomicUsize>,
+    }
+
+    impl Screen for Slow {
+        fn address(&self, _: &CStr) -> *const c_void {
+            unreachable!()
+        }
+        fn begin(&mut self) -> bool {
+            unreachable!()
+        }
+        fn swap(&mut self) -> bool {
+            unreachable!()
+        }
+        fn end(&mut self) {}
+        fn leave(&mut self) {}
+        fn paints(&self) -> bool {
+            true
+        }
+        fn meet(&mut self, shared: &Arc<Shared>) {
+            let (hidden, shared) = (self.hidden.clone(), shared.clone());
+            let get = move |_| {
+                let gone = hidden.load(SeqCst);
+                std::thread::sleep(Duration::from_millis(if gone { 1000 } else { 0 }));
+                (!gone).then_some(())
+            };
+            self.fetch = flight::Fetch::new(get, move || shared.wake()).ok();
+        }
+        fn ready(&mut self, asked: bool, fresh: bool) -> Result<(), Duration> {
+            self.flight.ready(self.fetch.as_ref(), asked, fresh)
+        }
+        fn paint(&mut self, _: Showing, _: Mark, _: bool) -> Painted {
+            match self.fetch.as_ref().unwrap().take([1, 1], Duration::from_millis(30)) {
+                flight::Got::One(()) => {
+                    let round = self.flight.left(false);
+                    self.flight.back(round, false);
+                    self.painted.fetch_add(1, SeqCst);
+                    return Painted::Done;
+                }
+                flight::Got::Late => {}
+                flight::Got::Nothing => self.flight.none(),
+            }
+            Painted::Later
+        }
+    }
+
+    /// Frågan som redan hänger får ta sin sekund, men inget mer än den.
+    #[test]
+    fn ett_fonster_som_syns_igen_far_sin_bild() {
+        for asks in [true, false] {
+            let (hidden, painted) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicUsize::new(0)));
+            let show = Show::on(Box::new(Slow { flight: flight::Flight::new(3), fetch: None, hidden: hidden.clone(), painted: painted.clone() }), 1).unwrap();
+            show.set_target(0, 64, 36, false);
+            std::thread::sleep(Duration::from_millis(2500));
+            show.redraw();
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(painted.load(SeqCst), 0);
+            hidden.store(false, SeqCst);
+            if asks {
+                show.redraw();
+            }
+            let begun = Instant::now();
+            until("syns igen", 10, || painted.load(SeqCst) > 0);
+            println!("bad om det: {asks}, {:?}", begun.elapsed());
+            assert!(begun.elapsed() < Duration::from_millis(1500), "{asks}: {:?}", begun.elapsed());
+        }
+    }
+
+    /// En bild som syns efter ett byte räknas, men inte tiden sedan den förra.
+    #[test]
+    fn en_sen_bild_raknas_inte_till_det_nya() {
+        let show = Show::on(Box::new(Fake(Arc::default())), 1).unwrap();
+        let start = Instant::now();
+        let zero = Duration::ZERO;
+        let mark = |ms: u64, era: u64| {
+            let seen = Some(start + Duration::from_millis(ms));
+            Mark { wanted: start, late: zero, begun: start, lock: zero, draw: zero, swap: Duration::from_millis(3), upload: zero, handed: start, seen, era }
+        };
+        show.shared.seen(&mark(0, 0));
+        show.shared.seen(&mark(25, 0));
+        let now = show.numbers();
+        assert_eq!((now.shown, now.longest_ms, now.swap_ms), (2, 25.0, 3.0));
+        show.resume(); // Allt före en paus är glömt.
+        show.shared.seen(&mark(900, 0));
+        show.shared.seen(&mark(1000, 1));
+        show.shared.seen(&mark(1020, 1));
+        let now = show.numbers();
+        assert_eq!((now.shown, now.longest_ms), (5, 20.0));
+    }
 }

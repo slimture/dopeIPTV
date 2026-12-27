@@ -5,6 +5,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
+use crate::video::effort;
+
 /// Det som ska göras, av alla på en gång. Pekaren gäller så länge `run` väntar.
 #[derive(Clone, Copy)]
 struct Job(*const (dyn Fn() + Sync));
@@ -47,6 +49,7 @@ impl Shared {
             drop(state);
             // SAFETY: `run` lämnar inte ifrån sig jobbet så länge `running` räknar oss.
             let went = catch_unwind(AssertUnwindSafe(|| unsafe { (*job.0)() }));
+            effort::tick();
             state = self.lock();
             state.running -= 1;
             state.panicked |= went.is_err();
@@ -82,8 +85,12 @@ impl Crew {
     /// själv upp arbetet, och är klar när inget finns kvar.
     pub fn run(&mut self, helpers: usize, job: &(dyn Fn() + Sync)) {
         while self.helpers.len() < helpers {
-            let shared = self.shared.clone();
-            match std::thread::Builder::new().name("mpeg2".into()).spawn(move || shared.help()) {
+            let (shared, effort) = (self.shared.clone(), effort::here());
+            let help = move || {
+                effort::join(effort);
+                shared.help()
+            };
+            match std::thread::Builder::new().name("mpeg2".into()).spawn(help) {
                 Ok(helper) => self.helpers.push(helper),
                 Err(_) => break,
             }

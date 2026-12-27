@@ -135,7 +135,7 @@ pub(super) fn check(what: &str, result: VkResult) -> Res<()> {
         VK_ERROR_OUT_OF_DEVICE_MEMORY => "minnet på kortet är slut",
         VK_ERROR_OUT_OF_HOST_MEMORY => "minnet är slut",
         VK_ERROR_INITIALIZATION_FAILED => "drivrutinen gick inte att starta",
-        VK_ERROR_INCOMPATIBLE_DRIVER => return Err(format!("{what}: ingen drivrutin passar").into()),
+        VK_ERROR_INCOMPATIBLE_DRIVER => return Err(Fault::Missing(format!("{what}: ingen drivrutin passar"))),
         VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR | VK_ERROR_VIDEO_PROFILE_FORMAT_NOT_SUPPORTED_KHR | VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR => {
             return Err("kortet klarar inte formatet".into());
         }
@@ -147,7 +147,7 @@ pub(super) fn check(what: &str, result: VkResult) -> Res<()> {
 /// Systemets Vulkan.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub(super) fn loader() -> Res<PFN_vkGetInstanceProcAddr> {
-    let library = crate::library::open(&[c"libvulkan.so.1", c"libvulkan.so"]).ok_or("Vulkan finns inte på datorn")?;
+    let library = crate::library::open(&[c"libvulkan.so.1", c"libvulkan.so"]).ok_or_else(|| Fault::Missing("Vulkan finns inte på datorn".into()))?;
     // SAFETY: biblioteket är öppet, och funktionen har den typen.
     unsafe { Ok(std::mem::transmute::<*mut std::ffi::c_void, PFN_vkGetInstanceProcAddr>(crate::library::find(library, c"vkGetInstanceProcAddr")?)) }
 }
@@ -155,7 +155,7 @@ pub(super) fn loader() -> Res<PFN_vkGetInstanceProcAddr> {
 /// Systemets Vulkan, bara ur Windows egen mapp, så att ingen kan lägga en annan bredvid appen.
 #[cfg(target_os = "windows")]
 pub(super) fn loader() -> Res<PFN_vkGetInstanceProcAddr> {
-    let found = crate::library::system32("vulkan-1.dll", c"vkGetInstanceProcAddr").ok_or("Vulkan finns inte på datorn")?;
+    let found = crate::library::system32("vulkan-1.dll", c"vkGetInstanceProcAddr").ok_or_else(|| Fault::Missing("Vulkan finns inte på datorn".into()))?;
     // SAFETY: funktionen har den typen.
     Ok(unsafe { std::mem::transmute::<*mut std::ffi::c_void, PFN_vkGetInstanceProcAddr>(found) })
 }
@@ -626,17 +626,31 @@ impl Device {
         Ok(device)
     }
 
+    /// Ett eget, som inte delas med någon och stängs när det släpps.
+    pub fn fresh(codec: Codec) -> Res<Arc<Self>> {
+        Self::open(loader()?, codec, false)
+    }
+
     /// Öppnar ett kort genom `get`, som är systemets eller provens.
     pub fn open(get: PFN_vkGetInstanceProcAddr, codec: Codec, any: bool) -> Res<Arc<Self>> {
         let instance = Instance::new(get)?;
         let cards = instance.cards()?;
-        let fits = |c: &Card| c.missing.is_none() && c.codecs.contains(&codec) && (any || matches!(c.kind, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU | VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU));
+        let real = |c: &Card| any || matches!(c.kind, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU | VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
+        let fits = |c: &Card| c.missing.is_none() && c.codecs.contains(&codec) && real(c);
         let why = match cards.iter().find(|c| c.missing.is_some()) {
             Some(card) => format!("{} saknar {}", card.name, card.missing.as_deref().unwrap_or_default()),
             None if cards.is_empty() => "Vulkan hittar inget grafikkort".into(),
             None => format!("inget grafikkort avkodar {codec:?}"),
         };
-        instance.open(cards.into_iter().find(fits).ok_or(why)?).map(Arc::new)
+        // En drivrutin som räknar på processorn är inget kort.
+        let none = if cards.iter().any(real) { Fault::Never(why) } else { Fault::Missing(why) };
+        instance.open(cards.into_iter().find(fits).ok_or(none)?).map(Arc::new)
+    }
+
+    /// Det första riktiga kortet, vad det än avkodar.
+    pub fn first() -> Res<Card> {
+        let real = |c: &Card| matches!(c.kind, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU | VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
+        Instance::new(loader()?)?.cards()?.into_iter().find(real).ok_or_else(|| Fault::Missing("Vulkan hittar inget grafikkort".into()))
     }
 
     pub fn lost(&self) -> bool {

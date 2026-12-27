@@ -95,9 +95,12 @@ FILM_LEAD_WAIT_S = 3.0  # ... or with two segments this long after its first
 FILM_ONE_WAIT_S = 9.0   # ... or with the one there is after this long
 #: A channel's, and a seek's pieces' (cast_feed): the Apple TV wants LEAD of
 #: them before it takes a stream, so a channel is on the TV after 6 s of it
-#: rather than 18. The player never makes one longer than the playlist says,
-#: however far apart the picture's key frames are.
+#: rather than 18.
 LIVE_SEGMENT_S = 2
+#: However far apart the picture's key frames are: a film with ten seconds
+#: between them had the Apple TV wait for thirty at every jump. Called 2 in
+#: the playlist, as HLS rounds.
+SEGMENT_MOST_S = 2.4
 LIVE_WINDOW_S = 300         # how much of a channel the playlist keeps
 LEAD = 3                    # segments a live playlist has before it goes
 READY_WAIT_S = 30.0         # how long the first playlist may take
@@ -677,7 +680,6 @@ class AirPlayBridge:
         self._first_at = 0.0
         self.made = _Folder(self.folder or "", None, subs, from_start=not rolling,
                             cap=0 if self.private else self.cap)
-        self.made.live = p.live
         self.before = 0.0 if p.live or feed is not None or start < BEFORE_LEAST_S else start
         origin: Any = p.url if way is None or way.bridge is not None else way.address
         body: cast_feed.Body | None = None
@@ -698,6 +700,9 @@ class AirPlayBridge:
         def ended(code: int, error: str, reason: int) -> None:
             self._ended(code, error, reason, run, again)
 
+        # A jump in a film: short pieces, for the TV to begin at once.
+        short = feed is not None or p.live or self.before > 0
+        self.made.live = short
         track, made = None if audio is None else int(audio.get("index") or 0), self.made
 
         def put(name: str | None, data: bytes | None, stopping: threading.Event) -> bool:
@@ -713,7 +718,7 @@ class AirPlayBridge:
 
         self._proc = cast_player.Conversion(
             origin, put, "hls", sound="fit" if p.audio == "copy" else p.audio,
-            segment=LIVE_SEGMENT_S if feed is not None or p.live else SEGMENT_S,
+            segment=LIVE_SEGMENT_S if short else SEGMENT_S, most=SEGMENT_MOST_S if short else 0.0,
             window=LIVE_WINDOW_S // LIVE_SEGMENT_S if rolling else 0,
             start=start if feed is None and body is None else 0.0,
             agent=agent, way=way, picture=p.picture, track=track, let_go=let_go, at_end=ended)
@@ -751,7 +756,7 @@ class AirPlayBridge:
         made = self.made
         if made is None:
             return False
-        if self.plan is not None and self.plan.live:
+        if getattr(made, "live", False) or self.plan is not None and self.plan.live:
             return made.begins()
         if not made.ready(1):
             self._first_at = 0.0

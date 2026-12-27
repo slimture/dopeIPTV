@@ -286,6 +286,35 @@ int main(int argc, char **argv) {
     assert(is_picture(p, 10, 422, 601, 709, DOPE_TRANSFER_SDR, DOPE_RANGE_LIMITED));
     dope_stop(p);
     assert(is_picture(p, 0, 0, 0, 0, 0, 0));
+
+    /* Hur nära gränsen, och provet av grafikkortet. Vad det svarar beror på datorn. */
+    dope_load load;
+    dope_try card;
+    memset(&load, 1, sizeof load);
+    dope_get_load(p, &load, sizeof load);
+    dope_get_try(p, &card, sizeof card);
+    assert(load.load == 0 && load.on_card == 0 && load.strain == DOPE_STRAIN_NONE && card.state == DOPE_TRY_NONE);
+    assert(dope_try_card(p) == -1 && dope_try_card(NULL) == -1);
+    assert(dope_open(p, argv[1]) == 0);
+    play(p, 3);
+    assert(dope_try_card(p) == -1); /* Inget kort avkodar MPEG-2 hos oss. */
+    memset(&card, 1, sizeof card);
+    dope_get_try(p, &card, 8); /* Den som är byggd mot en kortare. */
+    assert(card.state == DOPE_TRY_UNSUPPORTED && card.compared == 0 && card.why[0] == 1);
+    assert(dope_open(p, argv[17]) == 0);
+    play(p, 30);
+    assert(dope_try_card(p) == 0 && dope_try_card(p) == 0);
+    dope_get_try(p, &card, sizeof card);
+    assert(card.state == DOPE_TRY_WORKING);
+    for (int n = 0; dope_get_try(p, &card, sizeof card), card.state == DOPE_TRY_WORKING; n++) { assert(n < 5000); dope_next_frame(p, &f, &wait); usleep(5000); }
+    dope_get_load(p, &load, sizeof load);
+    printf("prov: %d, %d bilder, %.2f ms mot %.2f av %.2f, \"%s\", \"%s\", \"%s\"\n", card.state, card.compared, card.card_ms, card.software_ms, card.interval_ms, card.card, card.driver, card.why);
+    printf("last: %.3f, %.2f ms av %.2f, %d karnor\n", load.load, load.picture_ms, load.interval_ms, load.cores);
+    assert(card.state >= DOPE_TRY_GOOD && card.state <= DOPE_TRY_NO_ANSWER && (card.state == DOPE_TRY_GOOD) == !card.why[0]);
+    assert(load.load > 0 && load.picture_ms > 0 && load.interval_ms > 39 && load.interval_ms < 41 && load.cores > 0);
+    dope_stop(p);
+    dope_get_try(p, &card, sizeof card);
+    assert(card.state == DOPE_TRY_NONE);
     assert(hdr(p) == 0);
 
     /* Spelar in ur samma förbindelse, och aldrig över en fil som finns. */
@@ -379,6 +408,8 @@ fn ett_program_i_c() {
         let args = ["-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=1", "-pix_fmt", pixels, "-c:v", "libx264", "-x264-params", params, "-f", "matroska"];
         Temp::with(&format!("{pixels}.mkv"), &ffmpeg(&args, &[]))
     });
+    let args = ["-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=20", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-f", "mpegts"];
+    let long = Temp::with("lang.ts", &ffmpeg(&args, &[]));
     let locked = Temp::with("last.mkv", b"hemligt");
     std::fs::set_permissions(&locked.0, std::os::unix::fs::PermissionsExt::from_mode(0)).unwrap();
     let program = Temp::new("prov-c");
@@ -396,12 +427,13 @@ fn ett_program_i_c() {
         .args([server.url("/hemlis/1"), server.url("/hemlis/2"), server.url("/hemlis/3")])
         .args([&movie.0, &server.url("/hemlis/4"), &deep[0].0, &deep[1].0, &words.0])
         .args([second.url("/text.srt"), second.url("/kanal"), second.url("/borta.srt")])
-        .args([&server.url("/hemlis/5"), &recording.0, &dense[0].0, &dense[1].0, &locked.0])
+        .args([&server.url("/hemlis/5"), &recording.0, &dense[0].0, &dense[1].0, &locked.0, &long.0])
         .env("LD_LIBRARY_PATH", library.parent().unwrap())
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
     assert!(output.status.success() && text.contains("klart"), "{text}");
+    text.lines().filter(|l| l.starts_with("prov: ") || l.starts_with("last: ")).for_each(|l| println!("{l}"));
     let recorded = recording.read();
     assert!(recorded.len() >= 300_000);
     // Filen är ompackad, men varje paket är orört och inget saknas emellan.

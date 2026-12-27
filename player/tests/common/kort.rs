@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 use dopeplayer::demux::{Codec, Packet};
 use dopeplayer::video::card::{self, Choice, Engine, Fault, Reply, Route};
-use dopeplayer::video::{Decoder, Picture, Pixels, Samples, h264, hevc};
+use dopeplayer::video::{Decoder, Picture, Pixels, Plane, Samples, h264, hevc};
 use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
@@ -27,6 +27,10 @@ pub enum Break {
     Hang,
     /// Vår egen kod för kortet går sönder.
     Panic,
+    /// En enda punkt i bilden blir fel, och kortet säger inget om det.
+    Flip,
+    /// Bilden och de efter den blir rätt, men tar 50 ms var.
+    Slow,
 }
 
 pub const BREAKS: [Break; 6] = [Break::Refuse, Break::Never, Break::Answer, Break::Drop, Break::Hang, Break::Panic];
@@ -57,6 +61,8 @@ struct Fake {
     fails: Option<(usize, Break)>,
     answers: Option<Sender<(Reply, Answer)>>,
     kept: Vec<Reply>,
+    /// Nästa bild ska få en punkt fel.
+    flip: bool,
     log: Arc<Log>,
 }
 
@@ -64,6 +70,25 @@ enum Answer {
     Done(Pixels, bool),
     Fail(Fault),
     Drop,
+}
+
+/// Samma bild, men den minsta biten i en punkt mitt i den är en annan.
+fn flipped(pixels: &Pixels) -> Pixels {
+    let Pixels::Memory { owner, at } = pixels else { panic!("bilden är inte i minnet") };
+    let views = [0, 1, 2].map(|n| owner.plane(n));
+    macro_rules! changed {
+        ($kind:ident) => {{
+            let mut planes = views.map(|v| {
+                let Samples::$kind(data) = v.samples else { panic!("planen är olika") };
+                Plane { data: data.to_vec(), stride: v.stride }
+            });
+            let middle = views[0].height / 2 * views[0].stride + views[0].width / 2;
+            planes[0].data[middle] ^= 1;
+            let Pixels::Memory { owner, .. } = Pixels::from(planes) else { unreachable!() };
+            Pixels::Memory { owner, at: *at }
+        }};
+    }
+    if matches!(views[0].samples, Samples::U8(_)) { changed!(U8) } else { changed!(U16) }
 }
 
 impl Drop for Fake {
@@ -77,6 +102,17 @@ impl Fake {
     fn broken(&mut self, reply: Reply) -> Result<Reply, Result<(), Fault>> {
         self.count += 1;
         let Some((at, how)) = self.fails.filter(|(at, _)| self.count > *at) else { return Ok(reply) };
+        match how {
+            Break::Slow => {
+                std::thread::sleep(Duration::from_millis(50));
+                return Ok(reply);
+            }
+            Break::Flip => {
+                self.flip = self.count == at + 1;
+                return Ok(reply);
+            }
+            _ => {}
+        }
         if self.count > at + 1 && how != Break::Hang && how != Break::Answer && how != Break::Drop {
             self.log.wrong("kortet fick en bild efter felet".into());
         }
@@ -90,12 +126,16 @@ impl Fake {
             }
             Break::Answer => Answer::Fail(Fault::Gone("låtsasfel".into())),
             Break::Drop => Answer::Drop,
+            Break::Flip | Break::Slow => unreachable!(),
         };
         self.send(reply, answer);
         Err(Ok(()))
     }
 
-    fn send(&mut self, reply: Reply, answer: Answer) {
+    fn send(&mut self, reply: Reply, mut answer: Answer) {
+        if let (Answer::Done(pixels, _), true) = (&mut answer, std::mem::take(&mut self.flip)) {
+            *pixels = flipped(pixels);
+        }
         self.answers.as_ref().unwrap().send((reply, answer)).unwrap();
     }
 
@@ -229,6 +269,7 @@ pub fn choice(log: &Arc<Log>, retry: Duration, fails: impl Fn(u32) -> Option<(us
             fails,
             answers: Some(answers),
             kept: Vec::new(),
+            flip: false,
             log: log.clone(),
         }) as Box<dyn Engine>)
     };

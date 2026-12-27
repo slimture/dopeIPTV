@@ -1,6 +1,6 @@
 //! VP8 och VP9 i spelaren: paket in, bilder att visa ut.
 use crate::video::hold::{Hold, Holding};
-use super::card::{Choice, Hybrid, Route, Vp9, Whole};
+use super::card::{Choice, Fault, Hybrid, Route, Vp9, Whole};
 use super::budget::Budget;
 use super::{Picture, vp8, vp9};
 use crate::demux::{ColourInfo, Packet};
@@ -59,6 +59,10 @@ impl Playback {
 
     pub fn news(&mut self) -> Option<Route> {
         if let Core::Card(card) = &mut self.core { card.news() } else { None }
+    }
+
+    pub fn lost(&self) -> Option<Fault> {
+        if let Core::Card(card) = &self.core { card.lost.clone() } else { None }
     }
 
     pub fn describe(&mut self, colour: Option<ColourInfo>) {

@@ -3,6 +3,7 @@ mod look;
 mod music;
 mod record;
 mod show;
+mod trial;
 
 use crate::audio::passthrough::Kinds;
 use crate::audio::output::{self, Channels, Control, Device, Output};
@@ -1558,7 +1559,7 @@ pub unsafe extern "C" fn dope_metal_new(device: *const c_void, out: *mut c_char,
 
 /// Det som ska ritas nu.
 #[derive(Default)]
-pub(crate) struct Showing {
+pub struct Showing {
     picture: Option<Arc<Picture>>,
     text: Option<Arc<Vec<Cue>>>,
     view: (View, u8),
@@ -1567,6 +1568,26 @@ pub(crate) struct Showing {
     /// Så många hann inte ritas, och sekunderna mellan bilderna.
     #[cfg_attr(target_vendor = "apple", allow(dead_code))]
     missed: Option<(u64, f64)>,
+}
+
+#[cfg(target_vendor = "apple")]
+impl Showing {
+    /// Ställer in ritaren, och ger bilden och undertexten.
+    pub(crate) fn set_up(self, metal: &mut Metal) -> (Option<Arc<Picture>>, Option<Arc<Vec<Cue>>>) {
+        metal.set_view(self.view.0, self.view.1);
+        metal.set_overlays(self.overlays);
+        metal.set_figure(self.figure);
+        (self.picture, self.text)
+    }
+}
+
+/// Det som `showing` gav har lämnats till skärmen.
+///
+/// # Safety
+/// Som `with`.
+pub(crate) unsafe fn handed(handle: *const Handle) {
+    // SAFETY: enligt ovan.
+    unsafe { with(handle, (), |p| p.drawn = Some(Instant::now())) };
 }
 
 /// Låset hålls inte medan det ritas.
@@ -1601,13 +1622,11 @@ pub unsafe extern "C" fn dope_metal_draw(metal: *mut Metal, handle: *mut Handle,
         let now = showing(handle);
         let Some(metal) = metal.as_mut().filter(|_| !layer.is_null()) else { return -1 };
         let (width, height) = (width.max(0) as usize, height.max(0) as usize);
-        metal.set_view(now.view.0, now.view.1);
-        metal.set_overlays(now.overlays);
-        metal.set_figure(now.figure);
-        match guard(Err(String::new()), || metal.present(layer, now.picture.as_ref(), now.text.as_ref(), width, height)) {
+        let (picture, text) = now.set_up(metal);
+        match guard(Err(String::new()), || metal.present(layer, picture.as_ref(), text.as_ref(), width, height)) {
             Ok(drawn) => {
                 if drawn {
-                    with(handle, (), |p| p.drawn = Some(Instant::now()));
+                    handed(handle);
                 }
                 i32::from(drawn)
             }

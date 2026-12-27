@@ -18,6 +18,7 @@ use super::rows;
 use super::sps::Sps;
 use crate::demux::Packet;
 use crate::video::budget::{Budget, Charge, TOO_MUCH};
+use crate::video::effort;
 
 /// En bild att avkoda, med bilderna den bygger på i samma ordning som
 /// `Picture::refs`.
@@ -110,13 +111,16 @@ impl Pool {
         let workers = (0..threads)
             .map(|_| {
                 let (queue, report, waker) = (queue.clone(), report.clone(), waker.clone());
+                let effort = effort::here();
                 std::thread::spawn(move || {
+                    effort::join(effort);
                     let mut bench = Bench::default();
                     loop {
                         let job = queue.lock().unwrap_or_else(|e| e.into_inner()).recv();
                         let Ok(job) = job else { break };
                         let outcome = guarded(&job, &mut bench);
                         drop(job);
+                        effort::tick();
                         if report.send(outcome).is_err() {
                             break;
                         }

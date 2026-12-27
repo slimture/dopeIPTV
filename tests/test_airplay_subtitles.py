@@ -234,11 +234,12 @@ def tv(qapp, macos, player, monkeypatch):
     """An Apple TV that plays, and what happened in what order."""
     am, _center = macos
     player.make = [hls(texts=2, then=60, end=False)]
-    monkeypatch.setattr(am, "SETTLE_S", 0.001)
+    monkeypatch.setattr(am, "SETTLE_S", 0.002)
+    monkeypatch.setattr(am, "ZAP_SETTLE_S", 0.001)
     order = []
     monkeypatch.setattr(am, "time", types.SimpleNamespace(
         monotonic=time.monotonic, time=time.time,
-        sleep=lambda s: (order.append("wait") if s == am.SETTLE_S else None, time.sleep(s))))
+        sleep=lambda s: (order.append("wait" if s == am.ZAP_SETTLE_S else "rest"), time.sleep(s))))
     monkeypatch.setattr(ta._Player, "pause", lambda self: (order.append("pause"), setattr(self, "_rate", 0.0)))
     swap = ta._Player.replaceCurrentItemWithPlayerItem_
     monkeypatch.setattr(ta._Player, "replaceCurrentItemWithPlayerItem_", lambda self, item: (
@@ -333,7 +334,7 @@ def test_a_jump_in_the_film_on_the_tv_asks_the_provider_for_the_film_alone(tv, p
     for at, subs in ((600.0, dict(TEXT)), (900.0, dict(PICTURE)), (1200.0, {"index": 1})):
         last = rx.bridge._proc
         tv.cast(FILM, codecs=(), subs=subs, start=at)
-        assert last.poll() is not None and "probe" not in tv.order and "wait" not in tv.order
+        assert last.poll() is not None and "probe" not in tv.order and "rest" not in tv.order
         assert rx.bridged() and player.runs[-1].start == at
         assert rx.plan.video == ("copy" if subs != PICTURE else rx.plan.video)
         assert rx.carried()["tracks"] == tv.found["tracks"]

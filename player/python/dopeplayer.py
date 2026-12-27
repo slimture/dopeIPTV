@@ -68,6 +68,22 @@ class Info(c.Structure):
     ]
 
 
+class Load(c.Structure):
+    """Se dope_load. load är 0 när det är okänt, och strain är ett DOPE_STRAIN."""
+    _fields_ = [("load", c.c_double), ("picture_ms", c.c_double), ("interval_ms", c.c_double), ("skipped", c.c_uint64)] + [
+        (name, c.c_int32) for name in ("skipped_lately", "strain", "cores", "on_card")]
+
+
+class Try(c.Structure):
+    """Se dope_try. state är ett TRY_, och texterna är bytes i UTF-8."""
+    _fields_ = [("state", c.c_int32), ("compared", c.c_int32)] + [
+        (name, c.c_double) for name in ("card_ms", "software_ms", "interval_ms")] + [
+        ("card", c.c_char * 128), ("driver", c.c_char * 128), ("why", c.c_char * 256)]
+
+
+TRY_NONE, TRY_WORKING, TRY_GOOD, TRY_SLOW, TRY_WRONG, TRY_UNSUPPORTED, TRY_NO_CARD, TRY_NOT_NOW, TRY_NO_ANSWER = range(9)
+
+
 class Recording(c.Structure):
     """Se dope_recording. state: 0 ingen, 1 väntar, 2 spelar in, 3 klar, 4 fel. started är under
     noll när det inte går att veta, och reason är ett DOPE_REASON."""
@@ -158,6 +174,9 @@ def _load():
         ("dope_get_state", None, player, c.POINTER(State)),
         ("dope_get_media", None, player, c.POINTER(Media)),
         ("dope_get_info", None, player, c.POINTER(Info), c.c_size_t),
+        ("dope_get_load", None, player, c.POINTER(Load), c.c_size_t),
+        ("dope_try_card", c.c_int32, player),
+        ("dope_get_try", None, player, c.POINTER(Try), c.c_size_t),
         ("dope_error", c.c_size_t, player, text, c.c_size_t),
         ("dope_reason", c.c_int32, player),
         ("dope_fault", c.c_int32, player),
@@ -169,7 +188,7 @@ def _load():
         ("dope_gl_hdr", None, gl, c.c_int32),
         ("dope_gl_free", None, gl),
         *{
-            "darwin": [("dope_show_mac", show, c.c_void_p, text, c.c_size_t)],
+            "darwin": [("dope_show_mac", show, c.c_void_p, text, c.c_size_t), ("dope_show_metal", show, c.c_void_p, text, c.c_size_t)],
             "win32": [("dope_show_windows", show, c.c_void_p, text, c.c_size_t)],
             "linux": [("dope_show_x11", show, text, c.c_uint64, text, c.c_size_t), ("dope_show_wayland", show, c.c_void_p, c.c_void_p, text, c.c_size_t)],
         }.get(sys.platform, []),
@@ -484,6 +503,24 @@ class Player:
         return info
 
     @property
+    def load(self):
+        """Hur nära gränsen avkodningen ligger. Får läsas ofta."""
+        load = Load()
+        _lib.dope_get_load(self._p, c.byref(load), c.sizeof(load))
+        return load
+
+    def try_card(self):
+        """Provar grafikkortet i bakgrunden på det som spelas. Svaret kommer i card_try.
+        Falskt när det inte blev något prov. Läs om dope_try_card i dopeplayer.h först."""
+        return _lib.dope_try_card(self._p) == 0
+
+    @property
+    def card_try(self):
+        out = Try()
+        _lib.dope_get_try(self._p, c.byref(out), c.sizeof(out))
+        return out
+
+    @property
     def error(self):
         text = c.create_string_buffer(500)
         _lib.dope_error(self._p, text, len(text))
@@ -545,13 +582,15 @@ class Show:
     anropar ingen wait_frame, swapped eller Painter.draw för spelaren. Se dope_show i
     dopeplayer.h för vad som gäller med lås och fönster."""
 
-    def __init__(self, native, wayland=None):
+    def __init__(self, native, wayland=None, metal=False):
         """Mac: native är adressen till ett NSOpenGLContext, som objc.pyobjc_id(context) ger.
         Annars int(window.winId()), och i Wayland också adressen till skärmen (wl_display), eller
-        True när spelaren själv ska ta reda på den (kräver Wayland 1.23)."""
+        True när spelaren själv ska ta reda på den (kräver Wayland 1.23).
+        Med metal=True på Mac är native adressen till ett CAMetalLayer. Det hör till huvudtråden, och
+        OSError säger genast om det inte går. Se dope_show_metal."""
         text = c.create_string_buffer(500)
         if sys.platform == "darwin":
-            self._s = _lib.dope_show_mac(native, text, len(text))
+            self._s = (_lib.dope_show_metal if metal else _lib.dope_show_mac)(native, text, len(text))
         elif sys.platform == "win32":
             self._s = _lib.dope_show_windows(native, text, len(text))
         elif wayland:
@@ -569,7 +608,8 @@ class Show:
 
     def window(self, window, timeout_ms=1000):
         """Byter fönster medan filmen går, eller släpper det med None. Sant när det förra inte
-        används mer och får försvinna. I fönstrets tråd. Behövs inte på en Mac."""
+        används mer och får försvinna. I fönstrets tråd. Behövs inte på en Mac, utom för ett nytt
+        lager med metal."""
         return _lib.dope_show_window(self._s, window or 0, timeout_ms) == 1
 
     def size(self, width, height, framebuffer=0, turned=True):

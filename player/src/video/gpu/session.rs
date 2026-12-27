@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use super::super::card::SILENT;
 use super::device::{Caps, Device, Profile, Res, USAGE_BOTH, USAGE_DPB, USAGE_OUT, lock};
 use super::params::{Av1Info, Vp9Info};
 use super::share::{Loader, Pool, Surface};
@@ -117,7 +118,7 @@ impl Shared {
         if result == VK_TIMEOUT {
             self.stuck.store(true, Ordering::Relaxed);
             self.device.hang();
-            return Err(Fault::Gone("kortet svarar inte".into()));
+            return Err(Fault::Gone(SILENT.into()));
         }
         self.device.check("vkWaitSemaphores", result)
     }

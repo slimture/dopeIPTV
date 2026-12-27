@@ -16,6 +16,7 @@ mod streams;
 #[doc(hidden)]
 pub mod surfaces;
 mod track;
+pub mod trial;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -44,7 +45,13 @@ pub enum Fault {
     Never(String),
     /// Kortet är förlorat, upptaget eller hänger. Det kan gå bättre senare.
     Gone(String),
+    /// Datorn har inget kort, eller inget som går att nå.
+    Missing(String),
 }
+
+/// Fel som provet av kortet känner igen.
+pub(super) const SILENT: &str = "kortet svarar inte";
+const TIRED: &str = "för många trasiga bilder";
 
 impl From<String> for Fault {
     fn from(why: String) -> Self {
@@ -60,7 +67,7 @@ impl From<&str> for Fault {
 
 impl Fault {
     pub fn why(&self) -> &str {
-        let (Self::Never(why) | Self::Gone(why)) = self;
+        let (Self::Never(why) | Self::Gone(why) | Self::Missing(why)) = self;
         why
     }
 }
@@ -76,6 +83,10 @@ impl Fault {
 pub trait Engine: Send {
     /// Kortets namn, för journalen.
     fn name(&self) -> String;
+    /// Drivrutinen och dess version, så långt systemet säger den.
+    fn driver(&self) -> String {
+        String::new()
+    }
     /// En helbild, eller båda fälten i en bild.
     fn h264(&mut self, fields: &[&h264::Picture], reply: Reply) -> Result<(), Fault>;
     fn hevc(&mut self, picture: &hevc::Picture, reply: Reply) -> Result<(), Fault>;
@@ -127,6 +138,8 @@ pub enum Choice {
     /// Ett visst kort, och så länge vi väntar innan ett förlorat provas igen.
     /// För proven.
     Engine(Maker, Duration),
+    /// Ett visst kort, utan att programvaran tar över: då är det slut. För `trial`.
+    Only(Maker),
 }
 
 impl Choice {
@@ -144,13 +157,42 @@ impl Choice {
             )),
             Self::Yes => Some((Arc::new(|codec| open(codec, true)), RETRY)),
             Self::Engine(maker, retry) => Some((maker.clone(), *retry)),
+            Self::Only(maker) => Some((maker.clone(), RETRY)),
         }
     }
 }
 
-/// Systemets väg till kortet.
-#[cfg(target_vendor = "apple")]
+/// Systemets väg till kortet, för det som ska visas.
 fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
+    if trial::is_stuck() {
+        return Err(Fault::Gone(SILENT.into()));
+    }
+    system(codec, any, false)
+}
+
+/// Samma väg som "auto", men kortet öppnas för sig och stängs efteråt. För `trial`.
+pub fn fresh() -> Maker {
+    Arc::new(|codec| system(codec, false, true))
+}
+
+/// Kortets och drivrutinens namn, också när det inte avkodar formatet. För `trial`.
+pub fn identity() -> Option<(String, String)> {
+    #[cfg(target_vendor = "apple")]
+    return Some(("VideoToolbox".into(), super::toolbox::version()));
+    #[cfg(target_os = "windows")]
+    if let Some(found) = super::d3d11::system::identity() {
+        return Some(found);
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    let found = super::gpu::identity();
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    let found = found.or_else(super::vaapi::system::identity);
+    #[cfg(not(target_vendor = "apple"))]
+    found
+}
+
+#[cfg(target_vendor = "apple")]
+fn system(codec: Codec, any: bool, _fresh: bool) -> Result<Box<dyn Engine>, Fault> {
     use super::toolbox::{Card, system::VideoToolbox};
     if matches!(codec, Codec::Vp9 | Codec::Av1) {
         return Err(Fault::Never("VP9 och AV1 avkodas inte med VideoToolbox än".into()));
@@ -158,24 +200,24 @@ fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
     Ok(Box::new(Card::new(VideoToolbox, codec, any)))
 }
 
-/// Systemets väg till kortet: Direct3D 11, som alla drivrutiner i Windows har,
-/// och annars Vulkan.
-#[cfg(target_os = "windows")]
-fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
-    first(
-        || Ok(Box::new(surfaces::Card::new(super::d3d11::system::Direct3d::new(codec)?))),
-        || Ok(Box::new(super::gpu::Card::new(super::gpu::Device::get(codec, any)?))),
-    )
+#[cfg(not(target_vendor = "apple"))]
+fn vulkan(codec: Codec, any: bool, fresh: bool) -> Result<Box<dyn Engine>, Fault> {
+    use super::gpu::{Card, Device};
+    Ok(Box::new(Card::new(if fresh { Device::fresh(codec)? } else { Device::get(codec, any)? })))
 }
 
-/// Systemets väg till kortet: Vulkan, som också kan visa bilden direkt, och annars
-/// VA-API, som äldre kort från Intel och AMD har.
+/// Direct3D 11, som alla drivrutiner i Windows har, och annars Vulkan.
+#[cfg(target_os = "windows")]
+fn system(codec: Codec, any: bool, fresh: bool) -> Result<Box<dyn Engine>, Fault> {
+    use super::d3d11::system::Direct3d;
+    first(|| Ok(Box::new(surfaces::Card::new(if fresh { Direct3d::fresh(codec)? } else { Direct3d::new(codec)? }))), || vulkan(codec, any, fresh))
+}
+
+/// Vulkan, som också kan visa bilden direkt, och annars VA-API, som äldre kort från Intel
+/// och AMD har.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
-    first(
-        || Ok(Box::new(super::gpu::Card::new(super::gpu::Device::get(codec, any)?))),
-        || Ok(Box::new(surfaces::Card::new(super::vaapi::system::Device::new(codec)?))),
-    )
+fn system(codec: Codec, any: bool, fresh: bool) -> Result<Box<dyn Engine>, Fault> {
+    first(|| vulkan(codec, any, fresh), || Ok(Box::new(surfaces::Card::new(super::vaapi::system::Device::new(codec)?))))
 }
 
 /// Den första vägen som går, eller varför ingen av dem gjorde det.
@@ -190,18 +232,21 @@ fn first(one: impl FnOnce() -> Result<Box<dyn Engine>, Fault>, other: impl FnOnc
         Err(fault) => fault,
     };
     let why = format!("{}, {}", one.why(), other.why());
-    Err(if [one, other].iter().any(|f| matches!(f, Fault::Gone(_))) { Fault::Gone(why) } else { Fault::Never(why) })
+    Err(match (one, other) {
+        (Fault::Gone(_), _) | (_, Fault::Gone(_)) => Fault::Gone(why),
+        (Fault::Missing(_), Fault::Missing(_)) => Fault::Missing(why),
+        _ => Fault::Never(why),
+    })
 }
 
-/// Systemets väg till kortet.
 #[cfg(any(all(target_os = "linux", not(target_pointer_width = "64")), target_os = "android"))]
-fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
-    Ok(Box::new(super::gpu::Card::new(super::gpu::Device::get(codec, any)?)))
+fn system(codec: Codec, any: bool, fresh: bool) -> Result<Box<dyn Engine>, Fault> {
+    vulkan(codec, any, fresh)
 }
 
 #[cfg(not(any(target_vendor = "apple", target_os = "linux", target_os = "android", target_os = "windows")))]
-fn open(_codec: Codec, _any: bool) -> Result<Box<dyn Engine>, Fault> {
-    Err(Fault::Never("avkodning på grafikkortet finns inte för det här systemet än".into()))
+fn system(_codec: Codec, _any: bool, _fresh: bool) -> Result<Box<dyn Engine>, Fault> {
+    Err(Fault::Missing("avkodning på grafikkortet finns inte för det här systemet än".into()))
 }
 
 impl std::fmt::Debug for Choice {
@@ -212,6 +257,7 @@ impl std::fmt::Debug for Choice {
             Self::Direct => "Direct",
             Self::Yes => "Yes",
             Self::Engine(..) => "Engine",
+            Self::Only(..) => "Only",
         })
     }
 }
@@ -219,7 +265,7 @@ impl std::fmt::Debug for Choice {
 impl PartialEq for Choice {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Engine(a, _), Self::Engine(b, _)) => Arc::ptr_eq(a, b),
+            (Self::Engine(a, _), Self::Engine(b, _)) | (Self::Only(a), Self::Only(b)) => Arc::ptr_eq(a, b),
             _ => std::mem::discriminant(self) == std::mem::discriminant(other),
         }
     }

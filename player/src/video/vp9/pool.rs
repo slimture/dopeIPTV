@@ -5,6 +5,7 @@ use std::thread::JoinHandle;
 
 use super::frame::{Format, Frame, Recycler};
 use crate::video::budget::Budget;
+use crate::video::effort;
 
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
@@ -157,6 +158,7 @@ impl<W: Work> Shared<W> {
             queue.working += 1;
             drop(queue);
             self.run(job, &mut bench);
+            effort::tick();
             worked = true;
         }
     }
@@ -191,8 +193,11 @@ impl<W: Work> Pool<W> {
         if threads > 1 {
             self.shared.lock().closing = false;
             for _ in 0..threads {
-                let shared = self.shared.clone();
-                self.workers.push(std::thread::spawn(move || shared.worker()));
+                let (shared, effort) = (self.shared.clone(), effort::here());
+                self.workers.push(std::thread::spawn(move || {
+                    effort::join(effort);
+                    shared.worker()
+                }));
             }
         }
     }

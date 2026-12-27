@@ -186,7 +186,8 @@ class Conversion:
     *at_end*: told how it went (0 when all of it was made, the player's
     words and its DOPE_REASON) by a run that ended by itself, before
     ``poll`` says so. ``missing``: pieces of an HLS film its server did not
-    have, which were left out. *live*: a broadcast (cast_picture.ask)."""
+    have, which were left out. *live*: a broadcast (cast_picture.ask).
+    *most*: no HLS piece is longer, cut between key frames where it must."""
 
     pid = 0
 
@@ -194,7 +195,8 @@ class Conversion:
                  window: int = 0, start: float = 0.0, language: str = "", agent: str = "",
                  way: net_bridge.Handoff | None = None, picture: cast_picture.Picture | None = None,
                  track: int | None = None, let_go: Callable[[], None] | None = None,
-                 at_end: Callable[[int, str, int], None] | None = None, live: bool | None = None) -> None:
+                 at_end: Callable[[int, str, int], None] | None = None, live: bool | None = None,
+                 most: float = 0.0) -> None:
         module = _module()
         if module is None:
             raise RuntimeError("no player of the app's own")
@@ -212,6 +214,8 @@ class Conversion:
             for name, value in (("record-format", form), ("record-audio", sound), ("record-segment", segment),
                                 ("record-window", window), ("audio-language", language)):
                 player.set(name, value)
+            if most:
+                player.set("record-segment-most", most)
             if track is not None:
                 player.set("record-audio-track", track)
             cast_picture.ask(player, picture, live)

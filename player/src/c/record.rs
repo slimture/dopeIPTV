@@ -33,6 +33,7 @@ impl Record {
                 "audio-track" => options.sounds = Vec::new(),
                 "audio-bitrate" => options.bitrate = usual.bitrate,
                 "segment" => options.segment = usual.segment,
+                "segment-most" => options.most = usual.most,
                 "window" => options.window = usual.window,
                 "text" => options.text = usual.text,
                 "video" => pictures.way = None,
@@ -62,6 +63,7 @@ impl Record {
             }
             "audio-bitrate" => options.bitrate = Some(between(value, 32e3, 1024e3)? as u32),
             "segment" => options.segment = between(value, 0.5, 60.0)?,
+            "segment-most" => options.most = Some(between(value, 0.0, 60.0)?).filter(|&most| most > 0.0).map(|most| most.max(0.5)),
             "window" => options.window = whole(10_000).and_then(|n| if n == 0 || n >= 3 { Ok(n) } else { Err(()) })?,
             "text" => options.text = whole(1000)?,
             "video" => {

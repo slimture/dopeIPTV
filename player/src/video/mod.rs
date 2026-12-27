@@ -7,6 +7,7 @@ pub mod card;
 pub mod d3d11;
 pub mod deinterlace;
 pub mod dolby;
+pub mod effort;
 pub mod gpu;
 pub mod h264;
 pub mod hevc;
@@ -103,23 +104,34 @@ impl Decoder {
 
     /// Som `new`, men med högst så många trådar.
     pub fn with_threads(codec: Codec, private: &[u8], most: usize) -> Option<Self> {
-        let threads = |usual: usize| std::thread::available_parallelism().map_or(1, |n| n.get()).min(usual).min(most).max(1);
+        let threads = Self::threads(codec).min(most).max(1);
         match codec {
-            Codec::Mpeg2Video => Some(Self::Mpeg2(Box::new(mpeg2::Decoder::with_threads(threads(8))))),
+            Codec::Mpeg2Video => Some(Self::Mpeg2(Box::new(mpeg2::Decoder::with_threads(threads)))),
             Codec::Mpeg4 => Some(Self::Mpeg4(Box::new(mpeg4::Decoder::new(private)))),
             Codec::H264 => {
                 let lengths = if private.is_empty() { None } else { AnnexB::new(codec, private) };
-                Some(Self::H264(Box::new(H264 { decoder: card::Hybrid::new(h264::Decoder::with_threads(threads(16))), lengths, aligned: true, holding: Holding::default(), next: None })))
+                Some(Self::H264(Box::new(H264 { decoder: card::Hybrid::new(h264::Decoder::with_threads(threads)), lengths, aligned: true, holding: Holding::default(), next: None })))
             }
-            Codec::Hevc => Some(Self::Hevc(Box::new(hevc::Playback::new(private, threads(hevc::Playback::THREADS))))),
+            Codec::Hevc => Some(Self::Hevc(Box::new(hevc::Playback::new(private, threads)))),
             Codec::Mjpeg => Some(Self::Plain(Box::new(mjpeg::Decoder::new()))),
             Codec::MsMpeg4(2 | 3) | Codec::Wmv(1) => Some(Self::Plain(Box::new(msmpeg4::Decoder::new(codec, private)?))),
             Codec::Wmv3 | Codec::Vc1 => Some(Self::Plain(Box::new(vc1::Decoder::new(private)))),
-            Codec::Vp8 => Some(Self::Vpx(Box::new(vpx::Playback::vp8(threads(16))))),
-            Codec::Vp9 => Some(Self::Vpx(Box::new(vpx::Playback::vp9(threads(16))))),
-            Codec::Av1 => Some(Self::Av1(Box::new(av1::Playback::new(private, threads(16))))),
+            Codec::Vp8 => Some(Self::Vpx(Box::new(vpx::Playback::vp8(threads)))),
+            Codec::Vp9 => Some(Self::Vpx(Box::new(vpx::Playback::vp9(threads)))),
+            Codec::Av1 => Some(Self::Av1(Box::new(av1::Playback::new(private, threads)))),
             _ => None,
         }
+    }
+
+    /// Så många trådar avkodar formatet på den här datorn. En när det går på den som matar in.
+    pub fn threads(codec: Codec) -> usize {
+        let most = match codec {
+            Codec::Mpeg2Video => 8,
+            Codec::Hevc => hevc::Playback::THREADS,
+            Codec::H264 | Codec::Vp8 | Codec::Vp9 | Codec::Av1 => 16,
+            _ => 1,
+        };
+        std::thread::available_parallelism().map_or(1, |n| n.get()).min(most)
     }
 
     pub fn can_play(codec: Codec) -> bool {
@@ -176,6 +188,17 @@ impl Decoder {
             Self::Hevc(h) => h.news(),
             Self::Vpx(v) => v.news(),
             Self::Av1(a) => a.news(),
+            Self::Mpeg2(_) | Self::Mpeg4(_) | Self::Plain(_) => None,
+        }
+    }
+
+    /// Varför kortet slutade, med `Choice::Only`. Då kommer inga fler bilder.
+    pub(crate) fn lost(&self) -> Option<card::Fault> {
+        match self {
+            Self::H264(h) => h.decoder.lost.clone(),
+            Self::Hevc(h) => h.lost(),
+            Self::Vpx(v) => v.lost(),
+            Self::Av1(a) => a.lost(),
             Self::Mpeg2(_) | Self::Mpeg4(_) | Self::Plain(_) => None,
         }
     }

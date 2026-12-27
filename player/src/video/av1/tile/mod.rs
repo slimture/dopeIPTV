@@ -7,6 +7,8 @@
 //! krav på strömmen hålls inom sina gränser här, eller ger `Err`.
 mod coef;
 mod filt;
+#[cfg(target_arch = "x86_64")]
+mod levels;
 mod modes;
 mod palette;
 mod resid;
@@ -193,14 +195,13 @@ pub struct TileParser<'a> {
     ref_sgr_xqd: [[i8; 2]; 3],
     ref_lr_wiener: [[[i8; 3]; 2]; 3],
     /// AboveLevelContext och AboveDcContext per plan, från rutans vänsterkant
-    /// i planets egna rutor om 4x4.
-    above_level: [Vec<u8>; 3],
-    above_dc: [Vec<u8>; 3],
+    /// i planets egna rutor om 4x4: nivån i de sex låga bitarna och tecknet
+    /// i de två höga.
+    above_coef: [Vec<u8>; 3],
     /// AboveSegPredContext från rutans vänsterkant.
     above_seg_pred: Vec<u8>,
     /// Left-kontexterna per rad i superblocket (raden modulo 32).
-    left_level: [[u8; SB4_MAX]; 3],
-    left_dc: [[u8; SB4_MAX]; 3],
+    left_coef: [[u8; SB4_MAX]; 3],
     left_seg_pred: [u8; SB4_MAX],
     /// PaletteColors för luma och U: det senaste blocket i varje kolumn och
     /// på varje rad. Antalet färger står i rutnätet.
@@ -210,10 +211,8 @@ pub struct TileParser<'a> {
     tx_types: [[u8; SB4_MAX]; SB4_MAX],
     /// Vilka rutor i superblocket som är avkodade: en bit per kolumn.
     written: [u32; SB4_MAX],
-    /// Quant under den första genomgången i coeffs, med nollor runt om.
-    levels: Box<[u16; coef::LEVELS]>,
-    /// Numren på de koefficienter i transformblocket som inte är noll.
-    found: Box<[u16; coef::FOUND]>,
+    /// Quant under den första genomgången i coeffs, och vilka som inte är noll.
+    work: Box<coef::Work>,
     stack: MvStack,
     /// CandList från find_warp_samples för blocket som avkodas.
     warp: [[i32; 4]; LEAST_SQUARES_SAMPLES_MAX],
@@ -355,18 +354,15 @@ impl<'a> TileParser<'a> {
             read_deltas: false,
             ref_sgr_xqd: [SGRPROJ_XQD_MID; 3],
             ref_lr_wiener,
-            above_level: [above(0), above(1), above(2)],
-            above_dc: [above(0), above(1), above(2)],
+            above_coef: [above(0), above(1), above(2)],
             above_seg_pred: vec![0; width],
-            left_level: [[0; SB4_MAX]; 3],
-            left_dc: [[0; SB4_MAX]; 3],
+            left_coef: [[0; SB4_MAX]; 3],
             left_seg_pred: [0; SB4_MAX],
             above_pal: [vec![[0; PALETTE_COLORS]; pal_width], vec![[0; PALETTE_COLORS]; pal_width]],
             left_pal: [[[0; PALETTE_COLORS]; SB4_MAX]; 2],
             tx_types: [[DCT_DCT; SB4_MAX]; SB4_MAX],
             written: [0; SB4_MAX],
-            levels: Box::new([0; coef::LEVELS]),
-            found: Box::new([0; coef::FOUND]),
+            work: coef::Work::new(),
             stack: MvStack::default(),
             warp: [[0; 4]; LEAST_SQUARES_SAMPLES_MAX],
             quant: resid::Quant::default(),
@@ -411,8 +407,7 @@ impl<'a> TileParser<'a> {
     /// 5.11.2: en rad av superblock ur decode_tile.
     fn sb_row(&mut self, r: usize, out: &mut RowRec) -> Result<(), Error> {
         // clear_left_context
-        self.left_level = [[0; SB4_MAX]; 3];
-        self.left_dc = [[0; SB4_MAX]; 3];
+        self.left_coef = [[0; SB4_MAX]; 3];
         self.left_seg_pred = [0; SB4_MAX];
         let mut c = self.mi_col_start;
         while c < self.mi_col_end {
@@ -715,12 +710,10 @@ impl<'a> TileParser<'a> {
             let (sx, sy) = if plane == 0 { (0, 0) } else { (self.sub_x, self.sub_y) };
             let from = (b.mi_col >> sx) - (self.mi_col_start >> sx);
             let to = ((b.mi_col + b.bw4) >> sx) - (self.mi_col_start >> sx);
-            let len = self.above_level[plane].len();
-            self.above_level[plane][from.min(len)..to.min(len)].fill(0);
-            self.above_dc[plane][from.min(len)..to.min(len)].fill(0);
+            let len = self.above_coef[plane].len();
+            self.above_coef[plane][from.min(len)..to.min(len)].fill(0);
             for i in b.mi_row >> sy..(b.mi_row + b.bh4) >> sy {
-                self.left_level[plane][i & (SB4_MAX - 1)] = 0;
-                self.left_dc[plane][i & (SB4_MAX - 1)] = 0;
+                self.left_coef[plane][i & (SB4_MAX - 1)] = 0;
             }
         }
     }

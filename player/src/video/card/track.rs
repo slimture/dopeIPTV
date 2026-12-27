@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use super::backlog::{Backlog, Mark};
 use super::streams::{Step, Stream};
-use super::{Engine, Fault};
+use super::{Engine, Fault, SILENT};
 use crate::video::Pixels;
 
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
@@ -49,7 +49,7 @@ impl Hub {
             let (next, time) = self.changed.wait_timeout(fault, PATIENCE).unwrap_or_else(|e| e.into_inner());
             fault = next;
             if time.timed_out() && !ready() {
-                fault.get_or_insert(Fault::Gone("kortet svarar inte".into()));
+                fault.get_or_insert(Fault::Gone(SILENT.into()));
             }
         }
         fault.is_none()

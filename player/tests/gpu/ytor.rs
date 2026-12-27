@@ -5,7 +5,7 @@ use super::strom::{Decoded, Soft};
 use crate::common::{Seen, play, same};
 use dopeplayer::demux::{Codec, Packet};
 use dopeplayer::video::card::surfaces::{Buffers, Card, Mapped, Needs, STAGES, Session, System, Words};
-use dopeplayer::video::card::{Choice, Engine, Fault, Reply, Route};
+use dopeplayer::video::card::{Choice, Engine, Fault, Maker, Reply, Route};
 use dopeplayer::video::d3d11::dxva::Dxva;
 use dopeplayer::video::vaapi::params::Va;
 use dopeplayer::video::{av1, h264, hevc, vp9};
@@ -86,6 +86,10 @@ impl<L: Language> Engine for Watch<L> {
         self.0.name()
     }
 
+    fn driver(&self) -> String {
+        self.0.driver()
+    }
+
     fn h264(&mut self, fields: &[&h264::Picture], reply: Reply) -> Result<(), Fault> {
         self.tell(fields.iter().map(|&f| Truth::H264(Box::new(f.clone()))).collect());
         self.0.h264(fields, reply)
@@ -125,6 +129,10 @@ impl<L: Language> System for Fake<L> {
 
     fn name(&self) -> String {
         "låtsaskort".into()
+    }
+
+    fn driver(&self) -> String {
+        "låtsad 1.0".into()
     }
 
     fn open(&self, needs: &Needs) -> Result<FakeSession<L>, Fault> {
@@ -286,9 +294,11 @@ impl State {
 
 const LONG: Duration = Duration::from_secs(600);
 
-/// Spelar strömmen på kort som är som `setup` säger. Inget får ha gjorts fel eller vara kvar.
-pub fn run<L: Language>(codec: Codec, private: &[u8], packets: &[Packet], retry: Duration, what: &str, setup: impl Fn(usize) -> Setup + Send + Sync + 'static) -> (Vec<Seen>, Vec<Route>, Vec<Arc<World>>) {
-    let worlds = Arc::new(Mutex::new(Vec::new()));
+pub type Worlds = Arc<Mutex<Vec<Arc<World>>>>;
+
+/// Det som öppnar ett kort, ett nytt för varje gång, och alla som har öppnats.
+fn maker<L: Language>(setup: impl Fn(usize) -> Setup + Send + Sync + 'static) -> (Maker, Worlds) {
+    let worlds = Worlds::default();
     let made = worlds.clone();
     let make = move |_| -> Result<Box<dyn Engine>, Fault> {
         let mut made = made.lock().unwrap();
@@ -296,7 +306,19 @@ pub fn run<L: Language>(codec: Codec, private: &[u8], packets: &[Packet], retry:
         made.push(world.clone());
         Ok(Box::new(Watch(Card::<Fake<L>>::new(Fake(world.clone(), PhantomData)), world)))
     };
-    let (pictures, routes) = play(codec, private, packets, &Choice::Engine(Arc::new(make), retry), Duration::ZERO);
+    (Arc::new(make), worlds)
+}
+
+/// Ett kort av varje sort, för den som spelar själv.
+pub fn makers(setup: Setup) -> [(&'static str, Maker, Worlds); 2] {
+    let ((dxva, d), (va, v)) = (maker::<Dxva>(move |_| setup), maker::<Va>(move |_| setup));
+    [(Dxva::NAME, dxva, d), (Va::NAME, va, v)]
+}
+
+/// Spelar strömmen på kort som är som `setup` säger. Inget får ha gjorts fel eller vara kvar.
+pub fn run<L: Language>(codec: Codec, private: &[u8], packets: &[Packet], retry: Duration, what: &str, setup: impl Fn(usize) -> Setup + Send + Sync + 'static) -> (Vec<Seen>, Vec<Route>, Vec<Arc<World>>) {
+    let (make, worlds) = maker::<L>(setup);
+    let (pictures, routes) = play(codec, private, packets, &Choice::Engine(make, retry), Duration::ZERO);
     let worlds = std::mem::take(&mut *worlds.lock().unwrap());
     for world in &worlds {
         assert_eq!(*world.wrong.lock().unwrap(), Vec::<String>::new(), "{what}: {:?}", world.setup);
