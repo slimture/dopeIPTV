@@ -79,6 +79,12 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 | ((($ARGS.named.apple // [{}])[0] // {}) | if type == "object" then . else {} end) as $APPLE
 | ($APPLE.app_store // "" | tostring
    | if test("^https://apps\\.apple\\.com/[A-Za-z0-9/._~?=&%-]+$") then . else "" end) as $APPLE_STORE
+# dopeIPTV for Android: an app of its own too (site/android.json). While its
+# Google Play address is empty its page, /android/, says it is in beta and
+# has a waiting list of its own; only an address on Google Play is taken.
+| ((($ARGS.named.android // [{}])[0] // {}) | if type == "object" then . else {} end) as $ANDROID
+| ($ANDROID.play_store // "" | tostring
+   | if test("^https://play\\.google\\.com/store/apps/details\\?id=[A-Za-z0-9._]+$") then . else "" end) as $PLAY_STORE
 # Its id in the App Store - digits alone - for Safari's Smart App Banner on
 # the Apple pages, and only once the app is there.
 | ($APPLE.app_id // "" | tostring
@@ -327,6 +333,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
        elif $current == "features" then "/features/"
        elif $current == "transparency" then "/transparency/"
        elif $current == "apple" then "/apple/"
+       elif $current == "android" then "/android/"
        elif $current == "server" then "/server/"
        elif $current == "apple-support" then "/apple/support/"
        elif $current == "apple-source" then "/apple/source/"
@@ -353,6 +360,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
        [$base + "#download", t("nav_download"), ""],
        ["/server/", t("chip_server"), "server"],
        ["/apple/", "iPhone & Apple TV", "apple"],
+       ["/android/", t("android_short"), "android"],
        ["/help/", t("nav_help"), "help"]] as $sitelinks
     # No GitHub here: a word most visitors do not know, in the one row every
     # one of them reads. The footer has it for whoever looks for the source.
@@ -375,7 +383,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
       | "      <a class=\"navlink\(if $help then " navhelp" else "" end)\($cls)\" href=\"\($href | h)\"\(if $iscur then " aria-current=\"page\"" else "" end)>"
         + (if $help then "<svg class=\"help-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17.2h.01\"/></svg>" else "" end)
         + "\($label | h)</a>\n";
-    ([$sitelinks[] | select(.[2] | IN("features", "apple", "help"))] as $barsite
+    ([$sitelinks[] | select(.[2] | IN("features", "apple", "android", "help"))] as $barsite
      | if $apple then
          [$applelinks[] | navlink(" ap-mine"; cur(.[2]))] + [$barsite[] | navlink(" ap-site"; scur(.[2]))]
        else [$barsite[] | navlink(""; cur(.[2]))] end
@@ -394,7 +402,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      heart: "<path d=\"M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z\"/>",
      server: "<path d=\"M3.5 10.5 12 4l8.5 6.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19z\"/><rect x=\"8\" y=\"11\" width=\"8\" height=\"5.5\" rx=\"1.2\"/><path d=\"M10.5 19h3\"/>",
      privacy: "<path d=\"M12 3.2 19.5 6v5.6c0 4.4-3.1 8.1-7.5 9.2-4.4-1.1-7.5-4.8-7.5-9.2V6z\"/>",
-     apple: apple_icon("devices")} as $ICON
+     apple: apple_icon("devices"),
+     android: apple_icon("phone")} as $ICON
     | def mcur($key): if cur($key) then " is-current" else "" end;
     def macur($key): if cur($key) then " aria-current=\"page\"" else "" end;
     def scls($key): if $apple then (if $key == "apple" then " is-current" else "" end) + " ap-site" else mcur($key) end;
@@ -412,6 +421,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      + mrow(scls("help"); "/help/"; t("nav_help"); $ICON.help; sacur("help"))
      # The Apple app's page, as long as the app is apart from this one.
      + mrow(scls("apple"); "/apple/"; t("apple_short"); $ICON.apple; sacur("apple"))
+     + mrow(scls("android"); "/android/"; t("android_short"); $ICON.android; sacur("android"))
      + mrow(scls("server"); "/server/"; t("chip_server"); $ICON.server; sacur("server"))) as $menuitems
     # Support: a quiet link beside the others, to the support page.
     | "      <a class=\"navlink navsupport\(sx)\" href=\"/support/\"\(if $current == "support" then " aria-current=\"page\"" else "" end)><svg class=\"heart\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 3 1.5-1.9 3-3 5.1-3 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z\"/></svg>\(t("support_nav") | h)</a>\n" as $navsupport
@@ -482,7 +492,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   def site_foot_cols($cls; $asks):
     foot_group(t("foot_h_app");
         [["/#features", t("nav_features")], ["/#download", t("nav_download")], ["/help/", t("nav_help")],
-         ["/server/", t("chip_server")], ["/apple/", t("apple_short")],
+         ["/server/", t("chip_server")], ["/apple/", t("apple_short")], ["/android/", t("android_short")],
          ["https://github.com/slimture/dopeIPTV/releases", t("footer_releases")],
          ["https://github.com/slimture/dopeIPTV", "GitHub"]]; $cls)
     + foot_group(t("foot_h_contact");
@@ -1231,7 +1241,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     + "      </div>\n";
   # What it does, in the app's own words for the App Store - each with an
   # icon drawn as the menu's are (README, "One look everywhere").
-  def apple_does:
+  def apple_does_icons:
     {live: apple_icon("tv"),
      guide: "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.4\"/><path d=\"M3 9.5h18M8.5 9.5V20M14.5 9.5V20\"/>",
      library: "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.4\"/><path d=\"M7.5 4v16M16.5 4v16M3 9h4.5M3 15h4.5M16.5 9H21M16.5 15H21\"/>",
@@ -1241,20 +1251,22 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      icloud: "<path d=\"M7.2 18.5h9.6a4.1 4.1 0 0 0 .5-8.2 5.6 5.6 0 0 0-10.7 1.4 3.4 3.4 0 0 0 .6 6.8z\"/>",
      search: "<circle cx=\"11\" cy=\"11\" r=\"6.5\"/><path d=\"m16 16 4.5 4.5\"/>",
      providers: "<rect x=\"4\" y=\"4\" width=\"16\" height=\"6.5\" rx=\"1.8\"/><rect x=\"4\" y=\"13.5\" width=\"16\" height=\"6.5\" rx=\"1.8\"/><path d=\"M8 7.25h.01M8 16.75h.01\"/>",
-     langs: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M3.5 12h17M12 3.5c2.4 2.5 3.5 5.4 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.4-3.5-8.5S9.6 6 12 3.5z\"/>"} as $IC
+     langs: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M3.5 12h17M12 3.5c2.4 2.5 3.5 5.4 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.4-3.5-8.5S9.6 6 12 3.5z\"/>"};
+  def apple_does:
+    apple_does_icons as $IC
     | "      <ul class=\"ap-does-list\">\n"
       + ([["live", "guide", "library", "catchup", "home", "music", "icloud", "search", "providers", "langs"][]
           | "        <li><span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\">\($IC[.])</svg></span><span>\(t("apple_does_" + .) | h)</span></li>\n"]
          | add)
       + "      </ul>\n";
   # Private, and what you need: two short cards side by side.
-  def apple_facts:
+  def app_facts($private; $more):
     "      <div class=\"ap-facts\">\n"
     + "        <section class=\"ap-fact\" aria-labelledby=\"ap-private-h\">\n"
     + "          <span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\"><rect x=\"5\" y=\"10.5\" width=\"14\" height=\"10\" rx=\"2.2\"/><path d=\"M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5\"/></svg></span>\n"
     + "          <h2 id=\"ap-private-h\">\(t("apple_private_h") | h)</h2>\n"
-    + "          <p>\(t("apple_private_p") | h)</p>\n"
-    + "          <p class=\"ap-fact-more\"><a href=\"/apple/privacy/\">\(t("apple_privacy_link") | h)</a></p>\n"
+    + "          <p>\($private | h)</p>\n"
+    + $more
     + "        </section>\n"
     + "        <section class=\"ap-fact\" aria-labelledby=\"ap-need-h\">\n"
     + "          <span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 11v5.5M12 7.6h.01\"/></svg></span>\n"
@@ -1262,6 +1274,9 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     + "          <p>\(t("apple_need_p") | h)</p>\n"
     + "        </section>\n"
     + "      </div>\n";
+  def apple_facts:
+    app_facts(t("apple_private_p");
+      "          <p class=\"ap-fact-more\"><a href=\"/apple/privacy/\">\(t("apple_privacy_link") | h)</a></p>\n");
   # At the page's end: the app's support and its privacy policy - the
   # addresses App Store Connect is given - and the computer app, one line.
   def apple_links:
@@ -1285,6 +1300,24 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # is in the store the way there closes the page, and no form.
   def apple_device($value; $icon; $name):
     "            <label><input type=\"checkbox\" name=\"device\" value=\"\($value)\">\(apple_svg($icon; ""))<b>\($name)</b><i aria-hidden=\"true\"></i></label>\n";
+  def waitlist_form($app; $head; $sub; $fine; $devices):
+    "      <!--wl--><div class=\"wl\" id=\"waitlist\">\n"
+    + "        <h2 class=\"wl-h\">\($head | h)</h2>\n"
+    + "        <p class=\"wl-sub\">\($sub | h)</p>\n"
+    + "        <form class=\"wl-form\" method=\"post\" action=\"/\($app)/waitlist#waitlist\" accept-charset=\"utf-8\">\n"
+    + "          <input type=\"hidden\" name=\"lang\" value=\"\($lang | h)\">\n"
+    + "          <fieldset aria-describedby=\"wl-err-dev\"><legend>\(t("wl_legend") | h)</legend>\n"
+    + "          <div class=\"wl-dev\">\n"
+    + $devices
+    + "          </div></fieldset>\n"
+    + "          <p class=\"wl-err\" id=\"wl-err-dev\" hidden></p>\n"
+    # A robot fills in every field; a person never sees this one.
+    + "          <div class=\"wl-hp\" aria-hidden=\"true\"><label>\(t("wl_hp") | h) <input type=\"text\" name=\"hp\" value=\"\" tabindex=\"-1\" autocomplete=\"off\"></label></div>\n"
+    + "          <div class=\"wl-row\"><input id=\"wl-email\" name=\"email\" type=\"email\" required maxlength=\"254\" autocomplete=\"email\" inputmode=\"email\" spellcheck=\"false\" autocapitalize=\"off\" placeholder=\"\(t("wl_email") | h)\" aria-label=\"\(t("wl_email") | h)\" aria-describedby=\"wl-err-email\" value=\"\"><button class=\"btn primary\" type=\"submit\">\(t("wl_join") | h)</button></div>\n"
+    + "          <p class=\"wl-err\" id=\"wl-err-email\" hidden></p>\n"
+    + "        </form>\n"
+    + "        <p class=\"wl-fine\">\($fine | h) <a href=\"/privacy/#\(if $lang == "sv" then "vantelistan" else "waitlist" end)\">\(t("wl_privacy") | h)</a></p>\n"
+    + "      </div><!--/wl-->\n";
   def apple_waitlist:
     if $APPLE_STORE != "" then
       "      <div class=\"ap-end\">\n"
@@ -1292,24 +1325,9 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
       + "        <a class=\"btn primary\" href=\"\($APPLE_STORE | h)\" rel=\"noopener\">\(t("apple_store_btn") | h)</a>\n"
       + "      </div>\n"
     else
-      "      <!--wl--><div class=\"wl\" id=\"waitlist\">\n"
-      + "        <h2 class=\"wl-h\">\(t("wl_h") | h)</h2>\n"
-      + "        <p class=\"wl-sub\">\(t("wl_sub") | h)</p>\n"
-      + "        <form class=\"wl-form\" method=\"post\" action=\"/apple/waitlist#waitlist\" accept-charset=\"utf-8\">\n"
-      + "          <input type=\"hidden\" name=\"lang\" value=\"\($lang | h)\">\n"
-      + "          <fieldset aria-describedby=\"wl-err-dev\"><legend>\(t("wl_legend") | h)</legend>\n"
-      + "          <div class=\"wl-dev\">\n"
-      + apple_device("iphone"; "phone"; "iPhone") + apple_device("ipad"; "tablet"; "iPad")
-      + apple_device("appletv"; "tv"; "Apple TV")
-      + "          </div></fieldset>\n"
-      + "          <p class=\"wl-err\" id=\"wl-err-dev\" hidden></p>\n"
-      # A robot fills in every field; a person never sees this one.
-      + "          <div class=\"wl-hp\" aria-hidden=\"true\"><label>\(t("wl_hp") | h) <input type=\"text\" name=\"hp\" value=\"\" tabindex=\"-1\" autocomplete=\"off\"></label></div>\n"
-      + "          <div class=\"wl-row\"><input id=\"wl-email\" name=\"email\" type=\"email\" required maxlength=\"254\" autocomplete=\"email\" inputmode=\"email\" spellcheck=\"false\" autocapitalize=\"off\" placeholder=\"\(t("wl_email") | h)\" aria-label=\"\(t("wl_email") | h)\" aria-describedby=\"wl-err-email\" value=\"\"><button class=\"btn primary\" type=\"submit\">\(t("wl_join") | h)</button></div>\n"
-      + "          <p class=\"wl-err\" id=\"wl-err-email\" hidden></p>\n"
-      + "        </form>\n"
-      + "        <p class=\"wl-fine\">\(t("wl_fine") | h) <a href=\"/privacy/#\(if $lang == "sv" then "vantelistan" else "waitlist" end)\">\(t("wl_privacy") | h)</a></p>\n"
-      + "      </div><!--/wl-->\n"
+      waitlist_form("apple"; t("wl_h"); t("wl_sub"); t("wl_fine");
+        apple_device("iphone"; "phone"; "iPhone") + apple_device("ipad"; "tablet"; "iPad")
+        + apple_device("appletv"; "tv"; "Apple TV"))
     end;
   def page_apple:
     "/apple/" as $path
@@ -1325,6 +1343,76 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
            "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"#waitlist\"><svg class=\"btn-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 5v13m0 0-5-5m5 5 5-5\"/></svg>\(t("wl_join") | h)</a></div>\n"
            else
            "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"\($APPLE_STORE | h)\" rel=\"noopener\">\(t("apple_store_btn") | h)</a></div>\n" end)});
+
+# -- android/: dopeIPTV for Android ------------------------------------------
+# The Android app's own page, made as the Apple app's and in its looks: what
+# it is, its pictures, what it does, that it is private, what you need and
+# the waiting list for its test. Its words are android_* and wla_* in
+# site/lang/ (and the Apple page's where they are the same); whether it is on
+# Google Play yet, and its pictures, site/android.json. The hidden page for
+# testers, public/android/test/, is never named here.
+  def android_shot_path:
+    if type == "string" and test("^/android/shots/[A-Za-z0-9_-][A-Za-z0-9._-]{0,80}\\.(png|jpe?g|webp)$")
+       and (test("\\.\\.") | not) then . else null end;
+  def android_gallery:
+    ($ANDROID.shots // {} | if type == "object" then . else {} end) as $SH
+    | [[["tv", t("android_tv"), "tv", "apple_tv_p"], ["ipad", t("android_tablet"), "ipad", "apple_ipad_p"], ["iphone", t("android_phone"), "iphone", "apple_iphone_p"]][]
+       | . as [$k, $name, $shape, $where]
+       | {k: $shape, name: $name, where: $where, icon: ({tv: "tv", ipad: "tablet", iphone: "phone"}[$k]),
+          shots: [($SH[{tv: "tv", ipad: "tablet", iphone: "phone"}[$k]] // [] | if type == "array" then . else [] end)[]
+                  | select(type == "object")
+                  | {light: (.light | android_shot_path), dark: (.dark | android_shot_path),
+                     alt: (.alt // "" | if type == "string" then . else "" end)}
+                  | select(.light != null)]}] as $groups
+    | (if ([$groups[].shots | length] | add) == 0 then "      <p class=\"ap-shots-soon\">\(t("apple_shots_soon") | h)</p>\n" else "" end)
+      + ([$groups[] as $g
+          | "      <div class=\"ap-group ap-group-\($g.k)\">\n"
+            + "        <h3 class=\"ap-group-h\">\($g.name | h) <span>\(t($g.where) | h)</span></h3>\n"
+            + "        <ul class=\"ap-row\">\n"
+            + (if ($g.shots | length) == 0 then
+                 [range(3) | "          <li class=\"ap-slot\" aria-hidden=\"true\"><span class=\"ap-frame\">\(apple_svg($g.icon; "ap-slot-ic"))</span></li>\n"] | add
+               else
+                 [$g.shots | to_entries[] | .key as $i | .value as $s
+                  | (if $s.alt != "" then t($s.alt) else t("apple_shot_alt") end
+                     | gsub("%DEVICE%"; $g.name) | gsub("%N%"; fmt_count($i + 1)) | h) as $alt
+                  | ($s.light | apple_shot_v) as $light | ($s.dark | apple_shot_v) as $dark
+                  | "          <li><a class=\"ap-shot\" href=\"\($light | h)\"><span class=\"ap-frame\"><picture>"
+                    + (if $dark != null then "<source srcset=\"\($dark | h)\" media=\"(prefers-color-scheme: dark)\">" else "" end)
+                    + "<img src=\"\($light | h)\" alt=\"\($alt)\" loading=\"lazy\" decoding=\"async\"></picture></span></a></li>\n"] | add
+               end)
+            + "        </ul>\n"
+            + "      </div>\n"] | add);
+  def android_does:
+    apple_does_icons as $IC
+    | "      <ul class=\"ap-does-list\">\n"
+      + ([($ANDROID.does // [])[] | select(type == "string" and ($IC[.] != null))
+          | "        <li><span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\">\($IC[.])</svg></span><span>\(t("android_does_" + .) | h)</span></li>\n"]
+         | add // "")
+      + "      </ul>\n";
+  # The Apple page's form (apple_waitlist), its own list and devices: the
+  # service finds it the same way (donate/waitlist.py).
+  def android_waitlist:
+    if $PLAY_STORE != "" then
+      "      <div class=\"ap-end\">\n"
+      + "        <h2>\(t("android_h") | h)</h2>\n"
+      + "        <a class=\"btn primary\" href=\"\($PLAY_STORE | h)\" rel=\"noopener\">\(t("android_play_btn") | h)</a>\n"
+      + "      </div>\n"
+    else
+      waitlist_form("android"; t("wla_h"); t("wla_sub"); t("wla_fine");
+        apple_device("phone"; "phone"; t("android_phone") | h) + apple_device("tablet"; "tablet"; t("android_tablet") | h)
+        + apple_device("tv"; "tv"; t("android_tv") | h))
+    end;
+  def page_android:
+    "/android/" as $path
+    | $tpl
+    | expand(common + {canonical: (url($path; $lang) | h)};
+        {hreflang: hreflang($path), nav: nav("android"),
+         gallery: android_gallery, does: android_does, facts: app_facts(t("android_private_p"); ""),
+         waitlist: android_waitlist,
+         store: (if $PLAY_STORE == "" then
+           "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"#waitlist\"><svg class=\"btn-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 5v13m0 0-5-5m5 5 5-5\"/></svg>\(t("wl_join") | h)</a></div>\n"
+           else
+           "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"\($PLAY_STORE | h)\" rel=\"noopener\">\(t("android_play_btn") | h)</a></div>\n" end)});
 
 # -- apple/support/: the Apple app's support ---------------------------------
 # The address App Store Connect is given as the app's Support URL (Apple asks
@@ -1583,7 +1671,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 
   def page_sitemap:
     [["/", (if ($R.published_at | truthy) then (try ($R.published_at | tostring | fromdateiso8601) catch null) else null end)],
-     ["/help/", $help_mtime], ["/features/", $help_mtime], ["/server/", $help_mtime], ["/apple/", $help_mtime],
+     ["/help/", $help_mtime], ["/features/", $help_mtime], ["/server/", $help_mtime], ["/apple/", $help_mtime], ["/android/", $help_mtime],
      ["/apple/support/", $help_mtime]] as $pages
     | "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
       + "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n"
@@ -1630,6 +1718,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   elif $page == "sitemap" then page_sitemap
   elif $page == "transparency" then page_transparency
   elif $page == "apple" then page_apple
+  elif $page == "android" then page_android
   elif $page == "apple-support" then page_apple_support
   elif $page == "apple-source" then page_apple_source
   elif (($L.pages + ($L.apps // [])) | index($page)) != null then page_legal

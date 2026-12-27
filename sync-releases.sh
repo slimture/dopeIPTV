@@ -642,7 +642,7 @@ render() {  # render PAGE LANG TEMPLATE OUTFILE [BODY [BODY_LANG]]
         --slurpfile en "$SITE/lang/en.json" --slurpfile tr "$tr" \
         --slurpfile rel "$rel" --slurpfile dl "$counts" --slurpfile spots "$spots" \
         --slurpfile tpfile "$tpfile" --argjson tplangs "$tplangs" --arg blang "${6:-}" \
-        --slurpfile apple "$SITE/apple.json" --slurpfile reviews "$reviews" \
+        --slurpfile apple "$SITE/apple.json" --slurpfile android "$SITE/android.json" --slurpfile reviews "$reviews" \
         --rawfile tpl "$3" --rawfile navtpl "$SITE/templates/nav.html" \
         --rawfile body "${5:-/dev/null}" > "$4"
 }
@@ -662,6 +662,8 @@ for c in $codes; do
     render server "$c" "$SITE/templates/server.html" "$OUT/i18n/$c/server/index.html"
     # dopeIPTV for iPhone, iPad and Apple TV, apart from the computer app.
     render apple "$c" "$SITE/templates/apple.html" "$OUT/i18n/$c/apple/index.html"
+    # dopeIPTV for Android, an app of its own as well.
+    render android "$c" "$SITE/templates/android.html" "$OUT/i18n/$c/android/index.html"
     # Its support, the Support URL App Store Connect is given.
     render apple-support "$c" "$SITE/templates/apple-support.html" "$OUT/i18n/$c/apple/support/index.html"
     # FFmpeg's source as the LGPL asks, the address its acknowledgements

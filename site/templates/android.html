@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="{{v:lang}}" dir="{{v:dir}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
+<title>{{h:android_meta_title}}</title>
+<meta name="description" content="{{h:android_desc}}">
+<link rel="canonical" href="{{v:canonical}}">
+{{b:hreflang}}<meta name="theme-color" content="#151517">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="dopeIPTV">
+<meta property="og:locale" content="{{v:locale}}">
+<meta property="og:title" content="{{h:android_meta_title}}">
+<meta property="og:description" content="{{h:android_desc}}">
+<meta property="og:url" content="{{v:canonical}}">
+<meta property="og:image" content="https://dopeiptv.org/og-image.png?v=2">
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico?v=2" sizes="32x32">
+<link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<link rel="stylesheet" href="{{v:css}}">
+</head>
+<body>
+{{b:nav}}
+<main id="top">
+  <!-- dopeIPTV for Android: an app of its own (render.jq page_android; its
+       words android_* in site/lang/, its state and pictures
+       site/android.json). Never the computer app's features here. -->
+  <section class="ap-hero ap-hero-plain">
+    <div class="wrap">
+      <h1>{{h:android_h}}</h1>
+      <p class="lede">{{h:apple_lede}}</p>
+      <p class="ap-intro">{{h:android_intro}}</p>
+{{b:store}}    </div>
+  </section>
+
+  <!-- Its pictures per device; nav.js opens one over the page. -->
+  <section class="ap-gallery" aria-labelledby="ap-shots-h" data-close="{{h:tip_close}}" data-prev="{{h:apple_shot_prev}}" data-next="{{h:apple_shot_next}}">
+    <div class="wrap">
+      <h2 class="ap-h2" id="ap-shots-h">{{h:apple_shots_h}}</h2>
+{{b:gallery}}    </div>
+  </section>
+
+  <section class="ap-what" aria-labelledby="ap-does-h">
+    <div class="wrap">
+      <h2 class="ap-h2" id="ap-does-h">{{h:apple_does_h}}</h2>
+{{b:does}}{{b:facts}}    </div>
+  </section>
+
+  <section class="ap-more">
+    <div class="wrap">
+      <!-- The waiting list for the test (render.jq android_waitlist,
+           donate/waitlist.py); the way to Google Play once it is there. -->
+{{b:waitlist}}      <p class="ap-computer">{{h:apple_computer_q}} <a href="/#download">{{h:apple_computer_a}}</a></p>
+    </div>
+  </section>
+</main>
+
+{{v:footer}}<script src="{{v:navjs}}" defer></script>
+<script src="{{v:eventsjs}}" defer></script>
+</body>
+</html>

@@ -3170,6 +3170,8 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
     radial-gradient(58% 74% at 88% 70%, color-mix(in srgb, var(--ap-d) 90%, transparent), transparent 72%),
     radial-gradient(70% 60% at 50% 100%, var(--ap-c), transparent 78%), var(--ap-a); }
 .ap-hero { position: relative; overflow: hidden; padding: 84px 0 0; text-align: center; }
+/* No pictures on the band yet (/android/): room under its button. */
+.ap-hero-plain { padding-bottom: 84px; }
 .ap-hero h1 { max-width: 15ch; margin: 0 auto; font-size: clamp(2.3rem, 6vw, 4.4rem);
   font-weight: 700; letter-spacing: -.04em; line-height: 1.03; text-wrap: balance; }
 .ap-hero .lede { max-width: 34em; color: #fff; font-weight: 550; }

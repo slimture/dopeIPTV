@@ -1,0 +1,19 @@
+{
+  "_": "dopeIPTV for Android, an app of its own (render.jq, page_android; /android/). While play_store is empty the page says it is in beta and has its waiting list; the address on Google Play (https://play.google.com/store/apps/details?id=...) turns both into the way there. does: what the app does, by the keys android_does_* - only what it does today.",
+  "play_store": "",
+  "does": [
+    "live",
+    "guide",
+    "library",
+    "catchup",
+    "home",
+    "search",
+    "providers",
+    "langs"
+  ],
+  "shots": {
+    "tv": [],
+    "tablet": [],
+    "phone": []
+  }
+}
