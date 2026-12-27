@@ -287,13 +287,13 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 .split-text h2 { font-size: clamp(2rem, 4.2vw, 3.3rem); }
 .split-lede { margin: 18px 0 0; color: var(--muted); font-size: 1.15rem; max-width: 30em; }
 .split-more { margin: 26px 0 0; }
-/* TV mode: its words first, the picture on the other side. */
+/* Words first, the picture on the other side: the music, after the Android app's section. */
 .split-flip { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
 .tvm-list { list-style: none; display: grid; gap: 14px; margin: 26px 0 0; padding: 0; }
 .tvm-list li { display: flex; align-items: center; gap: 12px; font-size: 1.05rem; }
 .tvm-ico { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
-#tvmode { background: radial-gradient(ellipse at 78% 50%, color-mix(in srgb, var(--accent) 13%, var(--band-tvm)) 0%, var(--band-tvm) 64%); }
+#tvmode { background: radial-gradient(ellipse at 22% 50%, color-mix(in srgb, var(--accent) 13%, var(--band-tvm)) 0%, var(--band-tvm) 64%); }
 #tvmode .wrap { max-width: 1240px; }
 
 /* Three things it does, each a picture to its row in the full list; what
