@@ -25,6 +25,8 @@ pytestmark = pytest.mark.skipif(NO_DESKTOP, reason="neither weston nor mutter is
 
 _CHILD = r"""
 import os, sys, threading, time
+player = "player" in sys.argv        # else the app's own render thread, the reserve
+os.environ["DOPEIPTV_VIDEO_SHOW"] = "1" if player else "0"
 from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
 app = QApplication([])
 from dopeiptv.media import video_thread as vt
@@ -56,9 +58,11 @@ s.mpv["ao"] = "null"
 s.mpv["loop-file"] = "inf"
 s.mpv.play(sys.argv[2])
 end = time.monotonic() + 20
-while len(swaps) < 10 and time.monotonic() < end:
+shown = lambda: s._renderer.frames if player else len(swaps)
+while shown() < 10 and time.monotonic() < end:
     spin(0.1)
-seen = len(swaps)
+seen = shown()
+assert player == (type(s._renderer).__name__ == "ShowRenderer")
 waits = []                          # another thread, as the home server's
 
 def server():
@@ -136,8 +140,9 @@ def _measure(compositor, how: str) -> tuple[int, int]:
         child.kill()
 
 
-def test_a_swap_that_waits_for_the_desktop_holds_nobody_else_up(compositor):
-    turns, slow = _measure(compositor, "free")
+@pytest.mark.parametrize("how", ["player", "free"])
+def test_a_swap_that_waits_for_the_desktop_holds_nobody_else_up(compositor, how):
+    turns, slow = _measure(compositor, how)
     assert slow == 0 and turns > 100, (turns, slow)
 
 

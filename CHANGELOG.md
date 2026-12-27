@@ -35,6 +35,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- The picture no longer waits for the window. It is drawn by a thread in the
+  player itself, on Linux, macOS and Windows: resizing, dragging, the pop-out
+  and full screen no longer cost pictures.
 - Mac: the picture stood still for about half a second on its way into full
   screen. macOS calls the window unseen meanwhile, and the app stopped drawing.
 - Mac: the mini player and the pop-out go straight to full screen. macOS's own

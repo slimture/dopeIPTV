@@ -79,7 +79,7 @@ steady = frames(2)
 state["slow"] = True
 spin(0.6)
 state["slow"] = False
-print("RESULT", app.platformName(), steady, frames(2.5), flush=True)
+print("RESULT", app.platformName(), steady, frames(2.5), type(s._renderer).__name__, flush=True)
 os._exit(0)
 """
 
@@ -115,14 +115,17 @@ def desktop(tmp_path_factory):
         log.close()
 
 
+@pytest.mark.parametrize("own", ["1", "0"], ids=["player-thread", "app-thread"])
 @pytest.mark.parametrize("how", ["shown", "covered"])
-def test_the_picture_goes_on_in_full_screen_after_a_slow_moment(desktop, how):
-    got = subprocess.run([sys.executable, "-c", _CHILD, how, CLIP], env=desktop, cwd=ROOT,
+def test_the_picture_goes_on_in_full_screen_after_a_slow_moment(desktop, how, own):
+    got = subprocess.run([sys.executable, "-c", _CHILD, how, CLIP], cwd=ROOT,
+                         env={**desktop, "DOPEIPTV_VIDEO_SHOW": own},
                          capture_output=True, text=True, timeout=90)
     line = [x for x in got.stdout.splitlines() if x.startswith("RESULT")]
     assert line, got.stdout[-1500:] + got.stderr[-3000:]
-    _r, platform, steady, after = line[0].split()
+    _r, platform, steady, after, drawn_by = line[0].split()
     assert platform == "wayland"
+    assert drawn_by == ("ShowRenderer" if own == "1" else "_Renderer")
     assert int(steady) >= 15, "the picture plays in full screen"
     assert int(after) >= 15, "and goes on after a slow moment"
 

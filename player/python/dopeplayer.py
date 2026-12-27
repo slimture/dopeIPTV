@@ -92,6 +92,13 @@ class Content(c.Structure):
         ("name", c.c_char * 128), ("layer", c.c_int32), ("audio_number", c.c_int32)]
 
 
+class ShowNumbers(c.Structure):
+    """Se dope_show_numbers."""
+    _fields_ = [("shown", c.c_uint64), ("drawn", c.c_uint64)] + [
+        (name, c.c_double) for name in ("waiting_ms", "longest_ms", "late_ms", "lock_ms", "draw_ms", "swap_ms")] + [
+        ("running", c.c_int32), ("reserved", c.c_int32)]
+
+
 WRITE = c.CFUNCTYPE(c.c_int32, c.c_void_p, c.c_char_p, c.c_void_p, c.c_size_t)
 READ = c.CFUNCTYPE(c.c_int64, c.c_void_p, c.c_void_p, c.c_size_t)
 
@@ -110,7 +117,7 @@ NAMES = {"win32": "dopeplayer.dll", "darwin": "libdopeplayer.dylib"}
 def _load():
     path = os.environ.get("DOPEPLAYER_LIB") or ctypes.util.find_library("dopeplayer") or NAMES.get(sys.platform, "libdopeplayer.so")
     lib = c.CDLL(path)
-    player, gl, text = c.c_void_p, c.c_void_p, c.c_char_p
+    player, gl, show, text = c.c_void_p, c.c_void_p, c.c_void_p, c.c_char_p
     for name, result, *arguments in [
         ("dope_api", c.c_int32),
         ("dope_new", player, text),
@@ -161,6 +168,22 @@ def _load():
         ("dope_swapped", None, player),
         ("dope_gl_hdr", None, gl, c.c_int32),
         ("dope_gl_free", None, gl),
+        *{
+            "darwin": [("dope_show_mac", show, c.c_void_p, text, c.c_size_t)],
+            "win32": [("dope_show_windows", show, c.c_void_p, text, c.c_size_t)],
+            "linux": [("dope_show_x11", show, text, c.c_uint64, text, c.c_size_t), ("dope_show_wayland", show, c.c_void_p, c.c_void_p, text, c.c_size_t)],
+        }.get(sys.platform, []),
+        ("dope_show_window", c.c_int32, show, c.c_uint64, c.c_int32),
+        ("dope_show_player", None, show, player),
+        ("dope_show_size", None, show, c.c_uint32, c.c_int32, c.c_int32, c.c_int32),
+        ("dope_show_redraw", None, show),
+        ("dope_show_black", None, show, c.c_int32),
+        ("dope_show_pause", c.c_int32, show, c.c_int32),
+        ("dope_show_resume", None, show),
+        ("dope_show_get", None, show, c.POINTER(ShowNumbers), c.c_size_t),
+        ("dope_show_free", None, show),
+        ("dope_show_lock", c.c_int32, c.c_int32),
+        ("dope_show_unlock", None),
     ]:
         function = getattr(lib, name)
         function.restype, function.argtypes = result, arguments
@@ -515,3 +538,75 @@ class Painter:
     def close(self):
         gl, self._gl = self._gl, None
         _lib.dope_gl_free(gl)
+
+
+class Show:
+    """Visar bilden på en egen tråd i spelaren, som aldrig väntar på Python. Under tiden
+    anropar ingen wait_frame, swapped eller Painter.draw för spelaren. Se dope_show i
+    dopeplayer.h för vad som gäller med lås och fönster."""
+
+    def __init__(self, native, wayland=None):
+        """Mac: native är adressen till ett NSOpenGLContext, som objc.pyobjc_id(context) ger.
+        Annars int(window.winId()), och i Wayland också adressen till skärmen (wl_display), eller
+        True när spelaren själv ska ta reda på den (kräver Wayland 1.23)."""
+        text = c.create_string_buffer(500)
+        if sys.platform == "darwin":
+            self._s = _lib.dope_show_mac(native, text, len(text))
+        elif sys.platform == "win32":
+            self._s = _lib.dope_show_windows(native, text, len(text))
+        elif wayland:
+            self._s = _lib.dope_show_wayland(None if wayland is True else wayland, native, text, len(text))
+        else:
+            self._s = _lib.dope_show_x11(None, native, text, len(text))
+        if not self._s:
+            raise OSError(text.value.decode())
+        self._player = None
+
+    def player(self, player):
+        """Spelaren som visas, eller None. Den förra får stängas efteråt."""
+        _lib.dope_show_player(self._s, player._p if player else None)
+        self._player = player
+
+    def window(self, window, timeout_ms=1000):
+        """Byter fönster medan filmen går, eller släpper det med None. Sant när det förra inte
+        används mer och får försvinna. I fönstrets tråd. Behövs inte på en Mac."""
+        return _lib.dope_show_window(self._s, window or 0, timeout_ms) == 1
+
+    def size(self, width, height, framebuffer=0, turned=True):
+        """Storleken är i skärmens punkter. Väntar aldrig på ritningen."""
+        _lib.dope_show_size(self._s, framebuffer, width, height, turned)
+
+    def redraw(self):
+        _lib.dope_show_redraw(self._s)
+
+    def black(self, on):
+        """Svart medan spelaren går vidare."""
+        _lib.dope_show_black(self._s, on)
+
+    def pause(self, timeout_ms=1000):
+        """Sant när inget ritas förrän resume. Falskt när det inte hann, och då är inget pausat."""
+        return _lib.dope_show_pause(self._s, timeout_ms) == 1
+
+    def resume(self):
+        _lib.dope_show_resume(self._s)
+
+    @property
+    def numbers(self):
+        """Hur visningen går, och det sämsta sedan förra frågan."""
+        numbers = ShowNumbers()
+        _lib.dope_show_get(self._s, c.byref(numbers), c.sizeof(numbers))
+        return numbers
+
+    def close(self):
+        """I fönstrets tråd, innan spelaren och sammanhanget stängs."""
+        s, self._s = self._s, None
+        _lib.dope_show_free(s)
+
+
+def show_lock(timeout_ms=-1):
+    """Låset som visningen tar när bufferten byts. Ta det runt update, setView och clearDrawable."""
+    return _lib.dope_show_lock(timeout_ms) == 1
+
+
+def show_unlock():
+    _lib.dope_show_unlock()

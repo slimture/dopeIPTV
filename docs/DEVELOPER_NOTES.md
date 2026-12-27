@@ -101,6 +101,14 @@ the window has no GL widget left - a scroll repaints only what moved. Every
 video frame through the window's thread had kept it busy 99% of the time
 while video played (scrolling stuck at the video's frame rate).
 
+That render thread was Python, and still had to wait for Python's lock:
+while a window was resized, or a list was painted, a picture came up to 40 ms
+late. So the thread is the player's own now (`media/show_thread.py`,
+dopeplayer's `Show`), on every system, and the app's render thread is what
+draws where the player cannot. Measured on Wayland without a graphics card, at
+50 pictures a second: the longest gap was 21-26 ms while dragging, resizing,
+going to the pop-out and to full screen, against 40-125 ms before.
+
 The widgets over the picture (loading indicator, DVR row, stats, badges, the
 fullscreen controls, multiview's labels) stay where they are: the native
 window takes no input (`WindowTransparentForInput`), so they get their clicks,

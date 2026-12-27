@@ -2,6 +2,7 @@
 mod look;
 mod music;
 mod record;
+mod show;
 
 use crate::audio::passthrough::Kinds;
 use crate::audio::output::{self, Channels, Control, Device, Output};
@@ -16,6 +17,7 @@ use crate::player::memory::Memory;
 use crate::player::tracks::{Choice, Id, Kind, Pick, Wishes};
 use crate::player::{Deinterlace, FASTEST_DISPLAY, SLOWEST_DISPLAY, MOST_BEHIND, MOST_DELAY, MOST_SOUND_DELAY, Player, Poll, Source, TextFrom, can_show};
 use crate::record::Fail;
+use crate::show::Shared;
 use crate::text::{Cue, Look, Rgba};
 use crate::video::{Matrix, Picture, Primaries, Sampling, Transfer, card, tone::{self, Mapping}};
 use crate::gl::{Overlay, Overlays, Renderer};
@@ -33,8 +35,8 @@ const LEAST_MEMORY: usize = 64;
 const MOST_MEMORY: usize = 65536;
 const MOST_DISK: usize = 4 << 20;
 
-/// Den andra väcker `dope_wait_frame`.
-pub struct Handle(Mutex<Inner>, Condvar);
+/// Den andra väcker `dope_wait_frame`, och den tredje en `dope_show`.
+pub struct Handle(Mutex<Inner>, Condvar, Mutex<Option<Arc<Shared>>>);
 
 /// Räknar bilderna som byts mot nästa innan de har ritats, för att den som ritar
 /// inte hinner. En dold bild ritas inte alls, och då är inget tappat.
@@ -640,7 +642,7 @@ pub unsafe extern "C" fn dope_new(device: *const c_char) -> *mut Handle {
             sound: Control::new(output::Wishes { device, ..Default::default() }), options: Options::default(), verify: true, authorities: String::new(), host: None, volume: 1.0, deinterlace: Deinterlace::Auto, most_behind: None, card: card::Choice::No, video_memory: None, display: (None, false), drawn: None, undrawn: Undrawn::default(), figures: None, figure_color: BLUE, figured: None, speed: 1.0, delays: [0.0; 2], view: View::default(), look: Look::default(), home: None, player: None, picture: None, plain: None, text: None,
             overlays: Arc::default(), covered: false, wishes: Wishes::default(), only_forced: false, keys: Keys::default(), memory: None, start: None, beside: None, beside_headers: Vec::new(), ended: false, record: Default::default(), music: Default::default(), error: None,
         };
-        Box::into_raw(Box::new(Handle(Mutex::new(inner), Condvar::new())))
+        Box::into_raw(Box::new(Handle(Mutex::new(inner), Condvar::new(), Mutex::default())))
     })
 }
 
@@ -992,6 +994,43 @@ unsafe fn write_text(text: &str, out: *mut c_char, size: usize) -> usize {
     text.len()
 }
 
+/// Ska något ritas nu? `Ok(true)` är en ny bild och `Ok(false)` något annat, som en undertext.
+/// Annars hur länge det går att vänta.
+///
+/// # Safety
+/// Som `with`.
+pub(crate) unsafe fn due(handle: *const Handle) -> Option<Result<bool, Duration>> {
+    // SAFETY: enligt ovan.
+    unsafe {
+        with(handle, Err(Duration::MAX), |p| {
+            let next = p.next().map(|_| true);
+            let covered = std::mem::take(&mut p.covered);
+            if p.text_changed() || covered {
+                return Ok(next.is_ok());
+            }
+            match p.figure_wait() {
+                Some(wait) if wait.is_zero() => {
+                    p.figured = Some(Instant::now());
+                    Ok(next.is_ok())
+                }
+                Some(wait) => next.map_err(|n| n.min(wait)),
+                None => next,
+            }
+        })
+    }
+}
+
+/// Säger till vem som ska väckas när något annat än bilden ändras.
+///
+/// # Safety
+/// Som `with`.
+pub(crate) unsafe fn set_waker(handle: *const Handle, waker: Option<Arc<Shared>>) {
+    // SAFETY: enligt ovan.
+    if let Some(handle) = unsafe { handle.as_ref() } {
+        *handle.2.lock().unwrap_or_else(|e| e.into_inner()) = waker;
+    }
+}
+
 /// # Safety
 /// Som `dope_new`.
 #[unsafe(no_mangle)]
@@ -1000,30 +1039,14 @@ pub unsafe extern "C" fn dope_wait_frame(handle: *mut Handle, timeout_ms: i32) -
     loop {
         // Låset släpps mellan varven, så att andra kan styra under tiden.
         // SAFETY: enligt huvudfilen.
-        let next = unsafe {
-            with(handle, Err(Duration::MAX), |p| {
-                let next = p.next().map(|_| ());
-                let covered = std::mem::take(&mut p.covered);
-                if p.text_changed() || covered {
-                    return Ok(());
-                }
-                match p.figure_wait() {
-                    Some(wait) if wait.is_zero() => {
-                        p.figured = Some(Instant::now());
-                        Ok(())
-                    }
-                    Some(wait) => next.map_err(|n| n.min(wait)),
-                    None => next,
-                }
-            })
-        };
+        let next = unsafe { due(handle) };
         let Some(Err(wait)) = next else { return next.is_some().into() };
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return 0;
         }
         // SAFETY: enligt huvudfilen, och `with` hittade den nyss.
-        let Handle(inner, woken) = unsafe { &*handle };
+        let Handle(inner, woken, _) = unsafe { &*handle };
         let inner = inner.lock().unwrap_or_else(|e| e.into_inner());
         drop(woken.wait_timeout_while(inner, wait.min(left), |p| !p.covered));
     }
@@ -1064,7 +1087,11 @@ pub unsafe extern "C" fn dope_overlay(
         return -1;
     }
     // SAFETY: `with` hittade den nyss.
-    unsafe { &*handle }.1.notify_all();
+    let Handle(_, woken, waker) = unsafe { &*handle };
+    woken.notify_all();
+    if let Some(waker) = &*waker.lock().unwrap_or_else(|e| e.into_inner()) {
+        waker.wake();
+    }
     0
 }
 
@@ -1387,21 +1414,35 @@ pub unsafe extern "C" fn dope_gl_draw(
     // SAFETY: enligt ovan. Låset hålls inte medan det ritas.
     unsafe {
         let now = showing(handle);
-        if let Some(gl) = gl.as_mut() {
-            gl.set_view(now.view.0, now.view.1);
-            gl.set_overlays(now.overlays);
-            gl.set_figure(now.figure);
-            let eased = gl.eased();
-            if let Some((count, apart)) = now.missed {
-                gl.missed(count, apart);
-            }
-            guard((), || gl.draw(now.picture.as_ref(), now.text.as_ref(), framebuffer, width, height, turned != 0));
-            if gl.eased() != eased {
-                with(handle, (), |p| p.player.iter().for_each(|player| player.drawn_simply(!eased)));
-            }
+        match gl.as_mut() {
+            Some(gl) => paint(gl, handle, now, framebuffer, [width, height], turned != 0),
+            None => drop(with(handle, (), |p| p.drawn = Some(Instant::now()))),
         }
-        with(handle, (), |p| p.drawn = Some(Instant::now()));
     }
+}
+
+/// Ritar det som `showing` gav.
+///
+/// # Safety
+/// Som `with`, och sammanhanget som `gl` hör till är aktivt.
+pub(crate) unsafe fn paint(gl: &mut Renderer, handle: *const Handle, now: Showing, framebuffer: u32, [width, height]: [i32; 2], turned: bool) {
+    gl.set_view(now.view.0, now.view.1);
+    gl.set_overlays(now.overlays);
+    gl.set_figure(now.figure);
+    let eased = gl.eased();
+    if let Some((count, apart)) = now.missed {
+        gl.missed(count, apart);
+    }
+    guard((), || gl.draw(now.picture.as_ref(), now.text.as_ref(), framebuffer, width, height, turned));
+    // SAFETY: enligt ovan.
+    unsafe {
+        with(handle, (), |p| {
+            if gl.eased() != eased {
+                p.player.iter().for_each(|player| player.drawn_simply(!eased));
+            }
+            p.drawn = Some(Instant::now());
+        })
+    };
 }
 
 /// # Safety
@@ -1409,6 +1450,13 @@ pub unsafe extern "C" fn dope_gl_draw(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_swapped(handle: *mut Handle) {
     // SAFETY: enligt huvudfilen.
+    unsafe { swapped(handle) };
+}
+
+/// # Safety
+/// Som `with`.
+pub(crate) unsafe fn swapped(handle: *const Handle) {
+    // SAFETY: enligt ovan.
     unsafe {
         with(handle, (), |p| {
             let drawn = p.drawn.take(); // Ett byte utan ny ritning säger inget.
@@ -1455,7 +1503,7 @@ pub unsafe extern "C" fn dope_metal_new(device: *const c_void, out: *mut c_char,
 
 /// Det som ska ritas nu.
 #[derive(Default)]
-struct Showing {
+pub(crate) struct Showing {
     picture: Option<Arc<Picture>>,
     text: Option<Arc<Vec<Cue>>>,
     view: (View, u8),
@@ -1470,7 +1518,7 @@ struct Showing {
 ///
 /// # Safety
 /// Som `with`.
-unsafe fn showing(handle: *const Handle) -> Showing {
+pub(crate) unsafe fn showing(handle: *const Handle) -> Showing {
     // SAFETY: enligt ovan.
     unsafe {
         with(handle, Default::default(), |p| {

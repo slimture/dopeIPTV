@@ -2565,3 +2565,13 @@ mpv, FFmpeg, python-mpv and pychromecast are out of the app and its packages;
   hold for a card that fails or hangs. Not run on a real card either.
 
 No new host or listening interface.
+
+### The picture on the player's own thread
+
+The player makes its own OpenGL context on the picture's window (EGL on X11 and
+Wayland, WGL on Windows) and loads the system's `libEGL`, `libX11`,
+`libwayland-egl` and `libwayland-client` for it by name, the libraries Qt already
+uses. What it is handed is a native window's handle from the app itself, never
+anything from outside. It lets go of a window before that window goes, and of a
+player before that player closes. No new host, listening interface or input. Not
+run on a real graphics card on Linux or Windows.

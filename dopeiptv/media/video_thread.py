@@ -69,7 +69,9 @@ from ..core import video_mode
 from ..core.log import log
 from ..core.platform_macos import thread_first
 from .frame_pace import FramePace
+from . import show_thread
 from .players import _libmpv, _register_error_callback
+from .show_thread import ShowRenderer
 from .video_surface import (
     _MpvGLWidget, build_core, hwdec_choice, make_render_context, stop_at_exit,
 )
@@ -411,9 +413,19 @@ class _VideoWindow(QWindow):
                       | Qt.WindowType.WindowDoesNotAcceptFocus)
         # Another screen: another pixel ratio, so another size in pixels.
         self.screenChanged.connect(self._screen_changed)
+        self.visibleChanged.connect(self._visible_changed)
 
     def _screen_changed(self, _screen) -> None:
         self._tell()
+
+    def _visible_changed(self, on: bool) -> None:
+        # Wayland: hiding a window ends its surface, with no word of it from
+        # Qt but this one, just before.
+        if not on and self._going is not None and _HIDDEN_IS_GONE[0]:
+            try:
+                self._going(self)
+            except Exception as e:
+                log.debug("video window hidden: %s", e)
 
     def _tell(self) -> None:
         # Called from Qt's events: whatever the owner does must not raise
@@ -462,6 +474,9 @@ class _Target:
 
 
 _WAYLAND = [False]        # set when the first surface is made (the platform)
+#: Set once the player's own thread draws on Wayland: it draws into the
+#: window's surface itself, so it lets go of it before the window hides.
+_HIDDEN_IS_GONE = [False]
 
 
 def _on_screen(win: QWindow) -> bool:
@@ -1606,7 +1621,7 @@ class _Ending:
     context (macOS: off its view, on this thread), then the core."""
 
     def __init__(self) -> None:
-        self.renderer: _Renderer | None = None
+        self.renderer: _Renderer | ShowRenderer | None = None
         self.gl: Any = None
         self.view: Any = None            # macOS: the picture's own view
         self.core: Any = None
@@ -1743,7 +1758,7 @@ class ThreadedVideoSurface(QWidget):
         self._blank = False
         self._vo = False                 # mpv has a picture to show
         self._failed = ""
-        self._renderer: _Renderer | None = None
+        self._renderer: _Renderer | ShowRenderer | None = None
         self._gl: Any = None                 # the render thread's GL context
         self._offscreen: QOffscreenSurface | None = None
         self._attach_timer: QTimer | None = None
@@ -1852,15 +1867,21 @@ class ThreadedVideoSurface(QWidget):
             self._give_up(f"mpv: {type(e).__name__}: {e}")
             return
         self._ending.core = self.mpv
-        gl, why = self._make_gl(mac)
-        if gl is None:
+        # macOS: the context is the app's own, whoever draws with it.
+        gl, why = self._make_gl(mac) if mac else (None, "")
+        r = None if why else self._make_show(gl)
+        shows = r is not None
+        if r is None and not why and not mac:
+            gl, why = self._make_gl(mac)
+        if why:
             self._kill_core()
             self._give_up(why)
             return
         self._gl = gl
         self._ending.gl = gl
-        r = _Renderer(self.mpv, self._offscreen, None, self._name, self._told, gl=gl,
-                      hwdec=hwdec_choice(self))
+        if r is None:
+            r = _Renderer(self.mpv, self._offscreen, None, self._name, self._told, gl=gl,
+                          hwdec=hwdec_choice(self))
         self._renderer = r
         self._ending.renderer = r
         r.start()
@@ -1886,13 +1907,27 @@ class ThreadedVideoSurface(QWidget):
         self._started_at = time.monotonic()
         self._watchdog.start()
         video_mode.note(video_mode.THREAD)
-        log.info("video: drawn on a thread of its own (%s, %s, ready in %.0f ms)",
+        log.info("video: drawn on %s (%s, %s, ready in %.0f ms)",
+                 "the player's own thread" if shows else "a thread of its own",
                  self._name, QGuiApplication.platformName(), (time.monotonic() - t0) * 1000)
         if mac:
             log.info("video thread: NSOpenGLContext, %s (%s)", gl.info or "renderer unknown",
                      gl.format)
         self._sync_box()
         self._window_changed()
+
+    def _make_show(self, gl: Any) -> ShowRenderer | None:
+        """The player's own thread for the picture, or None: then this
+        module's draws it."""
+        if not show_thread.wanted():
+            return None
+        try:
+            r = ShowRenderer(self.mpv, self._name, self._told, gl, _surface_format())
+        except Exception as e:
+            log.warning("video thread: not the player's own (%s: %s)", type(e).__name__, e)
+            return None
+        _HIDDEN_IS_GONE[0] = _WAYLAND[0]
+        return r
 
     def _make_gl(self, mac: bool) -> tuple[Any, str]:
         """The render thread's GL context: (the strategy, "") or (None,

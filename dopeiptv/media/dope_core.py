@@ -357,6 +357,9 @@ class MPV:
         self._size = (0, 0)
         self._waiter_out = threading.Event()    # the picture thread is not in the player
         self._waiter_go = threading.Event()
+        self._stir = threading.Event()          # it looks again whether it has something to do
+        self._show: Any = None                  # the player's own thread, when it shows the picture (picture_to)
+        self._shows = threading.Lock()          # which player that thread has
         self._threads: list[threading.Thread] = []
         self._asked = False                     # only asked what it takes
         for name, value in options.items():
@@ -369,7 +372,6 @@ class MPV:
     def _begin(self) -> None:
         self._asked = False
         self._open_player()
-        self._waiter_go.set()
         self._threads = [threading.Thread(target=run, daemon=True, name=f"dopeplayer-{name}")
                          for name, run in (("pictures", self._pictures), ("work", self._work))]
         for thread in self._threads:
@@ -774,14 +776,17 @@ class MPV:
             return
         self._closed = True
         self._waiter_go.set()
+        self._stir.set()
         for thread in self._threads:
             if thread is not threading.current_thread():
                 thread.join(10)
         self._learnt()
         self._picture_done()
         with self._lock:
-            with self._signs:
+            with self._signs, self._shows:
                 player, self._player = self._player, None
+                if self._show is not None:
+                    self._show.player(None)
             if player is not None:
                 player.close()
         if self._memory_file is not None:
@@ -827,19 +832,47 @@ class MPV:
 
     # -- the picture thread -------------------------------------------------------
 
+    def picture_to(self, show: Any) -> None:
+        """The picture shown by the player's own thread (a dopeplayer.Show),
+        or by whoever draws from here again (None). Told every new player this
+        core makes, and off the one that goes."""
+        with self._shows:
+            old, self._show = self._show, show
+            if old is not None:
+                old.player(None)
+            if show is not None and self._player is not None:
+                show.player(self._player)
+        self._stir.set()
+
+    def picture_size(self, width: int, height: int) -> None:
+        self._size = (width, height)
+
+    def picture_pace(self) -> tuple[Any, float]:
+        """(what plays - another one after a pause -, the ms from one
+        picture to the next, 0 when that is not known)."""
+        media = self._media
+        ms = 1000 * media.rate_den / media.rate_num if media.rate_num and not self._paused else 0.0
+        return (self._entry, self._paused), ms
+
     def _pictures(self) -> None:
         thread_first()
         shown = -1
         while not self._closed:
-            if not self._waiter_go.is_set():
+            show = self._show
+            if show is not None or not self._waiter_go.is_set():
                 self._waiter_out.set()
-                self._waiter_go.wait(1)
+                self._stir.wait(1)
+                self._stir.clear()
                 continue
             self._waiter_out.clear()
             player = self._player
             if player is None:
                 time.sleep(0.02)                # being made again
             elif player.wait_frame(100):
+                show = self._show
+                if show is not None:            # it took over meanwhile: this one is its
+                    show.redraw()
+                    continue
                 before, shown = shown, player.state.shown
                 for drawer in list(self._drawers):
                     drawer.new_frame(shown != before)
@@ -851,23 +884,30 @@ class MPV:
             return
         self._waiter_out.clear()
         self._waiter_go.clear()
+        self._stir.set()
         self._picture_done()
         if self._player is not None:
             self._waiter_out.wait(5)
         with self._lock:
-            with self._signs:
+            with self._signs, self._shows:
                 old, self._player = self._player, None
+                if self._show is not None:
+                    self._show.player(None)
             if old is not None:
                 old.close()             # its connection first: some accounts allow one
             player = OwnPlayer(device or None, self)
             with self._signs:
                 for each in self._overlays.values():
                     player.overlay(*each)
-                self._player = player
+                with self._shows:
+                    self._player = player
+                    if self._show is not None:
+                        self._show.player(player)
             self._device = device
             self._network, self._headers = {}, set()
             self._simulated = 0
         self._waiter_go.set()
+        self._stir.set()
 
     # -- the work thread ----------------------------------------------------------
 

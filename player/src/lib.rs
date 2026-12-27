@@ -14,7 +14,7 @@ mod c;
 pub mod demux;
 pub mod draw;
 pub mod gl;
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
 mod library;
 #[cfg(windows)]
 #[path = "library_windows.rs"]
@@ -25,5 +25,7 @@ pub mod metal;
 pub mod net;
 pub mod player;
 pub mod record;
+#[doc(hidden)]
+pub mod show;
 pub mod text;
 pub mod video;

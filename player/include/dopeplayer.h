@@ -681,6 +681,77 @@ void dope_gl_hdr(dope_gl *gl, int32_t on);
 /* Ska göras medan sammanhanget finns kvar. NULL går bra. */
 void dope_gl_free(dope_gl *gl);
 
+/* Visar bilden på en egen tråd i spelaren, så att programmet aldrig står i vägen: den väntar på
+ * nästa bild, ritar och byter buffert själv. För ett program i till exempel Python, där en egen
+ * ritslinga väntar på språkets lås. Medan en dope_show har spelaren får ingen anropa
+ * dope_wait_frame, dope_next_frame, dope_gl_draw eller dope_swapped för den. Alla anrop får komma
+ * från vilken tråd som helst. Den som håller sammanhangets eget lås (CGLLockContext) får inte
+ * anropa dope_show_player, dope_show_pause eller dope_show_free, som väntar på ritningen. */
+typedef struct dope_show dope_show;
+/* Linux och Windows: spelaren gör ett eget sammanhang för OpenGL på programmets fönster, som inget
+ * annat får rita i. Den ger NULL om det inte går, och varför skrivs i error, om den inte är NULL.
+ * window är ett fönster i X11. display är namnet på skärmen, eller NULL för den vanliga: spelaren
+ * har en egen förbindelse dit. surface är en wl_surface hos display, en wl_display som lever längre
+ * än dope_show, eller NULL när spelaren själv ska ta reda på den (kräver Wayland 1.23). hwnd är ett HWND, och anropet ska göras i fönstrets egen tråd. */
+#ifdef __linux__
+dope_show *dope_show_x11(const char *display, uint64_t window, char *error, size_t size);
+dope_show *dope_show_wayland(void *display, void *surface, char *error, size_t size);
+#endif
+#ifdef _WIN32
+dope_show *dope_show_windows(void *hwnd, char *error, size_t size);
+#endif
+#ifdef __APPLE__
+/* macOS. context är ett NSOpenGLContext som programmet har gjort och satt på sin vy. Programmet
+ * sköter setView och update, i fönstrets tråd och med CGLLockContext och dope_show_lock tagna i
+ * den ordningen. Bytet väntar inte på skärmen. NULL om det inte går. Varför skrivs i error, om
+ * den inte är NULL. */
+dope_show *dope_show_mac(const void *context, char *error, size_t size);
+#endif
+/* Spelaren som ska visas, eller NULL för svart. Den förra används inte mer efter anropet, och får
+ * då släppas. En spelare hör till högst en dope_show. */
+void dope_show_player(dope_show *show, dope_player *player);
+/* Byter fönster medan filmen går: ett nummer i X11, en wl_surface eller ett HWND. 0 släpper det
+ * som är, och ska göras innan ett fönster (i Wayland dess yta) försvinner eller görs om. Efter 1
+ * används det förra inte mer. Efter 0 hann tråden inte släppa det på timeout_ms, men gör det så
+ * fort den kan. Anropas i Windows i fönstrets egen tråd. Behövs inte på en Mac. */
+int32_t dope_show_window(dope_show *show, uint64_t window, int32_t timeout_ms);
+/* Storleken i skärmens punkter, och framebuffer och turned som i dope_gl_draw. Inget ritas
+ * före det första anropet. Väntar aldrig på ritningen, som ritar om när något ändrades. */
+void dope_show_size(dope_show *show, uint32_t framebuffer, int32_t width, int32_t height, int32_t turned);
+/* Ritar om, som efter update eller dope_set. Väntar aldrig på ritningen. */
+void dope_show_redraw(dope_show *show);
+/* 1 visar svart medan spelaren går vidare, 0 visar bilden igen. */
+void dope_show_black(dope_show *show, int32_t on);
+/* Efter 1 ritas inget förrän dope_show_resume, så att fönstret går att ändra och vyn att släppa.
+ * Filmen går vidare. 0 om bilden som ritades inte blev klar på timeout_ms, och då är inget pausat.
+ * Varje paus som gav 1 behöver sin egen dope_show_resume. */
+int32_t dope_show_pause(dope_show *show, int32_t timeout_ms);
+void dope_show_resume(dope_show *show);
+/* Hur visningen går. Tiderna från longest_ms och nedåt gäller den bild som kom längst efter den förra
+ * sedan den senaste frågan, och visar vad den väntade på. */
+typedef struct {
+    uint64_t shown;    /* nya bilder som har visats */
+    uint64_t drawn;    /* allt som har ritats, också omritningar och svart */
+    double waiting_ms; /* så länge har en bild väntat på att visas, som under en paus. 0 är ingen */
+    double longest_ms; /* längsta tiden mellan två bilder, också när spelaren själv stod still */
+    double late_ms;    /* tråden väcktes så mycket för sent */
+    double lock_ms;    /* väntan på sammanhangets lås */
+    double draw_ms;
+    double swap_ms;    /* med väntan på dope_show_lock */
+    int32_t running;   /* 0 när tråden har slutat för ett fel */
+    int32_t reserved;
+} dope_show_numbers;
+/* size är sizeof(dope_show_numbers). */
+void dope_show_get(dope_show *show, dope_show_numbers *numbers, size_t size);
+/* Väntar tills tråden har slutat. Ska göras i fönstrets tråd, medan sammanhanget finns kvar. NULL
+ * går bra. */
+void dope_show_free(dope_show *show);
+/* Ett lås för alla sammanhang i programmet, som spelaren tar runt varje byte av buffert. Programmet
+ * tar det runt update, setView och clearDrawable. 1 när det togs, 0 när timeout_ms gick ut. Under
+ * noll väntar hur länge som helst. Får inte tas två gånger av samma tråd. */
+int32_t dope_show_lock(int32_t timeout_ms);
+void dope_show_unlock(void);
+
 #ifdef __APPLE__
 /* Ritning med Metal på macOS, iOS och tvOS. Alla anrop från en tråd i taget. */
 typedef struct dope_metal dope_metal;

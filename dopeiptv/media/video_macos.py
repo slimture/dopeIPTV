@@ -121,9 +121,47 @@ NS_WINDOW_ABOVE = 1
 
 SET, UPDATE = "set", "update"
 
+class _OneAtATime:
+    """The player's lock for all contexts, which its own thread takes round
+    each flush (dopeplayer.show_lock) - so the app's take the same one."""
+
+    def acquire(self, timeout: float = -1) -> bool:
+        import dopeplayer
+        return dopeplayer.show_lock(-1 if timeout < 0 else max(1, round(timeout * 1000)))
+
+    def release(self) -> None:
+        import dopeplayer
+        dopeplayer.show_unlock()
+
+    def __enter__(self) -> None:
+        self.acquire()
+
+    def __exit__(self, *_exc: Any) -> None:
+        self.release()
+
+
+class _ShowGate:
+    """A context's gate when the player's own thread draws with it: taken,
+    that thread is in no frame and begins none."""
+
+    def __init__(self, show: Any) -> None:
+        self._show = show
+
+    def acquire(self, timeout: float = 1.0) -> bool:
+        show = self._show
+        return show is None or show.pause(max(1, round(timeout * 1000)))
+
+    def release(self) -> None:
+        if self._show is not None:
+            self._show.resume()
+
+    def end(self) -> None:
+        self._show = None
+
+
 #: Every flush, update, setView and clearDrawable of every context, one at
 #: a time (NSOpenGLContext is not re-entrant, even across contexts).
-_FLUSH = threading.Lock()
+_FLUSH = _OneAtATime()
 #: Contexts a render thread that never ended may still use: never freed.
 _KEPT: list[Any] = []
 #: Every context there is, for `window_change`.
@@ -146,27 +184,28 @@ def window_change() -> Iterator[None]:
     if threading.current_thread() is not threading.main_thread():
         yield
         return
-    held: list[MacGL] = []
+    held: list[tuple[MacGL, Any]] = []
     try:
         for gl in list(_LIVE):
             if gl._still or gl._stuck or gl._ctx is None or not gl._running:
                 continue
+            gate = gl._gate
             gl._asked = True               # its next frame waits for this
             try:
-                got = gl._gate.acquire(timeout=STILL_S)
+                got = gate.acquire(timeout=STILL_S)
             finally:
                 gl._asked = False
             if got:
                 gl._still = True
-                held.append(gl)
+                held.append((gl, gate))
             else:
                 gl._stuck = True
                 log.warning("video thread: a frame did not end before a window change")
         yield
     finally:
-        for gl in held:
+        for gl, gate in held:
             gl._still = False
-            gl._gate.release()
+            gate.release()
 
 
 class MacGLError(Exception):
@@ -336,7 +375,7 @@ class MacGL:
         self._lib = lib
         self._ctx: Any = None
         self._cgl: int | None = None
-        self._gate = threading.Lock()
+        self._gate: Any = threading.Lock()
         self._still = False            # window_change holds the gate (the window's thread)
         self._stuck = False            # a frame never ended for window_change: not waited for
         self._asked = False            # window_change waits for the gate: it goes first
@@ -391,6 +430,39 @@ class MacGL:
         self._ctx = ctx
         self.format = describe(*chosen)
         return ""
+
+    def for_show(self) -> int:
+        """The context's address for the player's own thread, which draws
+        with it in this one's place (`create` and all it says is then that
+        thread's)."""
+        _main_only("the NSOpenGLContext")
+        ctx = self._ctx
+        if ctx is None:
+            raise MacGLError("no OpenGL context")
+        with self._pool():
+            here = self._appkit.NSOpenGLContext
+            before = here.currentContext()
+            ctx.makeCurrentContext()
+            try:
+                self._cgl = self._lib.CGLGetCurrentContext()
+                if not self._cgl:
+                    raise MacGLError("the OpenGL context could not be made current")
+                self.info = self._renderer_name()
+            finally:
+                if before is not None:
+                    before.makeCurrentContext()
+                else:
+                    here.clearCurrentContext()
+        return self._id(ctx)
+
+    def shown_by(self, show: Any) -> None:
+        """The player's own thread draws with it from now on, or (None) no
+        longer does."""
+        gate = self._gate
+        if isinstance(gate, _ShowGate):
+            gate.end()
+        self._gate = threading.Lock() if show is None else _ShowGate(show)
+        self._running = show is not None
 
     def attach(self, target: Any) -> Any:
         """The context on *target*'s view as it is now: put there (setView)

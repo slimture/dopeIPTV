@@ -381,9 +381,11 @@ dopeiptv/
     popout_mirror.py   The pop-out's picture: the mirror (raster, GL or the
                        picture's own thread), the docked placeholder
     seek_slider.py     The seek bar slider: click, drag, hover time
+    show_thread.py     The picture shown by the player's own thread (the
+                       first choice): no Python between two pictures
     video_thread.py    ThreadedVideoSurface (the default): a native window
-                       a render thread of its own draws the player's frames
-                       into; the overlays drawn into the picture by the player
+                       that thread, or a render thread of the app's, draws
+                       the player's frames into; the overlays drawn into the picture by the player
     video_macos.py     macOS's GL context for that thread: an NSOpenGLContext
                        put on its view on the main thread, drawn into and
                        flushed on the render thread (PyObjC, CGL); the

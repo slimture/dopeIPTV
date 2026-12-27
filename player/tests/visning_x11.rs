@@ -1,0 +1,187 @@
+//! Visningen på egen tråd i ett riktigt fönster i X11, på en egen skärm från Xvnc. Finns inte
+//! Xvnc på datorn provas inget här. Wayland och Qt provas med `tests/visning_qt.py`.
+#![cfg(all(feature = "prov", target_os = "linux"))]
+use dopeplayer::show::{Numbers, Show};
+use std::ffi::{CStr, CString, c_char, c_int, c_ulong, c_void};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+mod common;
+use common::{Temp, ffmpeg};
+
+#[link(name = "dl")]
+unsafe extern "C" {
+    fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
+    fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
+}
+
+#[allow(improper_ctypes)]
+unsafe extern "C" {
+    fn dope_new(device: *const c_char) -> *mut c_void;
+    fn dope_free(player: *mut c_void);
+    fn dope_open(player: *mut c_void, address: *const c_char) -> i32;
+    fn dope_show_x11(display: *const c_char, window: u64, error: *mut c_char, size: usize) -> *mut Show;
+    fn dope_show_window(show: *mut Show, window: u64, timeout_ms: i32) -> i32;
+    fn dope_show_player(show: *mut Show, player: *mut c_void);
+    fn dope_show_size(show: *mut Show, framebuffer: u32, w: i32, h: i32, turned: i32);
+    fn dope_show_get(show: *mut Show, out: *mut Numbers, size: usize);
+    fn dope_show_free(show: *mut Show);
+}
+
+/// Anropar en funktion i Xlib. Svaret är alltid ett heltal eller en adress.
+macro_rules! x {
+    ($name:literal, $($arg:expr => $kind:ty),*) => {{
+        // SAFETY: typerna följer Xlibs beskrivning.
+        unsafe {
+            let library = dlopen(c"libX11.so.6".as_ptr(), 2);
+            let found = dlsym(library, $name.as_ptr());
+            assert!(!found.is_null());
+            std::mem::transmute::<*mut c_void, unsafe extern "C" fn($($kind),*) -> usize>(found)($($arg),*)
+        }
+    }};
+}
+
+struct Server(Child, CString);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// En egen skärm, om det finns något som kan ge en.
+fn server() -> Option<Server> {
+    let number = 200 + std::process::id() % 300;
+    let name = format!(":{number}");
+    let port = (22000 + number).to_string();
+    // GLX i Xvnc klarar inte alla drivrutiner, och spelaren använder EGL.
+    let child = Command::new("Xvnc")
+        .args([&name, "-SecurityTypes", "None", "-localhost", "-rfbport", &port, "-geometry", "640x480", "-depth", "24", "-extension", "GLX"])
+        .stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
+    Some(Server(child, CString::new(name).unwrap()))
+}
+
+struct Screen(*mut c_void);
+
+impl Screen {
+    fn open(name: &CStr) -> Self {
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            let display = x!(c"XOpenDisplay", name.as_ptr() => *const c_char) as *mut c_void;
+            if !display.is_null() {
+                return Self(display);
+            }
+            assert!(Instant::now() < end, "Xvnc kom aldrig i gång");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn window(&self, place: i32, w: u32, h: u32) -> u64 {
+        let root = x!(c"XDefaultRootWindow", self.0 => *mut c_void) as c_ulong;
+        let window = x!(c"XCreateSimpleWindow", self.0 => *mut c_void, root => c_ulong, place => c_int, 0 => c_int, w => u32, h => u32, 0 => u32, 0 => c_ulong, 0 => c_ulong);
+        x!(c"XMapWindow", self.0 => *mut c_void, window as c_ulong => c_ulong);
+        x!(c"XSync", self.0 => *mut c_void, 0 => c_int);
+        window as u64
+    }
+
+    fn destroy(&self, window: u64) {
+        x!(c"XDestroyWindow", self.0 => *mut c_void, window as c_ulong => c_ulong);
+        x!(c"XSync", self.0 => *mut c_void, 0 => c_int);
+    }
+
+    /// Färgen i en punkt, som 0xrrggbb.
+    fn color(&self, window: u64, px: i32, py: i32) -> usize {
+        let image = x!(c"XGetImage", self.0 => *mut c_void, window as c_ulong => c_ulong, px => c_int, py => c_int, 1 => u32, 1 => u32, u64::MAX as c_ulong => c_ulong, 2 => c_int) as *mut c_void;
+        assert!(!image.is_null());
+        let color = x!(c"XGetPixel", image => *mut c_void, 0 => c_int, 0 => c_int);
+        x!(c"XDestroyImage", image => *mut c_void);
+        color & 0xff_ffff
+    }
+
+    fn wait(&self, what: &str, window: u64, px: i32, py: i32, wanted: impl Fn([i32; 3]) -> bool) {
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            let color = self.color(window, px, py) as i32;
+            if wanted([color >> 16, color >> 8 & 255, color & 255]) {
+                return;
+            }
+            assert!(Instant::now() < end, "{what}: {color:06x}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+fn red([r, g, b]: [i32; 3]) -> bool {
+    r > 200 && g < 40 && b < 40
+}
+
+fn numbers(show: *mut Show) -> Numbers {
+    let mut out = Numbers::default();
+    // SAFETY: `out` är så stor som det sägs.
+    unsafe { dope_show_get(show, &mut out, size_of::<Numbers>()) };
+    out
+}
+
+#[test]
+fn spelar_i_ett_fonster_som_byts_och_forsvinner() {
+    let Some(server) = server() else {
+        println!("Xvnc finns inte här, så inget provades");
+        return;
+    };
+    let film = Temp::with("visning-x11.ts", &ffmpeg(&["-f", "lavfi", "-i", "color=red:s=320x180:r=25,format=yuv420p", "-t", "20", "-c:v", "mpeg2video", "-f", "mpegts"], &[]));
+    let address = CString::new(film.0.clone()).unwrap();
+    let screen = Screen::open(&server.1);
+    let [one, two] = [(0, 320, 180), (330, 160, 160)].map(|(place, w, h)| screen.window(place, w, h));
+    let mut text = [0 as c_char; 200];
+    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    unsafe {
+        let show = dope_show_x11(server.1.as_ptr(), one, text.as_mut_ptr(), text.len());
+        assert!(!show.is_null(), "{}", CStr::from_ptr(text.as_ptr()).to_string_lossy());
+        let player = dope_new(c"finnsinte".as_ptr());
+        dope_show_size(show, 0, 320, 180, 1);
+        dope_show_player(show, player);
+        assert_eq!(dope_open(player, address.as_ptr()), 0);
+        screen.wait("bilden", one, 160, 90, red);
+
+        // Ett annat fönster, med svart över och under bilden.
+        assert_eq!(dope_show_window(show, two, 5000), 1);
+        dope_show_size(show, 0, 160, 160, 1);
+        screen.wait("det andra fönstret", two, 80, 80, red);
+        screen.wait("det svarta", two, 80, 5, |c| c == [0; 3]);
+
+        // Släppt: inget ritas, men filmen går vidare.
+        assert_eq!(dope_show_window(show, 0, 5000), 1);
+        let before = numbers(show).drawn;
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(numbers(show).drawn, before);
+        screen.destroy(one);
+        assert_eq!(dope_show_window(show, two, 5000), 1);
+        dope_show_size(show, 0, 160, 160, 1);
+        let end = Instant::now() + Duration::from_secs(20);
+        while numbers(show).drawn < before + 5 {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        // Ett fönster som försvinner utan att någon säger till får inte ta med sig programmet.
+        screen.destroy(two);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(numbers(show).running, 1);
+        let three = screen.window(0, 200, 100);
+        assert_eq!(dope_show_window(show, three, 5000), 1);
+        dope_show_size(show, 0, 200, 100, 1);
+        screen.wait("ett nytt fönster", three, 100, 50, red);
+
+        // Släpps utan fönster, som när ett program stängs.
+        assert_eq!(dope_show_window(show, 0, 5000), 1);
+        dope_show_free(show);
+        dope_free(player);
+
+        // Ett fönster som inte finns, och en skärm som inte finns, ger ett svar och ingen krasch.
+        for (display, window) in [(server.1.as_ptr(), 0x7fff_ffff), (c":9999".as_ptr(), 1)] {
+            assert!(dope_show_x11(display, window, text.as_mut_ptr(), text.len()).is_null());
+            println!("{}", CStr::from_ptr(text.as_ptr()).to_string_lossy());
+        }
+    }
+}
