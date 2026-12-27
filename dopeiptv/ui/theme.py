@@ -758,6 +758,7 @@ def build_style() -> str:
     color: {p['text']};
 }}
 QMainWindow, QDialog {{ background: {p['bg']}; }}
+QMainWindow[videofs="true"] {{ background: #000000; }}
 
 /* Sidebar */
 #Sidebar {{

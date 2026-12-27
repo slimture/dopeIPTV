@@ -29,7 +29,6 @@ from ..providers.casting import CastHub
 from ..providers.kodi import KodiManager
 from ..providers.client import XtreamClient, make_client
 from ..providers.demo import DemoClient
-from ..media.video_thread import WindowChanges
 from ..providers.epg import XmltvGuide, epg_cache_path, prune_epg_caches
 from ..services.coverart import CoverArtService
 from ..core.series_rules import SeriesRuleStore
@@ -120,7 +119,7 @@ from .mw_local import _LocalFilesMixin
 from .mw_virtual_channels import _VirtualChannelsMixin
 from .mw_local_watch import _LocalWatchMixin
 from .mw_onboarding import _OnboardingMixin
-from .mw_popout import _PopoutMixin
+from .mw_popout import CoversScreen, _PopoutMixin
 from .mw_reminders import _RemindersMixin
 from .mw_sport_watch import _SportWatchMixin
 from .mw_series import _SeriesMixin
@@ -196,7 +195,7 @@ class _CloseClock:
         (log.info if total >= self.LONG_S else log.debug)("%s", self.words())
 
 
-class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
+class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
                  _ContextMenuMixin, _FavoritesMixin, _FavFoldersMixin, _FavCarryMixin, _DetailMixin, _DetailMediaMixin,
                  _DetailChannelMixin, _PersonMixin, _RemindersMixin, _SportWatchMixin,
                  _BusyMixin, _UpdatesMixin, _SearchMixin, _SidebarMixin,
@@ -1084,35 +1083,17 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         self._fs_toggled_at = now
         if self._popout_win is not None:
-            # Already detached. If we opened that pop-out purely to go
-            # fullscreen (macOS mini maximize), toggling off docks back;
-            # otherwise it's a real pop-out and we just leave its fullscreen.
-            if self._fs_via_popout:
-                self._exit_player_fullscreen()
-            else:
-                self._toggle_popout_fullscreen()
+            self._toggle_popout_fullscreen()
             return
         if self._player_fs:
             self._exit_player_fullscreen()
             return
-        # macOS: maximize is a pop-out that is the whole screen as it appears,
-        # without macOS's own full screen and its animation, which drew the
-        # picture out of shape. From a main window that is in a space of its
-        # own already, macOS's is the only way over it.
-        if sys.platform == "darwin":
-            cover = not self.isFullScreen()
-            self._fs_via_popout = True
-            self._popout_macos(cover=cover)
-            if not cover:
-                self._toggle_popout_fullscreen()
-            self._refresh_soon()           # Nerd: the screen's rate may follow
-            return
         self._enter_docked_fullscreen()
 
     def _enter_docked_fullscreen(self) -> None:
-        """The docked player fills the window, the window the screen. TV
-        mode (mw_tv) comes here straight: its window already fills the
-        screen, so macOS needs no pop-out for it."""
+        """The docked player fills the window, the window the screen - the
+        same window on every system. TV mode (mw_tv) comes here straight: its
+        window already fills the screen."""
         self._player_fs = True
         self._fs_return_index = QPersistentModelIndex(self.listw.currentIndex())
         self._fs_return_scroll = self.listw.verticalScrollBar().value()
@@ -1159,7 +1140,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # outside, the re-enabled paint landed first and showed the video
             # filling the still-normal-sized window for a frame - the "half,
             # then max" flash on macOS.
-            self.showFullScreen()
+            # On macOS the window is the whole screen in one step (CoversScreen),
+            # except from its own full screen, where it is so already.
+            if sys.platform != "darwin" or self._was_fullscreen \
+                    or not self.cover_screen(self.screen()):
+                self.showFullScreen()
         finally:
             if cw is not None:
                 cw.setUpdatesEnabled(True)
@@ -1200,12 +1185,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # When the player is detached, its fullscreen belongs to the pop-out
         # window - route the exit there instead of the main window.
         if self._popout_win is not None:
-            if self._fs_via_popout:
-                # macOS mini maximize: leaving fullscreen docks straight back
-                # to the mini player (never leaves a floating pop-out behind).
-                self._fs_via_popout = False
-                self._exit_popout()
-            elif self._popout_win.isFullScreen():
+            if self._popout_win.isFullScreen():
                 self._toggle_popout_fullscreen()
             return
         if not self._player_fs:
@@ -1242,7 +1222,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                     m.left(), m.top(), m.right(), m.bottom())
             self._set_det_fs_style(False)
             self.menuBar().show()
-            if not getattr(self, "_was_fullscreen", False):
+            if self._covers:
+                self.uncover(self._pre_fs_geo)      # maximized before: that size
+            elif not getattr(self, "_was_fullscreen", False):
                 if getattr(self, "_was_maximized", False):
                     # Re-zoom to the maximized state it had before fullscreen.
                     self.showMaximized()
@@ -1276,6 +1258,14 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         QTimer.singleShot(0, self._end_fs_exit)
         QTimer.singleShot(0, self._fs_list_back)
         self._update_provider_hint()   # bring the hint back if in explore mode
+
+    def _cover_inset(self, top: int) -> None:
+        """macOS: the notch left out above the picture, black beside it."""
+        self.setContentsMargins(0, top, 0, 0)
+        if bool(self.property("videofs")) != bool(top):
+            self.setProperty("videofs", bool(top))
+            self.style().unpolish(self)
+            self.style().polish(self)
 
     def _fs_list_back(self) -> None:
         """The list after full screen: at the channel zapped to meanwhile, else

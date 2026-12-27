@@ -59,7 +59,88 @@ def _use_mirror_popout() -> bool:
     return sys.platform == "darwin" or sys.platform.startswith("linux")
 
 
-class _PopoutWindow(WindowChanges, QWidget):
+class CoversScreen(WindowChanges):
+    """A window that can be the whole screen in one step, on macOS: the main
+    window with the picture full screen, and the pop-out. None of macOS's own
+    full screen, whose animation draws the picture out of shape on its way to
+    a space of its own. The Dock and the menu bar step aside while it is up;
+    a notch stays outside the picture."""
+
+    _covers = False
+    _cover_told: tuple = ()             # the screen's signals, while it covers one
+    _level: int | None = None           # what it was on, above the others
+    _frame: int | None = None           # its title bar and edges, while they are away
+
+    def cover_screen(self, screen) -> bool:
+        """The whole of *screen*, before the window is shown or as it is.
+        False, and nothing changed, where its title bar cannot be taken away."""
+        from ..core import platform_macos as mac
+        from ..media.video_thread import window_change
+        view = int(self.winId())
+        with window_change():
+            if not self.windowFlags() & Qt.WindowType.FramelessWindowHint:
+                self._frame = mac.frame_away(view)
+                if self._frame is None:
+                    return False
+            self._covers = True
+            mac.screen_to_itself(True)
+            self.setGeometry(screen.geometry())
+        if self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint:
+            # Above the others and the whole screen, no other app could be
+            # brought up over it.
+            self._level = mac.set_window_level(view)
+        self._fit_screen()
+        self._cover_told = (self.windowHandle().screenChanged, screen.geometryChanged,
+                            screen.availableGeometryChanged)
+        for changed in self._cover_told:
+            changed.connect(self._fit_screen)
+        return True
+
+    def _fit_screen(self, *_what) -> None:
+        """On its screen whole, also when the screen changed its size or was
+        unplugged."""
+        screen = self.screen()
+        if not self._covers or screen is None:
+            return
+        from ..core.platform_macos import notch_height
+        self._cover_inset(notch_height(screen.name()))
+        if self.geometry() != screen.geometry():
+            self.setGeometry(screen.geometry())
+
+    def _cover_inset(self, top: int) -> None:
+        """The notch's height left out at the top, 0 for none."""
+        self.layout().setContentsMargins(0, top, 0, 0)
+
+    def uncover(self, geometry: QRect | None = None) -> None:
+        """No longer the whole screen: a window at *geometry*, or on its way
+        out."""
+        if not self._covers:
+            return
+        from ..core import platform_macos as mac
+        from ..media.video_thread import window_change
+        self._covers = False
+        for changed in self._cover_told:
+            try:
+                changed.disconnect(self._fit_screen)
+            except (TypeError, RuntimeError):
+                pass                        # a screen unplugged since
+        self._cover_told = ()
+        if geometry is not None:
+            self._cover_inset(0)
+            with window_change():
+                if self._frame is not None:
+                    mac.frame_back(int(self.winId()), self._frame)
+                self.setGeometry(geometry)
+            if self._level is not None:
+                mac.set_window_level(int(self.winId()), self._level)
+        self._level = self._frame = None
+        mac.screen_to_itself(False)
+
+    def isFullScreen(self) -> bool:         # noqa: N802 - Qt's
+        return self._covers or super().isFullScreen()  # type: ignore[misc]
+
+
+class _PopoutWindow(CoversScreen, QWidget):
     """Top-level host for the detached player.
 
     Closing it (window X) doesn't destroy the shared player - it hands control
@@ -75,9 +156,6 @@ class _PopoutWindow(WindowChanges, QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self._covers = False
-        self._cover_told: list = []     # the screen's signals, while it covers one
-        self._level: int | None = None  # what it was on, above the others
         self._resize_state = None
         self._edge_drag_active = False
         self._edge_cursor_widget = None
@@ -85,63 +163,6 @@ class _PopoutWindow(WindowChanges, QWidget):
         # Windows reparents the player, bypassing the mirror's edge handlers.
         if not _use_mirror_popout():
             QApplication.instance().installEventFilter(self)
-
-    # -- the whole screen at once (macOS) ------------------------------------
-
-    def cover_screen(self, screen) -> None:
-        """The whole of *screen* in one step, before it is shown or as it
-        is: none of macOS's animation, which draws the picture out of shape
-        on its way to a space of its own. The Dock and the menu bar step
-        aside while it is up; a notch stays outside the picture."""
-        from ..core import platform_macos as mac
-        self._covers = True
-        mac.screen_to_itself(True)
-        self.setGeometry(screen.geometry())
-        mac.appears_at_once(int(self.winId()))
-        if self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint:
-            # Above the others and the whole screen, no other app could be
-            # brought up over it.
-            self._level = mac.set_window_level(int(self.winId()))
-        self._fit_screen()
-        self._cover_told = [self.windowHandle().screenChanged, screen.geometryChanged,
-                            screen.availableGeometryChanged]
-        for changed in self._cover_told:
-            changed.connect(self._fit_screen)
-
-    def _fit_screen(self, *_what) -> None:
-        """On its screen whole, also when the screen changed its size or was
-        unplugged."""
-        screen = self.screen()
-        if not self._covers or screen is None:
-            return
-        from ..core.platform_macos import notch_height
-        self.layout().setContentsMargins(0, notch_height(screen.name()), 0, 0)
-        if self.geometry() != screen.geometry():
-            self.setGeometry(screen.geometry())
-
-    def uncover(self, geometry: QRect | None = None) -> None:
-        """No longer the whole screen: a window at *geometry*, or on its way
-        out."""
-        if not self._covers:
-            return
-        from ..core import platform_macos as mac
-        self._covers = False
-        for changed in self._cover_told:
-            try:
-                changed.disconnect(self._fit_screen)
-            except (TypeError, RuntimeError):
-                pass                        # a screen unplugged since
-        self._cover_told = []
-        if geometry is not None:
-            self.layout().setContentsMargins(0, 0, 0, 0)
-            self.setGeometry(geometry)
-            if self._level is not None:
-                mac.set_window_level(int(self.winId()), self._level)
-        self._level = None
-        mac.screen_to_itself(False)
-
-    def isFullScreen(self) -> bool:         # noqa: N802 - Qt's
-        return self._covers or super().isFullScreen()
 
     def _clear_edge_cursor(self) -> None:
         widget = self._edge_cursor_widget
@@ -345,20 +366,16 @@ class _PopoutMixin:
         win.show()
         win.raise_()
 
-    def _popout_macos(self, cover: bool = False) -> None:
+    def _popout_macos(self) -> None:
         """macOS pop-out via a mirror surface (no reparent). The pop-out window
         hosts a second GL surface that renders the same live mpv stream; the
         real player stays docked, its video covered by a placeholder. Controls
         come from the video itself: click = pause, double-click = fullscreen,
-        drag = move the window, right-click = the full options menu.
-
-        *cover*: the mini player's maximize - the window is the whole screen
-        as it appears."""
+        drag = move the window, right-click = the full options menu."""
         win = _PopoutWindow(self)
         win.setWindowTitle(tr("popout_title"))
         self._popout_win = win
-        win.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
-                           if cover else self._popout_flags())
+        win.setWindowFlags(self._popout_flags())
         mirror = self.player.start_mirror(win)
         self._popout_mirror = mirror
         win.layout().addWidget(mirror, 1)
@@ -421,17 +438,9 @@ class _PopoutMixin:
         self._popout_cursor_timer.setSingleShot(True)
         self._popout_cursor_timer.setInterval(2000)
         self._popout_cursor_timer.timeout.connect(self._hide_popout_cursor)
-        if cover:
-            # What a real pop-out opens at is kept as it was.
-            self._popout_fs_geo = self._saved_popout_geometry()
-            self._popout_fs_toggled_at = time.time()
-            win.cover_screen(self.screen())
-        else:
-            win.setGeometry(self._saved_popout_geometry())
+        win.setGeometry(self._saved_popout_geometry())
         win.show()
         win.raise_()
-        if cover:
-            win.activateWindow()        # its keys: Escape, the channel numbers
         mirror.show()
         self._reveal_popout_center()
         self._popout_cursor_timer.start()
@@ -618,16 +627,11 @@ class _PopoutMixin:
             self._mirror_click_timer.start()
 
     def _on_mirror_dbl_click(self) -> None:
-        # Cancel the pending single-click pause, then toggle fullscreen. When
-        # this window IS the mini-player's maximize (fs-via-popout), a
-        # double-click leaves fullscreen by docking straight back.
+        # Cancel the pending single-click pause, then toggle fullscreen.
         t = getattr(self, "_mirror_click_timer", None)
         if t is not None:
             t.stop()
-        if getattr(self, "_fs_via_popout", False):
-            self._exit_player_fullscreen()
-        else:
-            self._toggle_popout_fullscreen()
+        self._toggle_popout_fullscreen()
 
     def _popout_flags(self) -> "Qt.WindowType":
         """Window flags from the saved right-click choices. Wayland can't pin a
@@ -693,10 +697,6 @@ class _PopoutMixin:
         soon = getattr(self, "_dfps_soon", None)    # Nerd: the docked screen's rate (mw_display_fps)
         if soon is not None:
             soon()
-        # Any dock-back clears the mini-maximize flag (dock via context menu /
-        # placeholder click too), so a later maximize starts clean.
-        self._fs_via_popout = False
-
         if getattr(self, "_popout_mirror", None) is not None:
             # macOS mirror path: no reparent to undo - just tear down the
             # mirror surface and hand the picture back to the docked player.
@@ -786,6 +786,8 @@ class _PopoutMixin:
                 and win.windowFlags() & Qt.WindowType.FramelessWindowHint:
             # One with a title bar goes into macOS's own full screen.
             self._popout_fs_geo = win.geometry()
+            from ..core import platform_macos as mac
+            mac.appears_at_once(int(win.winId()))
             win.cover_screen(win.screen())
         elif win.isFullScreen():
             if not mac_mirror:
@@ -808,14 +810,9 @@ class _PopoutMixin:
             self._popout_cursor_activity()
 
     def _popout_escape(self) -> None:
-        """Escape in the pop-out window leaves its fullscreen. For a real
-        pop-out that just un-fullscreens (stays floating); for the macOS mini
-        maximize (fs-via-popout) it docks straight back to the mini player."""
-        if self._popout_win is None:
-            return
-        if getattr(self, "_fs_via_popout", False):
-            self._exit_player_fullscreen()
-        elif self._popout_win.isFullScreen():
+        """Escape in the pop-out window leaves its fullscreen; it stays a
+        window of its own."""
+        if self._popout_win is not None and self._popout_win.isFullScreen():
             self._toggle_popout_fullscreen()
 
     def _exit_popout_if_active(self) -> None:

@@ -1003,10 +1003,6 @@ class _BuildMixin(_BuildDetailMixin):
         self._playback_max_pct = 0.0
         self._current_epg = None
         self._player_fs = False
-        # macOS: mini-player "maximize" goes fullscreen through the mirror
-        # pop-out (a frameless window covers the screen instantly, no native
-        # fullscreen Space animation - the reason the pop-out felt smoother).
-        self._fs_via_popout = False
         self._fs_exiting = False
 
     def _build_shortcuts(self) -> None:

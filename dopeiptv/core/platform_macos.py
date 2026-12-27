@@ -297,6 +297,9 @@ _AUTO_HIDE_DOCK, _AUTO_HIDE_MENU_BAR = 1, 4
 _shown_before: int | None = None
 
 
+_TITLED = 1        # NSWindowStyleMaskTitled
+
+
 def screen_to_itself(on: bool, kit: Any = None) -> bool:
     """The Dock and the menu bar out of the way of a window that fills the
     screen (*on*), and back as they were. AppKit keeps it to the times the app
@@ -352,6 +355,41 @@ def appears_at_once(view: int, kit: Any = None, bridge: Any = None) -> None:
     except Exception as e:
         from .log import log
         log.debug("macOS: the window keeps its animation: %s", e)
+
+
+def _framed(view: int, mask: int | None, bridge: Any) -> int | None:
+    """The window of the NSView *view* with the style *mask* (None: what it
+    has, less its title bar): what it had, None where it could not be."""
+    try:
+        if bridge is None:
+            import objc
+            bridge = objc
+        window = bridge.objc_object(c_void_p=view).window()
+        was = int(window.styleMask())
+        # AppKit lets go of all three as the title bar comes or goes.
+        title, first, key = window.title(), window.firstResponder(), window.isKeyWindow()
+        window.setStyleMask_(was & ~_TITLED if mask is None else mask)
+        window.setTitle_(title)
+        window.makeFirstResponder_(first)
+        if key:
+            window.makeKeyWindow()
+        return was
+    except Exception as e:
+        from .log import log
+        log.info("macOS: the window's title bar as it was: %s", e)
+        return None
+
+
+def frame_away(view: int, bridge: Any = None) -> int | None:
+    """The title bar and the edges of the window of the NSView *view* taken
+    away, the window itself the same: what `frame_back` puts back, None
+    where they are still there."""
+    return _framed(view, None, bridge)
+
+
+def frame_back(view: int, mask: int, bridge: Any = None) -> None:
+    """The title bar and the edges back, as `frame_away` found them."""
+    _framed(view, mask, bridge)
 
 
 def set_window_level(view: int, level: int = 0, kit: Any = None, bridge: Any = None) -> int | None:

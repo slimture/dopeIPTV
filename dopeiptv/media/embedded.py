@@ -1673,6 +1673,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._pointer_over_picture()        # the bar shows where it went
         return True
 
+    def _mac_hide_cursor(self) -> None:
+        """Full screen on macOS: a widget's own blank cursor does not reach
+        the picture's native view (platform_macos.set_cursor_hidden). Only
+        while the pointer is over the player."""
+        if sys.platform == "darwin" and self.underMouse():
+            from ..core.platform_macos import set_cursor_hidden
+            set_cursor_hidden(True)
+
     def _mac_show_cursor(self) -> None:
         """Un-hide the macOS override cursor (safety for when playback ends
         while it was hidden and no mouse move follows). No-op off macOS."""

@@ -254,8 +254,7 @@ class _TvMixin:
             return pending
         handle = getattr(self, "_player_resize", None)
         height = getattr(handle, "_preferred", None) if handle is not None else None
-        popped = (getattr(self, "_popout_win", None) is not None
-                  and not getattr(self, "_fs_via_popout", False))
+        popped = getattr(self, "_popout_win", None) is not None
         collapsed = bool(getattr(self, "_sidebar_collapsed", False))
         auto = bool(getattr(self, "_auto_collapsed", False))
         if self._player_fs:
@@ -289,6 +288,7 @@ class _TvMixin:
         self._tv_saved = before
         if self._player_fs:
             self._was_fullscreen = True
+            self.uncover(getattr(self, "_pre_fs_geo", None))    # macOS: its own, below
         self._tv_wire()
         page = self._tv_page
         if page is None or sip.isdeleted(page):

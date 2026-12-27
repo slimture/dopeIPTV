@@ -391,7 +391,7 @@ class PlayerOverlaysMixin:
     def _cursor_surfaces(self) -> list:
         """Every surface the pointer can actually be over.
 
-        In fullscreen on macOS the picture lives in the MIRROR, in its own
+        A pop-out's picture lives in the MIRROR, in its own
         window - so blanking the cursor on the player and the docked video
         left the pointer sitting visibly over the video, which is what it
         was doing there."""
@@ -416,6 +416,7 @@ class PlayerOverlaysMixin:
         if self._fs_ui:
             for w in self._cursor_surfaces():
                 w.setCursor(Qt.CursorShape.BlankCursor)
+            self._mac_hide_cursor()
 
     def tv_over(self, pointer: Callable[[], None] | None = None,
                 floor: Callable[[], int] | None = None) -> None:

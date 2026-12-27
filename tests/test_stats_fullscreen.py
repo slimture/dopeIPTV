@@ -1,7 +1,7 @@
 """Stats for nerds stay up in fullscreen, in the pop-out and back again.
 
 The report: "stats for nerds still doesn't work in fullscreen". Fullscreen
-on macOS is the pop-out filling the screen, and the pop-out (on Linux too)
+on macOS was the pop-out filling the screen, and the pop-out (on Linux too)
 moves the overlays into its own window - and Qt hides a widget given a new
 parent. Nothing showed the stats again, so they went the moment fullscreen
 began while their timer ticked on, and came back neither on leaving it. And
@@ -100,22 +100,19 @@ up("fullscreen", p._ov_surface)
 fullscreen()
 up("after fullscreen", p.video)
 
-# macOS's fullscreen, run here as it runs there: the mirror pop-out, the
-# whole screen as it appears.
-w._fs_via_popout = True
-w._popout_macos(cover=True)
-assert p._ov_surface is w._popout_mirror and w._popout_win.isFullScreen()
-up("macOS fullscreen", w._popout_mirror)
-# The I key there, with the search box the main window's last focus: off, on.
+# The I key in the pop-out's fullscreen, with the search box the main window's last focus: off, on.
+w._popout_macos()
+popout_fullscreen()
 w.search.setFocus()
 spin()
 w._shortcut_stats()
 spin()
 assert not ov.isVisible(), "I did not reach the stats in fullscreen"
 w._shortcut_stats()
-up("macOS fullscreen, I twice", w._popout_mirror)
-w._exit_player_fullscreen()
-up("after macOS fullscreen", p.video)
+up("pop-out fullscreen, I twice", w._popout_mirror)
+popout_fullscreen()
+w._toggle_popout()
+up("after the pop-out", p.video)
 
 # The pop-out, its own fullscreen and back, then docked again. Its picture:
 # the mirror on Linux and macOS, the player's own moved there on Windows.

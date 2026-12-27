@@ -418,46 +418,22 @@ if w.player is None:
 w.resize(500, 400)
 w.show()
 spin()
-asked, seen = [], []
+asked = []
 setattr(mac, "screen_to_itself", lambda on: asked.append(on))
 setattr(mac, "appears_at_once", lambda view: asked.append("at once"))
 setattr(mac, "notch_height", lambda name: 32)
-setattr(mw_popout._PopoutWindow, "showEvent", lambda win, e: seen.append((win.geometry(), list(asked))))
 setattr(mw_popout._PopoutWindow, "showFullScreen", lambda win: asked.append("macOS's own"))
-w.settings.setValue("popout_on_top", "true")
-w.settings.setValue("popout_geometry", "10,20,400,300")
-w._fs_via_popout = True
-w._popout_macos(cover=True)
-spin()
-win, whole = w._popout_win, w.screen().geometry()
-assert seen[0] == (whole, [True, "at once"]), "it showed before it was the whole screen"
-assert win.isFullScreen() and win.geometry() == whole
-# Another app's window may still come over it, and it has no frame.
-assert not win.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
-assert win.windowFlags() & Qt.WindowType.FramelessWindowHint
-# The notch is outside the picture, and the edges are no resize handles.
-assert w._popout_mirror.geometry().top() == 32
-assert not w._popout_resize_edges(whole.topLeft())
-# Its menu's choices are for the pop-out, not for this.
-w._set_popout_frameless(False)
-assert win.windowFlags() & Qt.WindowType.FramelessWindowHint and win.isVisible()
-win.resize(300, 200)                        # the screen changed under it
-win._fit_screen()
-assert win.geometry() == whole
-w._exit_popout()
-spin()
-assert asked == [True, "at once", False], "the Dock and the menu bar did not come back"
-assert w.settings.value("popout_geometry") == "10,20,400,300"
+whole = w.screen().geometry()
 
 # A pop-out of its own there and back: the same way, and where it was.
 import sys
 sys.platform = "darwin"
 levels = []
 setattr(mac, "set_window_level", lambda view, level=0: levels.append(level) or 3)
+w.settings.setValue("popout_on_top", "true")
 w.settings.setValue("popout_frameless", "true")
 for _ in range(2):
     del asked[:], levels[:]
-    w._fs_via_popout = False
     if w._popout_win is None:
         w._popout_macos()
     spin()
@@ -466,9 +442,18 @@ for _ in range(2):
     at = win.geometry()
     w._popout_fs_toggled_at = 0
     w._toggle_popout_fullscreen(); spin()
-    assert win.isFullScreen() and win.geometry() == whole and asked == [True, "at once"]
+    assert win.isFullScreen() and win.geometry() == whole and asked == ["at once", True]
     assert levels == [0], "above every other app over the whole screen"
     assert w._popout_mirror.geometry().top() == 32
+    # The edges are no resize handles there, its menu's choices are for the
+    # window it is otherwise, and it follows its screen.
+    assert not w._popout_resize_edges(whole.topLeft())
+    w._set_popout_frameless(False)
+    assert win.windowFlags() & Qt.WindowType.FramelessWindowHint and win.isVisible()
+    w._set_popout_frameless(True)
+    win.resize(300, 200)
+    win._fit_screen()
+    assert win.geometry() == whole
     w._popout_fs_toggled_at = 0
     w._toggle_popout_fullscreen(); spin()
     assert not win.isFullScreen() and win.geometry() == at and asked[-1] is False
@@ -491,9 +476,9 @@ print("COVER_OK", flush=True)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows moves the player itself")
-def test_the_mini_player_s_maximize_on_a_mac_is_the_whole_screen_at_once():
-    """No window of its own first, and none of macOS's full screen, whose
-    animation drew the picture out of shape."""
+def test_the_pop_out_s_full_screen_on_a_mac_is_the_whole_screen_at_once():
+    """None of macOS's full screen, whose animation drew the picture out of
+    shape."""
     proc = subprocess.run(
         [sys.executable, "-c", _COVER_CHILD], capture_output=True, text=True,
         env=dict(os.environ, QT_QPA_PLATFORM="offscreen"), cwd=_REPO_ROOT, timeout=180)

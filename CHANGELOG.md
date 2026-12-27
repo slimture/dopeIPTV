@@ -32,6 +32,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   screen at its exact moment. OpenGL is still there: Settings → Picture and
   sound → *Picture on this Mac*. The app goes over to it by itself where Metal
   cannot be used, without the stream starting over.
+- On a Mac full screen is the window itself growing over the screen, with the same
+  controls over the picture as on Linux and Windows. It was a second window the
+  picture was moved to and back from.
 - On a Mac the picture is there at once when a window that was covered is seen
   again; it could stand still for seconds.
 - On a Mac the app is no longer slowed down by the system while its window is
