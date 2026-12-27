@@ -2620,3 +2620,12 @@ once more at the start of a file whose server only promises parts, after the fir
 connection is closed. A page a server sends in place of a film is looked at for its
 first 4096 bytes, for a reason to say, and never shown. No new host, listening
 interface or dependency.
+
+### Sync's limits at dopeiptv.org
+
+An address may ask ten times as often as before, since a mobile network puts many
+households behind one, and a network write four times as much a day. What bounds the
+disk is as it was: 2 MiB a slot, 5 GiB in all, a slot nobody reads gone after a week.
+Each slot has a limit of its own now, counted only for requests with its credential, so
+nobody else can use it up. Kept in memory for ten minutes, as the address is, and never
+together with it. No new host or input.

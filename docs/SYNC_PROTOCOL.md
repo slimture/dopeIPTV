@@ -185,9 +185,11 @@ credential on every request.
 ### 5.4 Limits and retention
 
 Per asking address (an IPv6 address counts by its /64), in the service's
-memory only: 120 requests in 10 minutes; 30 `PUT`s and `DELETE`s in 10
-minutes; 20 new slots a day; and per network (an IPv4 /24, an IPv6 /64) 128
-MiB written a day. All slots together may take 5 GiB; past it a new slot is
+memory only: 1200 requests in 10 minutes; 300 `PUT`s and `DELETE`s in 10
+minutes; 100 new slots a day; and per network (an IPv4 /24, an IPv6 /64) 512
+MiB written a day. Per slot: 120 requests in 10 minutes, 60 of them `PUT`s,
+counted only when they carry the slot's credential. (The address's room is
+for the many households a mobile network puts behind one.) All slots together may take 5 GiB; past it a new slot is
 refused (`507`) while slots already there may still be rewritten, and grow
 only until 1.5 times that.
 
@@ -760,8 +762,8 @@ other exactly as to a slot it does not keep.
 
 A package is kept **in memory only, at most 600 seconds** from its `PUT`,
 taken or not, and gone from memory within a minute of that; a restart of
-the service forgets every one. Limits, per address: 300 pair requests in 10
-minutes and 30 packages handed over a day. `410` is read as `404`.
+the service forgets every one. Limits, per address: 1200 pair requests in 10
+minutes and 100 packages handed over a day. `410` is read as `404`.
 
 ### 12.5 The flow
 
