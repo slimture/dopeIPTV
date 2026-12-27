@@ -299,3 +299,17 @@ def test_a_picture_held_long_by_a_window_change_is_said(monkeypatch):
     assert len(said) == 1 and said[0][1] >= 30 and show.names()[-1] == "resume"
     gl.shown_by(None)
     gl.close()
+
+
+def test_how_long_the_app_held_the_lock_is_told_once(monkeypatch):
+    import sys
+    told = []
+    monkeypatch.setitem(sys.modules, "dopeplayer",
+                        NS(show_lock=lambda ms: told.append(ms) or len(told) < 3, show_unlock=lambda: told.append("let go")))
+    lock = vm._OneAtATime()
+    with lock:
+        time.sleep(0.02)
+    assert told == [-1, "let go"]
+    assert 20 <= lock.longest_ms() < 2000
+    assert lock.longest_ms() == 0.0
+    assert not lock.acquire(0.5) and lock.longest_ms() == 0.0

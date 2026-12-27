@@ -127,13 +127,27 @@ class _OneAtATime:
     """The player's lock for all contexts, which its own thread takes round
     each flush (dopeplayer.show_lock) - so the app's take the same one."""
 
+    def __init__(self) -> None:
+        self._since = 0.0
+        self._longest = 0.0
+
     def acquire(self, timeout: float = -1) -> bool:
         import dopeplayer
-        return dopeplayer.show_lock(-1 if timeout < 0 else max(1, round(timeout * 1000)))
+        got = dopeplayer.show_lock(-1 if timeout < 0 else max(1, round(timeout * 1000)))
+        if got:
+            self._since = time.monotonic()
+        return got
 
     def release(self) -> None:
         import dopeplayer
+        self._longest = max(self._longest, time.monotonic() - self._since)
         dopeplayer.show_unlock()
+
+    def longest_ms(self) -> float:
+        """The longest the app has held it since last asked. The player's
+        flush waits meanwhile, and counts that among its time for the screen."""
+        longest, self._longest = self._longest, 0.0
+        return longest * 1000
 
     def __enter__(self) -> None:
         self.acquire()
@@ -464,6 +478,11 @@ class MacGL:
                 else:
                     here.clearCurrentContext()
         return self._id(ctx)
+
+    @staticmethod
+    def lock_held_ms() -> float:
+        """See _OneAtATime.longest_ms."""
+        return _FLUSH.longest_ms()
 
     def shown_by(self, show: Any) -> None:
         """The player's own thread draws with it from now on, or (None) no

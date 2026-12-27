@@ -205,6 +205,7 @@ class ShowRenderer(QObject):
             return
         n = self._numbers()
         worst, self._worst = self._worst, None
+        held = self._gl.lock_held_ms() if self._gl is not None else 0.0
         if not n.running:
             if not self._failed:
                 self._failed = True
@@ -224,5 +225,6 @@ class ShowRenderer(QObject):
         # Everywhere measured; in an ordinary log only on macOS, as before.
         (log.info if sys.platform == "darwin" else log.debug)(
             "video: uneven - the longest gap %.0f ms (usually %.0f): woken late %.0f, lock %.0f, "
-            "drawing %.0f (the picture to the card %.0f), screen %.0f; %d pictures (%s)", gap, usual, worst.late_ms, worst.lock_ms,
-            worst.draw_ms, worst.upload_ms, worst.swap_ms, shown, self.objectName())
+            "drawing %.0f (the picture to the card %.0f), screen %.0f (the app held it %.0f); %d pictures (%s)",
+            gap, usual, worst.late_ms, worst.lock_ms, worst.draw_ms, worst.upload_ms, worst.swap_ms, held,
+            shown, self.objectName())
