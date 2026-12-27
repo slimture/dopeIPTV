@@ -22,8 +22,9 @@ time: a read moves it on (the first read at once, later ones once a day),
 a write sets it to when it was written ("t").
 
 Since anyone may store, there are limits: MAX_BLOB per slot, a number of
-requests and of writes per address and of bytes written per network a day
-(donate.py, in memory only), and MAX_TOTAL for all slots together - past it a new slot is refused (507)
+requests and of writes per address and per slot (counted only for requests
+with the slot's credential, so nobody else can use a household's up) and of
+bytes written per network a day (donate.py, in memory only), and MAX_TOTAL for all slots together - past it a new slot is refused (507)
 while the slots there can still be written. Past WARN_SHARE of it the
 admin page says so and the owner's devices are told (donate.py).
 

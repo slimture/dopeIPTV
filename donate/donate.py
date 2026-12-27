@@ -311,15 +311,19 @@ _SEEN: dict[str, list[float]] = {}
 _LOCK = threading.Lock()
 WINDOW, PER_WINDOW = 600.0, 12
 FEEDBACK_PER_WINDOW = 20          # reports from one address in WINDOW (many can share one)
-SYNC_PER_WINDOW = 120             # sync requests from one address in WINDOW (a household's computers)
+# A mobile network puts many households behind one address, so an address and a
+# network have room for many, and each household's slot a limit of its own.
+SYNC_PER_WINDOW = 1200            # sync requests from one address in WINDOW
+SYNC_SLOT_PER_WINDOW = 120        # requests with a slot's own credential in WINDOW
 # Anyone may store, so writes have limits of their own: a computer writes
 # half a minute after a change at the most, and a household has one slot.
-SYNC_WRITES_PER_WINDOW = 30       # PUTs and DELETEs from one address in WINDOW
-SYNC_NEW_PER_DAY = 20             # new slots from one address in a day
+SYNC_WRITES_PER_WINDOW = 300      # PUTs and DELETEs from one address in WINDOW
+SYNC_SLOT_WRITES_PER_WINDOW = 60  # PUTs with a slot's own credential in WINDOW
+SYNC_NEW_PER_DAY = 100            # new slots from one address in a day
 # A pair code's package (sync_pair.py): the computer that made one looks
 # every five seconds whether it was taken, for ten minutes at the most.
-PAIR_PER_WINDOW = 300             # pair requests from one address in WINDOW
-PAIR_NEW_PER_DAY = 30             # packages one address hands over in a day
+PAIR_PER_WINDOW = 1200            # pair requests from one address in WINDOW
+PAIR_NEW_PER_DAY = 100            # packages one address hands over in a day
 DAY = 86400.0
 # Watch together: a member asks every 25 s or so, and again for each message
 # the others send - a room of eight on one address stays well under this.
@@ -336,7 +340,7 @@ WAITLIST_PER_WINDOW = 10
 FEEDBACK_NET_KEEP = 64            # how many of a network's reports today are told apart (feedback.py)
 REVIEWS_PER_WINDOW = 6            # reviews from one address in WINDOW (reviews.py: 3 a day a network)
 REVIEWS_BODY = 16384              # a review's request: 1000 letters escaped (an emoji twelve bytes), a name
-SYNC_BYTES_PER_DAY = 128 << 20    # bytes one network writes to sync in a day (a household's KBs)
+SYNC_BYTES_PER_DAY = 512 << 20    # bytes one network writes to sync in a day (a household's KBs)
 # The meeting point (meet.py): a home server writes a slot per device (64 at
 # most) every six hours and when its addresses change; a device away reads
 # its own now and then; a server asks whoami as often as it writes.
@@ -421,6 +425,15 @@ def _allowed(addr: str, most: int = PER_WINDOW, window: float = WINDOW) -> bool:
         if len(_SEEN) > 5000 or now - _SWEPT[0] >= FORGET_EVERY:
             _forget_quiet(now)
         return True
+
+
+def _full(key: str, most: int, window: float = WINDOW) -> bool:
+    """Whether *key* has had its *most* in the last *window* - looked at
+    alone, this time not counted (_count does, once a request has shown it
+    may count)."""
+    now = time.monotonic()
+    with _LOCK:
+        return sum(1 for t in _SEEN.get(key, []) if now - t < window) >= most
 
 
 def _count(key: str, most: int, window: float = DAY) -> int:
@@ -2211,7 +2224,9 @@ class Handler(BaseHTTPRequestHandler):
     def _sync(self) -> None:
         """Someone's encrypted copy under a slot (sync.py), for anyone: no
         account. The address is never kept, logged or tied to the slot: the
-        limits hold it in memory only."""
+        limits hold it in memory only, and the slot beside it for its own.
+        A slot's limit counts only requests its credential came with, so
+        nobody else can use it up."""
         if self._refused("sync"):
             return
         import sync
@@ -2227,9 +2242,15 @@ class Handler(BaseHTTPRequestHandler):
         auth = self.headers.get("X-Sync-Auth") or ""
         if auth and not sync.AUTH.match(auth):
             return self._send(400, {"error": "auth"})
+        own, own_writes = "sync-slot:" + slot, "sync-slot-w:" + slot
+        if self.command != "DELETE" and (_full(own, SYNC_SLOT_PER_WINDOW) or (
+                self.command == "PUT" and _full(own_writes, SYNC_SLOT_WRITES_PER_WINDOW))):
+            return self._send(429, {"error": "slow down"})
         try:
             if self.command == "GET":
                 got = sync.get(where, slot, auth)
+                if got:
+                    _count(own, SYNC_SLOT_PER_WINDOW, WINDOW)
                 return self._send(200, got) if got else self._send(404, {"error": "none"})
             if self.command == "DELETE":
                 return self._send(200, {"deleted": sync.delete(where, slot, auth)})
@@ -2262,6 +2283,9 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as e:
             print(f"[donate] sync: not stored ({type(e).__name__})", file=sys.stderr, flush=True)
             return self._send(503, {"error": "not stored"})
+        if status != 403:
+            _count(own, SYNC_SLOT_PER_WINDOW, WINDOW)
+            _count(own_writes, SYNC_SLOT_WRITES_PER_WINDOW, WINDOW)
         if status == 200:
             try:
                 sync_watch(where)
