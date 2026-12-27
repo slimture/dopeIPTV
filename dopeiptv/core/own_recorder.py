@@ -103,16 +103,14 @@ class OwnRecorder:
                 self.stdin = Inlet()
                 core.record_read(self.stdin.read, to)
             elif "://" in url:
-                from . import nerd, rtsp, stream_extras
+                from . import commands, nerd, rtsp, stream_extras
                 if agent:
                     core["user-agent"] = agent
                 nerd.apply_stream(core, source, False, url=url)
                 stream_extras.apply_keys(core, keys, url)
                 for name, value in rtsp.mpv_options(source, url).items():
                     core[name] = value
-                target = nerd.opened_for(core, url)
-                if target.startswith("file:///"):
-                    target = target.removeprefix("file://")
+                target = commands.opened_as(nerd.opened_for(core, url))
             if self.stdin is None:
                 core.record_open(target, to)
         except BaseException:

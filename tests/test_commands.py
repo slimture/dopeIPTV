@@ -567,3 +567,13 @@ def test_an_old_supporter_command_is_only_a_come_forward():
     h = Host()
     h.handle_command({"supporter": "DS1-abcdefghijklmnopqrstuv"})
     assert h.forward == 0 and not hasattr(h, "open_supporter")
+
+
+def test_a_file_address_in_a_playlist_is_opened_as_the_path_it_names(tmp_path):
+    from dopeiptv.core.commands import opened_as
+    film = tmp_path / "My film 100%25.ts"
+    film.write_bytes(b"x")
+    assert opened_as(film.as_uri()) == str(film)
+    assert opened_as("file://" + str(film)) == str(film)        # written by hand, nothing escaped
+    for other in ("http://tv.example.com/a%20b.ts", str(film)):
+        assert opened_as(other) == other

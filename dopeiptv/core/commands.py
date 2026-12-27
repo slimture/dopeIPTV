@@ -28,6 +28,7 @@ as options of the app's, or of Qt's (-platformpluginpath and the like).
 
 from __future__ import annotations
 
+import os
 import sys
 import unicodedata
 from typing import Any
@@ -210,6 +211,16 @@ def file_url_path(url: str, windows: bool | None = None) -> str:
     if path[1:2] == "|":
         path = path[:1] + ":" + path[2:]
     return unquote(path).replace("/", "\\")
+
+
+def opened_as(url: str) -> str:
+    """What the player opens for *url*: a file:// address as the path it
+    names - as it is written where that is a file (a playlist made by hand
+    escapes nothing) -, anything else as it is."""
+    if not url.startswith("file://"):
+        return url
+    plain = url.removeprefix("file://")
+    return plain if os.path.isfile(plain) else file_url_path(url) or plain
 
 
 def stream_url_ok(url: str) -> bool:

@@ -60,6 +60,14 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - A Chromecast that gets another address from the router is found again.
 - A downloaded film says when parts of it were missing on the server, and a
   recording of a format that cannot be written says so instead of "stream error".
+- A channel whose provider is gone for good is said and connected to again. The
+  picture stood still with no word of it.
+- A channel with sound whose picture never comes plays on as sound. It was
+  opened anew every few seconds.
+- At the end of a film the picture is paused for real: going back shows it there,
+  and the time shown stands still.
+- A `file://` address in a playlist opens also with spaces in its name, and on
+  Windows.
 - With the stats shown, frames came late while the picture was made larger or
   smaller: the text was fitted anew at every step.
 - TV mode: the mouse over the picture brings up TV mode's own bar, no longer

@@ -148,3 +148,50 @@ def test_a_file_on_a_sleeping_share_is_opened_with_no_lock_held(monkeypatch, tmp
     os.mkfifo(pipe)
     for other in (str(tmp_path / "gone.ts"), str(tmp_path), str(pipe), "http://tv.example.com/1.ts"):
         assert not dope_core.MPV._slow_to_open(other)      # never waited for, nor read twice
+
+
+def _live(**more):
+    said = []
+    core = NS(_path="http://127.0.0.1:1/x.ts", _behind=("http://127.0.0.1:1/", "c", None), _over=lambda: True,
+              _eof=False, _paused=False, _loaded=True, _dry=None, _stood=-1.0, _file={"keep-open": "yes"},
+              _state=NS(position=11.0), _diary=NS(say=said.append), _at_end=lambda: said.append("END"), **more)
+    return core, said
+
+
+def test_a_buffer_that_gave_up_is_the_end_though_the_player_does_not_say_it_waits(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(dope_core.time, "monotonic", lambda: clock[0])
+    core, said = _live()
+    look = lambda buffered, waiting=0: dope_core.MPV._given_up(core, NS(), NS(waiting=waiting, buffered=buffered))
+    for buffered, move in ((3.0, 0), (0.0, 1), (0.0, 1), (0.0, 1)):      # something left, or it moves still
+        clock[0] += 1.0
+        core._state.position += move
+        look(buffered)
+    assert not said
+    for _ in range(2):
+        clock[0] += 1.0
+        look(0.0)
+    assert "END" in said
+
+
+def test_sound_whose_picture_never_comes_is_what_plays():
+    core = NS(_unseen=False, _loaded=True, _sound_from=None, _diary=NS(say=lambda _t: None), _path="x")
+    media = NS(has_video=1, has_audio=1, waiting=0)
+    look = lambda at, first=-1: dope_core.MPV._look_for_picture(core, NS(position=at, first_frame_ms=first), media)
+    for at in (0.0, 1.5, 2.9):
+        look(at)
+        assert not core._unseen
+    look(3.1)
+    core._state, core._media = NS(position=3.1, first_frame_ms=-1), media
+    assert core._unseen and dope_core.MPV._begun(core)
+    core._unseen, core._sound_from = False, None
+    look(0.0)
+    look(9.0, first=400)                    # a picture came: nothing to say
+    assert not core._unseen
+
+
+def test_at_its_end_the_player_itself_is_paused():
+    told = []
+    core = NS(_apply_pause=lambda: told.append(core._paused), _eof=False, _paused=False)
+    dope_core.MPV._at_end(core)
+    assert core._eof and told == [True]

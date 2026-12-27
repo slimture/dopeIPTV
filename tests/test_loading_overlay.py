@@ -297,11 +297,12 @@ p.set_loading_art(logo)
 assert p.play(url, "Kanal 1", local_buffer=True)
 # The loading indicator's own; beside them only the audio-only check's
 # (media/audio_only.py) and the deinterlacing's ear for the player's errors
-# (Automatic is the default), which follow the same core.
+# (Automatic is the default) and the ear for a missing sound output, which
+# follow the same core.
 LD_EVENTS = {"start-file", "playback-restart", "seek", "end-file"}
 LD_PROPS = {"paused-for-cache", "cache-buffering-state"}
 assert set(m.events) - {"file-loaded", "log-message"} == LD_EVENTS, m.events
-assert set(m.props) - {"track-list"} == LD_PROPS, m.props
+assert set(m.props) - {"track-list", "dope-soundless"} == LD_PROPS, m.props
 assert not shown() and p._ld_phase == "start"
 from_mpv("start-file")
 from_mpv("playback-restart")

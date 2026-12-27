@@ -28,7 +28,7 @@ from typing import Any
 
 import dopeplayer
 
-from ..core import key_check, privacy, simulate
+from ..core import commands, key_check, privacy, simulate
 from ..core.log import log
 from ..core.platform_macos import thread_first
 from ..core.own_convert import why_key
@@ -140,6 +140,8 @@ _CARDS = (("VideoToolbox", "videotoolbox"), ("(D3D11VA)", "d3d11va"), ("(VA-API)
 #: and how long that lasts before it is told: a device being changed is back sooner.
 _NO_OUTPUT = "Ljudkortet: "
 SOUNDLESS_S = 3.0
+#: Sound that has played this long without its picture is what plays.
+SOUND_ALONE_S = 3.0
 _FAULTS = {1: "the connection", 2: "the server", 3: "the stream", 4: "too slow", 5: "the account"}
 
 _said: set[str] = set()
@@ -357,6 +359,9 @@ class MPV:
         self._behind: tuple = ("", "", None)    # the app's buffer, the channel it holds, and its trouble
         self._over: Callable[[], bool] | None = None    # whether that buffer has given its provider up
         self._dry: float | None = None          # since when nothing is left of what it held
+        self._stood = -1.0                      # where it stood then
+        self._sound_from: float | None = None   # where sound alone began, its picture not come
+        self._unseen = False                    # so long that it plays, without one
         self._blamed = self._fault = 0          # the trouble told to the player, and whose fault it says it is
         self._closed = False
         self._memory_file: int | None = None    # a private subtitle
@@ -980,13 +985,17 @@ class MPV:
         player asks a server again for as long as it takes, and this one has
         nothing more to give."""
         base = self._behind[0]
-        if (self._path is None or self._eof or self._paused or self._loaded and not media.waiting
+        if (self._path is None or self._eof or self._paused
+                or self._loaded and not media.waiting and media.buffered > 0.1
                 or self._over is None or not self._path.startswith(base) or not self._over()):
             self._dry = None
             return
-        now = time.monotonic()
-        self._dry = self._dry or now
-        if now - self._dry < 0.5:
+        now, at = time.monotonic(), self._state.position
+        # Nothing left and nothing moves: the end too, though it does not say it waits.
+        unsaid = self._loaded and not media.waiting
+        if self._dry is None or unsaid and at != self._stood:
+            self._dry, self._stood = now, at
+        if now - self._dry < (1.5 if unsaid else 0.5):
             return
         self._dry = None
         self._diary.say("the buffer has given up: the stream is over")
@@ -995,10 +1004,16 @@ class MPV:
             player.stop()
             self._fail(why, reason)
         elif str(self._file.get("keep-open", "no")) in ("yes", "always", "True"):
-            self._eof = self._paused = True
+            self._at_end()
         else:
             player.stop()
             self._end(MpvEventEndFile.EOF)
+
+    def _at_end(self) -> None:
+        """It stands at its end, paused - in the player too, so that its clock
+        stands and going back shows the picture there, paused."""
+        self._eof = self._paused = True
+        self._apply_pause()
 
     def _recall(self, url: str) -> None:
         """What was learnt of a channel, given to the player just before it opens."""
@@ -1040,6 +1055,7 @@ class MPV:
         self._path, self._file = url, options
         self._playing, self._coming, self._title = entry, None, ""
         self._loaded = self._restarted = self._eof = self._idle = False
+        self._sound_from, self._unseen = None, False
         self._zero = None               # a channel's time at its first picture
         self._numbers, self._files, self._tracks, self._seeking = {}, {}, [], None
         self._locked, self._misfit = bool(_keys(options["demuxer-lavf-o"])), False
@@ -1081,7 +1097,7 @@ class MPV:
                 self._relayed = True
             except ValueError:                  # a player from before it could
                 self._relayed = False
-            target = url.removeprefix("file://") if url.startswith("file:///") else url
+            target = commands.opened_as(url)
             if self._slow_to_open(target) and entry != self._entry:
                 return                      # chosen away from while the share woke
             with self._signs:
@@ -1353,7 +1369,7 @@ class MPV:
             return
         state = self._player.state
         if kind == "relative":
-            seconds += max(0.0, state.position)
+            seconds += max(0.0, min(state.position, state.duration) if state.duration > 0 else state.position)
         elif kind == "absolute":
             seconds += self._zero or 0.0
         elif kind in ("absolute-percent", "relative-percent"):
@@ -1414,6 +1430,7 @@ class MPV:
                 player.stop()
                 self._fail(why, reason)
             else:
+                self._look_for_picture(state, media)
                 self._follow(player, state, media)
                 self._hear(player, media)
                 self._blame(player)
@@ -1428,6 +1445,19 @@ class MPV:
                 observer[2] = value
                 self._safely(observer[1], observer[0], value)
 
+    def _look_for_picture(self, state: dopeplayer.State, media: dopeplayer.Media) -> None:
+        """A picture that is listed and never comes, or that the player cannot
+        show, and sound that plays: after a while that is what plays."""
+        if self._unseen or not (self._loaded and media.has_video and media.has_audio) or state.first_frame_ms >= 0:
+            return
+        if state.position < 0 or media.waiting:
+            self._sound_from = None
+        elif self._sound_from is None or state.position < self._sound_from:
+            self._sound_from = state.position
+        elif state.position - self._sound_from >= SOUND_ALONE_S:
+            self._unseen = True
+            self._diary.say("the sound plays without its picture")
+
     def _broken_off(self, state: dopeplayer.State) -> bool:
         """A film or an episode from the network whose provider went away
         after it had begun: it stands at its end, there where it broke off, as
@@ -1441,7 +1471,7 @@ class MPV:
                 or str(self._file.get("keep-open", "no")) not in ("yes", "always", "True")):
             return False
         self._diary.say("the stream was cut short: stays where it is")
-        self._eof = self._paused = True
+        self._at_end()
         return True
 
     def _mistrust(self, state: dopeplayer.State) -> None:
@@ -1484,7 +1514,8 @@ class MPV:
             names = ", ".join(f"{t.codec.decode('utf-8', 'replace')}" for t in tracks)
             self._diary.say(f"tracks: {self._codec(media.video_codec) if media.has_video else 'NO PICTURE'} | {names or 'no sound'}")
             self._apply_tracks()
-        begun = state.first_frame_ms >= 0 if media.has_video else state.position >= 0
+        seen = bool(media.has_video) and not self._unseen
+        begun = state.first_frame_ms >= 0 if seen else state.position >= 0
         if begun and self._zero is None and (self._in_memory() or not state.can_seek and state.duration <= 0 and player.window is None):
             # A channel says the time of its sender's clock, days of it: from
             # its first picture here, as mpv counts and the rewind buffer reads it.
@@ -1492,14 +1523,14 @@ class MPV:
         if not self._restarted and begun and not (media.waiting and media.has_audio):
             self._restarted = True
             self._tell("playback-restart")
-        if self._seeking is not None and (state.shown > self._shown if media.has_video else not media.waiting):
+        if self._seeking is not None and (state.shown > self._shown if seen else not media.waiting):
             self._seeking = None
             self._tell("playback-restart")
         if state.ended and not self._eof and self._loaded and self._seeking is None:
             if str(self._file.get("loop-file", "no")) not in ("no", "False", "0") and state.can_seek:
                 self._seek(0, "absolute")
             elif str(self._file.get("keep-open", "no")) in ("yes", "always", "True"):
-                self._eof = self._paused = True
+                self._at_end()
             else:
                 player.stop()
                 if self._locked and media.has_video and state.first_frame_ms < 0:
@@ -1512,7 +1543,7 @@ class MPV:
 
     def _begun(self) -> bool:
         return self._path is not None and self._loaded and self._state.position >= 0 \
-            and (self._state.first_frame_ms >= 0 or not self._media.has_video)
+            and (self._state.first_frame_ms >= 0 or self._unseen or not self._media.has_video)
 
     def _in_memory(self) -> bool:
         """A channel in one piece, gone back in only in what the player has kept.

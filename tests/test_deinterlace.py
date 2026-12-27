@@ -277,7 +277,7 @@ def test_the_filters_trouble_is_said_and_the_picture_plays_on(caplog):
         m.say("info", "vf", "[userdeint] 1920x1080 vaapi")
         for _ in range(20):
             m.say("error", "vf", "Could not insert deinterlacing filter")
-        said = [r.getMessage() for r in caplog.records if "deinterlace: mpv" in r.getMessage()]
+        said = [r.getMessage() for r in caplog.records if "deinterlace: the player" in r.getMessage()]
         assert len(said) == _Player.DEINT_SAID_MAX       # bounded
         assert "vavpp" in said[0] and "plays on" in said[0]
         assert not any("Something else" in w for w in said)
