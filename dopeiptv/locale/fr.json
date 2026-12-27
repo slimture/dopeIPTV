@@ -220,6 +220,7 @@
   "diag_expired": "Votre abonnement a expiré — renouvelez-le auprès du fournisseur",
   "diag_conn_limit": "Toutes les connexions {active}/{maxc} sont utilisées — fermez le flux sur votre autre appareil ou application",
   "stream_contested": "Le fournisseur coupe sans cesse le flux — si ce compte lit sur un autre appareil ou une autre app, fermez-le là-bas.",
+  "picture_refused": "L’image est dans un format qui ne peut pas être affiché. Le son continue.",
   "acct_title": "Votre compte semble être en lecture sur un autre appareil",
   "acct_body_one": "Il n'autorise qu'un flux à la fois, donc les deux s'interrompent mutuellement. Arrêtez-le là-bas, ou arrêtez ici.",
   "acct_body_many": "Ses {n} flux semblent tous utilisés. Arrêtez-en un, ou arrêtez ici.",

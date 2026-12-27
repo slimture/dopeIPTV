@@ -184,6 +184,11 @@ def test_sound_whose_picture_never_comes_is_what_plays():
     look(3.1)
     core._state, core._media = NS(position=3.1, first_frame_ms=-1), media
     assert core._unseen and dope_core.MPV._begun(core)
+    refused = dope_core._READ["picture-refused"]
+    core._player = NS(reason=0)
+    assert not refused(core)            # listed and never came: nothing to say of its format
+    core._player.reason = dope_core._FORMAT
+    assert refused(core)
     core._unseen, core._sound_from = False, None
     look(0.0)
     look(9.0, first=400)                    # a picture came: nothing to say

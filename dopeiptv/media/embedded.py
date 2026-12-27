@@ -662,6 +662,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # The app's own buffer keeps losing its provider connection: another
     # device or app on the account, most likely. Once per stream.
     contested = pyqtSignal()
+    # What began plays without its picture, in a format the player has not.
+    picture_refused = pyqtSignal()
     #: "Continue here" (True) or "Stop here" pressed on the message that the
     #: account seems to play elsewhere (media/account_notice.py).
     account_answered = pyqtSignal(bool)
@@ -3558,6 +3560,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             except (TypeError, ValueError):
                 ahead = 0.0
             self.first_frame.emit(ahead if 0.0 <= ahead <= 1.0 else 0.0)
+            if getattr(m, "picture_refused", None) is True:
+                self.picture_refused.emit()
         if self._dvr is not None and not getattr(self, "_contest_told", False):
             try:
                 hit = bool(self._dvr.contested)

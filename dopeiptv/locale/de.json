@@ -220,6 +220,7 @@
   "diag_expired": "Dein Abo ist abgelaufen — verlängere es bei deinem Anbieter",
   "diag_conn_limit": "Alle {active}/{maxc} Verbindungen sind belegt — beende den Stream auf deinem anderen Gerät oder in der anderen App",
   "stream_contested": "Der Anbieter unterbricht den Stream immer wieder — läuft das Konto auf einem anderen Gerät oder in einer anderen App, beende es dort.",
+  "picture_refused": "Das Bild ist in einem Format, das nicht gezeigt werden kann. Der Ton läuft weiter.",
   "acct_title": "Dein Konto scheint auf einem anderen Gerät zu laufen",
   "acct_body_one": "Es erlaubt nur einen Stream auf einmal, daher unterbrechen sich die beiden gegenseitig. Stoppe ihn dort oder hier.",
   "acct_body_many": "Alle {n} Streams scheinen in Gebrauch zu sein. Stoppe einen davon oder stoppe hier.",

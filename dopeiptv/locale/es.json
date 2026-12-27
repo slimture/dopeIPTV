@@ -220,6 +220,7 @@
   "diag_expired": "Tu suscripción ha caducado — renuévala con tu proveedor",
   "diag_conn_limit": "Todas las conexiones {active}/{maxc} están en uso — cierra la transmisión en tu otro dispositivo o app",
   "stream_contested": "El proveedor corta la emisión una y otra vez: si esta cuenta se está usando en otro dispositivo o app, ciérrala allí.",
+  "picture_refused": "La imagen está en un formato que no se puede mostrar. El sonido sigue.",
   "acct_title": "Parece que tu cuenta se está reproduciendo en otro dispositivo",
   "acct_body_one": "Solo permite una emisión a la vez, así que las dos se interrumpen entre sí. Detenla allí o detente aquí.",
   "acct_body_many": "Parece que sus {n} emisiones están en uso. Detén una de ellas o detente aquí.",

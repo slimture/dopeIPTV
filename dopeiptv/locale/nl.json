@@ -220,6 +220,7 @@
   "diag_expired": "Je abonnement is verlopen — verleng het bij je provider",
   "diag_conn_limit": "Alle {active}/{maxc} verbindingen zijn in gebruik — sluit de stream op je andere apparaat of app",
   "stream_contested": "De provider breekt de stream steeds af — speelt dit account op een ander apparaat of in een andere app, sluit het daar.",
+  "picture_refused": "Het beeld heeft een indeling die niet kan worden getoond. Het geluid speelt door.",
   "acct_title": "Je account lijkt op een ander apparaat te spelen",
   "acct_body_one": "Het staat één stream tegelijk toe, dus de twee onderbreken elkaar. Stop hem daar, of stop hier.",
   "acct_body_many": "Alle {n} streams lijken in gebruik te zijn. Stop er een, of stop hier.",

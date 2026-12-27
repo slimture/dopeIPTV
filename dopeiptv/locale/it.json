@@ -220,6 +220,7 @@
   "diag_expired": "Il tuo abbonamento è scaduto — rinnovalo con il fornitore",
   "diag_conn_limit": "Tutte le {active}/{maxc} connessioni sono in uso — chiudi lo stream sull'altro dispositivo o app",
   "stream_contested": "Il fornitore interrompe di continuo lo stream: se questo account è in uso su un altro dispositivo o app, chiudilo lì.",
+  "picture_refused": "L'immagine è in un formato che non può essere mostrato. L'audio continua.",
   "acct_title": "Il tuo account sembra in riproduzione su un altro dispositivo",
   "acct_body_one": "Consente un solo stream alla volta, quindi i due si interrompono a vicenda. Fermalo lì, oppure fermalo qui.",
   "acct_body_many": "Tutti i suoi {n} stream sembrano in uso. Fermane uno, oppure fermati qui.",

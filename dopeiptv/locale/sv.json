@@ -220,6 +220,7 @@
   "diag_expired": "Ditt abonnemang har gått ut — förnya hos din leverantör",
   "diag_conn_limit": "Alla {active}/{maxc} anslutningar används — stäng strömmen på din andra enhet eller app",
   "stream_contested": "Leverantören bryter strömmen gång på gång — spelar kontot på en annan enhet eller i en annan app, stäng den där.",
+  "picture_refused": "Bilden har ett format som inte går att visa. Ljudet spelar vidare.",
   "acct_title": "Ditt konto verkar spela på en annan enhet",
   "acct_body_one": "Det tillåter en ström åt gången, så de två avbryter varandra. Stoppa den där, eller stoppa här.",
   "acct_body_many": "Alla {n} strömmar verkar användas. Stoppa en av dem, eller stoppa här.",

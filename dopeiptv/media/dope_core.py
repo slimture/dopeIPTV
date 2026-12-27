@@ -1698,6 +1698,8 @@ _READ: dict[str, Callable[[MPV], Any]] = {
     "dope-fault": lambda s: s._fault,
     "idle-active": lambda s: s._idle,
     "core-idle": lambda s: s._idle or s._paused or s._eof or not s._begun() or bool(s._media.waiting),
+    # Plays as sound alone, for its picture is in a format the player has not.
+    "picture-refused": lambda s: s._unseen and s._player is not None and s._player.reason == _FORMAT,
     "eof-reached": lambda s: s._eof if s._path is not None else None,
     "paused-for-cache": lambda s: s._stalled() and s._restarted,
     "cache-buffering-state": lambda s: None if s._idle else (min(99, int(s._media.buffered * 100)) if s._stalled() else 100),

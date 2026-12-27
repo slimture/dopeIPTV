@@ -220,6 +220,7 @@
   "diag_expired": "Usajili wako umeisha muda — uufanye upya na mtoa huduma wako",
   "diag_conn_limit": "Miunganisho yote ({active}/{maxc}) inatumika — funga mtiririko kwenye kifaa au programu yako nyingine",
   "stream_contested": "Mtoa huduma anakata mtiririko tena na tena — ikiwa akaunti hii inacheza kwenye kifaa au programu nyingine, ifunge huko.",
+  "picture_refused": "Picha iko katika umbizo ambalo haliwezi kuonyeshwa. Sauti inaendelea.",
   "acct_title": "Akaunti yako inaonekana kucheza kwenye kifaa kingine",
   "acct_body_one": "Inaruhusu mtiririko mmoja kwa wakati, kwa hivyo hiyo miwili inakatizana. Usimamishe huko, au usimamishe hapa.",
   "acct_body_many": "Mitiririko yake yote {n} inaonekana kutumika. Simamisha mmoja wao, au simamisha hapa.",

@@ -63,7 +63,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - A channel whose provider is gone for good is said and connected to again. The
   picture stood still with no word of it.
 - A channel with sound whose picture never comes plays on as sound. It was
-  opened anew every few seconds.
+  opened anew every few seconds. Where the picture's format is why, it is said.
 - At the end of a film the picture is paused for real: going back shows it there,
   and the time shown stands still.
 - Play at the end of a film starts it over, in multiview too. It looked as if it

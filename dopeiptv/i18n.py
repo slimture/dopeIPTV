@@ -722,6 +722,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "diag_expired": {"en": "Your subscription has expired — renew it with your provider"},
     "diag_conn_limit": {"en": "All {active}/{maxc} connections are in use — close the stream on your other device or app"},
     "stream_contested": {"en": "The provider keeps cutting the stream — if this account is playing on another device or app, close it there."},
+    "picture_refused": {"en": "The picture is in a format that cannot be shown. The sound plays on."},
     "acct_title": {"en": "Your account seems to be playing on another device"},
     "acct_body_one": {"en": "It allows one stream at a time, so the two interrupt each other. Stop it there, or stop here."},
     "acct_body_many": {"en": "All {n} of its streams seem to be in use. Stop one of them, or stop here."},

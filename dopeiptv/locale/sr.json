@@ -220,6 +220,7 @@
   "diag_expired": "Tvoja pretplata je istekla — obnovi je kod provajdera",
   "diag_conn_limit": "Sve veze ({active}/{maxc}) su u upotrebi — zatvori prenos na drugom uređaju ili aplikaciji",
   "stream_contested": "Provajder stalno prekida prenos — ako se ovaj nalog koristi na drugom uređaju ili u drugoj aplikaciji, zatvori ga tamo.",
+  "picture_refused": "Slika je u formatu koji ne može da se prikaže. Zvuk se nastavlja.",
   "acct_title": "Izgleda da se tvoj nalog koristi na drugom uređaju",
   "acct_body_one": "Dozvoljava samo jedan prenos istovremeno, pa se međusobno prekidaju. Zaustavi ga tamo ili zaustavi ovde.",
   "acct_body_many": "Izgleda da su svi dostupni prenosi ({n}) zauzeti. Zaustavi jedan od njih ili zaustavi ovde.",
