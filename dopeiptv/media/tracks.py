@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import time
 
 
@@ -98,6 +99,25 @@ def _set_forced_only(m, on: bool) -> None:
 
 
 _SUB_FIX_MAX_BYTES = 20 * 1024 * 1024
+
+
+#: What one line of text at least looks like, in the formats that are read as text.
+_CUE = re.compile(rb"-->|^\s*Dialogue:|\{\d+\}\{\d*\}", re.M | re.I)
+
+
+def _holds_subtitles(path: str) -> bool:
+    """False for a file with no line to show: empty, or a web page saved under
+    a subtitle's name. The player finds that out only once it has let go of
+    the subtitle that showed. True where it cannot be told."""
+    if not path.lower().endswith((".srt", ".vtt", ".ass", ".ssa")):
+        return True
+    try:
+        if os.path.getsize(path) > _SUB_FIX_MAX_BYTES:
+            return True
+        with open(path, "rb") as fh:
+            return _CUE.search(fh.read().replace(b"\0", b"")) is not None      # UTF-16 too
+    except OSError:
+        return True
 
 
 def _subtitle_to_load(path: str) -> str:
@@ -380,6 +400,9 @@ class TracksMixin:
         """Load a subtitle file into what is playing and show it."""
         m = self.video.mpv
         if m is None or not self.current_url:
+            return False
+        if not _holds_subtitles(str(path)):
+            log.warning("sub-add %s: no subtitles in it", for_log(path))
             return False
         try:
             m.command("sub-add", _subtitle_to_load(str(path)), "select",

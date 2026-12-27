@@ -26,6 +26,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - On a Mac, *On - direct* shows VideoToolbox's picture straight from the graphics
   card, never through the computer's memory. Where that cannot be done the player
   goes back to copying by itself. Every other picture reaches the card faster too.
+- Nerd's network timeout and longest wait between reconnects are locked: the
+  player decides both by itself.
 - Hardware decoding on Linux goes through Vulkan Video, or VA-API where the
   graphics driver lacks that, no longer NVDEC or VDPAU. With neither, the
   processor decodes. On

@@ -101,7 +101,8 @@ _FOLLOWED = frozenset(("ab-loop-a", "ab-loop-b", "http-header-fields-append", "k
 #: What the app offers a choice of and the player cannot do: shown as such
 #: (media/players.lacks).
 _LACKS = frozenset((
-    "interpolation", "glsl-shaders", "demuxer-lavf-probesize", "demuxer-max-bytes", "cache-secs"))
+    "interpolation", "glsl-shaders", "demuxer-lavf-probesize", "demuxer-max-bytes", "cache-secs",
+    "network-timeout", "reconnect-delay-max"))
 if not hasattr(dopeplayer.Player, "equalizer"):     # one from before it did anything to the sound
     _LACKS |= {"af", "replaygain"}
 if sys.platform == "darwin":        # its sound output sends nothing untouched yet
@@ -412,7 +413,7 @@ class MPV:
             self._second(name, value)
             return
         self._options[name] = value
-        if name in ("volume", "mute", "volume-boost"):
+        if name in ("volume", "mute", "volume-boost", "ao"):
             self._todo.put(self._apply_volume)
         elif name in _SOUND:
             self._todo.put(self._apply_sound)
@@ -430,6 +431,14 @@ class MPV:
             self._todo.put(self._apply_distance)
         elif name in ("aid", "sid", "sub-visibility", "alang", "slang", "sub-forced-events-only"):
             self._todo.put(self._apply_tracks)
+
+    def by_hand(self, name: str) -> None:
+        """The person changes *name* (the player's word for it) in the app itself."""
+        def let_go() -> None:
+            own = getattr(self._player, "let_go", None)
+            if callable(own):
+                own(name)
+        self._todo.put(let_go)
 
     def __getitem__(self, name: str) -> Any:
         return self._get(name.replace("_", "-").removeprefix("options/"))

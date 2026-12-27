@@ -82,6 +82,7 @@ class SpeedMixin:
             return False
         if v != self._speed:
             try:
+                self._by_hand("speed")
                 m["speed"] = v
             except Exception as e:
                 log.debug("speed %s not set: %s", v, e)

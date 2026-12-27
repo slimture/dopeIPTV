@@ -589,9 +589,11 @@ def _build_network(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     ip_line = check(ip_job, tr("nerd_ck_title_ip"), test=True)
     c.row(tr("nerd_ip_family"), ip_box, tr("nerd_ip_family_hint"), search="IPv4 IPv6", below=ip_line)
     timeout = Stepper(lo=5, hi=180, value=n.num("nerd_net_timeout", 30) or 30, width=130)
-    c.row(tr("nerd_timeout"), timeout, tr("nerd_timeout_hint"))
+    timeout.setEnabled(not lacks("network-timeout"))
+    c.row(tr("nerd_timeout"), timeout, tr("player_lacks" if lacks("network-timeout") else "nerd_timeout_hint"))
     recon = Stepper(lo=1, hi=60, value=n.num("nerd_reconnect_max", 5) or 5, width=130)
-    c.row(tr("nerd_reconnect"), recon, tr("nerd_reconnect_hint"))
+    recon.setEnabled(not lacks("reconnect-delay-max"))
+    c.row(tr("nerd_reconnect"), recon, tr("player_lacks" if lacks("reconnect-delay-max") else "nerd_reconnect_hint"))
     # The player's and the recorder's certificate check for a server at
     # home too (core/nerd.py, STRICT_TLS): every internet stream's is
     # checked already (checks_certificate); off by default - a box's or a

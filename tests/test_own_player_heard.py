@@ -107,3 +107,30 @@ def test_each_core_is_followed_once():
     second.heard[0][1]("dope-soundless", False)
     second.heard[0][1]("dope-soundless", True)
     assert player.told == 1
+
+
+@pytest.mark.parametrize("name, data, holds", [
+    ("a.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHi\n", True),
+    ("a.srt", "1\n00:00:01,000 --> 00:00:02,000\nHi\n".encode("utf-16"), True),
+    ("a.ass", b"[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,,,,,,,Hi\n", True),
+    ("a.srt", b"{10}{40}Hi\n", True),
+    ("a.srt", b"", False),
+    ("a.srt", b"<!doctype html><title>Not found</title>", False),
+    ("a.sub", b"\x00\x00\x01\xba", True),
+])
+def test_a_file_without_subtitles_never_takes_the_place_of_one(tmp_path, name, data, holds):
+    from dopeiptv.media import tracks
+    path = tmp_path / name
+    path.write_bytes(data)
+    assert tracks._holds_subtitles(str(path)) is holds
+    assert tracks._holds_subtitles(str(tmp_path / "gone.srt")) is True
+
+
+def test_any_shape_can_follow_stretch():
+    from dopeiptv.media.embedded import EmbeddedPlayer
+    core = {}
+    player = NS(video=NS(mpv=core), _by_hand=lambda _name: None)
+    player._set_mpv = lambda prop, value: core.__setitem__(prop, value)
+    for mode, keeps, shape in (("stretch", False, None), ("16:9", True, "16:9"), ("stretch", False, "16:9"), ("auto", True, "-1")):
+        EmbeddedPlayer._pick_aspect(player, mode)
+        assert (core["keepaspect"], core.get("video-aspect-override")) == (keeps, shape)

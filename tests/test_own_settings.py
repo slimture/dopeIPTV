@@ -254,3 +254,17 @@ def test_a_change_counts_while_it_plays_and_a_scripts_until_the_next(ours):
     assert given[-2:] == [("zoom", ""), ("open", "")]
     own_player.install("")
     assert given[-1] == ("speed", "")
+
+
+def test_a_hand_on_the_control_wins_where_it_is_put_to_the_apps_own_value(ours):
+    own_player, player, given = ours
+    player.set("sharpen", "0")
+    own_player.install("sharpen = 1")
+    player.open("")
+    given.clear()
+    player.let_go("sharpen")                        # Off, which the app had anyway
+    player.set("sharpen", "0")
+    assert given[-1] == ("sharpen", "0") and player.value("sharpen") == "0"
+    player.let_go("speed")                          # nothing of theirs there
+    player.open("")
+    assert given[-2:] == [("sharpen", "1"), ("open", "")]

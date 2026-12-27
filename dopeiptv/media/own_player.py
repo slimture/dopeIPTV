@@ -75,6 +75,14 @@ class OwnPlayer(dopeplayer.Player):
         with self._guard:
             self._lay()
 
+    def let_go(self, name: str) -> None:
+        """The person's hand is on *name*'s control: ours goes until the next
+        stream, also where the control is put to what the app had anyway."""
+        with self._guard:
+            if self._over.pop(name, None) is not None:
+                self._script.pop(name, None)
+                self._give(name, self._usual.get(name, ""))
+
     def script(self, name: str, value: str | None) -> None:
         """A script's setting until the next stream; None takes it back."""
         with self._guard:

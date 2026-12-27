@@ -3202,7 +3202,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             act.setCheckable(True)
             act.setChecked(abs(current_delay - val) < 0.01)
             act.triggered.connect(
-                lambda _c, v=val: (self._set_mpv("audio-delay", v),
+                lambda _c, v=val: (self._by_hand("audio-delay"), self._set_mpv("audio-delay", v),
                                    self._remember_delay(v)))
         # Where it goes: the system's default or a device of its own.
         self.fill_sound_outputs(menu)
@@ -3312,14 +3312,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # -- the picture -------------------------------------------------------
         menu.addSeparator()
         aspect = menu.addMenu(tr("opt_aspect_ratio"))
-        for label, val in ((tr("opt_aspect_auto"), "-1"), ("16:9", "16:9"),
-                           ("4:3", "4:3"), ("2.35:1", "2.35:1")):
+        for label, val in ((tr("opt_aspect_auto"), "auto"), ("16:9", "16:9"), ("4:3", "4:3"),
+                           ("2.35:1", "2.35:1"), (tr("opt_aspect_stretch"), "stretch")):
             act = aspect.addAction(label)
-            act.triggered.connect(
-                lambda _c, v=val: self._set_mpv("video-aspect-override", v))
-        stretch = aspect.addAction(tr("opt_aspect_stretch"))
-        stretch.triggered.connect(
-            lambda _c: self._set_mpv("keepaspect", False))
+            act.triggered.connect(lambda _c, v=val: self._pick_aspect(v))
 
         # Video filters - same options as Settings > Playback > Video, kept in
         # one place. Each choice is applied live and saved as the default.
@@ -3420,6 +3416,19 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         menu.addSeparator()
         menu.addAction(label(), action)
 
+    def _pick_aspect(self, mode: str) -> None:
+        """The menu's pick: both options, as "stretch" leaves the shape behind."""
+        self._by_hand("aspect")
+        for prop, value in channel_prefs.aspect_props(mode):
+            self._set_mpv(prop, value)
+
+    def _by_hand(self, name: str) -> None:
+        """The person changes *name* (the player's word) while it plays: that
+        counts until the next stream, over their own player settings."""
+        let_go = getattr(self.video.mpv, "by_hand", None)
+        if callable(let_go):
+            let_go(name)
+
     def _set_mpv(self, prop: str, value) -> None:
         m = self.video.mpv
         if m is None:
@@ -3476,6 +3485,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         one place (the in-player Video menu and Settings write the same keys)."""
         if self._settings:
             self._settings.setValue(key, value)
+        own = {"video_sharpen": "sharpen", "video_tonemapping": "tone-mapping", deinterlace.KEY: "deinterlace"}
+        if key in own:
+            self._by_hand(own[key])
         self.apply_default_options()
 
     # -- position polling ------------------------------------------------------
