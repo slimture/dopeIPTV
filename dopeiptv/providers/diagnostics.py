@@ -255,6 +255,8 @@ def body_reason(url: str, data: bytes) -> str | None:
         return tr("diag_scrambled_stream") if ts_scramble.verdict(data) is True else None
     text = data.decode("utf-8", "replace")
     from ..core import media_check
+    if media_check.web_page(data):
+        return tr("diag_web_page")
     if "<MPD" in text and media_check.player_reads("dash") is False:
         return tr("diag_no_dash")
     keys = stream_extras.keys_for(url)

@@ -85,6 +85,7 @@ def test_a_player_without_a_dash_reader_says_so(monkeypatch):
     mpd = b'<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"></MPD>'
     url = "https://p.example/live/1.mpd"
     assert diagnostics.body_reason(url, mpd) is None          # not known: nothing said
+    assert diagnostics.body_reason(url, b" <HTML><body>no</body>") == diagnostics.tr("diag_web_page")
     media_check.note_player(SimpleNamespace(demuxer_lavf_list=["hls", "mov", "mpegts"]))
     assert diagnostics.body_reason(url, mpd) == diagnostics.tr("diag_no_dash")
     media_check.forget()

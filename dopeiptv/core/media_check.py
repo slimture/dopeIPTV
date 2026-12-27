@@ -7,11 +7,13 @@ A player built without a reader opens nothing of that kind and says only
   ``demuxer-lavf-list``; ``note_player`` keeps the player's list as its core
   is made, and ``player_reads`` says - True, False, or None while it is not
   known;
+- ``web_page`` - whether a channel's address answered with a web page;
 - ``--self-check`` fails a build whose player lacks any of them (app.py), so
   a build without one never ships.
 """
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Iterable
 from typing import Any
@@ -23,6 +25,15 @@ MPV_NEEDS: tuple[str, ...] = ("dash", "hls", "mov", "mpegts")
 
 _lock = threading.Lock()
 _player: list[frozenset[str]] = []
+
+
+_WEB_PAGE = re.compile(rb"(?:\xef\xbb\xbf)?\s{0,64}<(?:!doctype\s+html|html|head|body)\b", re.I)
+
+
+def web_page(data: bytes) -> bool:
+    """Does what came begin as a web page (a login's page, a notice) and not
+    as a stream? A DASH manifest begins with a ``<`` too, and is not one."""
+    return _WEB_PAGE.match(data[:256]) is not None
 
 
 def lavf_names(value: Any) -> frozenset[str]:

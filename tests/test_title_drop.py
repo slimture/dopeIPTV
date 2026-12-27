@@ -221,8 +221,18 @@ def ended(at):
 ended(1200)
 assert started and abs(started[0] - (first + 1200)) < 3 and not probed and not live, (started, first)
 assert w._ts_program_start == prog["start_timestamp"], "the bar keeps the whole programme"
+# The bar begins where the archive does: at the second the address says, or
+# the minute where it says no more than that.
+assert int(w._ts_segment_start) == started[0]
 ended(2350)
 assert not started and live, "its real end: live, as before"
+exact, w.client.timeshift_urls = w.client.timeshift_urls, lambda sid, when, minutes: [
+    f"http://192.0.2.1/{int(when.timestamp()) // 60}.ts"]
+off = {"start_timestamp": now // 60 * 60 - 7170, "stop_timestamp": now - 3600, "title": "Q"}
+started.clear(); w._play_timeshift(ROW[1], prog=off); wait_for(lambda: started)
+assert w._ts_segment_start == started[0] * 60 == off["start_timestamp"] - 30, w._ts_segment_start
+w.client.timeshift_urls = exact
+started.clear()
 # A gap in the archive: the same place again and again is its end.
 w._play_timeshift(ROW[1], prog=prog); wait_for(lambda: started)
 ended(600)

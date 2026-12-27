@@ -35,7 +35,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 from urllib.parse import unquote, urljoin, urlsplit
 
-from . import cert_pin, mirrors, nerd, net_route, rtsp
+from . import cert_pin, media_check, mirrors, nerd, net_route, rtsp, ts_scramble
 from .log import log
 from .num import whole
 
@@ -589,6 +589,7 @@ class ConnTest:
             return
         session = self._stream_session(url)
         self._hold(session)
+        r = None
         try:
             t0 = time.monotonic()
             try:
@@ -620,6 +621,11 @@ class ConnTest:
             if not first:
                 self._set("stream", FAIL, "ct_stream_empty", {"channel": name}, ms, f"HTTP {code}, no data")
                 raise _Stop()
+            why = ("diag_web_page" if media_check.web_page(first) else
+                   "diag_scrambled_stream" if ts_scramble.verdict(first) is True else "")
+            if why:
+                self._set("stream", FAIL, why, {}, ms, f"HTTP {code}, no stream that plays")
+                raise _Stop()
             kind = str(r.headers.get("content-type") or "?")
             self._set("stream", OK, "ct_stream_ok", {"channel": name, "ms": ms}, ms,
                       f"HTTP {code}, {kind}")
@@ -632,6 +638,8 @@ class ConnTest:
                 got, secs = self._read(first, chunks)
             self._speed_said(got, secs)
         finally:
+            if r is not None:
+                self._let_go(r)     # a session closed leaves what it still reads open
             self._let_go(session)
 
     def _read(self, first: bytes, chunks: Any) -> tuple[int, float]:

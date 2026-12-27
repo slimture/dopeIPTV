@@ -83,6 +83,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - Linux: sound on a computer whose ALSA has no plugin for the sound server.
 - A film that ends before anything of it came says why. It looked as if it had
   played to its end, and an episode could go on to the next one.
+- A programme from the archive: the arrow keys and the wheel seek in it also when
+  its stream has no length, and the bar shows the minute that really plays.
+- Play after Stop keeps an episode in its series, so the next one follows it.
+- Saving a clip from the rewind buffer worked only once something had been recorded.
+- The connection test and the error under a channel say so when the provider sends
+  a web page, and the test when the stream is encrypted, rather than calling it fine.
 - A `file://` address in a playlist opens also with spaces in its name, and on
   Windows.
 - Multiview: a cell whose channel stops coming shows its spinner while the player

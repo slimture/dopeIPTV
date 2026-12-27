@@ -39,6 +39,14 @@ p.resize(900, 540)
 p.show()
 app.processEvents()
 
+# -- a programme from the archive can be sought though its stream cannot: by
+#    opening the archive at the new place
+p._seek_mode, p._program_window = "live", 0
+assert not p._mpv_seekable()
+p._seek_mode, p._program_window = "program", 1800
+assert p._mpv_seekable()
+p._seek_mode, p._program_window = "live", 0
+
 # -- the seek step: 10 by default, one of 5/10/15/30, anything else the default
 assert p.seek_step() == 10
 for raw, want in (("15", 15), ("5", 5), ("30", 30), ("7", 10), ("x", 10), ("", 10)):

@@ -3929,6 +3929,7 @@
   "diag_no_dash": "Saluran ini adalah stream DASH (.mpd), dan pemutar salinan dopeIPTV ini dibuat tanpa pembaca DASH, jadi tidak bisa membukanya.",
   "diag_license_failed": "Server kunci saluran tidak memberikan kunci - coba lagi nanti, atau tanyakan penyedia Anda.",
   "diag_scrambled_stream": "Stream saluran ini dienkripsi, dan kuncinya tidak diketahui - tidak bisa diputar di sini.",
+  "diag_web_page": "Penyedia mengirim halaman web, bukan salurannya.",
   "cast_err_clearkey": "Saluran terenkripsi dikirim ke Chromecast dari aplikasi: putar dulu di sini, lalu kirim ke sana.",
   "clearkey_fetching": "Meminta kunci saluran…",
   "rec_reason_protected": "saluran dilindungi DRM yang tidak bisa digunakan dopeIPTV",

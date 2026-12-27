@@ -3929,6 +3929,7 @@
   "diag_no_dash": "Kênh này là luồng DASH (.mpd), và trình phát của bản dopeIPTV này được dựng không có bộ đọc DASH nên không mở được.",
   "diag_license_failed": "Máy chủ khóa của kênh không trả về khóa nào - hãy thử lại sau hoặc hỏi nhà cung cấp.",
   "diag_scrambled_stream": "Luồng phát của kênh này đã được mã hóa và không có khóa nào - không thể phát ở đây.",
+  "diag_web_page": "Nhà cung cấp gửi một trang web thay vì kênh.",
   "cast_err_clearkey": "Kênh được mã hóa được gửi tới Chromecast từ ứng dụng: hãy phát kênh ở đây trước, rồi truyền.",
   "clearkey_fetching": "Đang yêu cầu khóa của kênh…",
   "rec_reason_protected": "kênh được bảo vệ bằng DRM mà dopeIPTV không dùng được",

@@ -3929,6 +3929,7 @@
   "diag_no_dash": "Questo canale è uno stream DASH (.mpd) e il lettore di questa copia di dopeIPTV è stato compilato senza lettore DASH, quindi non può aprirlo.",
   "diag_license_failed": "Il server delle chiavi del canale non ha fornito chiavi: riprova più tardi o chiedi al tuo fornitore.",
   "diag_scrambled_stream": "Il flusso di questo canale è cifrato e non si conosce alcuna chiave: qui non si può riprodurre.",
+  "diag_web_page": "Il fornitore ha inviato una pagina web al posto del canale.",
   "cast_err_clearkey": "Un canale cifrato va a un Chromecast dall'app: riproducilo prima qui, poi trasmettilo.",
   "clearkey_fetching": "Richiesta delle chiavi del canale…",
   "rec_reason_protected": "il canale è protetto con un DRM che dopeIPTV non può usare",

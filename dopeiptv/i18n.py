@@ -945,6 +945,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "diag_no_dash": {"en": "This channel is a DASH stream (.mpd), and this copy of dopeIPTV's player was built without a DASH reader, so it can't open it."},
     "diag_license_failed": {"en": "The channel's key server gave no keys - try again later, or ask your provider."},
     "diag_scrambled_stream": {"en": "This channel's stream is encrypted, and no key for it is known - it can't be played here."},
+    "diag_web_page": {"en": "The provider sent a web page instead of the channel."},
     "cast_err_clearkey": {"en": "An encrypted channel goes to a Chromecast from the app: play it here first, then cast it."},
     "clearkey_fetching": {"en": "Asking for the channel's keys…"},
     "rec_reason_protected": {"en": "the channel is protected with a DRM dopeIPTV cannot use"},

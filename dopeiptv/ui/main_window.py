@@ -3043,6 +3043,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         # Play after a Stop plays here, as it always has - not on a cast.
         self._replay_resume = getattr(self, "_playing_resume", None)
+        saved = getattr(self, "series_ctx", None)
+        if last.get("kind") == "episode":
+            # Still of its series, in its queue, whatever is browsed now.
+            self.series_ctx = last.get("series_ctx") or saved
+            self._ep_queue_override = list(last.get("ep_queue") or [])
+            self._ep_index_override = last.get("ep_index", -1)
         try:
             self._start_playback(last["url"], last["title"], last["icon_url"],
                                  last["key"], last["kind"], record=False,
@@ -3050,6 +3056,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                  own_buffer=last.get("own_buffer", True))
         finally:
             self._replay_resume = None
+            self.series_ctx = saved
+            self._ep_queue_override, self._ep_index_override = None, -1
 
     def _start_playback(self, url: str, title: str, icon_url,
                         key, kind: str, record: bool = True,

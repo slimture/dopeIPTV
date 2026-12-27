@@ -1596,6 +1596,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         in 'timeline' mode, so arrows can fine-seek inside it."""
         if self.local_buffer_window() is not None:
             return True
+        if self._seek_mode == "program" and self._program_window > 1:
+            return True             # by opening the archive at the new place
         m = self.video.mpv
         try:
             return bool(m is not None and m.duration and m.duration > 1)

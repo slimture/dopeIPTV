@@ -3929,6 +3929,7 @@
   "diag_no_dash": "此频道是 DASH 流（.mpd），而这份 dopeIPTV 的播放器在构建时没有 DASH 读取器，因此无法打开它。",
   "diag_license_failed": "此频道的密钥服务器没有给出密钥——请稍后再试，或咨询你的提供商。",
   "diag_scrambled_stream": "此频道的流已加密，且没有已知的密钥——无法在这里播放。",
+  "diag_web_page": "提供商发送的是网页，而不是频道。",
   "cast_err_clearkey": "加密频道由本应用发送到 Chromecast：请先在这里播放，然后再投放。",
   "clearkey_fetching": "正在请求频道的密钥…",
   "rec_reason_protected": "此频道受 dopeIPTV 无法使用的 DRM 保护",

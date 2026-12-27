@@ -473,7 +473,7 @@ def test_body_reason_names_the_drm():
     assert d.body_reason("https://s/k.mpd", MPD) == tr("diag_key_mismatch")
     se.note("https://s/ok.mpd", px.Extras(clearkey=True, keys=((KID1, KEY1),)))
     assert d.body_reason("https://s/ok.mpd", MPD) is None
-    assert d.body_reason("https://s/x", b"<html>hello</html>") is None
+    assert d.body_reason("https://s/x", b"<html>hello</html>") == tr("diag_web_page")
 
 
 def test_body_reason_scrambled_transport_stream():

@@ -256,6 +256,7 @@ class _PlayerToolsMixin:
         channel = str(item.get("name") or "") if isinstance(item, dict) else ""
         icon = str(item.get("stream_icon") or "") if isinstance(item, dict) else ""
         try:
+            os.makedirs(self.rec.directory(), exist_ok=True)     # nothing recorded yet
             if shutil.disk_usage(self.rec.directory()).free < recording.DISK_FLOOR:
                 raise OSError("too little room in the recordings folder")
             path = self.rec.build_path(name, channel=channel)

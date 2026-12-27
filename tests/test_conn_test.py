@@ -42,7 +42,7 @@ class Xtream:
     sends *rate* bytes a second (0: as fast as it can) for *secs*."""
 
     def __init__(self, login_status: int = 200, auth: int = 1, stream_status: int = 200,
-                 rate: int = 0, hls: bool = False) -> None:
+                 rate: int = 0, hls: bool = False, body: bytes = b"") -> None:
         self.asked: list[str] = []
         srv = self
 
@@ -69,6 +69,8 @@ class Xtream:
                 if parts.path.startswith("/live/"):
                     if stream_status != 200:
                         return self._send(stream_status, b"")
+                    if body:
+                        return self._send(200, body)
                     if hls:
                         return self._send(200, b"#EXTM3U\n#EXT-X-TARGETDURATION:2\n"
                                           b"#EXTINF:2,\n/seg/1.ts\n#EXTINF:2,\n/seg/2.ts\n")
@@ -192,6 +194,16 @@ def test_a_stream_that_is_refused(xtream):
     t = run(source(srv.url))
     st = {s.name: s for s in t.snapshot()}
     assert st["stream"].state == ct.FAIL and st["stream"].params["code"] == 458
+    assert st["speed"].state == ct.SKIP
+
+
+@pytest.mark.parametrize("body, key", [
+    (b"\xef\xbb\xbf\r\n<!DOCTYPE html><html><body>Log in</body></html>", "diag_web_page"),
+    ((b"\x47\x01\x00\xd0" + b"\x5a" * 184) * 160, "diag_scrambled_stream")])
+def test_an_answer_that_is_no_stream_to_play_is_not_called_ok(xtream, body, key):
+    t = run(source(xtream(body=body).url))
+    st = {s.name: s for s in t.snapshot()}
+    assert (st["stream"].state, st["stream"].key) == (ct.FAIL, key)
     assert st["speed"].state == ct.SKIP
 
 

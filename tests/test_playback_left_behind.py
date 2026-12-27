@@ -233,6 +233,21 @@ def test_a_profile_switch_leaves_nothing_of_the_last_playback_to_come_back():
     assert "LEFT_BEHIND_OK" in out.stdout, out.stdout[-3000:] + out.stderr[-4000:]
 
 
+def test_play_after_a_stop_keeps_an_episode_in_its_series():
+    seen = []
+    h = SimpleNamespace(
+        series_ctx={"id": "browsed now"}, _ep_queue_override=None, _ep_index_override=-1,
+        _last_playback={"url": "http://x/e2", "title": "E2", "icon_url": None, "key": "e2",
+                        "kind": "episode", "item": {"id": "e2"}, "series_ctx": {"id": "s"},
+                        "ep_queue": [{"id": "e1"}, {"id": "e2"}], "ep_index": 1})
+    h._title_resume = lambda: False
+    h._start_playback = lambda *a, **k: seen.append(
+        (h.series_ctx["id"], len(h._ep_queue_override), h._ep_index_override))
+    MainWindow._resume_last(h)
+    assert seen == [("s", 2, 1)]
+    assert (h.series_ctx["id"], h._ep_queue_override, h._ep_index_override) == ("browsed now", None, -1)
+
+
 def test_last_channel_asks_the_source_it_was_watched_from():
     one, two = {"stream_id": 1, "name": "One"}, {"stream_id": 2, "name": "Two"}
     now, calls = {"id": "A"}, []
