@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
@@ -58,7 +59,9 @@ DURATION_SLACK_S = 3.0
 SPARE_BYTES = 512 * 1024 * 1024
 #: How long a remux may take: a minute, plus a second per 5 MB.
 BASE_TIMEOUT_S = 60.0
-#: Where a recording's clock is looked at (``_jumped``), and how much there.
+#: A sound or a picture that stands still this long is missing.
+HOLE_S = 5.0
+#: How many places of a recording are looked at (``_looks``), and how much there.
 LOOKS = 400
 LOOK_BYTES = 188 * 1400
 BYTES_PER_S = 5 * 1024 * 1024
@@ -177,10 +180,10 @@ def _without_silent(omitted: str, tracks: list[Any]) -> str:
     return ", ".join(kept)
 
 
-def _lost(src: str, said: str, seconds: float) -> str:
-    """"" when nothing of *src* is missing in an MP4 of *seconds* that left
-    out *said*, else what is."""
-    from . import own_convert
+def _lost(src: str, said: str, seconds: float, part: str) -> str:
+    """"" when nothing of *src* is missing in *part*, an MP4 of *seconds*
+    that left out *said*, else what is."""
+    from . import mp4_tracks, own_convert
     got = own_convert.look(src)
     said = _without_silent(said, got[1] if got is not None else [])
     if not _only_texts(said):
@@ -188,33 +191,62 @@ def _lost(src: str, said: str, seconds: float) -> str:
     if seconds <= 0:
         return "it has no length"
     want = float(got[0].seconds) if got is not None else 0.0
+    clocks, sounds = _looks(src)
     if seconds < want * DURATION_RATIO - DURATION_SLACK_S:
-        want -= _jumped(src)
+        want -= _jumped(clocks)
         if seconds < want * DURATION_RATIO - DURATION_SLACK_S:
             return f"it lasts {seconds:.0f} s, the recording {want:.0f} s"
+    # A channel that changed its sound or its picture on the way: an MP4's
+    # track is of one kind, and what came after is silent, black or in a
+    # track of its own that nobody would find.
+    if any(len(kinds) > 1 for kinds in sounds.values()):
+        return "the sound changed on the way"
+    for track in mp4_tracks.tracks(part) or ():
+        if track.seconds < seconds * DURATION_RATIO - DURATION_SLACK_S:
+            return f"a {track.kind} lasts {track.seconds:.0f} s of {seconds:.0f} s"
+        if track.hole > HOLE_S:
+            return f"a {track.kind} is missing for {track.hole:.0f} s"
     return ""
 
 
-def _clock(data: bytes) -> float | None:
-    """The first PCR in *data*, a stretch of a transport stream, in seconds."""
-    at = data.find(b"G")
+def _packets(data: bytes) -> Iterator[bytes]:
+    """The transport stream's packets in *data*, a stretch of one."""
+    at = data.find(b"\x47")
     while 0 <= at < len(data) - 3 * 188:
         if data[at + 188] == data[at + 376] == 0x47:
             for p in range(at, len(data) - 187, 188):
                 if data[p] != 0x47:
-                    break
-                if data[p + 3] & 0x20 and data[p + 4] >= 7 and data[p + 5] & 0x10:
-                    return int.from_bytes(data[p + 6:p + 10], "big") * 2 / 90000
-            return None
-        at = data.find(b"G", at + 1)
+                    return
+                yield data[p:p + 188]
+            return
+        at = data.find(b"\x47", at + 1)
+
+
+def _clock(packet: bytes) -> float | None:
+    """The packet's PCR in seconds."""
+    if packet[3] & 0x20 and packet[4] >= 7 and packet[5] & 0x10:
+        return int.from_bytes(packet[6:10], "big") * 2 / 90000
     return None
 
 
-def _jumped(src: str) -> float:
-    """How many seconds *src*'s own length counts that nothing was sent in:
-    the clock leapt where the provider dropped out, or began anew, and an
-    MP4 has no such holes. From a look at LOOKS places."""
-    clocks = []
+def _sound(packet: bytes) -> tuple[int, bytes] | None:
+    """The PID and the kind (profile, rate, channels) of the AAC sound whose
+    frame begins in the packet."""
+    if not packet[1] & 0x40 or not packet[3] & 0x10:
+        return None
+    at = 4 + (1 + packet[4] if packet[3] & 0x20 else 0)
+    if packet[at:at + 3] != b"\0\0\1" or at + 9 > 188 or packet[at + 3] & 0xE0 != 0xC0:
+        return None
+    at += 9 + packet[at + 8]
+    if at + 4 > 188 or packet[at] != 0xFF or packet[at + 1] & 0xF6 != 0xF0:
+        return None
+    return (packet[1] & 0x1F) << 8 | packet[2], bytes((packet[at + 2] & 0xFD, packet[at + 3] & 0xC0))
+
+
+def _looks(src: str) -> tuple[list[float], dict[int, set[bytes]]]:
+    """The clock at LOOKS places in *src*, and the kinds of AAC of each PID."""
+    clocks: list[float] = []
+    sounds: dict[int, set[bytes]] = {}
     try:
         with open(src, "rb") as fh:
             step = max(LOOK_BYTES, os.path.getsize(src) // LOOKS)
@@ -223,11 +255,24 @@ def _jumped(src: str) -> float:
                 data = fh.read(LOOK_BYTES)
                 if not data:
                     break
-                clock = _clock(data)
+                clock = None
+                for packet in _packets(data):
+                    if clock is None:
+                        clock = _clock(packet)
+                    kind = _sound(packet)
+                    if kind is not None:
+                        sounds.setdefault(kind[0], set()).add(kind[1])
                 if clock is not None:
                     clocks.append(clock)
     except OSError:
-        return 0.0
+        pass
+    return clocks, sounds
+
+
+def _jumped(clocks: list[float]) -> float:
+    """How many seconds a recording's own length counts that nothing was sent
+    in: the clock leapt where the provider dropped out, or began anew, and an
+    MP4 has no such holes."""
     steps = [b - a for a, b in zip(clocks, clocks[1:], strict=False)]
     forward = sorted(s for s in steps if s > 0)
     if not forward:
@@ -257,7 +302,7 @@ def remux(src: str, free: Callable[[str], int] | None = None, keep_subtitles: bo
         _drop(part)
         return Result(False, src, SUBS_KEPT)
     if code == 0:
-        said = _lost(src, said, seconds)
+        said = _lost(src, said, seconds, part)
     if code == 0 and not said and os.path.getsize(part) >= size * MIN_SIZE_RATIO:
         log.info("recording: the MP4 is made by dopeplayer")
         return _keep(src, part)

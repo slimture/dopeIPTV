@@ -147,6 +147,8 @@ LOGIN_KINDS = ("xtream", "metrics", "subsonic")
 K_NAME = "nerd_server_name"
 MAX_BODY = 64 * 1024
 #: A stream whose client reads nothing for this long is let go.
+#: How long a channel change waits for the same device's last channel to go.
+CHANGE_WAIT_S = 2.0
 STREAM_WRITE_TIMEOUT = 30.0
 #: Any other answer (a page, the lineup, the guide) and a request's body: a
 #: client that takes or sends nothing for this long is let go, with what was
@@ -2465,6 +2467,20 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 if chunk:
                     self.wfile.write(chunk)
 
+        def _watch(self, ch: LineupChannel, url: str, who: str) -> Any:
+            """A player that changes channel closes one stream and asks for the
+            next at once, and the first is known to be gone when it is next
+            written to: its place is waited for a moment."""
+            until = time.monotonic() + CHANGE_WAIT_S
+            while True:
+                try:
+                    return server.restream.watch(ch.source, ch.stream, url, who, ch.name)
+                except Busy as b:
+                    if (not b.account or time.monotonic() >= until
+                            or not server.restream.watched_by(who)):
+                        raise
+                time.sleep(0.2)
+
         def _stream(self, ch: LineupChannel, method: str, hdhomerun: bool,
                     alive: Callable[[], bool] | None = None) -> None:
             if method == "HEAD":
@@ -2485,7 +2501,7 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                 self._text(403, "a multicast channel is watched on the home network only")
                 return
             try:
-                v = server.restream.watch(ch.source, ch.stream, url, who, ch.name)
+                v = self._watch(ch, url, who)
                 v.kind = "hdhr" if hdhomerun else "xtream" if alive is not None else "m3u"
             except Busy as b:
                 extra = {"Retry-After": "10"}

@@ -631,6 +631,11 @@ class Restreamer:
             raise Busy(TUNERS, "its connections could not be counted")
         raise Busy(TUNERS, "all tuners in use", account=True, whole=whole)
 
+    def watched_by(self, client: str) -> bool:
+        """Whether something at address *client* watches a channel now."""
+        with self._lock:
+            return any(v.client == client for ch in self._channels.values() for v in ch.viewers)
+
     def _opening(self, source: str) -> None:
         """(outside the lock) ``before_open`` told of *source*; never raises."""
         hook = self._before_open

@@ -127,13 +127,60 @@ def _clocked(times) -> bytes:
     return b"".join(out)
 
 
+def _aac(channels: int) -> bytes:
+    frame = bytes((0xFF, 0xF1, 0x4C | channels >> 2, (channels & 3) << 6, 0, 0x1F, 0xFC))
+    pes = b"\0\0\1\xc0\0\0\x80\0\0" + frame
+    return b"\x47\x41\x01\x10" + pes + b"\0" * (184 - len(pes))
+
+
+def _an_mp4(*lasting: tuple[bytes, list[tuple[int, int]]]) -> bytes:
+    def box(name: bytes, *parts: bytes) -> bytes:
+        body = b"".join(parts)
+        return (len(body) + 8).to_bytes(4, "big") + name + body
+    n = lambda v: v.to_bytes(4, "big")  # noqa: E731
+    return box(b"ftyp", b"isom") + box(b"mdat", b"\xff" * 64) + box(b"moov", *(box(
+        b"trak", box(b"mdia", box(b"mdhd", n(0), n(0), n(0), n(1000), n(0), n(0)),
+                     box(b"hdlr", n(0), n(0), kind),
+                     box(b"minf", box(b"stbl", box(b"stts", n(0), n(len(runs)), *(
+                         n(c) + n(d) for c, d in runs)))))) for kind, runs in lasting))
+
+
+def test_an_mp4_whose_sound_ends_early_or_has_a_hole_never_replaces_the_recording(tmp_path, own, monkeypatch):
+    from dopeiptv.core import mp4_tracks
+    src, whole = _ts(tmp_path), (b"vide", [(1500, 40)])
+    _holds(monkeypatch, 60.0, 48000)
+    own(seconds=60.0)
+    for sounds, ok in (
+            ([(b"soun", [(3000, 20)])], True),
+            ([(b"soun", [(1500, 20)]), (b"soun", [(1500, 20)])], False),    # its language changed
+            ([(b"soun", [(1500, 20), (1, 20000), (500, 20)])], False)):     # nothing for 20 s
+        out = tmp_path / "x.mp4"
+        out.write_bytes(_an_mp4(whole, *sounds))
+        got = mp4_tracks.tracks(str(out))
+        assert got is not None and got[0] == mp4_tracks.Track("picture", 60.0, 0.04)
+        assert (rec_mp4._lost(src, "", 60.0, str(out)) == "") is ok, sounds
+    out.write_bytes(_an_mp4(whole)[:-30])
+    assert mp4_tracks.tracks(str(out)) is None and mp4_tracks.tracks(str(tmp_path / "no")) is None
+
+
+def test_a_recording_whose_sound_went_from_stereo_to_surround_stays_a_ts(tmp_path, own, monkeypatch):
+    src = _ts(tmp_path)
+    _holds(monkeypatch, 60.0, 48000)
+    own(seconds=60.0)
+    (tmp_path / "Show.ts").write_bytes(_aac(2) * 900 + _aac(6) * 900)
+    got = rec_mp4.remux(src, free=_room)
+    assert not got.ok and "changed" in got.why and os.path.exists(src)
+    (tmp_path / "Show.ts").write_bytes(_aac(2) * 1800)
+    assert rec_mp4.remux(src, free=_room).ok
+
+
 @pytest.mark.parametrize("times, jumped", [
     (list(range(60)), 0), (list(range(30)) + list(range(60, 90)), 30),
     (list(range(1000, 1030)) + list(range(30)), 971)])
 def test_time_nothing_was_sent_in_is_not_missing_from_the_mp4(tmp_path, own, monkeypatch, times, jumped):
     src = _ts(tmp_path)
     (tmp_path / "Show.ts").write_bytes(_clocked(times))
-    assert abs(rec_mp4._jumped(src) - jumped) <= 1.5
+    assert abs(rec_mp4._jumped(rec_mp4._looks(src)[0]) - jumped) <= 1.5
     _holds(monkeypatch, 59.0 + jumped, 48000)
     own(seconds=20.0)
     assert not rec_mp4.remux(src, free=_room).ok, "a part of it is still too short"

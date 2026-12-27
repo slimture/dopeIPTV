@@ -91,6 +91,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   to be the live channel is said not to be there.
 - The equaliser, when it is on, is heard on every channel and film. Before, only
   once music or a radio station had played.
+- "Save as MP4" keeps the recording as it is when the channel changed its sound or
+  picture on the way and the MP4 would not have all of it.
+- A Chromecast added by its address is found again after a break in the network;
+  Stop and the volume did nothing from then on.
+- Home server: a quick channel change on an account with one connection waits for
+  the last channel to close, instead of an error.
 - Play after Stop keeps an episode in its series, so the next one follows it.
 - Saving a clip from the rewind buffer worked only once something had been recorded.
 - The connection test and the error under a channel say so when the provider sends

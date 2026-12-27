@@ -408,6 +408,19 @@ def test_nobody_there(monkeypatch):
     s.close()
 
 
+def test_a_device_that_was_there_is_not_given_up_after_a_break(tv, monkeypatch):
+    monkeypatch.setattr(castv2, "RETRY_S", 0.05)
+    d = castv2.Device("TV", LOOP, tv.port, tries=2)     # known by its address
+    d.heard = Heard()
+    d.register_connection_listener(d.heard)
+    d.wait(5)
+    tv.off()
+    assert until(lambda: d.heard.conn.count("FAILED") >= 4), "more than its first tries"
+    tv.on()
+    assert until(lambda: d.heard.conn[-1] == "CONNECTED") and "DISCONNECTED" not in d.heard.conn
+    d.disconnect()
+
+
 def test_a_device_with_another_address_is_found_again(monkeypatch):
     monkeypatch.setattr(castv2, "RETRY_S", 0.05)
     s = socket.create_server((LOOP, 0))

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import random
 
-from dopeiptv.core import audiotags, lyrics, music
+from dopeiptv.core import audiotags, lyrics, mp4_tracks, music, rec_mp4
 from tests import fuzz_util as fz
 from tests.test_music_core import _id3, _mp3_frame, _ogg_page
 
@@ -180,3 +180,24 @@ def test_fuzz_music_away():
 
     fz.fuzz("music_away", run, make, check=lambda _t, out: _away_ok(out),
             seeds=[json.dumps(AWAY), "", "{}", "[]"])
+
+
+def test_fuzz_what_a_finished_recording_is_judged_by(tmp_path):
+    """A recording's own packets (rec_mp4._looks) and its MP4's index
+    (mp4_tracks.tracks)."""
+    from tests.test_rec_mp4 import _aac, _an_mp4, _clocked
+    path = tmp_path / "x"
+
+    def index(data: bytes) -> object:
+        path.write_bytes(data)
+        return mp4_tracks.tracks(str(path))
+
+    def packets(data: bytes) -> object:
+        path.write_bytes(data)
+        clocks, sounds = rec_mp4._looks(str(path))
+        assert rec_mp4._jumped(clocks) >= 0
+        return len(sounds)
+    whole = _an_mp4((b"vide", [(1500, 40)]), (b"soun", [(1500, 20), (1, 20000)]))
+    fz.fuzz("mp4-tracks", index, lambda rng: fz.mutate_bytes(rng, whole), seeds=(whole, b""))
+    stream = _clocked([0, 1])[:188 * 40] + _aac(2) * 40 + _aac(6) * 40
+    fz.fuzz("recording-looks", packets, lambda rng: fz.mutate_ts(rng, stream), seeds=(stream, b"\x47" * 5000))

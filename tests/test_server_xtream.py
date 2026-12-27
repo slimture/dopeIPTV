@@ -473,6 +473,16 @@ def test_a_stream_shares_the_tuner_s_one_connection_within_the_limit(xt, provide
     assert _get(home, f"/live/{user}/{'2' * 20}/{streams['One']}.ts")[0] == 401
 
 
+def test_a_quick_channel_change_waits_for_the_last_channel_to_go(xt, provider):  # noqa: F811
+    home, api, _s, _p, _t = xt
+    user, password, _d = _login(api)
+    streams = {s["name"]: s["stream_id"] for s in
+               _api(home, (user, password), action="get_live_streams")}
+    home.config.tuners = 1
+    for name in ("One", "Two", "One", "Two"):
+        _open(home, f"/live/{user}/{password}/{streams[name]}.ts").close()
+
+
 def test_a_channel_outside_the_login_s_lineup_is_no_channel(xt):
     home, api, _s, _p, _t = xt
     adult_login = _login(api)[:2]

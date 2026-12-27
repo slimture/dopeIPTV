@@ -235,6 +235,7 @@ files = [
     "dopeiptv/core/dvr_clip.py",
     "dopeiptv/core/mv_layout.py",
     "dopeiptv/core/refresh_rate.py",
+    "dopeiptv/core/mp4_tracks.py",
     "dopeiptv/core/rec_mp4.py",
     "dopeiptv/core/rec_view.py",
     "dopeiptv/core/music.py",

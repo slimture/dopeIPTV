@@ -451,7 +451,7 @@ class Device:
     # -- the device's own thread -----------------------------------------------------
 
     def _run(self, closing: threading.Event) -> None:
-        failed = 0
+        failed, found = 0, False
         try:
             while not closing.is_set():
                 self._tell_connection("CONNECTING")
@@ -462,7 +462,7 @@ class Device:
                     failed += 1
                     log.info("cast %s: could not connect (%s)", self.name, e)
                     self._tell_connection("FAILED")
-                    if self.tries is not None and failed >= self.tries:
+                    if not found and self.tries is not None and failed >= self.tries:
                         return
                     if failed % LOOK_AGAIN == 0:
                         self._look_again()
@@ -471,7 +471,7 @@ class Device:
                 if closing.is_set():
                     sock.close()
                     return
-                failed = 0
+                failed, found = 0, True         # there: what is lost now is a break in the network
                 try:
                     self._serve(sock, closing)
                 except (OSError, ValueError, CastError) as e:
