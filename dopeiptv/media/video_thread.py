@@ -738,8 +738,10 @@ class _Placement(QObject):
 
     def _uncovered(self, top: QWindow) -> bool:
         """Qt says a window covered whole is exposed, on some versions of
-        macOS at least: the system itself is asked too."""
-        return bool(top.isExposed()) and self.view.covered() is not True
+        macOS at least: the system itself is asked too - but not of a window
+        just opened, which it calls covered for up to a second: the pop-out
+        was black for as long, waiting for the picture."""
+        return bool(top.isExposed()) and not (self._was_seen and self.view.covered() is True)
 
     def _look_again(self) -> None:
         top = self._top

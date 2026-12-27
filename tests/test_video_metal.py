@@ -415,3 +415,14 @@ def test_a_view_whose_window_does_not_say_is_not_covered():
     assert view.covered() is None
     view.nsview = NS(window=lambda: None)
     assert view.covered() is None
+
+
+def test_a_window_just_opened_is_not_waited_for_though_the_system_calls_it_covered(mac):
+    s, shows, monkeypatch = mac
+    assert s._new_renderer(True) == ""
+    shows[0].count = 5
+    place = s._place
+    place.view.nsview = NS(window=lambda: NS(occlusionState=lambda: 0), superview=lambda: None)
+    _covering(s, shows[0], monkeypatch)             # its first look: it draws
+    s._window_changed()                             # and goes on
+    assert s._drawn and ("window", None) not in shows[0].told
