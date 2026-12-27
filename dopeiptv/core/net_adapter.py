@@ -34,6 +34,7 @@ def _classes(route: Route, resolve: bool) -> dict[str, type]:
     def new_conn(conn: Any, base: Any) -> socket.socket:
         host = str(conn.host)
         secure = base is HTTPSConnection
+        dest_guard.say_connecting(conn)
         if (not resolve or getattr(conn, "_tunnel_host", None) or getattr(conn, "proxy", None)
                 or not (route.changes(host, conn.port, "http") or route.spelled(host, secure))):
             return dest_guard.check_peer(conn, base._new_conn(conn))

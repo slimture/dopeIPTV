@@ -45,7 +45,8 @@ from contextlib import contextmanager
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import home_net, stream_address
+from . import home_net, privacy, stream_address
+from .log import log
 
 THIS_COMPUTER = stream_address.THIS_COMPUTER
 LINK_LOCAL = stream_address.LINK_LOCAL
@@ -238,6 +239,14 @@ def _tell(conn: Any, sock: socket.socket) -> socket.socket:
             from urllib3.exceptions import NewConnectionError
             raise NewConnectionError(conn, f"{e} - not connected") from None
     return sock
+
+
+def say_connecting(conn: Any) -> None:
+    """The host *conn* is about to connect to, in the debug log before it
+    does: a system that ends the app for an address on its list of harmful
+    ones (macOS's XProtect) leaves no other trace of which one it was. The
+    name and the port alone, and nothing of what plays privately."""
+    log.debug("connecting to %s", privacy.for_log(f"{getattr(conn, 'host', '')}:{getattr(conn, 'port', '')}"))
 
 
 def check_peer(conn: Any, sock: socket.socket) -> socket.socket:

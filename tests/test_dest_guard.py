@@ -340,3 +340,22 @@ def test_a_route_s_adapter_checks_a_proxied_request_too(monkeypatch, local_serve
         assert _Seen.hits == []
     finally:
         g.forget_names()
+
+
+@pytest.mark.parametrize("routed", [False, True])
+@pytest.mark.parametrize("private", [False, True])
+def test_the_log_names_a_host_before_it_is_connected_to(monkeypatch, routed, private):
+    """macOS may end the app at the connection itself: a line written after
+    it would never be there. Nothing of a private playback's is named."""
+    from dopeiptv.core import net_adapter, privacy
+    from dopeiptv.core.net_route import Route
+    said: list[str] = []
+    monkeypatch.setattr(g.log, "debug", lambda text, *a: said.append(text % a))
+    monkeypatch.setattr(privacy, "withheld", lambda: private)
+    monkeypatch.setattr(socket.socket, "connect", lambda *_a: said.append("connects") or (_ for _ in ()).throw(OSError()))
+    session = requests.Session()
+    if routed:
+        session.mount("http://", net_adapter.adapter(Route(plex_direct=True)))
+    with pytest.raises(requests.exceptions.ConnectionError):
+        session.get("http://127.0.0.1:9/a/secret?password=x", timeout=2)
+    assert said[:2] == ["connecting to " + ("<private>" if private else "127.0.0.1:9"), "connects"]

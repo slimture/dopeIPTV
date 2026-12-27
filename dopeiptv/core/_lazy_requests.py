@@ -108,10 +108,12 @@ def _classes() -> dict[str, Any]:
 
         class _Http(HTTPConnection):
             def _new_conn(self) -> Any:
+                dest_guard.say_connecting(self)
                 return dest_guard.check_peer(self, super()._new_conn())
 
         class _Https(HTTPSConnection):
             def _new_conn(self) -> Any:
+                dest_guard.say_connecting(self)
                 return dest_guard.check_peer(self, super()._new_conn())
 
         class _HttpPool(HTTPConnectionPool):

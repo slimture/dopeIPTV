@@ -2575,3 +2575,10 @@ uses. What it is handed is a native window's handle from the app itself, never
 anything from outside. It lets go of a window before that window goes, and of a
 player before that player closes. No new host, listening interface or input. Not
 run on a real graphics card on Linux or Windows.
+
+### The host is in the debug log before the app connects to it
+
+macOS ended the app and its terminal for an address on its list of harmful sites,
+and its own log hides which one. The debug log now has the host and port, never
+the path or the login, before each of the app's own connections; "<private>"
+while something plays privately. No new host, and macOS's block is left as it is.
