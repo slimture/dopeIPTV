@@ -903,21 +903,30 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         disp_secs = max(0, int(disp_secs))
         new_start = origin + disp_secs
         # Don't scrub past the very end of the programme (leave a few seconds so
-        # there's something to play).
-        new_start = min(new_start, int(stop) - 5)
+        # there's something to play), nor past what is sent of one on the air.
+        last = min(int(stop) - 5, int(time.time()) - 60)
+        new_start = min(new_start, last)
         at = (self._ts_segment_start or origin) + (self.player.playback_position() if self.player else 0.0)
-        if getattr(self, "_ts_whole_minutes", False) and new_start > at >= new_start - new_start % 60:
+        exact = False
+        try:
+            m = self.player.video.mpv if self.player else None
+            exact = m is not None and m.seekable is True
+        except Exception as e:
+            log.debug("[ts] whether it can be wound not known: %s", e)
+        if not exact and getattr(self, "_ts_whole_minutes", False) and new_start > at >= new_start - new_start % 60:
             # The address says whole minutes, and this one began before what
             # plays: on is the next.
             new_start += 60 - new_start % 60
-            if new_start > int(stop) - 5:
+            if new_start > last:
                 return
+        if disp_secs + origin > last >= new_start and at >= new_start:
+            return                      # as near the end as can be already
         if new_start < origin:
             new_start = origin
         # The replay delay is added again as it opens (_play_timeshift).
         prog = {"start_timestamp": new_start - self._replay_delay_minutes() * 60, "stop_timestamp": int(stop),
                 "title": getattr(self, "_ts_program_title", None) or ""}
-        self._play_timeshift(it, prog=prog, prog_origin=origin)
+        self._play_timeshift(it, prog=prog, prog_origin=origin, exact=exact)
 
     def _update_ts_timeline(self) -> None:
         if not (self.player and self.player.ts_timeline.isVisible()):
@@ -3447,6 +3456,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         """The docked player made ready: a recording of the stream before let
         go, the overlay, the sound's picture, the music queue, the tracks and
         subtitles kept for this title, a channel's own settings."""
+        if stream_address.is_file(url):
+            self._rec_goes_on(self.rec.keep_inplayer())     # a file takes no connection
         self.rec.finish_all_inplayer("channel changed")
         self.player.show()
         self.player.set_overlay_info(self._shown_title(title, kind, item))

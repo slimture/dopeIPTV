@@ -2015,3 +2015,34 @@ def test_multiview_asks_before_it_ends_the_recording_of_what_plays_docked():
     assert w.asked == [(True, "Same"), (True, "Other"), (True, "Net")]
     w.rec = SimpleNamespace(jobs=[{"background": True, "status": "recording"}])
     assert w._mv_recording_may_end("http://a.invalid/2.ts", "Other") and len(w.asked) == 3
+
+
+def test_a_file_played_leaves_the_channels_recording_going():
+    """A file takes no connection: "until stopped" goes on too. A recording
+    that cannot go on without the player is asked about."""
+    from dopeiptv.core.recording import RecordingManager
+    from dopeiptv.ui.mw_recording import _RecordingMixin
+
+    class Rec:
+        may_keep = staticmethod(RecordingManager.may_keep)
+        keep_inplayer = RecordingManager.keep_inplayer
+        keep_in_background = RecordingManager.keep_in_background
+        buffer_recording = RecordingManager.buffer_recording
+        jobs_changed = SimpleNamespace(emit=lambda: None)
+        jobs = [{"id": "a", "title": "News", "inplayer": True, "status": "recording", "stop": None,
+                 "url": "http://a.invalid/1.ts", "recorder": SimpleNamespace(alive=True)}]
+
+    class W(_RecordingMixin):
+        rec = Rec()
+        player = SimpleNamespace(current_url="http://a.invalid/1.ts")
+        client = SimpleNamespace(max_connections=1)
+        asked: list = []
+        def _choice_dialog(self, *a, **k):
+            self.asked.append(a)
+            return 9
+    w = W()
+    assert w._guard_rec_ask("/home/me/film.mkv", "Film") is not None and not w.asked
+    assert w.rec.keep_inplayer() == ["News"]
+    assert w.rec.jobs[0]["background"] and not w.rec.jobs[0]["inplayer"]
+    w.rec.jobs[0].update(inplayer=True, background=False, recorder=SimpleNamespace(alive=False))
+    assert w._guard_rec_ask("/home/me/film.mkv", "Film") is None and len(w.asked) == 1

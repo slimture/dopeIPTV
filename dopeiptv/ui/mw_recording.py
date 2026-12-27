@@ -12,7 +12,7 @@ from functools import partial
 from collections.abc import Callable
 from typing import Any
 from ..i18n import tr
-from ..core import connections, rec_priority, rec_target
+from ..core import connections, rec_priority, rec_target, stream_address
 from ..core.connections import Use
 from ..core.log import log
 from ..core.privacy import for_log
@@ -496,8 +496,11 @@ class _RecordingMixin(_TimeshiftMixin):
         the answer asks, to be done once the play goes ahead."""
         def nothing() -> None:
             pass
-        # A stream from the network (a SAT>IP server's RTSP too), not a file.
-        if not url or not str(url).startswith(("http", "rtsp")):
+        # A file takes no connection: the recording goes on beside it
+        # (_play_prepare) - but for one that cannot, asked about.
+        if not url or (stream_address.is_file(str(url)) and not any(
+                j.get("inplayer") and j["status"] == "recording" and not self.rec.may_keep(j)
+                for j in self.rec.jobs)):
             return nothing
         active = [j for j in self.rec.jobs if j["status"] == "recording"]
         if not active:
@@ -708,7 +711,10 @@ class _RecordingMixin(_TimeshiftMixin):
 
     def _rec_playback_stopped(self) -> None:
         """The person's own Stop: a recording with an end time goes on."""
-        for title in self.rec.playback_stopped():
+        self._rec_goes_on(self.rec.playback_stopped())
+
+    def _rec_goes_on(self, titles: list[str]) -> None:
+        for title in titles:
             # What plays next is a stream more: asked about again.
             self._multi_stream_ok = False
             self._show_toast(tr("rec_goes_on", title=title), 5000)

@@ -246,6 +246,32 @@ w._ts_went_on = None
 w._play_timeshift(ROW[1], prog=prog); wait_for(lambda: started)
 ended(1200)
 assert live and not started
+# Asked for up to now and watched to its end: what was sent meanwhile is
+# played on, whatever the reconnect says - live only close behind it.
+w._ts_went_on = None
+started.clear(); w._play_timeshift(ROW[1], back_min=10); wait_for(lambda: started)
+first = started[0]
+w._ts_segment_start -= 600; w._ts_segment_end -= 600        # ten minutes later
+ended(600)
+assert started and abs(started[0] - first) < 3 and not live, (started, first)
+w._ts_segment_start = time.time() - 640
+ended(600)
+assert live and not started
+# A step on the bar of a programme on the air stops short of now, and
+# begins at the very second where the archive can be wound.
+from types import SimpleNamespace
+seen = []
+w._start_playback = lambda url, *a, **k: (started.append(url), seen.append(k.get("start_at", 0.0)))
+w.client.timeshift_urls = lambda sid, when, minutes: [f"http://192.0.2.1/{int(when.timestamp()) // 60}.ts"]
+air = {"start_timestamp": now // 60 * 60 - 600, "stop_timestamp": now + 3000, "title": "R"}
+for winds in (True, False):
+    player.video.mpv = SimpleNamespace(seekable=winds)
+    started.clear(); w._play_timeshift(ROW[1], prog=air); wait_for(lambda: started)
+    pos[0] = 5.0
+    started.clear(); seen.clear(); w._seek_program(130); wait_for(lambda: started)
+    assert seen == [10.0 if winds else 0.0], (winds, seen)
+    started.clear(); w._seek_program(3000); wait_for(lambda: started)
+    assert int(started[0].split("/")[-1][:-3]) * 60 <= time.time() - 60, started
 print("RESULT" + json.dumps(True), flush=True)
 os._exit(0)
 """, tmp_path_factory)

@@ -1722,11 +1722,23 @@ class RecordingManager(QObject):
             stop = j.get("stop")
             if (j.get("inplayer") and j["status"] == "recording" and stop is not None
                     and stop - now >= self.RETRY_LEAST_S
-                    and getattr(j.get("recorder"), "alive", False) is True
-                    and self.keep_in_background(j["id"])):
+                    and self.may_keep(j) and self.keep_in_background(j["id"])):
                 on.append(str(j.get("title") or ""))
         self.finish_all_inplayer("playback stopped")
         return on
+
+    @staticmethod
+    def may_keep(j: dict) -> bool:
+        """Whether recording *j* of what plays can go on without the player:
+        it is read from the rewind buffer, which still runs."""
+        return getattr(j.get("recorder"), "alive", False) is True
+
+    def keep_inplayer(self) -> list[str]:
+        """A file is about to play: what is recorded of the channel goes on
+        from its buffer, "until stopped" too. The titles of those that do."""
+        return [str(j.get("title") or "") for j in list(self.jobs)
+                if j.get("inplayer") and j["status"] == "recording"
+                and self.may_keep(j) and self.keep_in_background(j["id"])]
 
     def finish_all_inplayer(self, reason: str = "") -> None:
         """The recordings of what the player plays end - one read from its

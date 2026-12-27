@@ -43,6 +43,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A programme on the air, watched from its start, plays on where it had got to. It
+  skipped to live once what had been sent as you began was over.
+- Left and Right in an archive programme go ten seconds, not up to a minute.
+- Clicking past now on the bar of a programme on the air goes as near now as the
+  archive reaches, not to the live channel.
+- Playing a file, or the recording itself, no longer ends the recording of a channel.
 - An M3U channel that says only how many days its archive holds is asked for it the
   common way first.
 - A saved Multiview set asks once about a recording, before the grid there is closes.

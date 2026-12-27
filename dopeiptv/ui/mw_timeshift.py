@@ -280,7 +280,10 @@ class _TimeshiftMixin:
 
     def _play_timeshift(self, it, back_min=None, prog=None,
                         prog_origin=None, _depth_retry=False,
-                        from_start: bool = False, go_on: bool = False) -> None:
+                        from_start: bool = False, go_on: bool = False,
+                        exact: bool = False) -> None:
+        # exact: begun at the very second, where its address says the minute
+        # alone (a step in an archive that can be wound: _seek_program).
         # go_on: a stretch whose connection dropped, opened again where it
         # was (_ts_go_on): the archive answered a moment ago, so it is played
         # without a look first, and nothing is learnt of the channel from it.
@@ -345,7 +348,7 @@ class _TimeshiftMixin:
         if later is not None and later(
                 lambda: self.client.timeshift_urls(sid, datetime.fromtimestamp(start), duration_min),
                 lambda: self._play_timeshift(it, back_min, prog, prog_origin, _depth_retry,
-                                             from_start)):
+                                             from_start, go_on, exact)):
             return
         urls = self.client.timeshift_urls(
             sid, datetime.fromtimestamp(start), duration_min)
@@ -452,6 +455,8 @@ class _TimeshiftMixin:
             # it dropped (_ts_go_on).
             self._ts_segment_end = min(now, start + (
                 duration_min - (1 if on_air or not prog else 2)) * 60)
+            # Asked for up to now: while it is watched more is sent.
+            self._ts_segment_to_now = start + duration_min * 60 >= now
             # The programme on the air from its start: the live timeline
             # (_apply_seek_mode), not a bar of the programme alone.
             self._ts_catchup_program = bool(prog) and not on_air
@@ -471,8 +476,12 @@ class _TimeshiftMixin:
                 self._ts_program_start = None
                 self._ts_program_stop = None
                 self._ts_program_title = None
+            # Opened again where it was, or stepped to: past what of its
+            # minute comes before that.
+            seen = start - self._ts_segment_start if go_on or exact else 0.0
             self._start_playback(found[0], title, it.get("stream_icon"), key,
-                                 "live", record=False, item=it, catchup=True)
+                                 "live", record=False, item=it, catchup=True,
+                                 **({"start_at": seen} if seen > 2 else {}))
 
         if go_on or not self._ts_may_look():
             # The account has no room known beside what plays (here, or
@@ -555,17 +564,26 @@ class _TimeshiftMixin:
         self._play_timeshift(un["it"], back_min=step, _depth_retry=True)
         return True
 
+    #: Nearer live than this, an archive that ends goes on live.
+    TS_BEHIND_S = 90.0
+
     def _ts_go_on(self, it) -> bool:
         """An archive stretch ended: opened again where it was when that is
-        well before the end of what was asked for - its connection dropped.
+        well before the end of what was asked for - its connection dropped -
+        or when it was asked for up to now, and more was sent while it played.
         False for its real end, for one that gets no further, and with the
         reconnect off."""
         start, end = self._ts_segment_start, getattr(self, "_ts_segment_end", None)
-        if self._ts_from_portal or start is None or end is None or not self.player or not self._auto_reconnect_live():
+        if self._ts_from_portal or start is None or end is None or not self.player:
             return False
         played = self.player.playback_position()
         at = start + played
-        if played < 10 or end - at <= max(60.0, 0.05 * (end - start)):
+        dropped = end - at > max(60.0, 0.05 * (end - start)) and self._auto_reconnect_live()
+        origin, stop = self._ts_program_start, self._ts_program_stop
+        programme = bool(self._ts_catchup_program and origin and stop)
+        more = (getattr(self, "_ts_segment_to_now", False) and time.time() - at > self.TS_BEHIND_S
+                and not (programme and stop - at < 60))
+        if played < 10 or not (dropped or more):
             return False
         # A gap in the archive ends it at the same place again: twice is it.
         last = getattr(self, "_ts_went_on", None)
@@ -573,12 +591,15 @@ class _TimeshiftMixin:
         if tries >= 2:
             return False
         self._ts_went_on = (at, tries)
-        log.info("[ts] the archive broke off %.0f min before its end - on from there",
-                 (end - at) / 60)
-        self._set_status(tr("status_reconnecting"), emphasis=True)
+        if dropped:
+            log.info("[ts] the archive broke off %.0f min before its end - on from there",
+                     (end - at) / 60)
+            self._set_status(tr("status_reconnecting"), emphasis=True)
+        else:
+            log.info("[ts] the archive up to when it was asked for is over, %.0f min behind - on from there",
+                     (time.time() - at) / 60)
         at -= self._replay_delay_minutes() * 60
-        origin, stop = self._ts_program_start, self._ts_program_stop
-        if self._ts_catchup_program and origin and stop:
+        if programme:
             self._play_timeshift(it, prog={"start_timestamp": at, "stop_timestamp": int(stop),
                                            "title": self._ts_program_title or ""},
                                  prog_origin=origin, go_on=True)

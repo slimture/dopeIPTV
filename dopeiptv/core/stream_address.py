@@ -157,6 +157,11 @@ def is_film(address: str) -> bool:
     return urlsplit(address or "").path.lower().endswith(FILMS) if "://" in (address or "") else False
 
 
+def is_file(address: str) -> bool:
+    """Whether *address* is a file of this computer: no connection."""
+    return bool(address) and scheme_of(address) in ("", "file")
+
+
 def scheme_of(address: str) -> str:
     """The protocol of *address* as mpv reads it, lower case: a letter, then
     letters, digits, ``+``, ``-`` or ``.``, before ``://``. "" for a path."""
