@@ -1477,7 +1477,7 @@ def test_what_plays_stays_its_own_sources_after_the_source_in_use_changes():
 
     w = W()
     w._note_playing_source(url, "k7", "live")       # as _start_playback does
-    w._last_playback = {"url": url}
+    w._last_playback = {"url": url, "key": "k7"}
     assert [(u.kind, u.source) for u in w._conn_uses()] == [("buffer", "a")]
     host = _WindowHost(w, None)
     assert host.app_session("a", "7") is dvr

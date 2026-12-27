@@ -71,9 +71,11 @@ TOTAL_S = 1.8
 #: on 3.15 with those 411; 645 was too tight for 3.15 from 410 on).
 #: Both 6 higher as the longest files were split, the same code in four files
 #: more (providers/links, ui/page_header, ui/settings_icons, settings_inputs:
-#: 433 of its own), about a millisecond in all.
-MODULES = 676
-OWN_MODULES = 436
+#: 433 of its own), about a millisecond in all. 439 once the app's own player
+#: drew on a thread of its own and wrote its diary (media/show_thread,
+#: media/frame_pace, media/play_log), some three milliseconds.
+MODULES = 680
+OWN_MODULES = 440
 
 _CHILD = r"""
 import os, sys, time

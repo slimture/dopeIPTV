@@ -38,11 +38,10 @@ LEAVE = ["_sm_hand_over", "_failover_leave", "_stop_cast_for_local_playback", "_
          "_save_resume_position", "_maybe_auto_mark_watched", "_ms_leave"]
 
 
-def note(record=True, leaving_live=False, episode=False):
+def note(record=True, episode=False):
     return (["_trakt_stop_current", "_simkl_stop_current"]
             + (["_history_extra", "history.add"] if record else [])
             + ["_watch_accounts_start", "stream_error.hide"]
-            + (["_item_key"] if leaving_live else [])
             + ["_note_playing_source"]
             + (["_ep_queue_fill", "_has_next_episode"] if episode else [])
             + ["player.set_next_available"]
@@ -79,7 +78,7 @@ END = ["_apply_play_icon", "_apply_seek_mode"]
 
 EXPECTED = {
     "live": GATE + GUARDS + START + LEAVE + note() + tell() + hand_over() + opened() + END,
-    "live_next": GATE + GUARDS + START + LEAVE + note(leaving_live=True) + tell() + hand_over() + opened() + END,
+    "live_next": GATE + GUARDS + START + LEAVE + note() + tell() + hand_over() + opened() + END,
     "movie": GATE + GUARDS + START + RESUME + LEAVE + note() + tell() + hand_over(resumable=True) + opened() + END,
     "episode": (GATE + GUARDS + START + RESUME + LEAVE + note(episode=True) + tell(episode=True)
                 + hand_over(resumable=True) + opened() + END),
@@ -90,12 +89,12 @@ EXPECTED = {
     "recording": (GATE + GUARDS_OWN_FILE + START + RESUME + LEAVE + note() + tell() + hand_over(resumable=True)
                   + opened() + END),
     "catchup": GATE + GUARDS + START + LEAVE + note(record=False) + tell() + hand_over() + opened(catchup=True) + END,
-    "by_hand": (GATE + GUARDS + START + LEAVE + note(leaving_live=True) + tell() + hand_over(by_hand=True)
+    "by_hand": (GATE + GUARDS + START + LEAVE + note() + tell() + hand_over(by_hand=True)
                 + opened() + END),
     # Not opened on purpose (a certificate it cannot check): said on the video.
     "refused": GATE + GUARDS + START + LEAVE + note() + tell() + hand_over() + ["_hsw_core_failed", "_show_stream_error"] + END,
     # Not opened at all: said on the video, no other player instead.
-    "not_opened": (GATE + GUARDS + START + LEAVE + note(leaving_live=True) + tell() + hand_over()
+    "not_opened": (GATE + GUARDS + START + LEAVE + note() + tell() + hand_over()
                  + ["_hsw_core_failed", "_show_stream_error"] + END),
     # The resume question cancelled: nothing left, nothing started.
     "resume_cancel": GATE + GUARDS + START + RESUME,
