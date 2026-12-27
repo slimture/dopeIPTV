@@ -48,8 +48,8 @@ def check(d):
         ("textning", "audio", "setting_subtitles"),
         ("closed captions", "audio", "setting_subtitles"),
         ("subs", "audio", "setting_subtitles"),
-        ("buffring", "playback", "setting_network_buffer"),
-        ("buffering", "playback", "setting_network_buffer"),
+        ("buffring", "playback", "setting_live_rewind"),
+        ("buffering", "playback", "setting_live_rewind"),
         ("timeshift", "playback", "setting_live_rewind"),
         ("flera kanaler", "multiview", "mv_set_cells"),
     ]:

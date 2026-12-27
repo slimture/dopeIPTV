@@ -261,10 +261,8 @@ def _row_terms(page: str, label: str) -> tuple[str, ...]:
         if label == tr("setting_subtitles"):
             return tr("set_terms_subtitles"), "subs"
     elif page == "playback":
-        if label == tr("setting_network_buffer"):
-            return (tr("set_terms_buffer"),)
         if label == tr("setting_live_rewind"):
-            return tr("set_terms_rewind"), "timeshift DVR"
+            return tr("set_terms_rewind"), tr("set_terms_buffer"), "timeshift DVR"
     elif page == "multiview" and label == tr("mv_set_cells"):
         return (tr("set_terms_multiview"),)
     return ()

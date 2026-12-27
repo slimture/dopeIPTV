@@ -47,7 +47,7 @@ PRESET = {
     "audio_lang": "swe", "sub_mode": "lang", "sub_lang": "eng",
     "sub_lang2": "swe", "aspect_mode": "16:9", "hwdec_mode": "auto-safe",
     "video_deinterlace": "true", "video_sharpen": "1.0",
-    "video_tonemapping": "hable", "cache_secs": "30",
+    "video_tonemapping": "hable",
     "live_rewind_minutes": "120", "live_rewind_space_gb": "5",
     "ui_scale": "125", "sub_scale": "150", "sub_color": "yellow",
     "sub_background": "true", "sub_live": "false",

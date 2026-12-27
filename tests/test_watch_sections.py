@@ -23,7 +23,7 @@ set_language("sv")
 s = QSettings(os.path.join(os.environ["HOME"], "watch.ini"), QSettings.Format.IniFormat)
 initial = {"auto_reconnect_live": "true", source_retry.KEY: "true",
            "sub_mode": "off", "sub_lang": "swe", "sub_live": "true",
-           "live_rewind_minutes": "0", "cache_secs": "30", "audio_lang": "eng"}
+           "live_rewind_minutes": "0", "audio_lang": "eng"}
 for key, value in initial.items():
     s.setValue(key, value)
 win = MainWindow(DemoClient(), s, PlaylistStore(s))
@@ -41,7 +41,7 @@ def inspect(d):
         "playback": [
             ("setting_seek_step", "setting_stream_info", "set_upcoming_prompt",
              "setting_autoplay_preview", "setting_autoplay_next", "setting_skip_intro"),
-            ("setting_auto_reconnect", "source_switch", "setting_network_buffer", "ytdlp_title"),
+            ("setting_auto_reconnect", "source_switch", "setting_stream_format", "ytdlp_title"),
             ("setting_live_rewind",)],
         "audio": [
             ("setting_subtitles", "setting_sub_size", "whisper_model"),

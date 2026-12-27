@@ -55,7 +55,7 @@ TV** has the rewind limits and storage location.
   it: it stands on too where Nerd's failover (`nerd_failover`) was turned on
   while that had a switch of its own, which goes on as it did until this one
   is turned off. See [matching rules and limits](FEATURES.md#switch-source-if-live-tv-stops).
-- Stream and buffer: `stream_format`, `cache_secs`; link → Nerd › Player
+- Stream and buffer: `stream_format`; link → Nerd › Player
   (channel start, buffer memory, HLS, low latency)
 - YouTube, Twitch and similar sites: `ytdlp_managed`; which yt-dlp is used,
   Download / Update now (`ytdlp_checked`: the last look for a newer one)

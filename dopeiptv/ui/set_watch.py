@@ -78,10 +78,6 @@ def build_playback(ctx: SettingsContext) -> None:
     fmt_box = win._combo(
         [("ts", "ts"), ("m3u8", "m3u8")],
         win.settings.value("stream_format", "ts"))
-    buf_box = win._combo(
-        [("1", "1 s"), ("3", "3 s"), ("5", "5 s"),
-         ("10", "10 s"), ("30", "30 s")],
-        str(win.settings.value("cache_secs", "10")))
     rewind_box = win._combo(
         [("0", tr("option_off"))]
         + [(str(m), tr("opt_minutes", n=m)) for m in (1, 2, 5, 10, 15, 30)]
@@ -121,10 +117,8 @@ def build_playback(ctx: SettingsContext) -> None:
                     autorecon_box.toggled)
     c = play.card(tr("set_card_stream_buffer"), section=2)
     c.row(tr("setting_stream_format"), fmt_box)
-    buf_box.setEnabled(not lacks("cache-secs"))
-    c.row(tr("setting_network_buffer"), buf_box, tr("player_lacks") if lacks("cache-secs") else "")
-    # Settings apply as they change; these two only reach the player
-    # with the next stream, so they say so.
+    # Settings apply as they change; this one only reaches the player
+    # with the next stream, so it says so.
     c.note(tr("set_next_stream_note"))
     nerd_link(c, "set_link_stream",
               [tr("nerd_probe"), tr("nerd_cache"), tr("nerd_card_hls"),
@@ -184,7 +178,7 @@ def build_playback(ctx: SettingsContext) -> None:
         return str(win.settings.value(key, default))
     for box, key, default in (
             (fmt_box, "stream_format", "ts"), (nextup_box, "nextup_lead_secs", "180"),
-            (seek_box, "seek_step", "10"), (buf_box, "cache_secs", "10"),
+            (seek_box, "seek_step", "10"),
             (rewind_box, "live_rewind_minutes", "2"), (space_box, "live_rewind_space_gb", "2")):
         ctx.shown.add(box, partial(text, key, default), key)
     for box, key, default in (
@@ -215,7 +209,6 @@ def build_playback(ctx: SettingsContext) -> None:
             switch_shown[0] = want
             if not want:
                 put("nerd_failover", "false")   # Nerd's own switch from before: off with it
-        put("cache_secs", buf_box.currentData())
         put("live_rewind_minutes", rewind_box.currentData())
         space = space_box.currentData()
         if space != space_shown and put("live_rewind_space_gb", space) is not False:

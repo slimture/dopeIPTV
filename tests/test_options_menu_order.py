@@ -53,7 +53,7 @@ want = [
     [tr("opt_aspect_ratio"), tr("opt_video")],
     [tr("ctx_cast_to_chromecast"), tr("mv_add"), w._together_menu_text()],
     [tr("opt_sleep_timer")],
-    [tr("opt_network_buffer"), tr("opt_stats_for_nerds")],
+    [tr("opt_stats_for_nerds")],
     [w.settings_link_text("audio")],
 ]
 assert got == want, got

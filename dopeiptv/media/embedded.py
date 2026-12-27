@@ -3387,16 +3387,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
         # -- the technical -----------------------------------------------------
         menu.addSeparator()
-        buf = menu.addMenu(tr("opt_network_buffer"))
-        buf.setEnabled(not lacks("cache-secs"))
-        current_buf = self._cache_secs()
-        for secs in (1, 3, 5, 10, 30):
-            act = buf.addAction(f"{secs} s")
-            act.setCheckable(True)
-            act.setChecked(secs == current_buf)
-            act.triggered.connect(
-                lambda _c, s=secs: self._set_cache_secs(s))
-
         stats_act = menu.addAction(tr("opt_stats_for_nerds"))
         stats_act.triggered.connect(self._show_stats)
 
@@ -3457,11 +3447,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if local_buffer:
             return rewind_bytes(self._live_rewind_minutes())
         return os.environ.get("DOPEIPTV_DEMUX_MAX_BACK") or "50MiB"
-
-    def _set_cache_secs(self, secs: int) -> None:
-        if self._settings:
-            self._settings.setValue("cache_secs", str(secs))
-        self._set_mpv("cache-secs", float(secs))
 
     def _set_sub_look(self, key: str, value: str) -> None:
         """Keep a subtitle-look choice and apply just the look, live. Not
