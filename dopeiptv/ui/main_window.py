@@ -1963,6 +1963,25 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # /movie/user/pass/None.<ext> and a stream error.
         return it.get("_url"), title
 
+    def _history_address(self, it) -> str | None:
+        """The address of a History row that came without one: a phone's or
+        a TV's app, whose entries sync here, leaves it out, as it can hold
+        the provider's password. Made as the lists make it, from what
+        played and its id."""
+        kind, key = it.get("_kind"), it.get("_key")
+        if key in (None, ""):
+            return None
+        ext = it.get("container_extension")
+        if kind == "live":
+            sid = it.get("stream_id")
+            return self._live_stream_address(key if sid is None else sid,
+                                             self.settings.value("stream_format", "ts"))
+        if kind == "movie":
+            return self.client.vod_url(key, ext)
+        if kind == "episode":
+            return self.client.episode_url(key, ext)
+        return None
+
     def _live_stream_address(self, stream_id, fmt: str) -> str:
         """A live channel's address for the player: what a transcoding box
         gives (ui/mw_box.py), else the source's live_url."""
@@ -2132,6 +2151,11 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                     self.history.remove(key, kind)
                     self._load_items(self._current_cat)
                 return
+            if not url:
+                if self._links_later(lambda: self._history_address(it),
+                                     lambda: self.play_item(it, external=external)):
+                    return
+                url = self._history_address(it)
         else:
             if self._links_later(
                     lambda: self._stream_for(it),
@@ -2553,7 +2577,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 url = self.client.episode_url(
                     it.get("id"), it.get("container_extension"))
             if not url:
-                url = it.get("_url") or ""
+                url = it.get("_url") or self._history_address(it) or ""
             if not url:
                 return
             title = it.get("name") or it.get("title") or "dopeIPTV"

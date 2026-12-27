@@ -240,3 +240,106 @@ def test_the_settings_card_offers_it_while_on_and_its_join_takes_a_short_code(
         w._sync_pool.waitForDone(2000)
     dlg.deleteLater()
     dlg_b.deleteLater()
+
+
+def _card(w):
+    from PyQt6.QtWidgets import QDialog
+
+    from dopeiptv.ui.mw_sync import _SyncCard
+    from dopeiptv.ui.settings_ui import SettingsPage
+    dlg = QDialog()
+    dlg._card = SettingsPage("sync", "Sync").card("Sync")
+    return dlg, _SyncCard(w, dlg._card, dlg)
+
+
+def _asked(monkeypatch, answer):
+    """The question answered *answer*; the texts asked, and a PairDialog that
+    does not block, kept in the second list."""
+    from dopeiptv.ui import message_box, sync_pair_dialog
+    asked: list[str] = []
+    shown: list = []
+    monkeypatch.setattr(message_box, "choose",
+                        lambda _p, _t, text, *_a, **_k: asked.append(text) or answer)
+    monkeypatch.setattr(sync_pair_dialog.PairDialog, "exec", lambda self: shown.append(self))
+    return asked, shown
+
+
+SOURCE = {"id": "a1b2c3d4", "name": "Example", "kind": "xtream",
+          "server": "http://example.invalid", "username": "user", "password": "secret"}
+
+
+def test_the_playlists_go_along_when_asked_for_and_are_there_before_the_code(
+        tmp_path, sites, qapp, monkeypatch):
+    a = _win(tmp_path, "a", sites)
+    a.playlist_store.add(dict(SOURCE))
+    a._sync_start_here()
+    assert _settle(a)
+    dlg, ui = _card(a)
+    asked, shown = _asked(monkeypatch, 1)
+    ui.add_computer()
+    assert asked == [tr("sync_pair_ask")] and "sources" in sync.chosen(a.settings)
+    pair = shown[0]
+    assert pair.phase() == "making" and pair.status.text() == tr("sync_pair_first")
+    assert not sites[1].pairs                       # no code before they are there
+    assert _until(lambda: pair.phase() == "waiting")
+    raw = sync.code_of(a.settings)
+    slot, key = sync.derive(raw)
+    _version, blob = sync.Remote.of(raw, sites[0].url).get()
+    assert [v["name"] for v in sync.live(sync.unseal(key, blob), "sources").values()
+            if isinstance(v, dict)] == ["Example"]
+    assert pair.without.isHidden()
+    pair.reject()
+    # They sync already: nothing to ask the next time.
+    ui.add_computer()
+    assert len(asked) == 1 and len(shown) == 2
+    shown[1].reject()
+    a._sync_forget()
+    a._sync_pool.waitForDone(2000)
+    dlg.deleteLater()
+
+
+def test_the_playlists_left_out_stay_here_and_the_window_says_so(
+        tmp_path, sites, qapp, monkeypatch):
+    a = _win(tmp_path, "a", sites)
+    a._sync_start_here()
+    assert _settle(a)
+    dlg, ui = _card(a)
+    asked, shown = _asked(monkeypatch, 0)
+    ui.add_computer()                               # no playlist here: nothing to ask
+    assert asked == [] and shown[0].without.isHidden()
+    shown[0].reject()
+    a.playlist_store.add(dict(SOURCE))
+    ui.add_computer()
+    assert len(asked) == 1 and "sources" not in sync.chosen(a.settings)
+    assert not shown[1].without.isHidden()
+    assert shown[1].without.text() == tr("sync_pair_without")
+    assert _until(lambda: shown[1].phase() == "waiting")
+    shown[1].reject()
+    _asked(monkeypatch, None)                       # Escape: no code, nothing turned on
+    ui.add_computer()
+    assert len(shown) == 2 and "sources" not in sync.chosen(a.settings)
+    a._sync_forget()
+    a._sync_pool.waitForDone(2000)
+    dlg.deleteLater()
+
+
+def test_no_code_while_the_playlists_could_not_be_sent(tmp_path, sites, qapp, monkeypatch):
+    a = _win(tmp_path, "a", sites)
+    a.playlist_store.add(dict(SOURCE))
+    a._sync_start_here()
+    assert _settle(a)
+    dlg, ui = _card(a)
+    _asked_, shown = _asked(monkeypatch, 1)
+    there, a._sync_endpoint = a._sync_endpoint, "http://127.0.0.1:9/gone/"
+    a._sync_pair_endpoint = lambda: sites[1].url
+    ui.add_computer()
+    pair = shown[0]
+    assert _until(lambda: pair.phase() == "failed") and not sites[1].pairs
+    assert pair.error.text() == tr("sync_pair_net") and not pair.again.isHidden()
+    a._sync_endpoint = there
+    pair.again.click()
+    assert _until(lambda: pair.phase() == "waiting")
+    pair.reject()
+    a._sync_forget()
+    a._sync_pool.waitForDone(2000)
+    dlg.deleteLater()

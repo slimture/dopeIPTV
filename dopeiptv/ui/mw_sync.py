@@ -918,6 +918,38 @@ class _SyncMixin:
         page.card(tr("sync_privacy_title")).note(tr("sync_privacy"))
 
 
+class _InCopy:
+    """Whether category *cat*, just turned on, is in the copy at the site:
+    a round started for it (one under way waited out first), asked again
+    until it answers (PairDialog's *first*)."""
+
+    TRIES = 3
+
+    def __init__(self, win, cat: str) -> None:
+        self.win, self.cat = win, cat
+        self.asked = 0
+
+    def __call__(self) -> str | None:
+        """None: on its way; "": there; else why not (SyncError.kind)."""
+        win = self.win
+        if win._sync_busy:
+            return None
+        state = win._sync_state_now()
+        if state is None:
+            return "fail"
+        if self.cat in state.seen:
+            return ""
+        kind = win._sync_status[0]
+        if self.asked and (kind not in ("ok", "older", "idle") or self.asked >= self.TRIES):
+            self.asked = 0              # New code asks afresh
+            return "fail" if kind in ("ok", "older", "idle") else kind
+        self.asked += 1
+        if not win.sync_now(manual=True):
+            self.asked = 0
+            return "net" if build_check.allowed() else "modified"
+        return None
+
+
 class _SyncCard(QObject):
     """Settings, Sync between computers: the sync card, off or on. Lives as
     long as the dialog."""
@@ -1068,12 +1100,28 @@ class _SyncCard(QObject):
             self.refresh()
 
     def add_computer(self) -> None:
-        """Add another computer: its window, with this computer's code."""
+        """Add another computer: its window, with this computer's code -
+        asked first whether the playlists go along, where they do not sync
+        yet: without them the new device has no provider."""
         raw = sync.code_of(self.win.settings)
         if raw is None:
             return
         from .sync_pair_dialog import PairDialog
-        PairDialog(self.dlg, raw, self.win._sync_pair_endpoint()).exec()
+        chip = self.chips["sources"]
+        first, without = None, False
+        if self.official and not chip.isChecked() and self.win.playlist_store.playlists():
+            got = message_box.choose(
+                self.dlg, tr("sync_pair_row"), tr("sync_pair_ask"),
+                [(tr("sync_pair_leave"), message_box.NORMAL),
+                 (tr("sync_pair_take"), message_box.PRIMARY)], default=1)
+            if got is None:
+                return
+            if got == 1:
+                chip.setChecked(True)           # as by hand: cats_changed
+                first = _InCopy(self.win, "sources")
+            else:
+                without = True
+        PairDialog(self.dlg, raw, self.win._sync_pair_endpoint(), first, without).exec()
 
     def cats_changed(self, _on: bool = False) -> None:
         cats = [cat for cat, chip in self.chips.items() if chip.isChecked()]

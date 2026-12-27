@@ -2629,3 +2629,11 @@ disk is as it was: 2 MiB a slot, 5 GiB in all, a slot nobody reads gone after a 
 Each slot has a limit of its own now, counted only for requests with its credential, so
 nobody else can use it up. Kept in memory for ten minutes, as the address is, and never
 together with it. No new host or input.
+
+### The playlists asked about beside a pair code
+
+A person who adds a device is asked whether the playlists go along with their logins;
+Yes turns on the switch *Playlists* that was there, No and Escape turn on nothing. They
+travel in the sealed copy alone, as before, never in the pair code's package. A History
+row from another device may lack its address, and is then played from the source it is
+listed under by its id, never from an address the copy names. No new host or input.

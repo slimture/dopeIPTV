@@ -1773,13 +1773,13 @@ class _MittMixin:
                 url = self.client.episode_url(row.get("id"), row.get("container_extension"))
                 if url:
                     return url
-            return str(row.get("_url") or "")
+            return str(row.get("_url") or self._history_address(row) or "")
         sid = row.get("stream_id")
         if sid is not None:
             url = self.client.vod_url(sid, row.get("container_extension"))
             if url:
                 return url
-        return str(row.get("_url") or "")
+        return str(row.get("_url") or self._history_address(row) or "")
 
     @from_pane
     def _mitt_title_here(self, row: dict, kind: str, how: str = "", pos: float = 0.0) -> None:

@@ -663,7 +663,8 @@ class _PhoneBrowseMixin:
             snap["version"] = (snap["version"], snap["cat_order"], shown.excluded, shown.hidden,
                                tuple(sorted(shown.names.items())), tuple(sorted(shown.titles.items())))
         elif mode == "recent":
-            hist = [h for h in self.history.items() if h.get("_url") or h.get("_kind") == "radio"]
+            hist = [h for h in self.history.items()
+                    if h.get("_url") or h.get("_kind") in ("radio", "live", "movie", "episode")]
             snap.update(section=tr("label_recent"),
                         continue_title=tr("cat_continue"), history_title=tr("nav_history"))
             snap["continue"] = [dict(r) for r in self._continue_rows()]
@@ -944,13 +945,19 @@ class _PhoneBrowseMixin:
         return self._pb_play_movie(row, float(row.get("_resume_pos") or 0))
 
     def _pb_play_history(self, it: dict) -> bool:
-        """A History row, as Mine replays one: from its stored address and
-        kind, an episode under its series."""
+        """A History row, as Mine replays one: from its stored address - or
+        one made anew, where it came without - and kind, an episode under
+        its series."""
         kind = str(it.get("_kind") or "live")
         if kind == "radio":
             self._radio_play(it)
             return True
         url = it.get("_url")
+        if not url:
+            if self._links_later(lambda: self._history_address(it),
+                                 lambda: self._pb_play_history(it)):
+                return True
+            url = self._history_address(it)
         if not url:
             return False
         if kind == "local":

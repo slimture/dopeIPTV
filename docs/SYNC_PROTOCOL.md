@@ -389,8 +389,8 @@ For each tag (7.3) and kind:
 |---|---|
 | `[tag, kind, "g", folder]` | `1`: the folder exists (the default folder is `all`) |
 | `[tag, kind, "i", folder, item id]` | the item: the provider's row as listed, a JSON object holding its id under the kind's id field |
-| `[tag, kind, "o", folder]` | the item ids of the folder in order (only with two items or more) |
-| `[tag, kind, "c", folder]` | the folder's look: an object of `accent`, `icon` (older apps: `color`, `bgcolor`) |
+| `[tag, kind, "o", folder]` | the item ids of the folder in order, each as text (`"12345"`, never a number), only with two items or more |
+| `[tag, kind, "c", folder]` | the folder's look: an object of `accent`, `icon` (older apps: `color`, `bgcolor`), below |
 
 | Kind | Tag | Id field |
 |---|---|---|
@@ -402,6 +402,20 @@ For each tag (7.3) and kind:
 
 A removal travels as a tombstone, so favourites behave as a union in which
 a removal wins when it is later.
+
+**A folder's look.** Both parts may be missing or `""` (none). What a reader
+does not know it shows as none, and leaves in the copy.
+
+- `accent` is a **name**, not a colour value: `blue`, `purple`, `teal`,
+  `green`, `orange`, `pink`, `red`, `gold`, `indigo`, `mint`. Each app draws
+  it in its own shade.
+- `icon` is a name - `star`, `heart`, `sport`, `trophy`, `news`, `kids`,
+  `film`, `tv`, `music`, `camera`, `globe`, `flag`, `home`, `book`, `food`,
+  `plane`, `leaf`, `game`, `smile`, `moon` - or **one emoji** the person
+  typed: at most 16 code points, no ASCII among them.
+- `color` and `bgcolor` (`#rrggbb`) are older apps'; the desktop reads seven
+  known ones as the accent they were and never writes a new one. Keep them
+  as they came.
 
 ### 7.6 `history`
 
@@ -419,11 +433,34 @@ a removal wins when it is later.
   it in exactly this form.
 - `_url` can hold a login (an Xtream address has the password in its path):
   it is encrypted like everything else, and an implementation must treat it
-  as a secret.
+  as a secret. **It may be left out**, and an implementation that does not
+  need it should: it carries the login along even where `sources` is off.
+  The desktop then makes the address itself, from the tag's source, `_kind`,
+  `_key` (`stream_id` for a channel) and `container_extension` - from 2.1.0;
+  2.0.4 and older list such a title, but only a channel with `stream_id`
+  plays there, from Home.
+- **What a title needs:** `name`, `_kind` (`live`, `movie`, `episode`),
+  `_key` as the provider sent it (a number stays a number) and
+  `_watched_at`; for a channel `stream_id` too (with `num`, `tv_archive` and
+  `tv_archive_duration` its catch-up is there when it is played again); for
+  a film and an episode `container_extension` (`mp4` where it is missing,
+  which many providers refuse); for an episode `_series_ctx`, an object as
+  `ctx` below - without its `series_id` the desktop lists it as a film.
+  `category_id` (in `_series_ctx` for an episode) lets a parental lock leave
+  the title out: write it where it is known. `stream_icon` is its picture.
 - Resume points sync for the groups `vod` and `episode` only. `pos` and
   `dur` are whole seconds; a point is kept past the first minute and short
-  of 95 % of the length. `item` is what the Continue row shows (name, ids,
-  extension, picture); `ctx` an episode's series.
+  of 95 % of the length; `ts` is a whole number of seconds, always. A point
+  without `item` is kept and used, but not shown under Continue watching.
+  - `item`, what the Continue row shows and plays, each field only where it
+    is known: `name`, `title`, `stream_id` (a film), `id` (an episode; both
+    the provider's), `series_id`, `container_extension`, `stream_icon`,
+    `cover`, `category_id`, `season`, `episode_num`, `_tmdb_id`, `_key`,
+    `_url` (may be left out, as above), `_ms_id` (a media server's own id).
+    An episode's `name` is its own, without the series' in front.
+  - `ctx`, an episode's series: `series_id`, `name`, `title`, `cover`,
+    `stream_icon`, `category_id`, `_tmdb_id`. The series' name is `name`
+    (`title` where the provider only has that).
 - Per tag: the newest 300 titles and the newest 300 resume points.
 
 ### 7.7 `sources`
@@ -437,6 +474,10 @@ The id is the desktop's own: 8 lowercase hex characters (`a1b2c3d4`), or
 `default` for a playlist made by a version before playlists existed. The
 same playlist added by hand on two computers has two ids; the fingerprint
 (7.3) tells them for one, and the later change of either reaches the other.
+The options are the desktop's own; two that a person may be asked about
+(section 11), both text: `backup_servers`, one address a line, and `headers`,
+one `Name: value` a line. In both, empty lines and lines that start with `#`
+say nothing. Either can hold a login: show the address without it.
 The playlists' logins are here: this category is off unless the person
 turns it on. Some of a playlist's `options` are never taken unasked
 (section 11).
@@ -527,7 +568,10 @@ Then, for each category this computer syncs, compare what it has now with
 **A newcomer** loses where it differs and removes nothing. When a computer
 joins (*fresh*), when it turns on a category the copy already has, or for
 this system's keyboard shortcuts the first time it syncs them, its own
-values in it get the time 0 and no tombstones are made there. What the
+values in it get the time 0 and no tombstones are made there. **History is
+the exception:** its entries keep their own time (when it was watched, the
+resume point's `ts`) for a newcomer too, so the newest of each title wins
+whoever had it; no tombstones are made there either. What the
 others had wins where both differ; the rest is added.
 
 **A state without *had* and *known*** (kept by a version up to 2.0.3) counts
@@ -769,6 +813,12 @@ minutes and 100 packages handed over a day. `410` is read as `404`.
 
 **The computer that syncs** (Settings > Sync > Add another computer):
 
+0. When `sources` is off here and there is a playlist to take along, ask
+   first whether the playlists should go along with their logins, saying
+   that they are sent encrypted. **Yes** turns `sources` on and finishes a
+   round before the code is made, so they are in the copy the new device
+   gets; a round that fails makes no code. **No** says that the provider is
+   added on the new device by hand. (From 2.1.0.)
 1. Make a code; derive its pair slot, key and credential; seal the sync
    code (12.3); `PUT` it. On `409`, make a new code - at most three, then
    give up (busy).

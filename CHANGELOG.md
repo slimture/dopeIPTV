@@ -26,6 +26,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - On a Mac, *On - direct* shows VideoToolbox's picture straight from the graphics
   card, never through the computer's memory. Where that cannot be done the player
   goes back to copying by itself. Every other picture reaches the card faster too.
+- **Add another computer** (Settings → Sync) asks whether your playlists go along
+  with their logins, where they do not sync yet, and makes the code once they are
+  in the encrypted copy. Left out, it says that the provider is added on the new
+  device by hand.
+- A film, an episode or a channel in History that came by sync without its address
+  plays: the address is made from what played.
 - An archive programme that ends goes on with the next one in the archive, not live.
 - A scheduled recording starts by itself while another channel plays where the
   account's limit is known and leaves room. *Recordings may use another connection*

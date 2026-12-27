@@ -2,9 +2,13 @@
 computer that is to sync too (core/sync_pair.py makes it and hands its
 package to the site), how long it still works, and whether the other
 computer took it. The network on a thread of its own, never the window's;
-closed before it was taken, the package is taken back."""
+closed before it was taken, the package is taken back. The person is asked
+first whether the playlists go along (mw_sync's add_computer): on a Yes the
+code is made once they are in the copy, or the new device came up empty."""
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 from PyQt6 import sip
 from PyQt6.QtCore import QThreadPool, QTimer, Qt
@@ -48,6 +52,8 @@ def why(err: sync.SyncError) -> str:
         return build_check.notice("sync")
     if err.kind == "net":
         return tr("sync_pair_net")
+    if err.kind in ("full", "refused", "newer", "read", "busy"):
+        return tr(f"sync_err_{err.kind}")
     return tr("onb_sync_err_other")
 
 
@@ -57,13 +63,19 @@ def clock(secs: int) -> str:
 
 class PairDialog(QDialog):
     """The code, its time, its fate. *raw*: this computer's sync code;
-    *endpoint*: the site's /sync/pair/ (the tests' stand-in)."""
+    *endpoint*: the site's /sync/pair/ (the tests' stand-in); *first*: asked
+    every FIRST_EVERY ms until what goes along is in the copy - None while
+    it is on its way, "" once it is there, else a SyncError's kind;
+    *without*: the playlists stay here, said beside the code."""
 
     WIDTH = 440
+    FIRST_EVERY = 150
 
-    def __init__(self, parent, raw: bytes, endpoint: str | None = None) -> None:
+    def __init__(self, parent, raw: bytes, endpoint: str | None = None,
+                 first: Callable[[], str | None] | None = None, without: bool = False) -> None:
         super().__init__(parent)
         self._raw = raw
+        self._first = first
         self._endpoint = endpoint
         self._offer: sync_pair.Offer | None = None
         self._phase = "making"          # making, waiting, taken, gone, failed
@@ -107,6 +119,11 @@ class PairDialog(QDialog):
         self.error.setStyleSheet(f"font-size:12px; color:{P['error']};")
         self.error.setVisible(False)
         col.addWidget(self.error)
+        self.without = QLabel(tr("sync_pair_without"))
+        self.without.setWordWrap(True)
+        self.without.setStyleSheet(f"font-size:13px; color:{P['text2']};")
+        self.without.setVisible(without)
+        col.addWidget(self.without)
         self.private = QLabel(tr("sync_pair_private"))
         self.private.setWordWrap(True)
         self.private.setStyleSheet(f"font-size:12px; color:{P['muted']};")
@@ -125,6 +142,9 @@ class PairDialog(QDialog):
         buttons.addWidget(self.close_btn)
         col.addLayout(buttons)
 
+        self._first_look = QTimer(self)
+        self._first_look.setInterval(self.FIRST_EVERY)
+        self._first_look.timeout.connect(self._look_first)
         self._tick = QTimer(self)
         self._tick.setInterval(1000)
         self._tick.timeout.connect(self._on_tick)
@@ -153,7 +173,7 @@ class PairDialog(QDialog):
         self.left.setVisible(live)
         if live and offer is not None:
             self.left.setText(tr("sync_pair_left", time=clock(offer.left())))
-        words = {"making": tr("sync_pair_making"), "waiting": tr("sync_pair_waiting"),
+        words = {"making": tr("sync_pair_first" if self._first else "sync_pair_making"), "waiting": tr("sync_pair_waiting"),
                  "taken": tr("sync_pair_done"), "gone": tr("sync_pair_gone")}.get(phase, "")
         self.status.setText(words)
         self.status.setVisible(bool(words))
@@ -183,7 +203,26 @@ class PairDialog(QDialog):
         self._offer = None
         self.error.setText("")
         self._show()
+        if self._first is not None:
+            self._first_look.start()
+            return
         run_async(_pool(), _call, self._made, None, sync_pair.offer, self._raw, self._endpoint)
+
+    def _look_first(self) -> None:
+        """What goes along, there yet? Then the code; a round that failed
+        is said, and New code tries both again."""
+        if self._first is None or self._gone():
+            self._first_look.stop()
+            return
+        kind = self._first()
+        if kind is None:
+            return
+        self._first_look.stop()
+        if kind:
+            self._made(sync.SyncError(kind))
+            return
+        self._first = None
+        self._make()
 
     def _made(self, got) -> None:
         if isinstance(got, sync_pair.Offer) and self._gone():
@@ -248,6 +287,7 @@ class PairDialog(QDialog):
         if self._closed:
             return
         self._closed = True
+        self._first_look.stop()
         self._tick.stop()
         offer = self._offer
         if offer is not None and self._phase == "waiting":
