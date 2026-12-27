@@ -1249,6 +1249,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      home: "<path d=\"M3.5 11 12 4l8.5 7\"/><path d=\"M5.8 9.4V20h12.4V9.4\"/><path d=\"M10 20v-5.2h4V20\"/>",
      music: "<path d=\"M9 17.5V6.2l10.5-2.2v11.3\"/><circle cx=\"6.6\" cy=\"17.5\" r=\"2.4\"/><circle cx=\"17.1\" cy=\"15.3\" r=\"2.4\"/>",
      icloud: "<path d=\"M7.2 18.5h9.6a4.1 4.1 0 0 0 .5-8.2 5.6 5.6 0 0 0-10.7 1.4 3.4 3.4 0 0 0 .6 6.8z\"/>",
+     favs: "<path d=\"M12 20s-7.6-4.5-7.6-10.1A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.6 2.7C19.6 15.5 12 20 12 20z\"/>",
      search: "<circle cx=\"11\" cy=\"11\" r=\"6.5\"/><path d=\"m16 16 4.5 4.5\"/>",
      providers: "<rect x=\"4\" y=\"4\" width=\"16\" height=\"6.5\" rx=\"1.8\"/><rect x=\"4\" y=\"13.5\" width=\"16\" height=\"6.5\" rx=\"1.8\"/><path d=\"M8 7.25h.01M8 16.75h.01\"/>",
      langs: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M3.5 12h17M12 3.5c2.4 2.5 3.5 5.4 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.4-3.5-8.5S9.6 6 12 3.5z\"/>"};
@@ -1260,7 +1261,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          | add)
       + "      </ul>\n";
   # Private, and what you need: two short cards side by side.
-  def app_facts($private; $more):
+  def app_facts($private; $more; $need):
     "      <div class=\"ap-facts\">\n"
     + "        <section class=\"ap-fact\" aria-labelledby=\"ap-private-h\">\n"
     + "          <span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\"><rect x=\"5\" y=\"10.5\" width=\"14\" height=\"10\" rx=\"2.2\"/><path d=\"M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5\"/></svg></span>\n"
@@ -1271,12 +1272,12 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     + "        <section class=\"ap-fact\" aria-labelledby=\"ap-need-h\">\n"
     + "          <span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 11v5.5M12 7.6h.01\"/></svg></span>\n"
     + "          <h2 id=\"ap-need-h\">\(t("apple_need_h") | h)</h2>\n"
-    + "          <p>\(t("apple_need_p") | h)</p>\n"
+    + "          <p>\(t("apple_need_p") | h)\($need)</p>\n"
     + "        </section>\n"
     + "      </div>\n";
   def apple_facts:
     app_facts(t("apple_private_p");
-      "          <p class=\"ap-fact-more\"><a href=\"/apple/privacy/\">\(t("apple_privacy_link") | h)</a></p>\n");
+      "          <p class=\"ap-fact-more\"><a href=\"/apple/privacy/\">\(t("apple_privacy_link") | h)</a></p>\n"; "");
   # At the page's end: the app's support and its privacy policy - the
   # addresses App Store Connect is given - and the computer app, one line.
   def apple_links:
@@ -1407,7 +1408,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | $tpl
     | expand(common + {canonical: (url($path; $lang) | h)};
         {hreflang: hreflang($path), nav: nav("android"),
-         gallery: android_gallery, does: android_does, facts: app_facts(t("android_private_p"); ""),
+         gallery: android_gallery, does: android_does, facts: app_facts(t("android_private_p"); ""; " " + (t("android_need_more") | h)),
          waitlist: android_waitlist,
          store: (if $PLAY_STORE == "" then
            "      <div class=\"cta-row\"><a class=\"btn primary\" href=\"#waitlist\"><svg class=\"btn-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 5v13m0 0-5-5m5 5 5-5\"/></svg>\(t("wl_join") | h)</a></div>\n"
