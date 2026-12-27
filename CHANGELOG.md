@@ -60,6 +60,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - AirPlay: Apple's list of Apple TVs opens by itself, and a film no longer stands still
   as the Apple TV takes it, nor stutters in its first seconds. One that does not get
   going there is handed over anew, and Cast pressed twice no longer takes it away.
+- AirPlay: another channel in HEVC is on the Apple TV with 6 seconds of it read instead of
+  18, and a 4K film no longer stands at 0:00.
 - The seek bar of a cast can be dragged: it no longer springs back, and a jump lands
   where it was let go, also before the point the cast began at.
 - A cast with a subtitle begins in about half the time, and a Mac no longer pauses the

@@ -98,7 +98,7 @@ DETECT_SETTLE_S = 3.0   # AVRouteDetector's first answer once it is on
 MENU_HINT_S = 8.0       # Apple's menu closed this long, and still no route
 OPEN_MENU_MS = 500      # the panel is on screen and the cast dialog gone before its menu opens
 BEGINS_S = 8.0          # on the TV this long, a pause nobody asked for is undone
-LOADS_S = 8.0           # on the TV this long and not ready: a stream here is ready in one
+LOADS_S = 5.0           # on the TV this long and not ready: a stream here is ready in one
 LOADS_AGAIN = 2         # ... so many times it is handed over anew, before that is said
 BEGINS_AGAIN = 3        # ... so many times: the TV's own remote may pause it
 PANEL_HIDE_S = 4.0      # on the Apple TV this long: the panel steps aside
@@ -929,6 +929,7 @@ class AirPlayReceiver(QObject):
                 raise LocalizedError("airplay_bridge_failed", msg=why or "?")
             target, offset, seek_to = self.bridge.url, req["start"], 0.0
             log.info("airplay: the bridge has its first segments (%.0f s)", self.bridge.written())
+            log.debug("airplay: the playlist says %s", self.bridge.shape())
         self._beside = subs is not None and p.burn is None and not p.direct
         self._open_blocking(target, offset, seek_to)
         # Only once the player has it: until then the strip asks about the
@@ -1612,8 +1613,12 @@ class AirPlayReceiver(QObject):
             self._finish("airplay_failed_play")
             return True
         again = self._loaded_again + 1
-        log.info("airplay: handing it over anew (%d of %d)", again, LOADS_AGAIN)
-        self._open(self._opened_url, self._offset, 0.0)
+        log.info("airplay: the playlist said %s", self.bridge.shape())
+        other = self.bridge.plain()
+        log.info("airplay: handing it over anew (%d of %d)%s", again, LOADS_AGAIN,
+                 ", the picture's own playlist alone" if other else "")
+        self._beside = self._beside and not other
+        self._open(self.bridge.url if other else self._opened_url, self._offset, 0.0)
         self._loaded_again = again
         return True
 

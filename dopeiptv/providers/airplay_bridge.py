@@ -83,20 +83,18 @@ _AUDIO = frozenset({
 HLS_PATHS = (".m3u8", ".m3u")
 MP4_PATHS = (".mp4", ".m4v", ".mov")
 
-# Seconds per segment - Apple's HLS authoring spec asks for 6. A copied
-# picture is cut only at its own keyframes, so with 2 s a provider's
-# longer GOP made segments far longer than the playlist's target, and
-# the Apple TV gave up (CoreMedia -12888, playlist unchanged too long).
+# Seconds per segment of a film - Apple's HLS authoring spec asks for 6.
 SEGMENT_S = 6
 #: The least a playlist says its picture may peak at, in bits a second.
 PEAK_MIN = 20_000_000
 ASKED_SAID = 12         # the receiver's first files, each named in the log
 FILM_LEAD_S = 24.0      # a film is handed over with this much of it made
 FILM_LEAD_WAIT_S = 3.0  # ... or with what there is this long after its first segment
-#: A seek's pieces (cast_feed) in shorter segments: the Apple TV wants
-#: LEAD of them before it takes a stream, so a moment gone back to is on
-#: the TV after 6 s of it converted rather than 18.
-FEED_SEGMENT_S = 2
+#: A channel's, and a seek's pieces' (cast_feed): the Apple TV wants LEAD of
+#: them before it takes a stream, so a channel is on the TV after 6 s of it
+#: rather than 18. The player never makes one longer than the playlist says,
+#: however far apart the picture's key frames are.
+LIVE_SEGMENT_S = 2
 LIVE_WINDOW_S = 300         # how much of a channel the playlist keeps
 LEAD = 3                    # segments a live playlist has before it goes
 READY_WAIT_S = 30.0         # how long the first playlist may take
@@ -345,10 +343,11 @@ def shown_subtitle(master: bytes) -> bytes:
 
 
 def roomy(master: bytes) -> bytes:
-    """*master* with a peak the whole film stays under. It is written as the
-    first segment is ready, which is often a dark opening: AVFoundation
-    reports every heavier one after it as more than the playlist said."""
-    return re.sub(rb"(?<![-A-Z])BANDWIDTH=(\d+)", lambda m: b"BANDWIDTH=%d" % max(int(m.group(1)) * 3, PEAK_MIN), master)
+    """*master* with a peak of PEAK_MIN at least: it is written as the first
+    segment is ready, which is often a dark opening. Never more than the
+    picture was seen to need where that is higher: with three times a 4K
+    film's, the Apple TV read the playlists and asked for no picture."""
+    return re.sub(rb"(?<![-A-Z])BANDWIDTH=(\d+)", lambda m: b"BANDWIDTH=%d" % max(int(m.group(1)), PEAK_MIN), master)
 
 
 class _Folder(cast_player.Folder):
@@ -614,7 +613,7 @@ class AirPlayBridge:
             # Its end is the end of the stretch: never a connection made anew.
             body = cast_feed.Body(way, agent, start)
             origin, let_go = body.read, body.let_go
-        # Segments of a feed shorter, see FEED_SEGMENT_S. HEVC comes tagged
+        # A channel's segments are shorter, see LIVE_SEGMENT_S. HEVC comes tagged
         # hvc1 from the player, the one way Apple plays it.
         def again(codec: str) -> None:
             self._convert(replace(p, video="h264", codec=codec), start, agent, feed, headers, audio, subs)
@@ -637,8 +636,8 @@ class AirPlayBridge:
 
         self._proc = cast_player.Conversion(
             origin, put, "hls", sound="fit" if p.audio == "copy" else p.audio,
-            segment=FEED_SEGMENT_S if feed is not None else SEGMENT_S,
-            window=LIVE_WINDOW_S // SEGMENT_S if rolling else 0,
+            segment=LIVE_SEGMENT_S if feed is not None or p.live else SEGMENT_S,
+            window=LIVE_WINDOW_S // LIVE_SEGMENT_S if rolling else 0,
             start=start if feed is None and body is None else 0.0,
             agent=agent, way=way, picture=p.picture, track=track, let_go=let_go, at_end=ended)
 
@@ -811,6 +810,33 @@ class AirPlayBridge:
         with self._lock:
             names = list(self._asked)
         return f"{len(names)} file(s), the last {names[-1]}" if names else "nothing"
+
+    def _text(self, name: str) -> str:
+        try:
+            with open(os.path.join(self.folder or "", name), encoding="utf-8", errors="replace") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    def shape(self) -> str:
+        """What the playlists promise the receiver, for the log: numbers
+        and codecs alone."""
+        wide = next((line for line in self._text(PLAYLIST).splitlines()
+                     if line.startswith("#EXT-X-STREAM-INF:")), "").partition(":")[2]
+        rows = [line for line in self._text("main.m3u8").splitlines() if line.startswith("#")]
+        long = [line[8:].rstrip(",") for line in rows if line.startswith("#EXTINF:")]
+        return f"{wide}; {' '.join(r[1:] for r in rows if not r.startswith(('#EXTINF', '#EXTM3U')))[:300]}; pieces of {', '.join(long[:6])} s"
+
+    def plain(self) -> bool:
+        """The picture's own playlist offered instead of the one above it,
+        which says what the stream is and may promise something the receiver
+        will not begin on. Only where the sound is in it too; a subtitle is
+        left out. Whether ``url`` is another now."""
+        text = self._text(PLAYLIST)
+        if not self.url.endswith("/" + PLAYLIST) or "main.m3u8" not in text or "TYPE=AUDIO" in text:
+            return False
+        self.url = self.url.removesuffix(PLAYLIST) + "main.m3u8"
+        return True
 
     def reads_subtitle(self, addr: str) -> None:
         """The receiver asked for a piece of the subtitle: said once a run -

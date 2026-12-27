@@ -121,7 +121,7 @@ def test_a_channel_rolls_a_film_keeps_and_a_seek_is_quick(player):
         b.start(ab.plan("", "http://p/live/u/pw/1.ts", ["h264", "aac"], live=True), agent="X")
         o = player.runs[-1].options
         assert (o["record-format"], o["record-audio"], o["user-agent"]) == ("hls", "fit", "X")
-        assert (o["record-segment"], o["record-window"]) == (ab.SEGMENT_S, ab.LIVE_WINDOW_S // ab.SEGMENT_S)
+        assert (o["record-segment"], o["record-window"]) == (ab.LIVE_SEGMENT_S, ab.LIVE_WINDOW_S // ab.LIVE_SEGMENT_S)
         b.start(ab.plan("", "/films/Ocean's Eleven.mkv", ["hevc", "dts"]), start=1830.5)
         run = player.runs[-1]
         assert run.source == "/films/Ocean's Eleven.mkv" and run.start == 1830.5
@@ -131,7 +131,7 @@ def test_a_channel_rolls_a_film_keeps_and_a_seek_is_quick(player):
         feed = cast_feed.Feed(lambda m: ("http://127.0.0.1:9/t/1.ts", 0.0, m), 100.0, clock=lambda: 0.0)
         b.start(ab.plan("", "http://p/1.ts", live=True), feed=feed)
         run = next(r for r in player.runs[2:] if r.options["record-format"] == "hls")
-        assert (run.options["record-segment"], run.options["record-window"]) == (ab.FEED_SEGMENT_S, 0) == (2, 0)
+        assert (run.options["record-segment"], run.options["record-window"]) == (ab.LIVE_SEGMENT_S, 0) == (2, 0)
         assert callable(run.source)
     finally:
         b.stop()
@@ -1359,10 +1359,23 @@ def test_the_log_names_what_the_receiver_asked_for():
 
 def test_the_playlist_says_a_peak_the_film_stays_under():
     from dopeiptv.providers import airplay_bridge as ab
-    line = b'#EXT-X-STREAM-INF:BANDWIDTH=9000000,AVERAGE-BANDWIDTH=8000000,CODECS="hvc1"\n'
-    assert ab.roomy(line) == line.replace(b"BANDWIDTH=9000000", b"BANDWIDTH=27000000", 1)
-    assert b":BANDWIDTH=20000000," in ab.roomy(line.replace(b"=9000000", b"=100"))
+    line = b'#EXT-X-STREAM-INF:BANDWIDTH=90000000,AVERAGE-BANDWIDTH=8000000,CODECS="hvc1"\n'
+    assert ab.roomy(line) == line
+    assert ab.roomy(line.replace(b"=90000000", b"=100")) == line.replace(b"=90000000", b"=20000000")
 
+
+def test_the_picture_s_own_playlist_is_the_way_round_the_one_above_it(tmp_path):
+    from dopeiptv.providers import airplay_bridge as ab
+    b = ab.AirPlayBridge()
+    b.folder, b.url = str(tmp_path), "http://192.0.2.1:5/t0ken/" + ab.PLAYLIST
+    assert not b.plain() and b.shape()
+    (tmp_path / "main.m3u8").write_text("#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:9.50000,\nmain-00000.m4s\n")
+    (tmp_path / ab.PLAYLIST).write_text('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,NAME="x"\n#EXT-X-STREAM-INF:BANDWIDTH=5\nmain.m3u8\n')
+    assert not b.plain()                # the sound is beside it: the picture alone is silent
+    (tmp_path / ab.PLAYLIST).write_text("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5\nmain.m3u8\n")
+    assert b.shape() == "BANDWIDTH=5; EXT-X-TARGETDURATION:10; pieces of 9.50000 s"
+    assert b.plain() and b.url == "http://192.0.2.1:5/t0ken/main.m3u8" and not b.plain()
+    b.folder = None
 
 def test_the_window_steps_aside_once_the_apple_tv_holds_the_stream(qapp, macos):
     """A few seconds on the Apple TV and the AirPlay window is ordered out -
