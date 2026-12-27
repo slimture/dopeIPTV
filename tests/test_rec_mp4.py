@@ -97,8 +97,19 @@ def test_anything_short_of_a_whole_mp4_keeps_the_ts_and_leaves_no_half_mp4(tmp_p
     own(**how)
     res = rec_mp4.remux(src, free=_room)
     assert not res.ok and res.path == src and res.why == "the player made no MP4: " + (
-        how.get("said", "") or ("it has no length" if "seconds" in how else ""))
+        how.get("said", "") or ("it has no length" if "seconds" in how
+                                else "it is only 0.0 MB of the recording's 0.1"))
     assert sorted(os.listdir(tmp_path)) == ["Show.ts", "Show.ts.info.json"]
+
+
+@pytest.mark.parametrize("nulls, ok", [(9, True), (0, False)])
+def test_a_recording_that_is_mostly_padding_still_becomes_an_mp4(tmp_path, own, nulls, ok):
+    """Nine null packets to each one that holds something: no MP4 has them."""
+    src = _ts(tmp_path)
+    Path(src).write_bytes((b"\x47\x01\x00\x10" + bytes(184)) * 400 if not nulls else
+                          (b"\x47\x01\x00\x10" + bytes(184) + (b"\x47\x1f\xff\x10" + bytes(184)) * nulls) * 400)
+    own(ratio=0.08)
+    assert rec_mp4.remux(src, free=_room).ok is ok
 
 
 def _holds(monkeypatch, seconds, *sounds):

@@ -30,6 +30,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
+from .dvr_ingest import NULL_PID, TS_PACKET, ts_offset
 from .log import log
 from .privacy import for_log
 
@@ -64,6 +65,8 @@ HOLE_S = 5.0
 #: How many places of a recording are looked at (``_looks``), and how much there.
 LOOKS = 400
 LOOK_BYTES = 188 * 1400
+#: How many places are looked at for padding (``_padding``).
+PADDING_LOOKS = 24
 BYTES_PER_S = 5 * 1024 * 1024
 
 class Readable(Protocol):
@@ -306,11 +309,32 @@ def remux(src: str, free: Callable[[str], int] | None = None, keep_subtitles: bo
         return Result(False, src, SUBS_KEPT)
     if code == 0:
         said = _lost(src, said, seconds, part)
-    if code == 0 and not said and os.path.getsize(part) >= size * MIN_SIZE_RATIO:
+    if code == 0 and not said:
+        made = os.path.getsize(part)
+        if made < size * MIN_SIZE_RATIO and made < size * (1 - _padding(src, size)) * MIN_SIZE_RATIO:
+            said = f"it is only {made / 1e6:.1f} MB of the recording's {size / 1e6:.1f}"
+    if code == 0 and not said:
         log.info("recording: the MP4 is made by dopeplayer")
         return _keep(src, part)
     _drop(part)
     return Result(False, src, f"the player made no MP4: {said}")
+
+
+def _padding(src: str, size: int) -> float:
+    """The share of *src* that is null packets, from a few places in it: a
+    channel sent at an even rate may be mostly that, and no MP4 carries it."""
+    nulls = packets = 0
+    with open(src, "rb") as fh:
+        for k in range(PADDING_LOOKS):
+            fh.seek(size * k // PADDING_LOOKS // TS_PACKET * TS_PACKET)
+            data = fh.read(LOOK_BYTES)
+            at = ts_offset(data)
+            if at is None:
+                continue
+            for i in range(at, len(data) - 3, TS_PACKET):
+                packets += 1
+                nulls += (data[i + 1] & 0x1F) << 8 | data[i + 2] == NULL_PID
+    return nulls / packets if packets else 0.0
 
 
 def _keep(src: str, part: str) -> Result:

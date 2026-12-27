@@ -43,6 +43,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A recording of a channel that is mostly padding is saved as MP4 too.
 - The home server stopped or restarted while it records goes on with the rest when
   it runs again, in a second file.
 - A download the provider refuses for a moment (busy, or the account still counted as
