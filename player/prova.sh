@@ -68,7 +68,7 @@ cores=$(getconf _NPROCESSORS_ONLN)
 live() { if [ "$cores" -lt 12 ]; then (export RUST_TEST_THREADS="${PROVA_TRADAR:-2}"; run "$@"); else run "$@" & fi; }
 for test in $tests; do
     case $test in
-    */takt-* | */net-* | */text-* | */vpx-* | */kort-* | */c-* | */python-* | */inspelning-* | */bibliotek-*) ;;
+    */takt-* | */net-* | */text-* | */vpx-* | */kort-* | */c-* | */python-* | */inspelning-* | */bibliotek-* | */visning_mac-*) ;;
     *) run "$test" & ;;
     esac
     # AV1 en gång till på vägen för processorer utan AVX2 (cpu::best). Andra processorer struntar i det.
@@ -100,6 +100,10 @@ for test in $tests; do
     case $test in */takt-* | */net-*) live "$test" ;; esac
 done
 wait
+# Mäter vad en stor bild kostar, och behöver datorn för sig själv.
+for test in $tests; do
+    case $test in */visning_mac-*) run "$test" ;; esac
+done
 status=0
 for log in "$out"/*.log; do
     name=$(basename "$log" .log)
@@ -107,6 +111,7 @@ for log in "$out"/*.log; do
     elif [ "$1" = -v ]; then echo "== $name"; cat "$log"
     else
         echo "$name: $(grep '^test result' "$log")"
+        grep -a '^MÄTT' "$log"
         grep -a '^mäts om' "$log" # Blir det ofta samma prov är det spelaren som ska rättas.
     fi
 done

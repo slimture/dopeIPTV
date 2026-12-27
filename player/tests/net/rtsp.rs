@@ -71,6 +71,17 @@ fn rtsp_med_alla_format() {
     std::thread::scope(|scope| all.into_iter().for_each(|a| drop(scope.spawn(|| one(a)))));
 }
 
+/// Kommer något fram till en grupp utan spelaren? Ett VPN eller en brandvägg kan stoppa det.
+fn groups_work(group: &str) -> bool {
+    let group: std::net::Ipv4Addr = group.parse().unwrap();
+    let get = UdpSocket::bind("0.0.0.0:0").unwrap();
+    get.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+    let port = get.local_addr().unwrap().port();
+    let send = UdpSocket::bind("0.0.0.0:0").unwrap();
+    get.join_multicast_v4(&group, &std::net::Ipv4Addr::UNSPECIFIED).is_ok()
+        && (0..30).any(|_| send.send_to(b"hej", (group, port)).is_ok() && get.recv(&mut [0; 8]).is_ok())
+}
+
 /// Allt i en ström av MPEG-TS, som från en digitalbox.
 #[test]
 fn rtsp_och_udp_med_ts() {
@@ -83,6 +94,10 @@ fn rtsp_och_udp_med_ts() {
 
     // Samma sak rakt till oss, och till en grupp på den här datorn.
     for (name, group, rtp) in [("rtp", None, true), ("udp", None, false), ("grupp", Some("239.255.77.3"), true)] {
+        if group.is_some_and(|group| !groups_work(group)) {
+            println!("{name}: datorn släpper inte fram grupper just nu, så det provas inte");
+            continue;
+        }
         let free = crate::common::free_port();
         let to = group.unwrap_or("127.0.0.1");
         let scheme = if rtp { "rtp" } else { "udp" };

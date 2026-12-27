@@ -241,7 +241,9 @@ fn textningens_fordrojning_och_plats() {
         }
     });
     assert!(seen.error.is_none() && (apart - 0.3).abs() < 0.03, "{apart}");
-    same("0,3 s senare", &changes, &every("C", 1..8).into_iter().map(|c| (c.0 + 0.3, c.1)).collect::<Vec<_>>());
+    // Texten byts tillsammans med en bild, och de kommer var fyrtionde millisekund.
+    let next = |time: f64| (time * 25.0 - 1e-6).ceil() / 25.0;
+    same("0,3 s senare", &changes, &every("C", 1..8).into_iter().map(|c| (next(c.0 + 0.3), c.1)).collect::<Vec<_>>());
 }
 
 const MASTER: &str = "#EXTM3U\n\

@@ -64,6 +64,7 @@ pub struct Numbers {
     pub lock_ms: f64,
     pub draw_ms: f64,
     pub swap_ms: f64,
+    pub upload_ms: f64,
     pub running: i32,
     pub reserved: i32,
 }
@@ -398,6 +399,7 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, renderer: &mut Renderer) {
         // SAFETY: sammanhanget är aktivt, och spelaren lever.
         unsafe { c::paint(renderer, if hidden { null_mut() } else { player.0 }, picture, target.framebuffer, target.size, target.turned) };
         let drawn = Instant::now();
+        let upload = renderer.take_upload_time();
         screen.swap();
         // SAFETY: som ovan.
         unsafe { c::swapped(player.0) };
@@ -416,7 +418,7 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, renderer: &mut Renderer) {
             let n = &mut state.numbers;
             if gap > n.longest_ms {
                 (n.longest_ms, n.late_ms, n.lock_ms) = (gap, ms(late), ms(locked - begun));
-                (n.draw_ms, n.swap_ms) = (ms(drawn - locked), ms(shown - drawn));
+                (n.draw_ms, n.swap_ms, n.upload_ms) = (ms(drawn - locked), ms(shown - drawn), ms(upload));
             }
         }
     }

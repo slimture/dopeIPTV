@@ -2582,3 +2582,11 @@ macOS ended the app and its terminal for an address on its list of harmful sites
 and its own log hides which one. The debug log now has the host and port, never
 the path or the login, before each of the app's own connections; "<private>"
 while something plays privately. No new host, and macOS's block is left as it is.
+
+### VideoToolbox's picture straight to the screen on a Mac
+
+The player loads the system's OpenGL framework by its full path for one more call
+(`CGLTexImageIOSurface2D`); the picture it hands over is VideoToolbox's own, its
+size checked as before. No new host, listening interface or input. The player's
+tests compare it point for point with the copied picture on an M1 Pro; interlaced
+pictures take the way through memory.

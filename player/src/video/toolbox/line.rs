@@ -17,6 +17,7 @@ struct Waiting {
     start: bool,
     /// Väntas bli fel, och ingen annan bild behöver den.
     leading: bool,
+    direct: bool,
     answer: Answer,
     result: Option<Result<Pixels, i32>>,
 }
@@ -24,6 +25,8 @@ struct Waiting {
 #[derive(Default)]
 struct State {
     next: usize,
+    /// Gäller bilderna som ställs i kön från och med nu.
+    direct: bool,
     waiting: VecDeque<Waiting>,
     /// Någon tråd lämnar ut svar just nu.
     busy: bool,
@@ -49,6 +52,11 @@ impl Line {
         self.state().fault.clone()
     }
 
+    /// Bilderna från och med nu får ritas utan att gå genom datorns minne.
+    pub fn set_direct(&self, on: bool) {
+        self.state().direct = on;
+    }
+
     pub fn take_hurt(&self) -> bool {
         std::mem::take(&mut self.state().hurt)
     }
@@ -58,14 +66,19 @@ impl Line {
         let mut state = self.state();
         state.next += 1;
         let number = state.next;
-        state.waiting.push_back(Waiting { number, shape, start, leading, answer, result: None });
+        let direct = state.direct;
+        state.waiting.push_back(Waiting { number, shape, start, leading, direct, answer, result: None });
         number
     }
 
     pub fn heard<B: Buffer>(&self, number: usize, result: Result<B, i32>) {
         let mut state = self.state();
         let Some(at) = state.waiting.iter().position(|w| w.number == number) else { return };
-        let result = result.map(|buffer| Surface::new(buffer, state.waiting[at].shape));
+        let result = result.map(|buffer| {
+            let mut surface = Surface::new(buffer, state.waiting[at].shape)?;
+            surface.direct = state.waiting[at].direct;
+            Some(surface)
+        });
         state.waiting[at].result = match result {
             Ok(Some(surface)) => Some(Ok(Pixels::Card { owner: Arc::new(surface), at: (0, 0) })),
             Ok(None) => {

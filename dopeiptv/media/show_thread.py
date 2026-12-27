@@ -224,5 +224,5 @@ class ShowRenderer(QObject):
         # Everywhere measured; in an ordinary log only on macOS, as before.
         (log.info if sys.platform == "darwin" else log.debug)(
             "video: uneven - the longest gap %.0f ms (usually %.0f): woken late %.0f, lock %.0f, "
-            "drawing %.0f, screen %.0f; %d pictures (%s)", gap, usual, worst.late_ms, worst.lock_ms,
-            worst.draw_ms, worst.swap_ms, shown, self.objectName())
+            "drawing %.0f (the picture to the card %.0f), screen %.0f; %d pictures (%s)", gap, usual, worst.late_ms, worst.lock_ms,
+            worst.draw_ms, worst.upload_ms, worst.swap_ms, shown, self.objectName())

@@ -27,6 +27,8 @@ macro_rules! functions {
         }
     )*};
 }
+#[cfg_attr(not(target_os = "macos"), allow(unused_imports))]
+pub(super) use functions;
 
 functions! {
     Basic {
@@ -116,6 +118,9 @@ fn surface(picture: &Picture) -> Option<&Surface> {
 }
 
 impl Share {
+    /// Texturerna är kortets egna, utan mellanstorlekar.
+    pub const PLAIN: bool = false;
+
     /// `None` när OpenGL inte kan ta emot något.
     ///
     /// # Safety

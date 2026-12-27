@@ -81,7 +81,7 @@ def step(what, wait=pump):
         picture = app.primaryScreen().grabWindow(int(shown_in.winId())).toImage()
         color = picture.pixelColor(picture.width() // 2, picture.height() // 2).name()
     print(f"{what}: {(n.shown - before) / (time.monotonic() - begun):.1f} bilder/s, längst {n.longest_ms:.0f} ms, "
-          f"sen {n.late_ms:.1f}, rita {n.draw_ms:.1f}, byte {n.swap_ms:.1f}, i gång {n.running} {color}")
+          f"sen {n.late_ms:.1f}, rita {n.draw_ms:.1f}, byte {n.swap_ms:.1f}, upp {n.upload_ms:.1f}, i gång {n.running} {color}")
     look(what.replace(" ", "-"))
 
 

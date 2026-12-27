@@ -217,7 +217,8 @@ fn watch_from(
                 shown.push(Instant::now());
                 pts.extend(picture.pts);
             }
-            Poll::Wait(time) => std::thread::sleep(time),
+            // Ofta, så att `each` ser en ändring när den sker och inte vid nästa bild.
+            Poll::Wait(time) => std::thread::sleep(time.min(Duration::from_millis(5))),
             Poll::Ended => break,
         }
     }

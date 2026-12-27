@@ -45,7 +45,7 @@ class Show:
     def numbers(self):
         gap, self.gap = self.gap, 0.0
         return NS(shown=self.count, waiting_ms=self.waits, longest_ms=gap, late_ms=1.0, lock_ms=2.0,
-                  draw_ms=3.0, swap_ms=4.0, running=self.running)
+                  draw_ms=3.0, upload_ms=2.0, swap_ms=4.0, running=self.running)
 
     def names(self):
         return [each[0] for each in self.told]

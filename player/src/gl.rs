@@ -8,20 +8,32 @@ use crate::video::light::{self, Grid, Placing, Recipe};
 use crate::video::{Matrix, Picture, Pixels, Primaries, Samples, VideoFormat};
 use std::collections::BTreeMap;
 use std::ffi::{CStr, c_char, c_void};
+use std::ptr::null;
 use std::sync::Arc;
-use std::time::Instant;
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::{Duration, Instant};
 
+mod buffer;
 mod ease;
 mod figure;
 mod curves;
 mod flat;
 mod outlet;
 mod overlays;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 mod share;
+#[cfg(target_os = "macos")]
+pub(crate) mod iosurface;
+#[doc(hidden)]
+pub use buffer::BUFFERED;
+use buffer::Buffers;
 use flat::Flat;
 use outlet::{Outlet, Way};
 pub use overlays::{Overlay, Overlays};
 use ease::{Ease, Watch};
+#[cfg(target_os = "macos")]
+use iosurface::Share;
+#[cfg(not(target_os = "macos"))]
 use share::Share;
 
 macro_rules! functions {
@@ -479,10 +491,12 @@ pub struct Renderer {
     view: (View, u8),
     /// Tar emot bilder från kortet, om OpenGL kan det.
     share: Option<Share>,
+    /// Där bildens plan går den vägen till kortet.
+    buffers: Option<Buffers>,
     /// Bilden som ligger i texturerna.
     loaded: Option<Arc<Picture>>,
-    /// Formatet på den som senast kom genom minnet.
-    uploaded: Option<VideoFormat>,
+    /// Bildens tre plan när den kommer genom minnet, och formatet de är gjorda för.
+    planes: ([u32; 3], Option<VideoFormat>),
     /// Skapas när första undertexten kommer. Ett fel om typsnitt saknas.
     painter: Option<Result<Subtitles, String>>,
     /// Texten som ligger i texturen, för vilken storlek på bilden, och var.
@@ -497,6 +511,8 @@ pub struct Renderer {
     figure: Option<Arc<Figure>>,
     figures: u32,
     figure_texture: u32,
+    /// Tiden det tog att lägga den senaste bilden hos kortet, tills någon frågar.
+    upload_time: Duration,
 }
 
 impl Renderer {
@@ -524,9 +540,9 @@ impl Renderer {
                 "#version 130\n"
             };
             let mut this = Self {
-                gl, program: 0, software: SOFTWARE.iter().any(|word| name.contains(word)), ease: Ease::default(), watch: None, flat: Flat::default(), flat_shown: None, flat_kept: None, outlet: Outlet::new(head.contains(" es")), from: 0, finished: 0, ready: Vec::new(), overlay: 0, array: 0, textures: [0; 7], dolby: None, source: Source { format: VideoFormat::default(), textures: [0; 3], pack: [[0.0; 2]; 3], direct: false }, share: None, recipe: None, wide: false, view: (View::default(), 0), loaded: None, uploaded: None, painter: None, written: None,
+                gl, program: 0, software: SOFTWARE.iter().any(|word| name.contains(word)), ease: Ease::default(), watch: None, flat: Flat::default(), flat_shown: None, flat_kept: None, outlet: Outlet::new(head.contains(" es")), from: 0, finished: 0, ready: Vec::new(), overlay: 0, array: 0, textures: [0; 7], dolby: None, source: Source { format: VideoFormat::default(), textures: [0; 3], pack: [[0.0; 2]; 3], direct: false }, share: None, buffers: None, recipe: None, wide: false, view: (View::default(), 0), loaded: None, planes: ([0; 3], None), painter: None, written: None,
                 overlays: Arc::default(), on_card: BTreeMap::new(), overlay_uploads: 0,
-                head, figure: None, figures: 0, figure_texture: 0,
+                head, figure: None, figures: 0, figure_texture: 0, upload_time: Duration::ZERO,
             };
             this.program = this.build(head, FRAGMENT)?;
             this.overlay = this.build(head, OVERLAY)?;
@@ -535,6 +551,7 @@ impl Renderer {
             (this.gl.gen_framebuffers)(1, &mut this.from);
             (this.gl.gen_textures)(7, this.textures.as_mut_ptr());
             this.share = Share::new(get);
+            this.buffers = Buffers::new(get);
             let es = head.contains(" es");
             this.watch = Watch::new(get, es, if es { share::has(get, c"GL_EXT_disjoint_timer_query") } else { number(&version) >= (3, 3) || share::has(get, c"GL_ARB_timer_query") });
             Ok(this)
@@ -631,9 +648,18 @@ impl Renderer {
         if self.loaded.as_ref().is_some_and(|l| Arc::ptr_eq(l, picture)) {
             return;
         }
+        let begun = Instant::now();
+        self.upload_new(picture);
+        self.upload_time = begun.elapsed();
+    }
+
+    /// Så lång tid tog det att lägga bilden hos kortet, om det gjordes sedan förra frågan.
+    pub fn take_upload_time(&mut self) -> Duration {
+        std::mem::take(&mut self.upload_time)
+    }
+
+    fn upload_new(&mut self, picture: &Arc<Picture>) {
         let format = picture.format;
-        // Texturerna här rymmer det som senast kom genom minnet.
-        let old = self.uploaded;
         let last = self.loaded.replace(picture.clone());
         if let Some(share) = &mut self.share {
             // SAFETY: sammanhanget är aktivt.
@@ -652,6 +678,18 @@ impl Renderer {
             }
         }
         let gl = &self.gl;
+        let kept = self.planes.1.is_some_and(|old| (0..3).all(|n| old.plane(n) == format.plane(n)) && old.sampling == format.sampling && old.depth == format.depth);
+        if !kept {
+            // Nya texturer, inte de gamla i ny storlek: har den förra bilden förminskats ligger
+            // dess mellanstorlekar kvar, och då flyttar en Mac om varje ny bild med processorn.
+            // SAFETY: sammanhanget är aktivt, och noll får släppas.
+            unsafe {
+                (gl.delete_textures)(3, self.planes.0.as_ptr());
+                (gl.gen_textures)(3, self.planes.0.as_mut_ptr());
+            }
+        }
+        let textures = self.planes.0;
+        let buffers = self.buffers.as_ref().filter(|_| BUFFERED.load(Relaxed) && !self.software);
         // SAFETY: varje plan rymmer sina rader, och UNPACK_ROW_LENGTH säger hur långt det är mellan dem.
         unsafe {
             (gl.bind_buffer)(UNPACK, 0);
@@ -660,17 +698,22 @@ impl Renderer {
             }
             for n in 0..3 {
                 let view = picture.plane(n);
-                (gl.bind_texture)(TEXTURE, self.textures[n]);
+                (gl.bind_texture)(TEXTURE, textures[n]);
                 (gl.pixel_store)(0x0cf2, view.stride as i32);
                 // Svartvitt har inga färgplan: en punkt räcker, och den räknas som noll.
-                let (w, h, data) = match view.samples {
-                    _ if view.width == 0 || view.height == 0 => (1, 1, EMPTY.as_ptr().cast()),
-                    Samples::U8(samples) => (view.width as i32, view.height as i32, samples.as_ptr().cast()),
-                    Samples::U16(samples) => (view.width as i32, view.height as i32, samples.as_ptr().cast()),
+                let empty = view.width == 0 || view.height == 0;
+                let (w, h) = if empty { (1, 1) } else { (view.width as i32, view.height as i32) };
+                let buffers = buffers.filter(|_| !empty);
+                let used = (view.stride * view.height.saturating_sub(1)) + view.width;
+                let data: *const c_void = match view.samples {
+                    _ if empty => EMPTY.as_ptr().cast(),
+                    Samples::U8(samples) if buffers.is_some_and(|b| b.fill(n, &samples[..used])) => null(),
+                    Samples::U16(samples) if buffers.is_some_and(|b| b.fill(n, &samples[..used])) => null(),
+                    Samples::U8(samples) => samples.as_ptr().cast(),
+                    Samples::U16(samples) => samples.as_ptr().cast(),
                 };
                 let (inside, outside) = if matches!(view.samples, Samples::U8(_)) { (0x8229, 0x1903) } else { (0x822b, 0x8227) };
-                let same = |old: VideoFormat| old.plane(n) == format.plane(n) && old.sampling == format.sampling && old.depth == format.depth;
-                if old.is_some_and(same) {
+                if kept {
                     (gl.tex_sub_image)(TEXTURE, 0, 0, 0, w, h, outside, BYTE, data);
                 } else {
                     (gl.tex_image)(TEXTURE, 0, inside, w, h, 0, outside, BYTE, data);
@@ -678,13 +721,13 @@ impl Renderer {
                         (gl.tex_parameter)(TEXTURE, what, value);
                     }
                 }
+                (gl.bind_buffer)(UNPACK, 0);
             }
             (gl.pixel_store)(0x0cf2, 0);
             (gl.pixel_store)(0x0cf5, 4);
         }
-        let textures = [self.textures[0], self.textures[1], self.textures[2]];
         self.source = Source { format, textures, pack: [[255.0, 65280.0]; 3], direct: false };
-        self.uploaded = Some(format);
+        self.planes.1 = Some(format);
     }
 
     /// Släpper bilden från kortet, om den som ritades sist var en sådan.
@@ -1020,7 +1063,7 @@ impl Renderer {
             let y = if turned { height - top - h } else { top };
             (self.gl.viewport)(x, y, w, h);
             let map = place.map;
-            let (smaller, deep) = (placing.smaller, direct || format.depth.0 > 8 || format.depth.1 > 8);
+            let (smaller, deep) = (placing.smaller, (direct && !Share::PLAIN) || format.depth.0 > 8 || format.depth.1 > 8);
             let sharp = view.sharpness.clamp(0.0, SHARPEST);
             // Ändrade färger hamnar mellan stegen, även med åtta bitar.
             let dither = if tone.is_some() { recipe.step } else { recipe.dither };
@@ -1114,8 +1157,12 @@ impl Drop for Renderer {
             if let Some(share) = &mut self.share {
                 share.end();
             }
+            if let Some(buffers) = &self.buffers {
+                buffers.end();
+            }
             self.on_card.values().for_each(|old| (self.gl.delete_textures)(1, &old.texture));
             (self.gl.delete_textures)(7, self.textures.as_ptr());
+            (self.gl.delete_textures)(3, self.planes.0.as_ptr());
             (self.gl.delete_arrays)(1, &self.array);
             (self.gl.delete_framebuffers)(1, &self.from);
             self.forget(usize::MAX);

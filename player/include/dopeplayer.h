@@ -738,6 +738,7 @@ typedef struct {
     double lock_ms;    /* väntan på sammanhangets lås */
     double draw_ms;
     double swap_ms;    /* med väntan på dope_show_lock */
+    double upload_ms;  /* den del av draw_ms som la bilden hos kortet. 0 när inget behövde läggas dit */
     int32_t running;   /* 0 när tråden har slutat för ett fel */
     int32_t reserved;
 } dope_show_numbers;

@@ -20,6 +20,8 @@ pub struct Surface<B> {
     /// Var i den kodade bilden bufferten börjar. Kretsen kan ha klippt bort
     /// det som inte ska synas.
     pub from: (usize, usize),
+    /// OpenGL får ta den som den är, utan att den går genom datorns minne.
+    pub direct: bool,
     /// Hämtade till vanligt minne, första gången någon läser dem.
     light: OnceLock<Vec<Plain>>,
     tint: OnceLock<Vec<Plain>>,
@@ -39,7 +41,7 @@ impl<B: Buffer> Surface<B> {
             size if size == (width, height) => (x, y),
             _ => return None,
         };
-        Some(Self { buffer, shape, from, light: OnceLock::new(), tint: OnceLock::new() })
+        Some(Self { buffer, shape, from, direct: false, light: OnceLock::new(), tint: OnceLock::new() })
     }
 
     /// Alla värden i ett av buffertens plan, `parts` om vartannat, på sina

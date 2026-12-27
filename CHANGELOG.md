@@ -23,6 +23,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - "Draw the picture on its own thread" is gone from Settings: it always is.
 - The network buffer setting is gone. The player measures how evenly each
   channel arrives, keeps the reserve that channel needs, and remembers it.
+- On a Mac, *On - direct* shows VideoToolbox's picture straight from the graphics
+  card, never through the computer's memory. Where that cannot be done the player
+  goes back to copying by itself. Every other picture reaches the card faster too.
 - Hardware decoding on Linux goes through Vulkan Video, or VA-API where the
   graphics driver lacks that, no longer NVDEC or VDPAU. With neither, the
   processor decodes. On

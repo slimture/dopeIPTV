@@ -265,6 +265,34 @@ fn processorns_snabba_vag_ger_samma_bild() {
     }
 }
 
+/// Genom bufferten ska kortet få exakt samma punkter som rakt ur minnet, även när formatet byts
+/// mellan bilderna och när texturen redan finns.
+#[test]
+fn bufferten_ger_samma_bild_som_minnet() {
+    use dopeplayer::gl::BUFFERED;
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut pictures: Vec<_> = cases().into_iter().map(|(name, format)| (name, colourful(format))).collect();
+    pictures.extend(cases().into_iter().filter(|(_, format)| format.depth == (8, 8)).map(|(name, format)| (name, deeper(&colourful(format)))));
+    let usual = BUFFERED.load(Relaxed);
+    for (api, version, core) in [(GL, (3, 0), false), (GL, (4, 1), true), (ES, (3, 0), false)] {
+        let _context = Context::new(api, version, core);
+        // SAFETY: sammanhanget är aktivt.
+        let (mut memory, mut buffer) = unsafe { (careful(), careful()) };
+        let target = Target::new(320, 180);
+        for (name, picture) in pictures.iter().flat_map(|p| [p, p]).chain(pictures.iter().rev()) {
+            // En ny bild varje gång, annars ligger den redan på kortet.
+            let drawn = |renderer: &mut Renderer, on| {
+                BUFFERED.store(on, Relaxed);
+                renderer.draw(Some(&Arc::new((**picture).clone())), None, target.framebuffer, 320, 180, true);
+                target.read()
+            };
+            assert!(drawn(&mut memory, false) == drawn(&mut buffer, true), "{version:?} {name}");
+        }
+        assert_eq!(gl!(c"glGetError",), 0);
+    }
+    BUFFERED.store(usual, Relaxed);
+}
+
 /// Mesa får vara ett svagt grafikkort. Bara när bilder missas ritas det enklare, och
 /// då som på processorn.
 #[test]

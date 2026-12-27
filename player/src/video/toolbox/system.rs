@@ -55,6 +55,8 @@ unsafe extern "C" {
     static kCVPixelBufferMetalCompatibilityKey: Raw;
     fn CVPixelBufferLockBaseAddress(buffer: Raw, flags: u64) -> i32;
     fn CVPixelBufferUnlockBaseAddress(buffer: Raw, flags: u64) -> i32;
+    #[cfg(target_os = "macos")]
+    fn CVPixelBufferGetIOSurface(buffer: Raw) -> Raw;
     fn CVPixelBufferGetWidth(buffer: Raw) -> usize;
     fn CVPixelBufferGetHeight(buffer: Raw) -> usize;
     fn CVPixelBufferGetHeightOfPlane(buffer: Raw, plane: usize) -> usize;
@@ -96,6 +98,13 @@ impl Image {
 
     pub fn raw(&self) -> Raw {
         self.0.0
+    }
+
+    /// Ytan som kortet känner till, så länge bilden lever.
+    #[cfg(target_os = "macos")]
+    pub fn surface(&self) -> Option<Raw> {
+        // SAFETY: bufferten lever.
+        Some(unsafe { CVPixelBufferGetIOSurface(self.raw()) }).filter(|surface| !surface.is_null())
     }
 }
 

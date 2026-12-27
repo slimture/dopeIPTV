@@ -127,6 +127,11 @@ impl<S: System> Engine<S> {
         Self { system, codec, card, current: None, line: Arc::default(), given: HashSet::new(), hurt: false, since: None, begun: 0 }
     }
 
+    /// Bilderna från och med nu får ritas utan att gå genom datorns minne.
+    fn set_direct(&self, on: bool) {
+        self.line.set_direct(on);
+    }
+
     /// En helbild, eller båda fälten i en bild. Efter ett fel kommer inget svar.
     pub fn h264(&mut self, fields: &[&h264::Picture], answer: Answer) -> Result<(), Fault> {
         let first = fields[0];

@@ -1,6 +1,6 @@
 //! Visningen på egen tråd i ett riktigt fönster i Windows. Wine behöver en skärm för det, så där
 //! provas inget utan DISPLAY.
-#![cfg(all(feature = "prov", windows))]
+#![cfg(windows)]
 use dopeplayer::show::{Numbers, Show};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr::{null, null_mut};
