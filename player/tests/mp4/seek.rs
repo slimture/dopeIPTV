@@ -1,7 +1,7 @@
 //! Hopp: rätt nyckelbild, och sedan samma paket som när filen läses rakt fram.
 use super::common::{ffprobe, hash};
 use super::{film, play, read};
-use dopeplayer::demux::{Demuxer, mp4::Mp4Demuxer};
+use dopeplayer::demux::{Demuxer, auto::Auto, mp4::Mp4Demuxer};
 
 /// Efter varje hopp: rätt bild först, allt som följer, och ljudet i gång i tid.
 pub fn check(name: &str, path: &str, data: &[u8], length: Option<u64>) {
@@ -84,4 +84,55 @@ fn hoppar_till_ratt_nyckelbild() {
             });
         }
     });
+}
+
+/// Längden letas upp i slutet av en fil i bitar, och det som spelas märker inget.
+#[test]
+fn langden_pa_en_fil_i_bitar() {
+    let x264 = "-map 0 -map 1 -c:v libx264 -preset veryfast -bf 2 -g 20 -keyint_min 5 -c:a aac";
+    let cut = |data: &[u8]| data[..data.windows(4).rposition(|w| w == b"mfra").unwrap() - 4].to_vec();
+    let untimed = |data: &[u8]| {
+        let mut data = data.to_vec();
+        while let Some(at) = data.windows(4).position(|w| w == b"tfdt") {
+            data[at..at + 4].copy_from_slice(b"free");
+        }
+        data
+    };
+    let mut wrong = Vec::new();
+    for (name, args) in [
+        ("langd.mp4", format!("{x264} -b:v 6M -movflags empty_moov+frag_keyframe")),
+        ("langd-hog.mp4", format!("{x264} -g 25 -keyint_min 25 -vf noise=alls=60:allf=t,scale=960:720 -b:v 40M -movflags empty_moov+frag_keyframe")),
+        ("langd-skilda.mp4", format!("{x264} -movflags empty_moov+frag_keyframe+separate_moof")),
+        ("langd-blandad.mp4", format!("{x264} -movflags frag_keyframe")),
+        ("langd-dash.mp4", format!("{x264} -movflags empty_moov+frag_keyframe+dash")),
+        ("langd-ljud.mp4", "-map 1 -c:a aac -movflags empty_moov -frag_duration 300000".into()),
+        ("langd-kortbild.mp4", format!("{x264} -vf trim=0:4 -movflags empty_moov+frag_keyframe")),
+        ("langd-kortljud.mp4", format!("{x264} -af atrim=0:4 -movflags empty_moov+frag_keyframe")),
+        ("langd-kort.mp4", format!("{x264} -t 2 -movflags empty_moov+frag_keyframe")),
+    ] {
+        let file = film(name, &args);
+        let data = file.read();
+        let end = |p: &std::collections::HashMap<String, String>| Some(p["pts_time"].parse::<f64>().ok()? + p["duration_time"].parse::<f64>().ok()?);
+        let right = ffprobe(&["-show_packets"], &file.0).iter().filter_map(end).fold(0.0, f64::max);
+        for (kind, data) in [("", data.clone()), (" utan register", cut(&data)), (" utan tider", untimed(&data))] {
+            let mut demuxer = Auto::new(Some(data.len() as u64), Default::default());
+            let mut fed = 0;
+            let played = super::play_from(&mut demuxer, 65_536, |at| {
+                let part = data.get(at as usize..data.len().min(at as usize + 65_536)).unwrap_or(&[]).to_vec();
+                fed += part.len();
+                part
+            });
+            let ours = demuxer.duration().map(|d| d as f64 / 90_000.0);
+            println!("{name}{kind}: {ours:?} mot {right:.3}, {} hopp, {} kB läst av {}", played.jumps, fed >> 10, data.len() >> 10);
+            if ours.is_none_or(|o| (o - right).abs() > 0.03) || played.jumps > 4 {
+                wrong.push(format!("{name}{kind}"));
+            }
+            // Rakt fram, som en sändning: inget hopp och ingen längd, men samma paket.
+            let mut live = Auto::new(None, Default::default());
+            let straight = play(&mut live, &data, 65_536);
+            assert_eq!((straight.jumps, live.duration()), (0, None), "{name}{kind}");
+            assert!(straight.packets == played.packets, "{name}{kind}: andra paket");
+        }
+    }
+    assert_eq!(wrong, [""; 0]);
 }

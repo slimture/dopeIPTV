@@ -10,6 +10,7 @@ use dopeplayer::player::{Player, Poll, Source};
 use server::{Server, file, live, reset, respond};
 use std::io::Write;
 use std::net::TcpStream;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -130,6 +131,71 @@ fn kommer_tillbaka_med_andra_tider() {
     assert!(seen.flashes.len() >= 9 && seen.stats.reconnects == 1 && seen.stats.damaged == 0, "{:?}", seen.stats);
     assert_eq!(server.connections(), 4);
     alone(&server);
+}
+
+/// Åtta sekunder, sedan 404 på allt, så när som på ett enda svar när bilden redan står
+/// still. Efter det saknas data igen, och det ska synas så länge det är så.
+#[test]
+fn det_syns_att_kanalen_star_still() {
+    std::thread::scope(|scope| {
+        let late = ["-output_ts_offset", "8"];
+        let ways = [
+            ("bara 404", vec![], None),
+            ("bara bild, bara 404", vec!["-an"], None),
+            ("bara ljud, bara 404", vec!["-vn"], None),
+            ("en stund till", vec![], Some(film(2, &late))),
+            // Då går bilden själv tills den också är slut.
+            ("en stund till utan ljud", vec![], Some(film(3, &[&late[..], &["-an"]].concat()))),
+        ];
+        for (way, extra, more) in ways {
+            scope.spawn(move || {
+                let (data, begun, given) = (film(8, &extra), Instant::now(), AtomicBool::new(false));
+                let server = Server::single(move |r, s| {
+                    let data = match &more {
+                        _ if r.connection == 0 => &data,
+                        Some(more) if begun.elapsed() > seconds(9.0) && !given.swap(true, Ordering::SeqCst) => more,
+                        _ => return respond(s, "404 Not Found", "", b""),
+                    };
+                    let head = b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n";
+                    s.write_all(head).and_then(|()| s.write_all(data)).is_ok() && false
+                });
+                let (mut log, mut last, mut told) = (Vec::new(), 0, Vec::new());
+                watch_until(net(&server.url("/1.ts")), 1.0, seconds(20.0), |player, time| {
+                    while let Some((number, at, event)) = player.event(last) {
+                        last = number;
+                        log.push(format!("{:.1} s: {event}", at.as_secs_f64()));
+                    }
+                    if time > seconds(17.0) {
+                        told.push((player.position().unwrap(), player.is_waiting(), player.fault()));
+                    }
+                });
+                println!("{way}: {:?} till {:?}\n{}", told.first(), told.last(), log.join("\n"));
+                assert!(told.len() > 100 && told.iter().all(|t| t.1 && t.2.is_some() && t.0 == told[0].0), "{way}: {:?}", told.first());
+            });
+        }
+    });
+}
+
+/// Samma film en gång till när bilden redan står still: då är den slut. De sista bilderna
+/// visas, och slutet sägs.
+#[test]
+fn slutet_kommer_ocksa_efter_ett_stopp() {
+    let (data, begun) = (film(4, &[]), Instant::now());
+    let server = Server::single(move |r, s| {
+        if r.connection > 0 && begun.elapsed() < seconds(5.0) {
+            return respond(s, "404 Not Found", "", b"");
+        }
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n").and_then(|()| s.write_all(&data)).is_ok() && false
+    });
+    let (mut log, mut last) = (Vec::new(), 0);
+    let seen = watch(net(&server.url("/1.ts")), 1.0, |player, _| {
+        while let Some((number, _, event)) = player.event(last) {
+            last = number;
+            log.push(event.to_string());
+        }
+    });
+    println!("slut efter {:?}: {:?} {log:?}", seen.length, seen.stats);
+    assert_eq!((seen.stats.stalls, seen.stats.shown, seen.stats.dropped), (1, 100, 0));
 }
 
 #[test]

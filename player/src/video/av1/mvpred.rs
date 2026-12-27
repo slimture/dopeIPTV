@@ -209,11 +209,7 @@ pub fn save_motion_field(
     if w8 == 0 {
         return;
     }
-    // Bara vektorer som pekar bakåt i tiden sparas.
-    let mut past = [false; 8];
-    for r in LAST_FRAME..=ALTREF_FRAME {
-        past[r as usize] = order.relative_dist(order.order_hints[r as usize], order.order_hint) < 0;
-    }
+    let past = past_refs(order);
     // Rutor som vyn inte har (ska inte hända) sparas som tomma.
     let w8_mi = w8.min(mi.cols() >> 1);
     let h8_mi = h8.min(mi.rows() >> 1);
@@ -222,24 +218,34 @@ pub fn save_motion_field(
         if y8 >= h8_mi {
             continue;
         }
-        // Rutorna i ett block ger samma svar, så det räknas en gång.
-        let line = mi.row(2 * y8 + 1, 0, 2 * w8_mi);
-        let mut last = ([[0; 2]; 2], [NONE; 2]);
-        let mut kept = SavedMv::default();
-        for (two, saved) in line.chunks_exact(2).zip(row_out.iter_mut()) {
-            let m = &two[1];
-            if (m.mv, m.ref_frame) != last {
-                last = (m.mv, m.ref_frame);
-                kept = SavedMv::default();
-                for (mv, r) in m.mv.into_iter().zip(m.ref_frame) {
-                    let Some(index) = ref_index(r) else { continue };
-                    if past[index] && i32::from(mv[0]).abs() <= REFMVS_LIMIT && i32::from(mv[1]).abs() <= REFMVS_LIMIT {
-                        kept = SavedMv { mv, ref_frame: r };
-                    }
+        save_motion_row(mi, 2 * y8 + 1, 0, &past, &mut row_out[..w8_mi]);
+    }
+}
+
+/// De referenser som pekar bakåt i tiden: bara deras vektorer sparas (7.19).
+pub fn past_refs(order: &OrderInfo) -> [bool; 8] {
+    std::array::from_fn(|r| ref_index(r as i8).is_some_and(|r| order.relative_dist(order.order_hints[r], order.order_hint) < 0))
+}
+
+/// 7.19 för den udda raden `row` av rutor, två rutor för varje plats i `out`,
+/// från kolumnen `col`. Rutorna i ett block ger samma svar, så det räknas en
+/// gång.
+pub fn save_motion_row(mi: MiView<'_>, row: usize, col: usize, past: &[bool; 8], out: &mut [SavedMv]) {
+    let mut last = None;
+    let mut kept = SavedMv::default();
+    for (two, saved) in mi.ids(row, col, 2 * out.len()).as_chunks::<2>().0.iter().zip(out) {
+        if last != Some(two[1]) {
+            last = Some(two[1]);
+            let m = mi.block(two[1]);
+            kept = SavedMv::default();
+            for (mv, r) in m.mv.into_iter().zip(m.ref_frame) {
+                let Some(index) = ref_index(r) else { continue };
+                if past[index] && i32::from(mv[0]).abs() <= REFMVS_LIMIT && i32::from(mv[1]).abs() <= REFMVS_LIMIT {
+                    kept = SavedMv { mv, ref_frame: r };
                 }
             }
-            *saved = kept;
         }
+        *saved = kept;
     }
 }
 
@@ -769,9 +775,10 @@ fn scan_row(c: &Ctx<'_>, s: &mut Stack, mut delta_row: i32, is_compound: bool) {
     if end4 <= 0 {
         return;
     }
-    let row = c.f.mi.row(mv_row as usize, first as usize, end4 as usize);
+    let row = c.f.mi.ids(mv_row as usize, first as usize, end4 as usize);
     let mut i = 0;
-    while let Some(cand) = row.get(i) {
+    while let Some(&id) = row.get(i) {
+        let cand = c.f.mi.block(id);
         let len = c.bw4.min(n4w(cand.mi_size)).max(least);
         add_ref_mv_candidate(c, s, cand, is_compound, len * 2);
         i += len as usize;
@@ -1346,7 +1353,7 @@ mod tests {
         }
 
         fn view(&self) -> MiView<'_> {
-            GridRef::from_slice(&self.mi, self.cols, self.rows, self.cols)
+            MiView::from_slice(&self.mi, self.cols, self.rows, self.cols)
         }
 
         /// Skriver ett block i alla dess rutor inom bilden, som decode_block.

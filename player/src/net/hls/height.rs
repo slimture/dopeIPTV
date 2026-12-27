@@ -71,7 +71,10 @@ impl Hls {
         let Some((to, _)) = best.or_else(lightest) else { return false };
         client.close();
         self.open = None;
-        self.say.retain(|c| *c != Chunk::New);
+        if self.say.contains(&Chunk::New) {
+            self.say.retain(|c| *c != Chunk::New);
+            self.parts.pop();
+        }
         self.change(client, to);
         self.quality.renew = self.begun;
         true

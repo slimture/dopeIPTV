@@ -35,7 +35,7 @@ pub struct TileSetup<'a> {
     /// Bildens tabeller när rutan börjar; rutan tar en egen kopia.
     pub cdfs: &'a Cdfs,
     /// at(MiRow, MiCol). Raderna och kolumnerna räcker till MiRows och MiCols avrundat uppåt till 32.
-    pub mi: GridMut<'a, Mi>,
+    pub mi: MiMut<'a>,
     /// Det kantfiltret läser, per plan: at(row >> subY, col >> subX) med row och col i 4x4-rutor av luma,
     /// alltså planets egna 4x4-rutor. Räcker lika långt som `mi`.
     pub lf_cells: [GridMut<'a, Cell>; 3],
@@ -153,7 +153,7 @@ pub struct TileParser<'a> {
     sym: SymbolDecoder<'a>,
     data_bits: usize,
     cdfs: Box<Cdfs>,
-    mi: GridMut<'a, Mi>,
+    mi: MiMut<'a>,
     lf_cells: [GridMut<'a, Cell>; 3],
     lf_rules: Rules,
     /// Kantfiltrets nivåer för blocket som tolkas.
@@ -161,6 +161,9 @@ pub struct TileParser<'a> {
     cdef_idx: GridMut<'a, i8>,
     lr_units: [GridMut<'a, LrUnit>; 3],
     prev_segment_ids: Option<GridRef<'a, u8>>,
+    /// DeltaLFs för varje block, för proven.
+    #[cfg(test)]
+    seen_delta_lf: Vec<[i8; 4]>,
     /// Det mvpred behöver om bilden och rutan.
     mvf: MvFrame<'a>,
     /// Satt när rutan inte går att tolka vidare.
@@ -312,18 +315,25 @@ impl<'a> TileParser<'a> {
             *plane = [WIENER_TAPS_MID; 2];
         }
 
+        let mut mi = setup.mi;
+        if broken.is_none() {
+            mi.area(mi_row_start..mi_row_end, mi_col_start..mi_col_end);
+        }
+
         Self {
             hdr,
             sym: SymbolDecoder::new(setup.data, hdr.disable_cdf_update),
             data_bits: setup.data.len() * 8,
             cdfs,
-            mi: setup.mi,
+            mi,
             lf_rules: Rules::new(&level_params(hdr)),
             lf_levels: [0; 4],
             lf_cells: setup.lf_cells,
             cdef_idx: setup.cdef_idx,
             lr_units: setup.lr_units,
             prev_segment_ids: setup.prev_segment_ids,
+            #[cfg(test)]
+            seen_delta_lf: Vec::new(),
             mvf,
             broken,
             mi_rows,
@@ -593,7 +603,7 @@ impl<'a> TileParser<'a> {
             out.warp.extend_from_slice(&self.warp[..usize::from(b.num_samples).min(LEAST_SQUARES_SAMPLES_MAX)]);
         }
 
-        let mut flags = 0;
+        let mut flags = b.segment_id << MI_SEGMENT;
         for (set, flag) in [
             (b.skip, MI_SKIP),
             (b.is_inter, MI_INTER),
@@ -612,39 +622,29 @@ impl<'a> TileParser<'a> {
             y_mode: b.y_mode,
             uv_mode: b.uv_mode,
             flags,
-            segment_id: b.segment_id,
-            tx_size: TX_4X4,
             inter_tx_size: TX_4X4,
-            interp_filter: b.interp_filter,
-            palette_sizes: b.palette_size[0] | b.palette_size[1] << 4,
-            delta_lf: self.delta_lf,
+            either: pair(if b.is_inter { b.interp_filter } else { b.palette_size }),
         };
-        self.lf_levels = self.lf_rules.levels(&cell);
+        #[cfg(test)]
+        self.seen_delta_lf.push(self.delta_lf);
+        self.lf_levels = self.lf_rules.levels(&cell, self.delta_lf);
         // read_block_tx_size, 5.11.16. Blockets rutor skrivs här i stället för
         // efter residual: inget i blocket läser dem innan dess, utom
         // InterTxSizes som kontexten för txfm_split vill ha under tiden.
         if self.hdr.tx_mode == TX_MODE_SELECT && b.mi_size > BLOCK_4X4 && b.is_inter && !b.skip && !b.lossless {
-            self.mi.fill_block(r, c, bh4, bw4, cell);
             let max_tx = MAX_TX_SIZE_RECT[bsz(b.mi_size)];
             let tx_w4 = usize::from(TX_WIDTH[txs(max_tx)]) / MI_SIZE;
             let tx_h4 = usize::from(TX_HEIGHT[txs(max_tx)]) / MI_SIZE;
             for row in (r..r + bh4).step_by(tx_h4) {
                 for col in (c..c + bw4).step_by(tx_w4) {
-                    self.read_var_tx_size(&mut b, row, col, max_tx, 0);
-                }
-            }
-            let tx_size = b.tx_size;
-            for row in r..(r + bh4).min(self.mi.rows()) {
-                for m in self.mi.row_mut(row, c, bw4) {
-                    m.tx_size = tx_size;
+                    self.read_var_tx_size(&mut b, &cell, row, col, max_tx, 0);
                 }
             }
         } else {
             let allow_select = !b.skip || !b.is_inter;
             self.read_tx_size(&mut b, allow_select);
-            cell.tx_size = b.tx_size;
             cell.inter_tx_size = b.tx_size;
-            self.mi.fill_block(r, c, bh4, bw4, cell);
+            self.mi.put(r, c, bh4, bw4, cell);
         }
         if b.skip {
             self.reset_block_context(&b);
@@ -794,27 +794,23 @@ fn get_scan(tx_size: u8, tx_type: u8) -> Scan {
     }
 }
 
-/// Lägger `coefs[c]` på `out[scan[c]]` med samma avsökning som tolkningen
-/// läste med. `out` är Min(32, bredd) gånger Min(32, höjd) tal, redan nollat.
-/// Inget hamnar utanför `out`, vad som än står i argumenten.
-pub fn scatter(tx_size: u8, tx_type: u8, coefs: &[i32], out: &mut [i32]) {
-    let tx_size = if usize::from(tx_size) < TX_SIZES_ALL { tx_size } else { TX_4X4 };
-    match get_scan(tx_size, tx_type) {
-        Scan::Short(scan) => {
-            for (&value, &pos) in coefs.iter().zip(scan) {
-                if let Some(slot) = out.get_mut(usize::from(pos)) {
-                    *slot = value;
-                }
-            }
-        }
-        Scan::Long(scan) => {
-            for (&value, &pos) in coefs.iter().zip(scan) {
-                if let Some(slot) = out.get_mut(usize::from(pos)) {
-                    *slot = value;
-                }
-            }
+/// Lägger ett transformblocks koefficienter på sina platser i `out`, som är
+/// Min(32, bredd) gånger Min(32, höjd) tal och redan nollat. `coefs` börjar
+/// med blockets första. Svarar med hur många det var och den sista platsen
+/// som fick någon. Inget hamnar utanför `out`: då, eller när den märkta
+/// saknas, blir det `None`.
+#[inline]
+pub fn scatter(coefs: &[Coef], out: &mut [i32]) -> Option<(usize, usize)> {
+    let mut furthest = 0;
+    for (i, coef) in coefs.iter().enumerate() {
+        let pos = coef.pos();
+        *out.get_mut(pos)? = coef.value();
+        furthest = furthest.max(pos);
+        if coef.last() {
+            return Some((i + 1, furthest));
         }
     }
+    None
 }
 
 /// Färgkartans bredd och höjd så som den ligger i `RowRec::color_maps`, för

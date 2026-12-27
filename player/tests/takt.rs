@@ -23,6 +23,8 @@ mod av1;
 mod krypt;
 #[path = "takt/dash.rs"]
 mod dash;
+#[path = "takt/hal.rs"]
+mod hal;
 #[path = "takt/hls.rs"]
 mod hls;
 #[path = "takt/direkt.rs"]
@@ -130,7 +132,7 @@ fn film(seconds: u32, extra: &[&str]) -> Vec<u8> {
         "-g", "12", "-bf", "2", "-q:v", "3", "-c:a", "mp2", "-b:a", "192k",
     ];
     args.extend(extra);
-    if extra.contains(&"mp4") || extra.contains(&"avi") {
+    if ["mp4", "mov"].iter().any(|f| extra.contains(f)) || extra.contains(&"avi") {
         // Huvudet eller registret skrivs sist, så det måste vara en fil.
         let file = common::Temp::unique(".mp4");
         args.extend(["-y", &file.0, "-map", "0", "-t", "0.1", "-f", "null"]);

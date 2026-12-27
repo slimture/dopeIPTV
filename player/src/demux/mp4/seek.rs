@@ -27,7 +27,7 @@ struct Mark {
 
 /// En bit att landa på, och spårens klockor där.
 #[derive(Clone)]
-struct Spot {
+pub(super) struct Spot {
     offset: u64,
     clocks: Vec<i64>,
 }
@@ -36,7 +36,7 @@ struct Spot {
 pub struct Seeking {
     /// Hit ska anroparen gå.
     pub jump: Option<u64>,
-    step: Step,
+    pub(super) step: Step,
     /// I 90 kHz.
     target: i64,
     /// Filens längd, när anroparen vet den.
@@ -47,13 +47,13 @@ pub struct Seeking {
     /// Bitarna säger inte när de börjar, så alla måste gås igenom.
     untimed: bool,
     /// Bild och ljud ligger i skilda bitar.
-    split: bool,
+    pub(super) split: bool,
     /// Ljudet ska börja där bilden börjar, inte först vid målet.
     whole: bool,
 }
 
 #[derive(Default)]
-enum Step {
+pub(super) enum Step {
     #[default]
     Idle,
     /// Filens huvud är inte läst än.
@@ -67,6 +67,8 @@ enum Step {
     /// Hittades inte från `before`: gå längre tillbaka.
     Back { before: u64, back: u64 },
     Land { gate: Option<i64>, clocks: Vec<i64> },
+    /// Inget hopp, utan en titt på slutet för längdens skull.
+    Length(super::length::Look),
 }
 
 impl Seeking {
@@ -81,6 +83,7 @@ impl Mp4Demuxer {
         if self.forward {
             return;
         }
+        self.leave_end();
         self.out.clear();
         self.seeking.target = i64::try_from(time).unwrap_or(i64::MAX).min(1 << 60);
         (self.seeking.length, self.seeking.whole) = (length, whole);
@@ -113,11 +116,11 @@ impl Mp4Demuxer {
     }
 
     /// Spåret som hoppen rättar sig efter: helst bilden.
-    fn main(&self) -> Option<usize> {
+    pub(super) fn main(&self) -> Option<usize> {
         self.pick(Medium::Video).or_else(|| self.pick(Medium::Audio))
     }
 
-    fn pick(&self, medium: Medium) -> Option<usize> {
+    pub(super) fn pick(&self, medium: Medium) -> Option<usize> {
         let all = || (0..self.streams.len()).filter(|&at| {
             let stream = &self.streams[at];
             stream.medium == medium && stream.readable && stream.known
@@ -252,6 +255,10 @@ impl Mp4Demuxer {
             self.plan();
             return true;
         }
+        if self.looks_at_end() {
+            self.end_part(offset, parts);
+            return true;
+        }
         let part = |at: Option<usize>| {
             let stream = &self.streams[at?];
             let part = parts.iter().find(|p| p.track == stream.id)?;
@@ -265,7 +272,7 @@ impl Mp4Demuxer {
         self.seeking.split |= sound.is_some() && (time.is_none() || heard.is_none());
         let target = self.seeking.target;
         match &mut self.seeking.step {
-            Step::Idle | Step::Header | Step::Tail { .. } | Step::Index => {
+            Step::Idle | Step::Header | Step::Tail { .. } | Step::Index | Step::Length(_) => {
                 if let Some((true, time)) = time {
                     self.mark(offset, time, false);
                 }
@@ -380,6 +387,9 @@ impl Mp4Demuxer {
     }
 
     pub(super) fn random_access(&mut self, data: &[u8]) {
+        if self.looks_at_end() {
+            return self.end_index(data);
+        }
         if !matches!(self.seeking.step, Step::Index) {
             return;
         }
@@ -422,14 +432,19 @@ impl Mp4Demuxer {
     /// Bitarna kan vara stora. Hellre prova tidigare än läsa länge: från den
     /// biten letas det ändå framåt.
     pub(super) fn far_from_probe(&mut self) -> bool {
-        let Step::Probe { at, .. } = self.seeking.step else { return false };
-        self.position > at.saturating_add(MOST_PROBED) && self.end_reached()
+        let far = match &self.seeking.step {
+            Step::Probe { at, .. } => self.position > at.saturating_add(MOST_PROBED),
+            Step::Length(look) => look.is_past(self.position),
+            _ => false,
+        };
+        far && self.end_reached()
     }
 
     /// Slut på data. Under ett hopp är det också ett svar.
     pub(super) fn end_reached(&mut self) -> bool {
         match self.seeking.step {
             Step::Idle | Step::Header => return false,
+            Step::Length(_) => return self.end_seen(),
             Step::Tail { .. } | Step::Index => self.plan(),
             Step::Probe { low, at, .. } => self.narrow(low, at),
             Step::Scan { .. } => self.scanned(),

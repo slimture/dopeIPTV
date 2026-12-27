@@ -32,12 +32,20 @@ const MOST_KNOWN: usize = 256;
 /// Bytes i sekunden: utanför det här stämmer inte tiderna, och då går det inte att spola.
 const RATES: std::ops::Range<f64> = 500.0..100e6;
 
+/// Ett paket nära slutet. Ordnas efter tiden.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Seen {
+    time: u64,
+    track: u32,
+    size: usize,
+}
+
 enum Mode {
     /// Väntar på den första tiden.
     Start,
     Play,
     /// Letar efter den sista tiden, från så långt före slutet.
-    Tail { from: u64, last: Vec<u64> },
+    Tail { from: u64, last: Vec<Seen> },
     /// Var är vi, när vi har hoppat hit?
     Look { goal: u64 },
     /// Samlar från den senaste nyckelbilden tills målet är passerat.
@@ -70,7 +78,7 @@ pub struct TsFile<D = TsDemuxer> {
     jump: Option<u64>,
     zero: Option<u64>,
     duration: Option<u64>,
-    /// Den senaste tiden som har lämnats ut.
+    /// Den senaste tiden för bild och ljud som har lämnats ut.
     latest: u64,
     /// Slutet är undersökt, även om inget hittades.
     ended: bool,
@@ -142,6 +150,12 @@ impl<D: Unindexed> TsFile<D> {
         codec.is_video() || is_sound(codec) && !self.inner.tracks().iter().any(|t| t.codec.is_video())
     }
 
+    /// Spåren som säger hur lång filen är: bild och ljud, för vilket som helst kan ta slut sist.
+    fn lasts(&self, packet: &Packet) -> bool {
+        let codec = self.codec(packet);
+        codec.is_video() || is_sound(codec)
+    }
+
     /// Tiden från filens början.
     fn time(&self, pts: u64) -> u64 {
         let time = pts.wrapping_sub(self.zero.unwrap_or(0)) % WRAP;
@@ -150,7 +164,7 @@ impl<D: Unindexed> TsFile<D> {
 
     fn give(&mut self, mut packet: Packet) {
         packet.pts = packet.pts.map(|pts| self.time(pts));
-        if let Some(time) = packet.pts.filter(|_| self.counts(&packet)) {
+        if let Some(time) = packet.pts.filter(|_| self.lasts(&packet)) {
             self.latest = self.latest.max(time);
         }
         self.out.push_back(packet);
@@ -197,7 +211,7 @@ impl<D: Unindexed> TsFile<D> {
     }
 
     fn one(&mut self, packet: Packet) {
-        let counts = self.counts(&packet);
+        let (counts, lasts) = (self.counts(&packet), self.lasts(&packet));
         match &mut self.mode {
             Mode::Start => {
                 self.held.push_back(packet);
@@ -214,8 +228,8 @@ impl<D: Unindexed> TsFile<D> {
                 }
             }
             Mode::Tail { last, .. } => {
-                if let Some(pts) = packet.pts.filter(|_| counts) {
-                    last.push(pts);
+                if let Some(pts) = packet.pts.filter(|_| lasts) {
+                    last.push(Seen { time: pts, track: packet.track, size: packet.data.len() });
                 }
             }
             Mode::Look { goal } => {
@@ -285,23 +299,34 @@ impl<D: Unindexed> TsFile<D> {
             self.one(packet);
         }
         let Mode::Tail { last, .. } = std::mem::replace(&mut self.mode, Mode::Play) else { return };
-        let mut times: Vec<u64> = last.iter().map(|&pts| self.time(pts)).collect();
-        times.sort_unstable();
         let resume = self.paused.as_ref().map_or(self.offset, |p| p.1);
-        if times.is_empty() && from < MOST_TAIL && self.length.saturating_sub(from) > resume {
+        if last.is_empty() && from < MOST_TAIL && self.length.saturating_sub(from) > resume {
             return self.look_at_the_end(from * 4);
         }
-        // En enstaka tokig tid får inte bestämma.
-        let middle = times.get(times.len() / 2).copied().unwrap_or(0);
-        let end = times.iter().rposition(|t| *t <= middle + SLACK);
-        if let Some(at) = end {
-            let step = if at > 0 { (times[at] - times[at - 1]).min(SECOND) } else { 0 };
-            self.set_duration(times[at] + step);
+        if let Some(time) = self.end_of(last) {
+            self.set_duration(time);
         }
         if let Some((inner, offset)) = self.paused.take() {
             self.inner = inner;
             (self.offset, self.jump) = (offset, Some(offset));
         }
+    }
+
+    /// Hit räcker filen, när det här är det sista i den.
+    fn end_of(&self, last: Vec<Seen>) -> Option<u64> {
+        let mut times: Vec<Seen> = last.into_iter().map(|s| Seen { time: self.time(s.time), ..s }).collect();
+        times.sort_unstable();
+        // En enstaka tokig tid får inte bestämma.
+        let middle = times.get(times.len() / 2).map_or(0, |t| t.time);
+        times.retain(|t| t.time <= middle + SLACK);
+        let last = times.last()?;
+        // Det sista paketet räcker så långt som det var till det från det förra i spåret.
+        let before = times.iter().rev().skip(1).find(|t| t.track == last.track);
+        let step = before.map_or(0, |b| (last.time - b.time).min(SECOND));
+        // Men ljudets sista paket är ofta inte fullt.
+        let sound = self.inner.tracks().iter().any(|t| t.id == last.track && is_sound(t.codec));
+        let part = before.filter(|b| sound && b.size > last.size).map_or(step, |b| step * last.size as u64 / b.size as u64);
+        Some(last.time + part)
     }
 
     fn set_duration(&mut self, time: u64) {
@@ -404,6 +429,10 @@ impl<D: Unindexed> Demuxer for TsFile<D> {
         }
     }
 
+    fn is_scrambled(&self) -> bool {
+        self.inner.is_scrambled()
+    }
+
     fn next_packet(&mut self) -> Option<Packet> {
         self.out.pop_front()
     }
@@ -443,6 +472,50 @@ impl<D: Unindexed> Demuxer for TsFile<D> {
         self.out.clear();
         self.jumps = 0;
         self.aim(time, None);
+    }
+
+    fn rests(&mut self) -> bool {
+        if self.jump.is_some() || !matches!(self.mode, Mode::Play) || self.zero.is_none() {
+            return false;
+        }
+        if !std::mem::replace(&mut self.ended, true) {
+            self.set_duration(self.latest);
+        }
+        self.duration.is_some()
+    }
+
+    fn grown(&mut self, length: u64, tail: &[u8]) -> bool {
+        if length <= self.length {
+            return false;
+        }
+        let mut last = Vec::new();
+        if !tail.is_empty() {
+            let mut end = self.inner.fork();
+            end.discontinuity();
+            end.at(length - tail.len() as u64);
+            end.push(tail);
+            end.finish();
+            while let Some(packet) = end.next_packet() {
+                if let Some(time) = packet.pts.filter(|_| self.lasts(&packet)) {
+                    last.push(Seen { time, track: packet.track, size: packet.data.len() });
+                }
+            }
+        }
+        if let Some(time) = self.end_of(last) {
+            self.length = length;
+            self.ended = true;
+            self.set_duration(time);
+            return true;
+        }
+        if tail.is_empty() {
+            // Slutet är inte läst, så det blir en gissning efter storleken.
+            let part = length as f64 / self.length as f64;
+            self.length = length;
+            if let Some(duration) = self.duration {
+                self.set_duration((duration as f64 * part) as u64);
+            }
+        }
+        false
     }
 
     fn jump(&mut self) -> Option<u64> {

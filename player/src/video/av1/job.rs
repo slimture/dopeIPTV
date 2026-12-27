@@ -17,13 +17,13 @@ use super::header::FrameHeader;
 use super::inter::{InterFrame, InterRef, Sources};
 use super::lf::{Cell, LfFrame};
 use super::lr::{LrFrame, LrPlane, count_units_in_frame};
-use super::mvpred::{MfFrame, MfMv, MfRef, OrderInfo, SavedMv, motion_field_estimation, save_motion_field};
+use super::mvpred::{MfFrame, MfMv, MfRef, OrderInfo, SavedMv, motion_field_estimation, past_refs, save_motion_row};
 use super::post::{Buffers, PostFrame, PostState};
 use super::rec::RowRec;
-use super::recon::{ReconFrame, TileArea, conceal, recon_row, rows_needed};
+use super::recon::{ReconFrame, TileArea, conceal, keep_last_row, recon_row, rows_needed};
 use super::superres::UpscaleParams;
 use super::tile::{TileParser, TileSetup};
-use super::types::{FilmGrainParams, GridRef, Mi};
+use super::types::{FilmGrainParams, GridRef, MiView};
 use super::work::{Scratch, Step, Task};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -172,13 +172,18 @@ pub(super) struct FrameJob<P: Depth> {
     patch: Option<Arc<Decoded<P>>>,
     out: Arc<Decoded<P>>,
     bufs: Buffers<P>,
+    /// För varje ruta den senaste återskapade punktraden, som den var före
+    /// filtren (se `keep_last_row`).
+    over: Vec<Mutex<[Vec<P>; 3]>>,
     grids: Grids,
     /// MotionFieldMvs: `mi_rows >> 1` gånger `mi_cols >> 1`, eller tomt.
     motion_field: Grid<MfMv>,
     start: OnceLock<Start>,
-    post: Mutex<PostState>,
+    post: Mutex<PostState<P>>,
     lanes: Mutex<Lanes>,
     recs: Arc<RecPool>,
+    /// Det som blir `Parsed::saved_mvs`: tolkningen fyller det rad för rad.
+    saved_mvs: Arc<Grid<SavedMv>>,
     _charge: Charge,
 }
 
@@ -202,9 +207,8 @@ fn layout_of(hdr: &FrameHeader) -> Layout {
 /// `FrameJob::new` och `GrainJob::new` bokför.
 pub(super) fn bytes_needed(hdr: &FrameHeader, switches: &Switches, grain: bool, data: usize) -> usize {
     let (layout, stages) = (layout_of(hdr), Stages::of(hdr, switches));
-    let work = 1 + usize::from(stages.cdef);
-    let last = usize::from(stages.superres) * (1 + usize::from(stages.lr)) + usize::from(stages.lr) + usize::from(grain);
-    work * layout.picture_bytes(layout.work_size())
+    let last = usize::from(stages.superres) + usize::from(grain);
+    layout.picture_bytes(layout.work_size())
         + last * layout.picture_bytes(layout.final_size())
         + layout.grid_bytes()
         + layout.parsed_bytes()
@@ -230,15 +234,9 @@ impl<P: Depth> FrameJob<P> {
         let pool: &Arc<Pool<P>> = P::pool(pools);
         let picture = |(width, height): (usize, usize)| Arc::new(Picture::new(pool, width, height, layout.sub, layout.mono));
         let cur = picture(layout.work_size());
-        let cdef = if stages.cdef { picture(layout.work_size()) } else { cur.clone() };
-        let (up_cdef, up_cur) = if stages.superres {
-            (picture(layout.final_size()), if stages.lr { picture(layout.final_size()) } else { cur.clone() })
-        } else {
-            (cdef.clone(), cur.clone())
-        };
-        let done = if stages.lr { picture(layout.final_size()) } else { up_cdef.clone() };
+        let done = if stages.superres { picture(layout.final_size()) } else { cur.clone() };
         let out = Arc::new(Decoded::new(layout, done.clone(), &pools.lent));
-        let bufs = Buffers { cur, cdef, up_cdef, up_cur, done };
+        let bufs = Buffers { cur, done };
 
         let lr_units = std::array::from_fn(|plane| {
             // Också när filtret är avstängt här läser tolkningen enheterna.
@@ -249,11 +247,18 @@ impl<P: Depth> FrameJob<P> {
             let size = hdr.loop_restoration_size[plane];
             (count_units_in_frame(size, (layout.frame_height + sy) >> sy), count_units_in_frame(size, (layout.upscaled_width + sx) >> sx))
         });
-        let grids = Grids::new(&layout, lr_units);
+        let grids = Grids::new(pools, &layout, lr_units);
         let motion_field = if hdr.use_ref_frame_mvs {
-            Grid::new(layout.mi_rows >> 1, layout.mi_cols >> 1, MfMv::default())
+            Grid::used(&pools.field, layout.mi_rows >> 1, layout.mi_cols >> 1)
         } else {
             Grid::new(0, 0, MfMv::default())
+        };
+
+        // Bilder utan rörelsevektorer har inget att spara.
+        let saved_mvs = if hdr.frame_is_intra {
+            Grid::new(0, 0, SavedMv::default())
+        } else {
+            Grid::used(&pools.saved, layout.mi_rows >> 1, layout.mi_cols >> 1)
         };
 
         let tile_cols = hdr.tile_cols.max(1);
@@ -291,6 +296,7 @@ impl<P: Depth> FrameJob<P> {
             finished: false,
         };
         let charge = pools.lent.charge(layout.grid_bytes() + data.capacity());
+        let over = tiles.iter().map(|_| Mutex::new(Default::default())).collect();
         let job = Self {
             tiles,
             hdr,
@@ -301,12 +307,14 @@ impl<P: Depth> FrameJob<P> {
             patch,
             out: out.clone(),
             bufs,
+            over,
             grids,
             motion_field,
             start: OnceLock::new(),
             post: Mutex::new(PostState::new()),
             lanes: Mutex::new(lanes),
             recs: recs.clone(),
+            saved_mvs: Arc::new(saved_mvs),
             _charge: charge,
         };
         (Arc::new(job), out)
@@ -322,10 +330,10 @@ impl<P: Depth> FrameJob<P> {
         }
     }
 
-    fn mi(&self) -> GridRef<'_, Mi> {
+    fn mi(&self) -> MiView<'_> {
         // SAFETY: stegen läser bara rader som är färdigtolkade, och tolkningen
         // skriver bara i rader som ingen läser än (se `pick`).
-        unsafe { self.grids.mi.view() }
+        unsafe { self.grids.mi() }
     }
 
     fn recon_frame(&self) -> ReconFrame<'_, P> {
@@ -507,7 +515,7 @@ impl<P: Depth> FrameJob<P> {
                     tile_row: tile.row,
                     tile_col: tile.col,
                     cdfs: &start.cdfs,
-                    mi: self.grids.mi.view_mut(),
+                    mi: self.grids.mi_mut(),
                     lf_cells: [self.grids.lf_cells[0].view_mut(), self.grids.lf_cells[1].view_mut(), self.grids.lf_cells[2].view_mut()],
                     cdef_idx: self.grids.cdef_idx.view_mut(),
                     lr_units: [self.grids.lr_units[0].view_mut(), self.grids.lr_units[1].view_mut(), self.grids.lr_units[2].view_mut()],
@@ -537,7 +545,7 @@ impl<P: Depth> FrameJob<P> {
         // SAFETY: bara den här rutans tolkning skriver här, och ingen läser
         // raderna förrän steget är klart.
         unsafe {
-            self.grids.mi.view_mut().fill(mi_row, area.mi_col_start, rows, cols, Mi::default());
+            self.grids.mi_mut().blank(mi_row, area.mi_col_start, rows, cols);
             for plane in 0..layout.planes() {
                 let (sx, sy) = layout.sub_of(plane);
                 let grid = &self.grids.lf_cells[plane];
@@ -587,12 +595,33 @@ impl<P: Depth> FrameJob<P> {
             rec.damaged = true;
         }
         drop(parser);
+        self.save_mvs(tile, row);
         // Lagningen läser samma rader i sin bild, också om raden visar sig
         // vara trasig först när den återskapas.
         let bottom = (tile.area.mi_row_start + (row + 1) * self.layout.sb4).min(tile.area.mi_row_end) * MI_SIZE;
         rec.need[REFS_PER_FRAME] = bottom;
         rec.charge = Some(self.recs.waiting.charge(rec.row.bytes()));
         *lock(slot) = Some(rec);
+    }
+
+    /// 7.19 för rutans del av en rad av superblock som just tolkades, medan
+    /// rutorna ligger kvar nära.
+    fn save_mvs(&self, tile: &TileWork, row: usize) {
+        if self.saved_mvs.rows == 0 {
+            return;
+        }
+        let area = &tile.area;
+        let first = area.mi_row_start + row * self.layout.sb4;
+        let last = (first + self.layout.sb4).min(area.mi_row_end).min(self.layout.mi_rows);
+        let (left, right) = (area.mi_col_start, area.mi_col_end.min(self.layout.mi_cols));
+        // SAFETY: varje rutas tolkning skriver bara platserna i sin egen del,
+        // och de läses först när hela bilden är tolkad (`parsed`).
+        let mut saved = unsafe { self.saved_mvs.view_mut() };
+        let (mi, past) = (self.mi(), past_refs(&self.order()));
+        for y8 in first >> 1..last >> 1 {
+            let len = (right >> 1).saturating_sub(left >> 1);
+            save_motion_row(mi, 2 * y8 + 1, left & !1, &past, saved.row_mut(y8, left >> 1, len));
+        }
     }
 
     fn recon(&self, index: usize, row: usize, scratch: &mut Scratch) {
@@ -602,8 +631,9 @@ impl<P: Depth> FrameJob<P> {
         // ruta, och läser ovanför den bara det som samma ruta redan har
         // återskapat. Filtren rör inte raden förrän steget är klart.
         let mut cur = unsafe { self.bufs.cur.views_mut() };
+        let mut over = lock(&self.over[index]);
         let whole = !rec.damaged
-            && match recon_row(&self.recon_frame(), &tile.area, &mut scratch.recon, &mut cur, &rec.row) {
+            && match recon_row(&self.recon_frame(), &tile.area, &mut scratch.recon, &mut cur, &over, &rec.row) {
                 Ok(()) => true,
                 Err(why) => {
                     self.out.fail(why);
@@ -622,6 +652,9 @@ impl<P: Depth> FrameJob<P> {
             // SAFETY: raderna är färdiga i den bilden (se `refs_ready`).
             let from = self.patch.as_ref().filter(fits).map(|from| unsafe { from.pic.views() });
             conceal(&self.layout, &tile.area, row, &mut cur, from.as_ref());
+        }
+        if self.stages.lf {
+            keep_last_row(&self.layout, &tile.area, row, &cur, &mut over);
         }
         self.recs.give(rec.row);
     }
@@ -645,16 +678,7 @@ impl<P: Depth> FrameJob<P> {
         let Some(start) = self.start.get() else { return };
         let saved = self.tiles.get(hdr.context_update_tile_id).and_then(|tile| lock(&tile.final_cdfs).take());
         let cdfs = saved.unwrap_or_else(|| start.cdfs.clone());
-        let saved_mvs = if hdr.frame_is_intra {
-            Grid::new(0, 0, SavedMv::default())
-        } else {
-            let grid = Grid::new(layout.mi_rows >> 1, layout.mi_cols >> 1, SavedMv::default());
-            // SAFETY: nätet är nytt och bara vårt.
-            save_motion_field(self.mi(), layout.mi_rows, layout.mi_cols, &self.order(), 0..layout.mi_rows >> 1, unsafe {
-                grid.as_mut_slice()
-            });
-            grid
-        };
+        let saved_mvs = self.saved_mvs.clone();
         let segment_ids = if !hdr.segmentation_enabled {
             None
         } else if !hdr.segmentation_update_map {
@@ -664,7 +688,7 @@ impl<P: Depth> FrameJob<P> {
             let mi = self.mi();
             let mut ids = Vec::with_capacity(layout.mi_rows * layout.mi_cols);
             for row in 0..layout.mi_rows {
-                ids.extend((0..layout.mi_cols).map(|col| mi.at(row, col).segment_id));
+                ids.extend((0..layout.mi_cols).map(|col| mi.at(row, col).segment_id()));
             }
             Some(Arc::new(ids))
         };
@@ -679,7 +703,7 @@ impl<P: Depth> FrameJob<P> {
                 Some(start) => start.cdfs.clone(),
                 None => Cdfs::new(self.hdr.base_q_idx),
             },
-            saved_mvs: Grid::new(0, 0, SavedMv::default()),
+            saved_mvs: Arc::new(Grid::new(0, 0, SavedMv::default())),
             segment_ids: None,
         });
         self.out.rows_done.store(ALL_ROWS, Ordering::Release);

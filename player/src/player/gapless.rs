@@ -6,7 +6,7 @@
 //! byts det på vanligt sätt när den förra är slut.
 use super::pulse::Event;
 use super::{Join, Player, Poll, SECOND, Shared, Source, State, can_show, decoder, songs::Songs};
-use crate::demux::{Demuxer, Packet, Track, auto::Auto, chapters::Chapter, keys::Keys};
+use crate::demux::{Demuxer, Packet, Track, auto::Auto, chapters::Chapter, keys::Keys, scrambled};
 use crate::net::{cancel::Cancel, http::{Notes, Trouble}, patience::Supply};
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
@@ -42,7 +42,9 @@ pub(super) struct Item {
     pub entering: bool,
     /// Bilden ska varken hämtas, avkodas eller visas.
     pub only_sound: bool,
+    pub scrambled: scrambled::Wait,
     pub seam: Seam,
+    pub growth: super::growth::Growth,
 }
 
 /// Var i kön låten ligger.
@@ -68,7 +70,8 @@ impl Item {
         let keys = shared.keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
         Self {
             input, length, demuxer: None, waiting: VecDeque::new(), latest: None, counted: 0, join, video: None, asked: (None, None), keys,
-            end: false, told: false, entering: false, only_sound, seam: Seam::default(),
+            end: false, told: false, entering: false, only_sound, scrambled: scrambled::Wait::default(), seam: Seam::default(),
+            growth: super::growth::Growth::new(length),
         }
     }
 
@@ -330,6 +333,11 @@ impl Player {
         (state.queue.next, state.queue.alone) = (next, false);
         drop(state);
         self.shared.changed.notify_all();
+    }
+
+    /// Väntar något på att det här ska ta slut?
+    pub fn has_next(&self) -> bool {
+        self.shared.lock().has_next()
     }
 
     /// Så många gånger har det gått vidare till nästa av sig självt sedan `change`.

@@ -61,8 +61,8 @@ trait Num: Copy {
 /// ingen panik.
 ///
 /// Med `NARROW` klipps det som fjärilarna och ADST4 sparar till 16 bitar med
-/// tecken. Så räknas bilder med 8 bitar, där standarden kräver att de talen
-/// ryms: då får de snabba vägarna räkna med 16 bitar och ändå ge samma svar
+/// tecken. Så räknas bilder med 8 bitar, och kolumnerna i dem med 10, där
+/// standarden kräver att de talen ryms: då får de snabba vägarna räkna med 16 bitar och ändå ge samma svar
 /// för allt, också för trasiga strömmar. Identiteten har inget sådant krav.
 #[derive(Clone, Copy)]
 struct V<const L: usize, const NARROW: bool = false>([i32; L]);
@@ -874,7 +874,7 @@ mod plain {
     /// Transformerna och tillägget för ett block på högst AREA punkter. Egen
     /// funktion för att små block inte ska betala för de storas buffert.
     #[inline(never)]
-    fn transform_add<P: Pixel, const AREA: usize, const NARROW: bool>(
+    fn transform_add<P: Pixel, const AREA: usize, const ROWS: bool, const COLUMNS: bool>(
         dst: &mut PlaneMut<P>,
         x: usize,
         y: usize,
@@ -887,8 +887,8 @@ mod plain {
         let w = 1 << tx.log2w;
         // 7.13.3: Residual, rad för rad, redan vänd enligt flipUD och flipLR.
         let Some(res) = buffer.get_mut(..w << tx.log2h) else { return };
-        by_length!(tx.log2w, row_pass [] [4, NARROW] (tx, coefs, rows, res, |t| transform(tx.row, t, tx.row_clamp, 2)));
-        by_length!(tx.log2h, col_pass [] [4, NARROW] (tx, rows, res, |t| transform(tx.col, t, tx.col_clamp, 0)));
+        by_length!(tx.log2w, row_pass [] [4, ROWS] (tx, coefs, rows, res, |t| transform(tx.row, t, tx.row_clamp, 2)));
+        by_length!(tx.log2h, col_pass [] [4, COLUMNS] (tx, rows, res, |t| transform(tx.col, t, tx.col_clamp, 0)));
         add(dst, x, y, w, res, max);
     }
 
@@ -903,14 +903,14 @@ mod plain {
         rows: usize,
         max: i32,
     ) {
-        if max == 255 {
-            sized::<P, true>(dst, x, y, tx, coefs, rows, max)
-        } else {
-            sized::<P, false>(dst, x, y, tx, coefs, rows, max)
+        match max {
+            255 => sized::<P, true, true>(dst, x, y, tx, coefs, rows, max),
+            1023 => sized::<P, false, true>(dst, x, y, tx, coefs, rows, max),
+            _ => sized::<P, false, false>(dst, x, y, tx, coefs, rows, max),
         }
     }
 
-    fn sized<P: Pixel, const NARROW: bool>(
+    fn sized<P: Pixel, const ROWS: bool, const COLUMNS: bool>(
         dst: &mut PlaneMut<P>,
         x: usize,
         y: usize,
@@ -920,10 +920,10 @@ mod plain {
         max: i32,
     ) {
         match 1usize << (tx.log2w + tx.log2h) {
-            ..=64 => transform_add::<P, 64, NARROW>(dst, x, y, tx, coefs, rows, max),
-            ..=256 => transform_add::<P, 256, NARROW>(dst, x, y, tx, coefs, rows, max),
-            ..=1024 => transform_add::<P, 1024, NARROW>(dst, x, y, tx, coefs, rows, max),
-            _ => transform_add::<P, 4096, NARROW>(dst, x, y, tx, coefs, rows, max),
+            ..=64 => transform_add::<P, 64, ROWS, COLUMNS>(dst, x, y, tx, coefs, rows, max),
+            ..=256 => transform_add::<P, 256, ROWS, COLUMNS>(dst, x, y, tx, coefs, rows, max),
+            ..=1024 => transform_add::<P, 1024, ROWS, COLUMNS>(dst, x, y, tx, coefs, rows, max),
+            _ => transform_add::<P, 4096, ROWS, COLUMNS>(dst, x, y, tx, coefs, rows, max),
         }
     }
 }
@@ -1145,7 +1145,8 @@ mod tests {
         /// Falskt när ett tal inte rymdes där den snabba vägen räknar med 32
         /// bitar. Då är svaren olika, och det får de vara.
         exact: bool,
-        /// 8 bitars bild: där klipper den snabba vägen till 16 bitar.
+        /// 8 bitars bild, och kolumnerna i 10 bitars: där klipper den
+        /// snabba vägen till 16 bitar.
         narrow: bool,
     }
 
@@ -1603,6 +1604,7 @@ mod tests {
                 *v = clip3(-(1 << (col_clamp_range - 1)), (1 << (col_clamp_range - 1)) - 1, *v);
             }
         }
+        text.narrow = bit_depth <= 10;
         for j in 0..w {
             for i in 0..h {
                 text.t[i] = residual[i][j];
@@ -2063,6 +2065,110 @@ mod tests {
         }
         println!("{exact} av {total} block jämförda");
         assert!(exact * 10 > total * 8);
+    }
+
+    /// Ett tal som minns hur stort något blev på vägen genom en kärna.
+    #[derive(Clone, Copy)]
+    struct Probe(f64);
+
+    thread_local! {
+        static LARGEST: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    }
+
+    impl Probe {
+        fn seen(v: f64) -> Probe {
+            LARGEST.set(LARGEST.get().max(v.abs()));
+            Probe(v)
+        }
+    }
+
+    impl Num for Probe {
+        const ZERO: Self = Probe(0.0);
+
+        fn rot(a: Self, b: Self, cos: i32, sin: i32) -> (Self, Self) {
+            let (cos, sin) = (f64::from(cos) / 4096.0, f64::from(sin) / 4096.0);
+            (Self::seen(a.0 * cos - b.0 * sin), Self::seen(a.0 * sin + b.0 * cos))
+        }
+
+        fn had(a: Self, b: Self, _: Clip) -> (Self, Self) {
+            (Self::seen(a.0 + b.0), Self::seen(a.0 - b.0))
+        }
+
+        fn negate(self) -> Self {
+            Self::seen(-self.0)
+        }
+
+        fn adst4(t: [Self; 4]) -> [Self; 4] {
+            let sum = |k: [i32; 4]| Self::seen(t.iter().zip(k).map(|(t, k)| t.0 * f64::from(k) / 4096.0).sum());
+            [
+                sum([SINPI_1_9, SINPI_3_9, SINPI_4_9, SINPI_2_9]),
+                sum([SINPI_2_9, SINPI_3_9, -SINPI_1_9, -SINPI_4_9]),
+                sum([SINPI_3_9, 0, -SINPI_3_9, SINPI_3_9]),
+                sum([SINPI_4_9, -SINPI_3_9, SINPI_2_9, -SINPI_1_9]),
+            ]
+        }
+
+        fn identity<const N: usize>(self) -> Self {
+            self
+        }
+    }
+
+    /// Det som `SMALL` i itx_simd.rs bygger på. Kärnorna är linjära, så det
+    /// räcker att se vad en etta på varje plats för sig blir som störst.
+    #[test]
+    fn inget_vaxer_mer_an_dubbelt() {
+        fn largest<const N: usize>(kernel: impl Fn(&mut [Probe; N])) -> f64 {
+            LARGEST.set(0.0);
+            for at in 0..N {
+                let mut t = [Probe::ZERO; N];
+                t[at] = Probe(1.0);
+                kernel(&mut t);
+            }
+            LARGEST.get()
+        }
+        let r = Clip::signed(16);
+        let all = [
+            largest::<4>(|t| inverse_dct::<_, 4, 0>(t, r)),
+            largest::<8>(|t| inverse_dct::<_, 8, 0>(t, r)),
+            largest::<16>(|t| inverse_dct::<_, 16, 0>(t, r)),
+            largest::<32>(|t| inverse_dct::<_, 32, 0>(t, r)),
+            largest::<64>(|t| inverse_dct::<_, 64, 0>(t, r)),
+            largest::<4>(|t| *t = Probe::adst4(*t)),
+            largest::<8>(|t| inverse_adst8(t, r)),
+            largest::<16>(|t| inverse_adst16(t, r)),
+        ];
+        println!("{all:?}");
+        assert!(all.iter().all(|&v| v > 0.5 && v <= 2.0), "{all:?}");
+    }
+
+    /// 10 bitar med koefficienter kring gränsen där de snabba vägarna byter
+    /// mellan 16 och 32 bitar: summan precis på den, strax över och under.
+    #[test]
+    fn sma_koefficienter_i_10_bitar() {
+        let mut rng = Rng(77);
+        let mut exact = 0;
+        let mut total = 0;
+        for case in cases().into_iter().filter(|case| case.bit_depth == 10 && !case.lossless) {
+            let (tw, th) = case.coded();
+            for trial in 0..24 {
+                let mut coefs = vec![0i32; tw * th];
+                let mut left = 16000 + [0, 1, -1, -4000][trial % 4];
+                let signs = trial / 4 % 3;
+                let count = [1, 2, 7, 64][rng.below(4)];
+                for i in 0..count {
+                    let at = rng.below(tw * th);
+                    let part = if i + 1 == count { left } else { left / 2 };
+                    left -= part;
+                    // Samma tecken hela tiden, vartannat, eller slumpat.
+                    let sign = if coefs[at] != 0 { coefs[at].signum() } else { [1, 1 - 2 * (i & 1), 1 - 2 * rng.below(2) as i32][signs] };
+                    coefs[at] += sign * part;
+                }
+                total += 1;
+                exact += usize::from(check(&case, &coefs, tw * th, rng.next()));
+            }
+        }
+        println!("{exact} av {total} block jämförda");
+        assert!(exact * 10 > total * 9);
     }
 
     /// Koefficienter bara i ett hörn av blocket, stort som litet: de snabba

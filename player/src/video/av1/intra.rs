@@ -71,7 +71,10 @@ const EDGE_LEN: usize = EDGE_PAD + 2 * 64;
 type Edge<P> = [P; EDGE_LEN];
 
 /// Rutan som förutsägs, och det som räknas ut en gång för den.
-struct Block {
+struct Block<'a, P> {
+    /// Raden ovanför rutan, i planets hela bredd från `over_x`.
+    over: &'a [P],
+    over_x: usize,
     x: usize,
     y: usize,
     w: usize,
@@ -89,6 +92,14 @@ struct Block {
     mid: i32,
     /// Det största en punkt kan vara (Clip1).
     max: i32,
+}
+
+impl<P: Pixel> Block<'_, P> {
+    /// Punkten i kolumnen x på raden ovanför.
+    #[inline(always)]
+    fn over(&self, x: usize) -> P {
+        self.over[x - self.over_x]
+    }
 }
 
 /// Bitdjupet som räkningen görs med. En byte rymmer bara åtta bitar.
@@ -109,6 +120,9 @@ fn round2_signed(value: i32, bits: i32) -> i32 {
 /// anropas `predict_chroma_from_luma`. Flaggorna är de som syntaxen räknar ut
 /// i transform_block och compute_prediction (5.11.33 till 5.11.35).
 ///
+/// `top` är raden närmast ovanför rutan och kolumnen den börjar vid, när den
+/// i `frame` redan kan ha ändrats av filtren.
+///
 /// Förutsättningar: sidorna är 4 till 64 punkter, rutan ryms i planet och
 /// börjar inom bilden (x <= maxX och y <= maxY), och punkterna som flaggorna
 /// lovar är avkodade. Med andra värden skrivs inget alls eller fel bild, men
@@ -125,9 +139,10 @@ pub fn predict_intra<P: Pixel>(
     mode: u8,
     log2_w: usize,
     log2_h: usize,
+    top: Option<(&[P], usize)>,
     p: &IntraParams,
 ) {
-    predict_intra_at(cpu::level(), frame, x, y, have_left, have_above, have_above_rt, have_below_lft, mode, log2_w, log2_h, p);
+    predict_intra_at(cpu::level(), frame, x, y, have_left, have_above, have_above_rt, have_below_lft, mode, log2_w, log2_h, top, p);
 }
 
 /// `predict_intra` på en bestämd väg.
@@ -144,13 +159,14 @@ fn predict_intra_at<P: Pixel>(
     mode: u8,
     log2_w: usize,
     log2_h: usize,
+    top: Option<(&[P], usize)>,
     p: &IntraParams,
 ) {
     #[cfg(target_arch = "x86_64")]
     // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
-    cpu::on_x86!(level, k => return unsafe { k::predict_intra(frame, x, y, have_left, have_above, have_above_rt, have_below_lft, mode, log2_w, log2_h, p) });
+    cpu::on_x86!(level, k => return unsafe { k::predict_intra(frame, x, y, have_left, have_above, have_above_rt, have_below_lft, mode, log2_w, log2_h, top, p) });
     let _ = level;
-    predict_intra_plain(frame, x, y, have_left, have_above, have_above_rt, have_below_lft, mode, log2_w, log2_h, p);
+    predict_intra_plain(frame, x, y, have_left, have_above, have_above_rt, have_below_lft, mode, log2_w, log2_h, top, p);
 }
 
 /// `predict_intra` för alla processorer.
@@ -167,6 +183,7 @@ fn predict_intra_plain<P: Pixel>(
     mode: u8,
     log2_w: usize,
     log2_h: usize,
+    top: Option<(&[P], usize)>,
     p: &IntraParams,
 ) {
     if !(2..=6).contains(&log2_w) || !(2..=6).contains(&log2_h) || mode > PAETH_PRED {
@@ -179,7 +196,15 @@ fn predict_intra_plain<P: Pixel>(
     }
     let bit_depth = bit_depth_for::<P>(p.bit_depth);
     let (sub_x, sub_y) = if p.plane > 0 { (p.subsampling_x.min(1), p.subsampling_y.min(1)) } else { (0, 0) };
+    let have_above = have_above && y > 0;
+    let (over, over_x) = match top {
+        _ if !have_above => (&[][..], 0),
+        Some(top) => top,
+        None => (frame.as_ref().row(y - 1), 0),
+    };
     let b = Block {
+        over,
+        over_x,
         x,
         y,
         w,
@@ -188,7 +213,7 @@ fn predict_intra_plain<P: Pixel>(
         log2_h,
         // En kant som inte kan finnas läses inte, vad anroparen än säger.
         have_left: have_left && x > 0,
-        have_above: have_above && y > 0,
+        have_above,
         have_above_rt,
         have_below_lft,
         max_x: (p.mi_cols.saturating_mul(MI_SIZE) >> sub_x).saturating_sub(1).min(fw - 1),
@@ -230,10 +255,10 @@ fn predict_intra_plain<P: Pixel>(
 
 /// AboveRow[ -1 ] i 7.11.2, som också är LeftCol[ -1 ].
 #[inline(always)]
-fn corner<P: Pixel>(frame: &PlaneMut<P>, b: &Block) -> P {
+fn corner<P: Pixel>(frame: &PlaneMut<P>, b: &Block<P>) -> P {
     match (b.have_above, b.have_left) {
-        (true, true) => frame.get(b.x - 1, b.y - 1),
-        (true, false) => frame.get(b.x, b.y - 1),
+        (true, true) => b.over(b.x - 1),
+        (true, false) => b.over(b.x),
         (false, true) => frame.get(b.x - 1, b.y),
         (false, false) => P::from_i32(b.mid),
     }
@@ -241,7 +266,7 @@ fn corner<P: Pixel>(frame: &PlaneMut<P>, b: &Block) -> P {
 
 /// AboveRow[ 0..n-1 ] i 7.11.2.
 #[inline(always)]
-fn load_above<P: Pixel>(frame: &PlaneMut<P>, b: &Block, n: usize, edge: &mut Edge<P>) {
+fn load_above<P: Pixel>(frame: &PlaneMut<P>, b: &Block<P>, n: usize, edge: &mut Edge<P>) {
     let dst = &mut edge[EDGE_PAD..EDGE_PAD + n];
     if !b.have_above {
         dst.fill(if b.have_left { frame.get(b.x - 1, b.y) } else { P::from_i32(b.mid - 1) });
@@ -250,18 +275,18 @@ fn load_above<P: Pixel>(frame: &PlaneMut<P>, b: &Block, n: usize, edge: &mut Edg
     let limit = b.max_x.min(b.x + if b.have_above_rt { 2 * b.w } else { b.w } - 1);
     // Gränsen ligger före rutan bara om anroparen har gett en ruta utanför bilden.
     let real = if limit >= b.x { (limit - b.x + 1).min(n) } else { 0 };
-    dst[..real].copy_from_slice(frame.row(b.x, b.y - 1, real));
+    dst[..real].copy_from_slice(&b.over[b.x - b.over_x..][..real]);
     if real < n {
-        dst[real..].fill(frame.get(limit, b.y - 1));
+        dst[real..].fill(b.over(limit));
     }
 }
 
 /// LeftCol[ 0..n-1 ] i 7.11.2.
 #[inline(always)]
-fn load_left<P: Pixel>(frame: &PlaneMut<P>, b: &Block, n: usize, edge: &mut Edge<P>) {
+fn load_left<P: Pixel>(frame: &PlaneMut<P>, b: &Block<P>, n: usize, edge: &mut Edge<P>) {
     let dst = &mut edge[EDGE_PAD..EDGE_PAD + n];
     if !b.have_left {
-        dst.fill(if b.have_above { frame.get(b.x, b.y - 1) } else { P::from_i32(b.mid + 1) });
+        dst.fill(if b.have_above { b.over(b.x) } else { P::from_i32(b.mid + 1) });
         return;
     }
     let limit = b.max_y.min(b.y + if b.have_below_lft { 2 * b.h } else { b.h } - 1);
@@ -276,7 +301,7 @@ fn load_left<P: Pixel>(frame: &PlaneMut<P>, b: &Block, n: usize, edge: &mut Edge
 
 /// 7.11.2.5: medelvärdet av de kanter som finns.
 #[inline(always)]
-fn dc<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block, above: &mut Edge<P>, left: &mut Edge<P>) {
+fn dc<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block<P>, above: &mut Edge<P>, left: &mut Edge<P>) {
     let (w, h) = (b.w, b.h);
     let mut sum = 0;
     if b.have_above {
@@ -311,7 +336,7 @@ fn sm_weights(log2: usize) -> &'static [u8] {
 
 /// 7.11.2.6. `above` och `left` är kanterna från plats 0, så långa som rutan.
 #[inline(always)]
-fn smooth<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block, mode: u8, above: &[P], left: &[P]) {
+fn smooth<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block<P>, mode: u8, above: &[P], left: &[P]) {
     let (weights_x, weights_y) = (sm_weights(b.log2_w), sm_weights(b.log2_h));
     let top_right = above[b.w - 1].to_i32();
     let bottom_left = left[b.h - 1].to_i32();
@@ -385,7 +410,7 @@ fn paeth_row<P: Pixel>(dst: &mut [P], above: &[P], left: P, top_left: P) {
 /// 7.11.2.3: rutor om 4 gånger 2 punkter, var och en filtrerad ur sju grannar
 /// som delvis är rutorna före. `above` ska ha hörnet på plats.
 #[inline(always)]
-fn recursive<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block, taps: &[[i8; 7]; 8], above: &Edge<P>, left: &Edge<P>) {
+fn recursive<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block<P>, taps: &[[i8; 7]; 8], above: &Edge<P>, left: &Edge<P>) {
     let (w, h) = (b.w, b.h);
     // Raden ovanför bandet, med punkten snett upp till vänster först.
     let mut prev = [0i32; 65];
@@ -562,7 +587,7 @@ fn dir_gather<P: Pixel>(dst: &mut [P], edge: &[P], base: &[i16], shift: &[u8], o
 #[inline(always)]
 fn directional<P: Pixel>(
     frame: &mut PlaneMut<P>,
-    b: &Block,
+    b: &Block<P>,
     p_angle: i32,
     enable_intra_edge_filter: bool,
     filter_type: bool,
@@ -1051,6 +1076,7 @@ mod tests {
             c.mode,
             c.log2_w,
             c.log2_h,
+            None,
             &c.params,
         );
         pixels.image()
@@ -2819,7 +2845,7 @@ mod tests {
                         for call in 0..calls {
                             // Några olika ställen, alla med kanterna på plats.
                             let (x, y) = (64 + 4 * (call & 7), 64 + 4 * ((call >> 3) & 7));
-                            predict_intra_at(level, &mut frame, x, y, true, true, true, true, mode, log2, log2, &p);
+                            predict_intra_at(level, &mut frame, x, y, true, true, true, true, mode, log2, log2, None, &p);
                         }
                     });
                     line += &format!(" {:6.3}", took.as_secs_f64() * 1e9 / (calls * side * side) as f64);

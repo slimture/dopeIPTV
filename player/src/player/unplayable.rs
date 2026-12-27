@@ -42,6 +42,11 @@ fn stream_type(number: u8) -> (Role, &'static str) {
     }
 }
 
+/// Finns det en bild i spåret, också en som inte går att visa?
+pub(crate) fn is_picture(track: &Track) -> bool {
+    role(track) == Role::Picture
+}
+
 fn role(track: &Track) -> Role {
     match track.codec {
         codec if codec.is_video() => Role::Picture,
@@ -60,7 +65,7 @@ fn role(track: &Track) -> Role {
 }
 
 /// Namnet kommer ur filen, så bara det som hör hemma i ett formatnamn släpps ut.
-fn name(track: &Track) -> String {
+pub(crate) fn name(track: &Track) -> String {
     let plain = |c: char| if c.is_ascii_alphanumeric() || "/_-+ ()".contains(c) { c } else { '?' };
     let mut name: String = track.codec_id.trim_end().chars().take(48).map(plain).collect();
     match track.codec {
@@ -68,6 +73,7 @@ fn name(track: &Track) -> String {
             "" => {}
             known => name += &format!(" ({known})"),
         },
+        Codec::Unknown(0) if matches!(&*name, "apch" | "apcn" | "apcs" | "apco" | "ap4h" | "ap4x") => name += " (ProRes)",
         Codec::Unknown(0) => {}
         Codec::Unknown(number) => name += &format!(" 0x{number:02x}"),
         _ if name.is_empty() => name = format!("{:?}", track.codec),

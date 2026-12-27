@@ -1,12 +1,14 @@
 //! Transformerna i egna register: passen i 7.13.3 och tillägget till bilden.
 //! Kärnorna är desamma som på den enkla vägen (`Num` i itx.rs).
 //!
-//! Med fler än 8 bitar i bilden räknas allt med 32 bitar (`Long`). Med 8 ryms allt som sparas i 16 bitar (det enkla passet
+//! Med 8 bitar i bilden ryms allt som sparas i 16 bitar (det enkla passet
 //! klipper det annars dit), så varje register får dubbelt så många rader
-//! eller kolumner som med 32. Raderna vänds åtta kolumner i taget, både på
+//! eller kolumner som med 32. Med 10 gäller det kolumnerna, och raderna när
+//! talen är små (se `small`). Resten räknas med 32 bitar (`Long`). Raderna vänds åtta kolumner i taget, både på
 //! vägen in och ut, och kolumnernas svar läggs direkt till bilden.
 use super::super::plane::{Pixel, PlaneMut};
 use super::*;
+use std::mem::MaybeUninit;
 
 #[cfg(target_arch = "x86_64")]
 #[path = "itx_x86.rs"]
@@ -37,9 +39,6 @@ trait Reg: Num {
     /// utanför `coefs` är noll.
     fn take_rows(coefs: &mut [i32], tw: usize, at: usize) -> ([Self; 8], bool);
 
-    /// Skriver åtta kolumner till `LANES` rader om `stride` tal.
-    fn put_rows(t: [Self; 8], res: &mut [Self::Elem], stride: usize);
-
     fn load(from: &[Self::Elem]) -> Self;
 
     /// 7.12.3: klippt till `r`.
@@ -58,6 +57,13 @@ trait Reg: Num {
 
     /// Lägger talen till bildpunkterna, 4 eller `LANES`, och klipper till `max`.
     fn add_to<P: Pixel>(self, row: &mut [P], max: i32);
+}
+
+/// Hur ett register läggs i `res` mellan passen, som tal av sorten `E`.
+trait Put<E>: Reg {
+    /// Skriver åtta kolumner till `LANES` rader om `stride` tal. Talen är
+    /// klippta till kolumnernas gränser och ryms i E.
+    fn put_rows(t: [Self; 8], res: &mut [E], stride: usize);
 }
 
 /// Det som ett `Num` med 16 bitar kan utöver kärnornas steg.
@@ -168,7 +174,7 @@ fn transform<T: Num, const N: usize>(kind: Kind, t: &mut [T; N], r: Clip, known:
 #[inline]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
-fn rows_of<R: Reg, const N: usize>(tx: &Tx, coefs: &mut [i32], rows: usize, res: &mut [R::Elem], stride: usize) {
+fn rows_of<R: Put<E>, const N: usize, E>(tx: &Tx, coefs: &mut [i32], rows: usize, res: &mut [E], stride: usize) {
     let tw = N.min(32);
     for (coefs, res) in coefs[..rows * tw].chunks_mut(R::LANES * tw).zip(res.chunks_mut(R::LANES * stride)) {
         let mut t = [R::ZERO; N];
@@ -244,7 +250,7 @@ fn columns_of<R: Reg, const N: usize, P: Pixel>(
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
-fn passes<R: Reg, C: Reg<Elem = R::Elem>, P: Pixel, const AREA: usize>(
+fn passes<R: Put<C::Elem>, C: Reg, P: Pixel, const AREA: usize>(
     dst: &mut PlaneMut<P>,
     x: usize,
     y: usize,
@@ -253,10 +259,33 @@ fn passes<R: Reg, C: Reg<Elem = R::Elem>, P: Pixel, const AREA: usize>(
     rows: usize,
     max: i32,
 ) {
-    let mut res = [R::NOTHING; AREA];
+    let mut res = [const { MaybeUninit::<C::Elem>::uninit() }; AREA];
     let stride = (1usize << tx.log2w).max(8);
-    by_length!(tx.log2w, rows_of [R] [] (tx, coefs, rows, &mut res, stride));
-    by_length!(tx.log2h, columns_of [C] [P] (dst, x, y, tx, rows, &res, stride, max));
+    // Kolumnerna läser bara raderna som räknas, så bara de behöver vara noll.
+    // Ett helt block om 64x64 är 16 kB, och oftast har det bara några rader.
+    // Raderna görs i grupper om `LANES`, så det blir jämna sådana.
+    let used = &mut res[..(rows.next_multiple_of(R::LANES) * stride).min(AREA)];
+    used.fill(MaybeUninit::new(C::NOTHING));
+    // SAFETY: alla platser i `used` skrevs just.
+    let res = unsafe { &mut *(std::ptr::from_mut(used) as *mut [C::Elem]) };
+    by_length!(tx.log2w, rows_of [R] [_] (tx, coefs, rows, res, stride));
+    by_length!(tx.log2h, columns_of [C] [P] (dst, x, y, tx, rows, res, stride, max));
+}
+
+/// Så stor får summan av en rads koefficienter vara, utan tecken, för att
+/// raden ska räknas med 16 bitar fast bilden har 10.
+///
+/// Varje tal i kärnorna är en summa av koefficienterna gånger faktorer som är
+/// högst 2 (provat i `inget_vaxer_mer_an_dubbelt`). Allt ligger då under
+/// 32000 och lite avrundning, så varken mättnad eller klippning händer på
+/// vägen, och svaret blir detsamma som med 32 bitar.
+pub const SMALL: u32 = 16000;
+
+/// Om koefficienterna är så små i alla rader om `tw` tal.
+#[inline(always)]
+fn small(coefs: &[i32], tw: usize) -> bool {
+    // Med taket per tal kan summan inte slå runt.
+    coefs.chunks_exact(tw).all(|row| row.iter().map(|c| c.unsigned_abs().min(SMALL + 1)).sum::<u32>() <= SMALL)
 }
 
 /// `plain::block` på den här vägen, för bitdjup som `fits` och utan WHT.
@@ -265,12 +294,21 @@ fn passes<R: Reg, C: Reg<Elem = R::Elem>, P: Pixel, const AREA: usize>(
 pub fn block<P: Pixel>(dst: &mut PlaneMut<P>, x: usize, y: usize, tx: &Tx, coefs: &mut [i32], rows: usize, max: i32) {
     use arch::{Eight, Long, Sixteen};
     let area = 1usize << (tx.log2w.max(3) + tx.log2h.max(3));
-    if max != 255 {
+    if max > 1023 {
         return match area {
             ..=64 => passes::<Long, Long, P, 64>(dst, x, y, tx, coefs, rows, max),
             ..=256 => passes::<Long, Long, P, 256>(dst, x, y, tx, coefs, rows, max),
             ..=1024 => passes::<Long, Long, P, 1024>(dst, x, y, tx, coefs, rows, max),
             _ => passes::<Long, Long, P, 4096>(dst, x, y, tx, coefs, rows, max),
+        };
+    }
+    // Med 10 bitar får raderna 18, men kolumnerna 16 som med 8.
+    if max != 255 && !small(&coefs[..rows << tx.log2w.min(5)], 1 << tx.log2w.min(5)) {
+        return match (tx.log2w > 3, area) {
+            (false, _) => passes::<Long, Eight, P, 256>(dst, x, y, tx, coefs, rows, max),
+            (true, ..=256) => passes::<Long, Sixteen, P, 256>(dst, x, y, tx, coefs, rows, max),
+            (true, ..=1024) => passes::<Long, Sixteen, P, 1024>(dst, x, y, tx, coefs, rows, max),
+            (true, _) => passes::<Long, Sixteen, P, 4096>(dst, x, y, tx, coefs, rows, max),
         };
     }
     match (tx.log2w > 3, rows > 8) {

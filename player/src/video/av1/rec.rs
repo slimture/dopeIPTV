@@ -72,7 +72,7 @@ pub struct TxRec {
     /// startX / 4 och startY / 4, i planets egna bildpunkter.
     pub x4: u16,
     pub y4: u16,
-    /// Antal koefficienter i `RowRec::coefs`, noll om blocket saknar sådana.
+    /// eob: noll om blocket saknar koefficienter i `RowRec::coefs`.
     pub eob: u16,
     pub tx_size: u8,
     /// Planet i de två lägsta bitarna, PlaneTxType i resten.
@@ -96,15 +96,53 @@ impl TxRec {
     }
 }
 
+/// En koefficient efter kvantiseringen (Dequant) som strömmen gav en nivå:
+/// värdet, platsen i transformblocket och om den är blockets sista, i ett ord.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Coef(u32);
+
+impl Coef {
+    const LAST: u32 = 1 << 10;
+
+    /// `pos` är under 1024, och värdet ryms i 20 bitar med tecken: så stort
+    /// blir det som mest med 12 bitar (7.12.3).
+    #[inline(always)]
+    pub fn new(pos: usize, value: i32) -> Self {
+        debug_assert!(pos < 1024 && (-(1 << 19)..1 << 19).contains(&value));
+        Self((value as u32) << 12 | pos as u32 & 1023)
+    }
+
+    /// Samma koefficient, märkt som blockets sista.
+    #[inline(always)]
+    pub fn ending(self) -> Self {
+        Self(self.0 | Self::LAST)
+    }
+
+    #[inline(always)]
+    pub fn pos(self) -> usize {
+        (self.0 & 1023) as usize
+    }
+
+    #[inline(always)]
+    pub fn value(self) -> i32 {
+        self.0 as i32 >> 12
+    }
+
+    #[inline(always)]
+    pub fn last(self) -> bool {
+        self.0 & Self::LAST != 0
+    }
+}
+
 /// En rad av superblock i en ruta, färdig att återskapa. Allt ligger i den
 /// ordning blocken kom, och den som läser går igenom leden från början.
 #[derive(Default)]
 pub struct RowRec {
     pub blocks: Vec<BlockRec>,
     pub txs: Vec<TxRec>,
-    /// Koefficienterna efter kvantiseringen (Dequant), `eob` stycken per
-    /// transformblock i avsökningens ordning: plats `c` hör till `scan[c]`.
-    pub coefs: Vec<i32>,
+    /// Koefficienterna som inte är noll, i avsökningens ordning. Varje
+    /// transformblock med `eob` över noll har minst en, och den sista är märkt.
+    pub coefs: Vec<Coef>,
     /// För block med palett: först palette_colors_y, sedan palette_colors_u
     /// och palette_colors_v, så många som `palette_size` säger.
     pub palette_colors: Vec<u16>,
@@ -121,7 +159,7 @@ impl RowRec {
         use std::mem::size_of;
         self.blocks.capacity() * size_of::<BlockRec>()
             + self.txs.capacity() * size_of::<TxRec>()
-            + self.coefs.capacity() * size_of::<i32>()
+            + self.coefs.capacity() * size_of::<Coef>()
             + self.palette_colors.capacity() * size_of::<u16>()
             + self.color_maps.capacity()
             + self.warp.capacity() * size_of::<[i32; 4]>()

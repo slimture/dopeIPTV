@@ -67,7 +67,7 @@ fn lasta_filmer_med_nyckel() {
                 let input = whole(&files["/m"]);
                 let server = Server::single(move |r, s| give(&files, r, s));
                 let input = if through_net.is_some() { net(&server.url("/m")) } else { input };
-                let seen = watch_locked(input, Keys::parse(keys).unwrap(), 1.0, Duration::MAX, seeks(through_net.is_some()));
+                let seen = watch_locked(input, Keys::parse(keys).unwrap(), 1.0, Duration::MAX, seeks(true));
                 check(name, &seen, 8, 20.0);
                 assert_eq!((seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (0, 0, 0), "{name}");
                 if through_net.is_some() {
@@ -299,4 +299,62 @@ fn byte_till_okand_nyckel_och_tillbaka_en_gang() {
             }
         });
     }
+}
+
+/// Låser paketen i TS som `locked` pekar ut, som en kanal för den med kort i mottagaren.
+/// Den får paketets plats, från 0 till 1, och om det är bilden.
+fn scramble(data: &[u8], locked: impl Fn(f64, bool) -> bool) -> Vec<u8> {
+    let (mut data, all) = (data.to_vec(), data.len() as f64);
+    for (n, packet) in data.chunks_mut(188).enumerate() {
+        let pid = u16::from_be_bytes([packet[1] & 31, packet[2]]);
+        if (256..258).contains(&pid) && packet[3] & 0x10 != 0 && locked((n * 188) as f64 / all, pid == 256) {
+            packet[3] |= 0x80;
+            let from = if packet[3] & 0x20 != 0 { 5 + usize::from(packet[4]) } else { 4 };
+            packet[from..].iter_mut().for_each(|b| *b ^= 0x5a);
+        }
+    }
+    data
+}
+
+#[test]
+fn last_kanal_i_ts_sager_att_nyckeln_saknas() {
+    const LONG: f64 = 16.0;
+    const WHY: &str = "sändningen är krypterad och nyckeln saknas";
+    let clear = film(LONG as u32, &[]);
+    std::thread::scope(|scope| {
+        for (name, data) in [
+            ("allt", scramble(&clear, |_, _| true)),
+            ("bara bilden", scramble(&clear, |_, picture| picture)),
+            ("de första sekunderna", scramble(&clear, |at, _| at < 2.0 / LONG)),
+            ("efter ett tag", scramble(&clear, |at, _| (4.0 / LONG..12.0 / LONG).contains(&at))),
+        ] {
+            scope.spawn(move || {
+                let begun = Instant::now();
+                let server = Server::single(move |_, s| super::nat::channel(s, &data, begun, 1.0, LONG));
+                let mut told = None;
+                let seen = super::watch_until(net(&server.url("/1.ts")), 1.0, Duration::from_secs(15), |player, time| {
+                    if told.is_none() && player.cause() == Some(Cause::Key) {
+                        told = Some((time, player.error()));
+                    }
+                });
+                println!("{name}: {told:?} {:?} pip: {} {:?}", seen.length, seen.beeps.len(), seen.stats);
+                if name == "allt" {
+                    let (time, error) = told.expect("inget fel sades");
+                    assert!((4.5..7.0).contains(&time.as_secs_f64()) && error.as_deref() == Some(WHY), "{time:?} {error:?}");
+                    assert!(seen.length < Duration::from_secs(8) && seen.stats.shown == 0, "{:?}", seen.length);
+                    assert_eq!(server.connections(), 1);
+                } else {
+                    assert_eq!(told, None, "{name}");
+                    assert!(seen.beeps.len() >= 4, "{name}: {}", seen.beeps.len());
+                }
+                alone(&server);
+            });
+        }
+        // En fil är läst på en gång, och då behöver ingen vänta.
+        scope.spawn(|| {
+            let seen = watch(whole(&scramble(&clear, |_, _| true)), 1.0, |_, _| {});
+            assert_eq!(seen.error.as_deref(), Some(WHY));
+            assert!(seen.length < Duration::from_secs(2), "{:?}", seen.length);
+        });
+    });
 }

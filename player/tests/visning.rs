@@ -30,6 +30,13 @@ unsafe extern "C" {
     fn dope_free(player: *mut Player);
     fn dope_open(player: *mut Player, address: *const c_char) -> i32;
     fn dope_stop(player: *mut Player);
+    fn dope_pause(player: *mut Player, paused: i32);
+    fn dope_seek(player: *mut Player, seconds: f64) -> i32;
+    fn dope_step(player: *mut Player, forward: i32) -> i32;
+    fn dope_set(player: *mut Player, name: *const c_char, value: *const c_char) -> i32;
+    fn dope_add_text(player: *mut Player, address: *const c_char, language: *const c_char, name: *const c_char) -> i64;
+    fn dope_choose(player: *mut Player, kind: i32, id: i64) -> i32;
+    fn dope_wait_frame(player: *mut Player, timeout_ms: i32) -> i32;
     fn dope_overlay(player: *mut Player, id: i32, x: i32, y: i32, w: i32, h: i32, stride: i32, pixels: *const u8) -> i32;
     fn dope_show_player(show: *mut Show, player: *mut Player);
     fn dope_show_size(show: *mut Show, framebuffer: u32, w: i32, h: i32, turned: i32);
@@ -66,6 +73,8 @@ struct Seen {
     inside: AtomicBool,
     left: AtomicBool,
     dropped: AtomicBool,
+    /// Tråden som ritar, i /proc.
+    thread: Mutex<String>,
 }
 
 impl Seen {
@@ -84,6 +93,27 @@ impl Seen {
             std::thread::sleep(Duration::from_millis(2));
         }
     }
+}
+
+/// Den här tråden, i /proc.
+fn own_thread() -> String {
+    std::fs::read_link("/proc/thread-self").unwrap().to_str().unwrap().into()
+}
+
+/// Så många gånger har tråden vaknat efter att ha väntat.
+fn woken(thread: &str) -> u64 {
+    let status = std::fs::read_to_string(format!("/proc/{thread}/status")).unwrap();
+    status.lines().find_map(|l| l.strip_prefix("voluntary_ctxt_switches:")).unwrap().trim().parse().unwrap()
+}
+
+/// Hur ofta tråden vaknar när inget händer, gånger i sekunden.
+fn rate(what: &str, thread: &str) -> f64 {
+    std::thread::sleep(Duration::from_millis(500));
+    let (before, at) = (woken(thread), Instant::now());
+    std::thread::sleep(Duration::from_secs(2));
+    let rate = (woken(thread) - before) as f64 / at.elapsed().as_secs_f64();
+    println!("{what}: vaknar {rate:.1} gånger i sekunden");
+    rate
 }
 
 struct Offscreen {
@@ -122,6 +152,7 @@ impl Screen for Offscreen {
             return false;
         }
         assert!(!self.seen.inside.swap(true, SeqCst));
+        *self.seen.thread.lock().unwrap() = own_thread();
         // SAFETY: som ovan.
         assert!(unsafe { eglBindAPI(0x30a2) != 0 && eglMakeCurrent(self.display, null(), null(), self.context) != 0 });
         if self.framebuffer == 0 {
@@ -340,6 +371,91 @@ fn skyltar_och_storlek_utan_bild() {
         dope_overlay(player, 1, 0, 0, W, H, W * 4, white.as_ptr());
         dope_free(player);
     }
+}
+
+/// I vila och paus sover tråden, men allt som ändrar bilden syns ändå genast.
+#[test]
+fn sover_tills_nagot_andras() {
+    let seen = Arc::new(Seen::default());
+    let graph = "color=red:s=320x180:r=25:d=3[a];color=blue:s=320x180:r=25:d=3[b];[a][b]concat,format=yuv420p";
+    let film = Temp::with("visning-tva.ts", &ffmpeg(&["-filter_complex", graph, "-c:v", "mpeg2video", "-g", "5", "-f", "mpegts"], &[]));
+    let words = Temp::with("visning.srt", b"1\n00:00:00,000 --> 00:00:06,000\nHej\n");
+    let [film, words] = [&film, &words].map(|f| CString::new(f.0.clone()).unwrap());
+    let show = start(&seen);
+    // Utan väckning syns det först efter fem sekunder.
+    let soon = |what: &str, done: &dyn Fn(&Seen) -> bool| {
+        let begun = Instant::now();
+        seen.wait(what, done);
+        println!("{what}: efter {:?}", begun.elapsed());
+        assert!(begun.elapsed() < Duration::from_secs(2), "{what}: {:?}", begun.elapsed());
+    };
+    let mut rates = Vec::new();
+    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    unsafe {
+        let player = dope_new(c"finnsinte".as_ptr());
+        dope_show_player(show, player);
+        seen.wait("svart", |s| s.count() > 0);
+        let thread = seen.thread.lock().unwrap().clone();
+        rates.push(rate("vila", &thread));
+
+        assert_eq!(dope_open(player, film.as_ptr()), 0);
+        soon("filmen", &|s| red(s.last()));
+        dope_pause(player, 1);
+        rates.push(rate("paus", &thread));
+        let mut count = seen.count();
+        assert_eq!(dope_step(player, 1), 0);
+        soon("steget", &|s| s.count() > count);
+        assert_eq!(dope_seek(player, 4.0), 0);
+        soon("spolningen", &|s| blue(s.last()));
+        assert_eq!(dope_step(player, 0), 0);
+        std::thread::sleep(Duration::from_millis(500));
+        count = seen.count();
+        let id = dope_add_text(player, words.as_ptr(), null(), null());
+        assert!(id > 0 && dope_choose(player, 2, id) == 0);
+        soon("texten", &|s| s.count() > count);
+        std::thread::sleep(Duration::from_millis(500));
+        count = seen.count();
+        assert_eq!(dope_set(player, c"text-size".as_ptr(), c"2".as_ptr()), 0);
+        soon("större text", &|s| s.count() > count);
+        count = seen.count();
+        assert_eq!(dope_choose(player, 2, -2), 0);
+        soon("ingen text", &|s| s.count() > count);
+        rates.push(rate("paus efteråt", &thread));
+        count = seen.count();
+        dope_pause(player, 0);
+        soon("vidare", &|s| s.count() > count + 5);
+        std::thread::sleep(Duration::from_secs(3));
+        rates.push(rate("slutet", &thread));
+        assert_eq!(dope_seek(player, 0.0), 0);
+        soon("från början", &|s| red(s.last()));
+        dope_stop(player);
+        rates.push(rate("stoppad", &thread));
+        assert_eq!(dope_open(player, film.as_ptr()), 0);
+        count = seen.count();
+        soon("öppnad igen", &|s| s.count() > count + 5);
+        dope_show_player(show, null_mut());
+
+        // Samma sak för den som väntar själv.
+        dope_pause(player, 1);
+        while dope_wait_frame(player, 200) == 1 {}
+        let own = own_thread();
+        let before = woken(&own);
+        assert_eq!(dope_wait_frame(player, 2000), 0);
+        println!("dope_wait_frame: vaknar {} gånger på två sekunder", woken(&own) - before);
+        rates.push((woken(&own) - before) as f64 / 2.0);
+        let address = player as usize;
+        let other = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            dope_pause(address as *mut Player, 0);
+        });
+        let begun = Instant::now();
+        assert_eq!(dope_wait_frame(player, 10_000), 1);
+        assert!(begun.elapsed() < Duration::from_secs(2), "{:?}", begun.elapsed());
+        other.join().unwrap();
+        dope_show_free(show);
+        dope_free(player);
+    }
+    assert!(rates.iter().all(|r| *r < 3.0), "{rates:?}");
 }
 
 /// Byten, pauser och skyltar från många trådar på en gång fastnar aldrig.

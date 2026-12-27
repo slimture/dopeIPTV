@@ -17,11 +17,13 @@ pub const MI_COMP_GROUP_IDX: u8 = 8;
 /// CompoundIdxs.
 pub const MI_COMPOUND_IDX: u8 = 16;
 
+/// Så många steg upp i `Mi::flags` ligger SegmentIds.
+pub const MI_SEGMENT: u32 = 5;
+
 /// Det standarden sparar för varje ruta om 4x4 lumapunkter (MiRow, MiCol).
 /// Namnen följer standardens fält: MiSizes, YModes, RefFrames, Mvs och så vidare.
 ///
-/// Varje block skriver alla sina rutor, så storleken spelar roll: tre ord om
-/// åtta byte, där det mittersta är det som kantfiltrets nivå beror på.
+/// Det som bara blocket självt behöver (TxSizes, DeltaLFs) ligger inte här.
 #[repr(C, align(8))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mi {
@@ -31,45 +33,31 @@ pub struct Mi {
     pub ref_frame: [i8; 2],
     /// YModes: läget inom bilden, eller NEARESTMV och uppåt.
     pub y_mode: u8,
-    /// SegmentIds.
-    pub segment_id: u8,
-    /// DeltaLFs.
-    pub delta_lf: [i8; 4],
-    /// MiSizes: blockets storlek, BLOCK_4X4 och uppåt.
-    pub mi_size: u8,
     /// UVModes.
     pub uv_mode: u8,
-    /// MI_SKIP, MI_INTER och de andra.
-    pub flags: u8,
-    /// TxSizes.
-    pub tx_size: u8,
+    /// MiSizes: blockets storlek, BLOCK_4X4 och uppåt.
+    pub mi_size: u8,
     /// InterTxSizes.
     pub inter_tx_size: u8,
-    /// InterpFilters, lodrätt och vågrätt som i standarden.
-    pub interp_filter: [u8; 2],
-    /// PaletteSizes för luma i de fyra lägsta bitarna och krominans i resten.
-    pub palette_sizes: u8,
+    /// MI_SKIP, MI_INTER och de andra, och SegmentIds från `MI_SEGMENT`.
+    pub flags: u8,
+    /// Två tal om fyra bitar (`pair`). Med MI_INTER är det InterpFilters,
+    /// annars PaletteSizes: ett block har aldrig båda.
+    pub either: u8,
 }
 
-const _: () = assert!(size_of::<Mi>() == 24);
+const _: () = assert!(size_of::<Mi>() == 16);
 
 impl Default for Mi {
     fn default() -> Self {
-        Self {
-            mv: [[0; 2]; 2],
-            ref_frame: [0, -1],
-            mi_size: 0,
-            y_mode: 0,
-            uv_mode: 0,
-            flags: 0,
-            segment_id: 0,
-            tx_size: 0,
-            inter_tx_size: 0,
-            interp_filter: [0; 2],
-            palette_sizes: 0,
-            delta_lf: [0; 4],
-        }
+        Self { mv: [[0; 2]; 2], ref_frame: [0, -1], y_mode: 0, uv_mode: 0, mi_size: 0, inter_tx_size: 0, flags: 0, either: 0 }
     }
+}
+
+/// Två tal under 16 i en byte, det första nederst.
+#[inline(always)]
+pub const fn pair(two: [u8; 2]) -> u8 {
+    two[0] & 15 | two[1] << 4
 }
 
 impl Mi {
@@ -83,18 +71,23 @@ impl Mi {
         self.flags & MI_INTER != 0
     }
 
+    /// SegmentIds.
+    #[inline(always)]
+    pub fn segment_id(&self) -> u8 {
+        self.flags >> MI_SEGMENT
+    }
+
     /// PaletteSizes för luma (0) eller krominans (1).
     #[inline(always)]
     pub fn palette_size(&self, plane: usize) -> u8 {
-        self.palette_sizes >> (4 * plane) & 15
+        if self.is_inter() { 0 } else { self.either >> (4 * plane) & 15 }
     }
 
-    /// Hela rutan som tre ord, att jämföra eller kopiera.
+    /// InterpFilters, lodrätt och vågrätt som i standarden. Bara för block
+    /// med MI_INTER.
     #[inline(always)]
-    pub fn words(&self) -> [u64; 3] {
-        // SAFETY: `Mi` är 24 byte utan luckor, av heltal, med åtta bytes
-        // placering i minnet.
-        unsafe { *std::ptr::from_ref(self).cast() }
+    pub fn interp_filter(&self) -> [u8; 2] {
+        [self.either & 15, self.either >> 4]
     }
 
     /// Mvs för båda listorna i ett tal, lista 0 nederst och raden före
@@ -123,7 +116,173 @@ pub struct GridRef<'a, T> {
 }
 
 /// Bildens rutor om 4x4 lumapunkter: `at(MiRow, MiCol)`.
-pub type MiView<'a> = GridRef<'a, Mi>;
+///
+/// Rutnätet har bara numret på blocket som täcker rutan, och blocken ligger
+/// för sig i den ordning de tolkades. Ett block skriver alla sina rutor, och
+/// en bild i 4K har en halv miljon: med numren blir det en fjärdedel så
+/// mycket minne, och det som sedan läses ligger tätt.
+#[derive(Clone, Copy)]
+pub struct MiView<'a> {
+    ids: GridRef<'a, u32>,
+    blocks: *const Mi,
+    len: usize,
+}
+
+// SAFETY: som `GridRef`.
+unsafe impl Send for MiView<'_> {}
+unsafe impl Sync for MiView<'_> {}
+
+impl<'a> MiView<'a> {
+    /// # Safety
+    /// `blocks` ska vara `len` giltiga block som lever under `'a`, och ingen
+    /// får skriva i dem som numren i de rutor som läses pekar ut.
+    pub unsafe fn new(ids: GridRef<'a, u32>, blocks: *const Mi, len: usize) -> Self {
+        Self { ids, blocks, len }
+    }
+
+    /// En vy där varje ruta är sitt eget block, för proven.
+    #[cfg(test)]
+    pub fn from_slice(data: &'a [Mi], stride: usize, rows: usize, cols: usize) -> Self {
+        static EACH: std::sync::LazyLock<Vec<u32>> = std::sync::LazyLock::new(|| (0..1 << 20).collect());
+        assert!(data.len() <= EACH.len());
+        Self { ids: GridRef::from_slice(&EACH[..data.len()], stride, rows, cols), blocks: data.as_ptr(), len: data.len() }
+    }
+
+    #[inline(always)]
+    pub fn rows(&self) -> usize {
+        self.ids.rows()
+    }
+
+    #[inline(always)]
+    pub fn cols(&self) -> usize {
+        self.ids.cols()
+    }
+
+    #[inline(always)]
+    pub fn at(&self, row: usize, col: usize) -> &'a Mi {
+        self.block(*self.ids.at(row, col))
+    }
+
+    /// Numren på blocken i en del av en rad. Samma nummer är samma block.
+    #[inline(always)]
+    pub fn ids(&self, row: usize, col: usize, len: usize) -> &'a [u32] {
+        self.ids.row(row, col, len)
+    }
+
+    #[inline(always)]
+    pub fn block(&self, id: u32) -> &'a Mi {
+        assert!((id as usize) < self.len);
+        // SAFETY: numret är under `len`, och resten lovades i `new`.
+        unsafe { &*self.blocks.add(id as usize) }
+    }
+}
+
+/// Block noll finns från början och är en ruta utan innehåll.
+pub const BLANK: u32 = 0;
+
+/// Så många block behöver nätet plats för: högst ett per ruta, och `BLANK`.
+pub const fn blocks_in(rows: usize, cols: usize) -> usize {
+    rows * cols + 1
+}
+
+/// Bildens rutor att skriva i, för en ruta (tile). Varje ruta har sin egen
+/// del av blocken.
+pub struct MiMut<'a> {
+    ids: GridMut<'a, u32>,
+    blocks: *mut Mi,
+    len: usize,
+    /// Platsen för nästa block, och slutet på den egna delen.
+    next: usize,
+    end: usize,
+}
+
+// SAFETY: som `GridMut`.
+unsafe impl Send for MiMut<'_> {}
+
+impl<'a> MiMut<'a> {
+    /// # Safety
+    /// `blocks` ska vara `len` giltiga block som lever under `'a`. Som för
+    /// `GridMut::new`, och ingen annan får skriva i blocken som `area` ger.
+    pub unsafe fn new(ids: GridMut<'a, u32>, blocks: *mut Mi, len: usize) -> Self {
+        Self { ids, blocks, len, next: 0, end: 0 }
+    }
+
+    /// Den egna delen av blocken: rutorna i raderna och kolumnerna. Delar som
+    /// inte går in i varandra i bilden gör det inte bland blocken heller.
+    pub fn area(&mut self, rows: std::ops::Range<usize>, cols: std::ops::Range<usize>) {
+        // Radernas block först, och i dem kolumnernas.
+        let first = 1 + rows.start * self.ids.cols() + cols.start * rows.len();
+        self.next = first.min(self.len);
+        self.end = (first + rows.len() * cols.len()).min(self.len);
+    }
+
+    #[inline(always)]
+    pub fn rows(&self) -> usize {
+        self.ids.rows()
+    }
+
+    #[inline(always)]
+    pub fn cols(&self) -> usize {
+        self.ids.cols()
+    }
+
+    /// Samma nät att läsa.
+    #[inline(always)]
+    pub fn as_ref(&self) -> MiView<'a> {
+        MiView { ids: self.ids.as_ref(), blocks: self.blocks, len: self.len }
+    }
+
+    #[inline(always)]
+    pub fn at(&self, row: usize, col: usize) -> &Mi {
+        self.as_ref().at(row, col)
+    }
+
+    /// Ett block över `h` rader och `w` kolumner från (row, col). Det som
+    /// hamnar utanför nätet hoppas över.
+    #[inline]
+    pub fn put(&mut self, row: usize, col: usize, h: usize, w: usize, value: Mi) {
+        // Varje block har minst en egen ruta i den egna delen, så det finns
+        // alltid plats.
+        if self.next >= self.end {
+            debug_assert!(false, "fler block än rutor");
+            return;
+        }
+        // SAFETY: platsen ligger i den egna delen, och inget nummer som
+        // någon läser pekar på den än.
+        unsafe { self.blocks.add(self.next).write(value) };
+        self.ids.fill(row, col, h, w, self.next as u32);
+        self.next += 1;
+    }
+
+    /// Rutor utan innehåll.
+    pub fn blank(&mut self, row: usize, col: usize, h: usize, w: usize) {
+        self.ids.fill(row, col, h, w, BLANK);
+    }
+}
+
+/// Ett eget rutnät, för den som tolkar rutor utan hela avkodaren.
+pub struct MiGrid {
+    ids: Vec<u32>,
+    blocks: Vec<Mi>,
+    rows: usize,
+    cols: usize,
+}
+
+impl MiGrid {
+    /// Alla rutor är `value`.
+    pub fn new(rows: usize, cols: usize, value: Mi) -> Self {
+        Self { ids: vec![BLANK; rows * cols], blocks: vec![value; blocks_in(rows, cols)], rows, cols }
+    }
+
+    pub fn view(&self) -> MiView<'_> {
+        MiView { ids: GridRef::from_slice(&self.ids, self.cols, self.rows, self.cols), blocks: self.blocks.as_ptr(), len: self.blocks.len() }
+    }
+
+    pub fn view_mut(&mut self) -> MiMut<'_> {
+        let ids = GridMut::from_slice(&mut self.ids, self.cols, self.rows, self.cols);
+        MiMut { ids, blocks: self.blocks.as_mut_ptr(), len: self.blocks.len(), next: 0, end: 0 }
+    }
+}
 
 // SAFETY: vyn är en pekare med mått; se `new`.
 unsafe impl<T: Sync> Send for GridRef<'_, T> {}
@@ -250,40 +409,6 @@ impl<T: Copy> GridMut<'_, T> {
         let w = w.min(self.cols - col);
         for r in row..(row + h).min(self.rows) {
             self.row_mut(r, col, w).fill(value);
-        }
-    }
-}
-
-impl GridMut<'_, Mi> {
-    /// Som `fill`, men skriver hela ord. Kompilatorn skriver annars rutans
-    /// fält ett i taget, och varje block skriver alla sina rutor.
-    #[inline(always)]
-    pub fn fill_block(&mut self, row: usize, col: usize, h: usize, w: usize, value: Mi) {
-        let [a, b, c] = value.words();
-        self.fill_words(row, col, h, w, a, b, c);
-    }
-
-    /// En egen funktion, så att orden är färdiga tal när den börjar.
-    #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
-    fn fill_words(&mut self, row: usize, col: usize, h: usize, w: usize, a: u64, b: u64, c: u64) {
-        if col >= self.cols {
-            return;
-        }
-        let w = w.min(self.cols - col);
-        let one = [a, b, c];
-        let two = [one, one];
-        for r in row..(row + h).min(self.rows) {
-            let (pairs, last) = self.row_mut(r, col, w).as_chunks_mut::<2>();
-            for pair in pairs {
-                // SAFETY: `Mi` är tre ord utan luckor (se provet av storleken
-                // vid `Mi`), och alla ord ur `words` är giltiga rutor.
-                unsafe { std::ptr::from_mut(pair).cast::<[[u64; 3]; 2]>().write(two) };
-            }
-            for cell in last {
-                // SAFETY: som ovan.
-                unsafe { std::ptr::from_mut(cell).cast::<[u64; 3]>().write(one) };
-            }
         }
     }
 }

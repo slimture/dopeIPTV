@@ -32,8 +32,10 @@ fn compare(name: &str, path: &str) {
             shown.sort_by(f64::total_cmp);
             times.iter_mut().zip(shown).for_each(|(t, s)| t.0 = s);
             assert_eq!(track.video.unwrap().width.to_string(), stream["width"]);
+            // Det längsta av spåren, för ljudet kan fortsätta när bilden är slut.
             let length = demuxer.duration().unwrap() as f64 / SECOND as f64;
-            assert!((length - seconds(&stream["duration"])).abs() < 0.001, "{name} {length}");
+            let longest = streams.iter().filter_map(|s| s["duration"].parse::<f64>().ok()).fold(0.0, f64::max);
+            assert!((length - longest).abs() < 0.001, "{name} {length} {longest}");
         } else {
             let info = track.audio.unwrap();
             assert_eq!((info.rate.to_string(), info.channels.to_string()), (stream["sample_rate"].clone(), stream["channels"].clone()), "{name}");

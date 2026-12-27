@@ -100,6 +100,86 @@ fn film(size: &str, format: &str) -> Vec<u8> {
     ffmpeg(&[&args[..], &["-f", format]].concat(), &[])
 }
 
+/// Lagret står i ljudet och inte i behållaren: i TS är det samma sort för alla.
+#[test]
+fn mp3_heter_mp3() {
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Track {
+        id: i64,
+        kind: i32,
+        flags: [i32; 6],
+        codec: [u8; 20],
+        language: [u8; 20],
+        name: [u8; 128],
+    }
+    let device = CString::new("finnsinte").unwrap();
+    let player = Player(call!(dope_new(device.as_ptr() => *const c_char) -> *mut c_void));
+    for format in ["mpegts", "matroska", "avi", "flv"] {
+        // I FLV finns bara MP3.
+        for (kinds, right) in [(["mp2", "libmp3lame"], ["MPEG", "MP3"]), (["libmp3lame"; 2], ["MP3"; 2])].into_iter().skip(usize::from(format == "flv")) {
+            let video = if format == "flv" { "libx264" } else { "mpeg2video" };
+            let mut args = vec!["-f", "lavfi", "-i", "testsrc2=s=176x144:r=25", "-f", "lavfi", "-i", "sine=r=44100", "-t", "2", "-map", "0", "-map", "1"];
+            let count = if format == "flv" { 1 } else { args.extend(["-map", "1"]); 2 };
+            args.extend(["-c:v", video, "-c:a:0", kinds[0], "-f", format]);
+            if count == 2 {
+                args.extend(["-c:a:1", kinds[1]]);
+            }
+            let movie = Temp::with(&format!("lager.{format}"), &ffmpeg(&args, &[]));
+            assert_eq!(player.open(&movie.0), 0);
+            player.play(5);
+            let mut tracks = [Track { id: 0, kind: 0, flags: [0; 6], codec: [0; 20], language: [0; 20], name: [0; 128] }; 4];
+            let found = call!(dope_tracks(player.0 => *mut c_void, tracks.as_mut_ptr() => *mut Track, 4 => i32) -> i32);
+            let names: Vec<_> = tracks[..found as usize].iter().map(|t| String::from_utf8_lossy(&t.codec).trim_end_matches('\0').to_owned()).collect();
+            assert_eq!(names, right[..count], "{format}");
+        }
+    }
+}
+
+/// En bild som inte går att avkoda finns ändå, och vad den är i står där.
+#[test]
+fn bild_som_inte_gar_syns_i_laget() {
+    #[repr(C)]
+    struct Media {
+        has_video: i32,
+        has_audio: i32,
+        waiting: i32,
+        failed: i32,
+        size: [i32; 2],
+        rest: [i32; 8],
+        buffered: f64,
+        codec: [u8; 20],
+    }
+    let device = CString::new("finnsinte").unwrap();
+    let player = Player(call!(dope_new(device.as_ptr() => *const c_char) -> *mut c_void));
+    for (format, video, audio, name) in [
+        ("asf", "wmv2", "wmav2", "WMV2"), ("ogg", "libtheora", "libvorbis", "Theora"), ("ogg", "libtheora", "", "Theora"),
+        ("mov", "prores_ks", "pcm_s16le", "apch (ProRes)"), ("matroska", "prores_ks", "pcm_s16le", "V_PRORES"),
+    ] {
+        let mut args = vec!["-f", "lavfi", "-i", "testsrc2=s=176x144:r=25", "-f", "lavfi", "-i", "sine=r=44100", "-t", "3", "-c:v", video, "-map", "0"];
+        if !audio.is_empty() {
+            args.extend(["-map", "1", "-c:a", audio]);
+        }
+        args.extend(["-movflags", "frag_keyframe+empty_moov"].iter().filter(|_| format == "mov"));
+        args.extend(["-f", format]);
+        let movie = Temp::with(&format!("okand-bild.{format}"), &ffmpeg(&args, &[]));
+        assert_eq!(player.open(&movie.0), 0);
+        // SAFETY: bara siffror.
+        let mut media = unsafe { std::mem::zeroed::<Media>() };
+        let reason = (0..300).map(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            call!(dope_reason(player.0 => *mut c_void) -> i32)
+        }).find(|r| *r != 0);
+        call!(dope_get_media(player.0 => *mut c_void, &mut media => *mut Media));
+        let codec = String::from_utf8_lossy(&media.codec).trim_end_matches('\0').to_owned();
+        println!("{format} {video}: {reason:?} {} {codec} {}", media.has_video, player.error());
+        assert_eq!((reason, media.has_video, media.has_audio, media.size), (Some(6), 1, i32::from(!audio.is_empty()), [176, 144]), "{format} {video}");
+        assert_eq!((&*codec, media.failed), (name, i32::from(audio.is_empty())), "{format} {video}");
+        assert!(audio.is_empty() || player.error().contains(name), "{}", player.error());
+    }
+    call!(dope_free(player.0 => *mut c_void));
+}
+
 #[test]
 fn spelar_byter_kanal_och_stangs() {
     let channels = [film("320x240", "mpegts"), film("640x480", "mpegts")];

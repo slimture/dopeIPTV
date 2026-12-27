@@ -164,6 +164,11 @@ impl Ring {
         first.fold(self.reader.unwrap_or(f64::MIN), f64::max) > end - AHEAD
     }
 
+    /// Finns det något tråden med förbindelsen ska göra?
+    fn is_ordered(&self) -> bool {
+        self.orders.choose.iter().any(Option::is_some) || self.orders.seek.is_some()
+    }
+
     fn close(&mut self) {
         if let Some((piece, _)) = self.open.take() {
             let mut data = lock(&piece.data);
@@ -184,7 +189,7 @@ impl Ring {
         if self.open.as_ref().is_none_or(|(p, n)| (p.lane, p.role, *n) != (place.lane, place.role, place.number)) {
             self.close();
             let piece = Arc::new(Piece {
-                number: self.number, role: place.role, lane: place.lane, start: place.start, end: place.start + place.length, parts: self.parts, holes: self.holes,
+                number: self.number, role: place.role, lane: place.lane, start: place.start, end: place.start + place.length, parts: self.parts.saturating_sub(place.behind as u64), holes: self.holes,
                 ts: data.first() == Some(&0x47), head: Some(lane.head.clone()).filter(|_| place.headed), shift: lane.shift, key: lane.key, data: Mutex::default(),
             });
             self.number += 1;
@@ -223,6 +228,8 @@ struct Track {
     head: Option<Arc<Vec<u8>>>,
     shift: Option<i64>,
     key: Option<Secret>,
+    /// Stycket som är sagt, när det är ett som bilden har lämnat.
+    part: Option<u64>,
 }
 
 /// En plats i det sparade, med vad som är sagt till den som läser.
@@ -254,7 +261,7 @@ impl Reader {
         (self.floor, self.piece, self.head, self.parts) = (floor, None, None, None);
         self.say.clear();
         for track in &mut self.tracks {
-            (track.time, track.seen, track.pending) = (time, None, None);
+            (track.time, track.seen, track.pending, track.part) = (time, None, None, None);
         }
     }
 
@@ -313,6 +320,8 @@ impl Reader {
             }
             track.shift = None;
             track.lane = Some((piece.lane, label));
+            // Vad som gällde för det förra ljudet säger inget om det här.
+            track.part = Some(u64::MAX).filter(|_| self.parts.is_some_and(|p| p.0 > 0) && piece.role == Role::Sound);
         }
         if track.wanted == Some(Some(piece.lane)) {
             track.pending = None;
@@ -332,7 +341,14 @@ impl Reader {
             Some((_, holes)) if now.1 > holes || gap => self.say.push_back(Chunk::Skipped),
             _ => {}
         }
-        self.parts = Some(self.parts.map_or(now, |p| (p.0.max(now.0), p.1.max(now.1))));
+        let most = self.parts.map_or(now, |p| (p.0.max(now.0), p.1.max(now.1)));
+        self.parts = Some(most);
+        // Ett ljud som är valt i efterhand kan ligga i ett stycke som bilden har lämnat.
+        let part = Some(piece.parts).filter(|p| *p < most.0 && piece.role == Role::Sound);
+        if track.part != part {
+            track.part = part;
+            self.say.push_back(Chunk::Behind((most.0 - piece.parts) as usize));
+        }
         if piece.shift.is_some() && track.shift != piece.shift {
             track.shift = piece.shift;
             self.say.extend(piece.shift.map(Chunk::Shift));
@@ -429,11 +445,24 @@ impl Shift {
         let shared = Arc::new(Shared { ring: Mutex::new(ring), changed: Condvar::new() });
         let (s, cancel) = (shared.clone(), feed.cancel());
         let thread = std::thread::spawn(move || {
-            let result = fetch(&mut feed, &s);
-            let mut ring = lock(&s.ring);
-            ring.close();
-            ring.end = Some(result);
-            s.changed.notify_all();
+            loop {
+                let result = fetch(&mut feed, &s);
+                let mut ring = lock(&s.ring);
+                ring.close();
+                // Också efter slutet kan någon vilja ha ett annat ljud, eller det servern har kvar.
+                let ended = result == Ok(Chunk::End);
+                if !ended || !ring.is_ordered() {
+                    ring.end = Some(result);
+                }
+                s.changed.notify_all();
+                while ended && !ring.quit && !ring.is_ordered() {
+                    ring = s.changed.wait(ring).unwrap_or_else(|e| e.into_inner());
+                }
+                if !ended || ring.quit {
+                    return;
+                }
+                ring.end = None;
+            }
         });
         let reader = Reader { at: Some(0.0), ..Reader::new() };
         Self { shared, thread: Some(thread), cancel, reader, placed: None, said: 0.0, late: 0.0, landed: false, chosen: false, dash: name == "DASH", name }
@@ -519,6 +548,9 @@ impl Shift {
             ring.coming = lane.map(|lane| (lane, Instant::now()));
         }
         ring.orders.choose[usize::from(text)] = Some((lane, now.map(ticks)));
+        if ring.end == Some(Ok(Chunk::End)) {
+            ring.end = None;
+        }
         self.shared.changed.notify_all();
     }
 
@@ -621,7 +653,7 @@ fn fetch(feed: &mut Feed, shared: &Shared) -> Result<Chunk, Error> {
         let lane = lanes.entry(place.lane).or_default();
         match chunk {
             Chunk::Data(count) => ring.add(&part[..count], &place, lane),
-            Chunk::Segment => ring.close(),
+            Chunk::Segment | Chunk::Behind(_) => ring.close(),
             Chunk::New => {
                 ring.close();
                 ring.parts += 1;

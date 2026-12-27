@@ -103,7 +103,8 @@ fn few_bits(taps: &Taps) -> bool {
     taps.primary.threshold <= 15 && taps.secondary.threshold <= 15
 }
 
-/// Samma fyra gånger fyra punkter i båda färgplanen på en gång, i åtta bitar.
+/// Samma fyra gånger fyra punkter vid (x0, y0) i båda färgplanen på en gång,
+/// i åtta bitar.
 /// Svarar nej och gör inget om blocket inte är sådant eller ligger vid kanten.
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments)]
@@ -116,7 +117,6 @@ pub(super) fn both_colours<P: Pixel>(
     y0: usize,
     taps: &Taps,
 ) -> bool {
-    let (x0, y0) = (x0 >> 1, y0 >> 1);
     let [Some(u), Some(v)] = src.map(same_plane::<P, u8>) else { return false };
     let (Some(to_u), Some(to_v)) = (same_plane_mut::<P, u8>(to_u), same_plane_mut::<P, u8>(to_v)) else { return false };
     if (area.sub_x, area.sub_y) != (1, 1)

@@ -503,3 +503,174 @@ fn hopp_i_en_film_hos_en_tjanst_som_nekar_en_andra() {
         println!("{name}: {} av {JUMPS} hopp nekades, {:.1} ms i mitten, {:.1} ms som mest", refused, times[JUMPS / 2], times[JUMPS - 1]);
     }
 }
+
+/// Ett arkiv som slutar "nu" är längre för varje fråga. Det är samma fil, även med ett nytt
+/// märke om det vi redan har står kvar. En kortare fil, eller en med annat i, är en annan.
+#[test]
+fn filen_vaxer_medan_den_lases() {
+    let data = packets(20_000);
+    let half = data.len() / 2;
+    let step = 188 * 100;
+    let mut changed = data.clone();
+    changed.iter_mut().skip(100).step_by(188).for_each(|b| *b ^= 1);
+    // `asked`: så många frågor efter den första, när läsningen fortsätter och efter ett hopp.
+    for (name, tags, by, partial, same, asked) in [
+        ("växt, utan märke", ["", ""], step as i64, true, true, [1, 1]),
+        ("växt, samma märke", ["\"a\"", "\"a\""], step as i64, true, true, [1, 1]),
+        ("växt, annat märke", ["\"a\"", "\"b\""], step as i64, true, true, [2, 3]),
+        ("växt, märket kom sedan", ["", "\"b\""], step as i64, true, true, [2, 3]),
+        ("växt, märket försvann", ["\"a\"", ""], step as i64, true, true, [2, 3]),
+        ("lika lång, annat märke", ["\"a\"", "\"b\""], 0, true, false, [0, 0]),
+        ("krympt, utan märke", ["", ""], -(step as i64), true, false, [0, 0]),
+        ("krympt, samma märke", ["\"a\"", "\"a\""], -(step as i64), true, false, [0, 0]),
+        ("växt, hela filen", ["", ""], step as i64, false, true, [1, 0]),
+        ("krympt, hela filen", ["", ""], -(step as i64), false, false, [0, 0]),
+        ("växt, hela filen, annat märke", ["\"a\"", "\"b\""], step as i64, false, true, [1, 0]),
+        ("annat i, annat märke", ["\"a\"", "\"b\""], step as i64, true, false, [0, 0]),
+        ("annat i, hela filen", ["\"a\"", "\"b\""], step as i64, false, false, [0, 0]),
+    ] {
+        for jump in [false, true] {
+            if jump && !partial {
+                continue; // Utan delar går det bara att fortsätta nära början.
+            }
+            let served = [data.clone(), if name.starts_with("annat i") { changed.clone() } else { data.clone() }];
+            let server = Server::single(move |r, s| {
+                let total = (half as i64 + by * r.connection.min(5) as i64) as usize;
+                let from = r.range.map_or(0, |r| r.0);
+                let tag = tags[r.connection.min(1)];
+                let tag = if tag.is_empty() { String::new() } else { format!("ETag: {tag}\r\n") };
+                let part = r.connection == 0 || partial;
+                let from = if part { from } else { 0 };
+                let head = if part { format!("206 X\r\nContent-Range: bytes {from}-{}/{total}\r\n", total - 1) } else { "200 OK\r\n".into() };
+                s.write_all(format!("HTTP/1.1 {head}{tag}Content-Length: {}\r\n\r\n", total - from).as_bytes()).unwrap();
+                // Den första går av tidigt, och resten håller.
+                let to = if r.connection == 0 { from + 60_000 } else { total };
+                s.write_all(&served[r.connection.min(1)][from..to]).is_ok() && r.connection > 0
+            });
+            let mut feed = Feed::new(&server.url("/arkiv.ts"), hasty()).unwrap();
+            let mut part = vec![0; 10_000];
+            let mut at = 0;
+            while at < 60_000 {
+                let Chunk::Data(count) = feed.read(&mut part).unwrap() else { panic!("{name}") };
+                assert!(part[..count] == data[at..at + count], "{name}");
+                at += count;
+            }
+            assert_eq!(feed.length(), Some(half as u64), "{name}");
+            if jump {
+                at = 1_000_000;
+                feed.seek(at as u64).unwrap();
+            }
+            let (cancel, trouble) = (feed.cancel(), feed.trouble());
+            let whole = &data;
+            std::thread::scope(|scope| {
+                let reader = scope.spawn(move || {
+                    let from = at;
+                    loop {
+                        match feed.read(&mut part) {
+                            Ok(Chunk::Data(count)) => {
+                                assert!(part[..count] == whole[at..at + count], "{name}");
+                                at += count;
+                            }
+                            Ok(Chunk::End) => return (at, at - from, feed.length()),
+                            Ok(_) => {}
+                            Err(_) => return (at, at - from, feed.length()),
+                        }
+                    }
+                });
+                if same {
+                    let asked = asked[usize::from(jump)];
+                    let end = half + step * asked;
+                    assert_eq!(reader.join().unwrap(), (end, end - if jump { 1_000_000 } else { 60_000 }, Some(end as u64)), "{name}, hopp {jump}");
+                    assert_eq!((server.connections(), server.most_open()), (1 + asked, 1), "{name}, hopp {jump}");
+                } else {
+                    std::thread::sleep(Duration::from_millis(300));
+                    let shown = trouble.lock().unwrap().as_ref().map(ToString::to_string);
+                    cancel.cancel();
+                    assert_eq!(reader.join().unwrap().1, 0, "{name}, hopp {jump}: ur en annan fil");
+                    assert!(shown.as_ref().is_some_and(|s| s.contains("bytts ut")), "{name}, hopp {jump}: {shown:?}");
+                }
+            });
+        }
+    }
+}
+
+/// Läser till slutet, frågar om det finns mer och läser det. Ger allt, och svaren.
+fn read_more(server: &Server, times: usize) -> (Vec<u8>, Vec<(bool, Duration)>, Feed) {
+    let mut feed = Feed::new(&server.url("/arkiv.ts"), hasty()).unwrap();
+    let (mut all, mut answers, mut part) = (Vec::new(), Vec::new(), vec![0; 50_000]);
+    loop {
+        match feed.read(&mut part).unwrap() {
+            Chunk::Data(count) => all.extend_from_slice(&part[..count]),
+            Chunk::End if answers.len() < times => {
+                assert_eq!(server.open_now(), 0);
+                let begun = Instant::now();
+                answers.push((feed.more(), begun.elapsed()));
+            }
+            Chunk::End => return (all, answers, feed),
+            _ => {}
+        }
+    }
+}
+
+/// Slutet på en fil: en fråga, och bara ett ja när det är samma fil och den är längre.
+#[test]
+fn finns_det_mer_i_filen() {
+    let data = packets(20_000);
+    let half = data.len() / 2;
+    let mut changed = data.clone();
+    changed.iter_mut().skip(100).step_by(188).for_each(|b| *b ^= 1);
+    for (name, tags, by, again, code, grows, asked) in [
+        ("lika lång", ["\"a\"", "\"a\""], 0, &data, 0, false, 1),
+        ("växt", ["\"a\"", "\"a\""], 188_000, &data, 0, true, 1),
+        ("växt, utan märke", ["", ""], 188_000, &data, 0, true, 1),
+        ("växt, nytt märke", ["\"a\"", "\"b\""], 188_000, &data, 0, true, 2),
+        ("annat i, nytt märke", ["\"a\"", "\"b\""], 188_000, &changed, 0, false, 2),
+        ("krympt", ["", ""], -188_000, &data, 0, false, 1),
+        ("lika lång, svarar ändå", ["", ""], 0, &data, 206, false, 1),
+        ("fel", ["", ""], 188_000, &data, 500, false, 1),
+        ("inget svar", ["", ""], 188_000, &data, 1, false, 1),
+        ("lägger på", ["", ""], 188_000, &data, 2, false, 1),
+    ] {
+        let served = [data.clone(), again.clone()];
+        let server = Server::single(move |r, s| {
+            let new = r.connection.min(1);
+            let total = (half as i64 + if new == 1 { by } else { 0 }) as usize;
+            let from = r.range.map_or(0, |r| r.0);
+            let tag = if tags[new].is_empty() { String::new() } else { format!("ETag: {}\r\n", tags[new]) };
+            match code {
+                1 if new == 1 => std::thread::sleep(Duration::from_secs(3)),
+                2 if new == 1 => return false,
+                500 if new == 1 => return respond(s, "500 X", "", b""),
+                206 if new == 1 => return respond(s, "206 X", &format!("Content-Range: bytes {}-{}/{total}\r\n", from.min(total), total - 1), b""),
+                _ => {}
+            }
+            if from >= total {
+                return respond(s, "416 X", "", b"");
+            }
+            respond(s, "206 X", &format!("{tag}Content-Range: bytes {from}-{}/{total}\r\n", total - 1), &served[new][from..total])
+        });
+        let (all, answers, feed) = read_more(&server, 1);
+        println!("{name}: {:?}, {} frågor", answers[0], server.requests().len());
+        let length = if grows { half + 188_000 } else { half };
+        assert!(all == data[..length] && feed.length() == Some(length as u64), "{name}: {} av {length}", all.len());
+        assert_eq!((answers[0].0, server.requests().len(), server.most_open(), server.open_now()), (grows, 1 + asked, 1, 0), "{name}");
+        assert!(answers[0].1 < Duration::from_millis(1000), "{name}: {:?}", answers[0].1);
+        assert!(feed.trouble().lock().unwrap().is_none(), "{name}");
+    }
+}
+
+/// Servern gör ett nytt märke varje gång. Från den andra gången räcker det med en fråga.
+#[test]
+fn nytt_marke_varje_gang() {
+    let data = packets(20_000);
+    let served = data.clone();
+    let server = Server::single(move |r, s| {
+        let total = served.len() / 2 + 18_800 * r.number.min(9);
+        let from = r.range.map_or(0, |r| r.0);
+        respond(s, "206 X", &format!("ETag: \"{total}\"\r\nContent-Range: bytes {from}-{}/{total}\r\n", total - 1), &served[from..total])
+    });
+    let (all, answers, _) = read_more(&server, 4);
+    assert!(all == data[..data.len() / 2 + 18_800 * 5], "{}", all.len());
+    assert!(answers.iter().all(|a| a.0));
+    assert_eq!((server.requests().len(), server.most_open()), (1 + 2 + 3, 1));
+}

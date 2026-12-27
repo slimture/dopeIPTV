@@ -63,7 +63,7 @@ typedef struct dope_state {
 
 /* Vad som spelas. Noll är okänt, och storleken kan ändras mitt i en sändning. */
 typedef struct dope_media {
-    int32_t has_video, has_audio;
+    int32_t has_video, has_audio; /* has_video är 1 också för en bild som inte går att avkoda */
     int32_t waiting; /* står still för att data saknas */
     int32_t failed;  /* har gett upp: varför står i dope_error */
     int32_t width, height;
@@ -461,7 +461,7 @@ typedef struct dope_content {
     char format[40];    /* som i CODECS i HLS, till exempel "avc1.64001f", eller tomt */
     char language[20];
     char name[128];
-    int32_t layer;      /* 1, 2 eller 3 när codec är "MPEG" (3 är MP3), annars 0 */
+    int32_t layer;      /* 1 eller 2 när codec är "MPEG", 3 när den är "MP3", annars 0: inte känt eller annat */
     int32_t audio_number; /* till "record-audio-track", eller -1 när det inte är ljud */
 } dope_content;
 /* Ser efter vad address innehåller, utan att spela och utan att störa det som spelas:
@@ -547,7 +547,7 @@ typedef struct dope_track {
     int32_t selected, is_default, forced, hearing_impaired;
     int32_t described; /* syntolkat ljud */
     int32_t second; /* visas som den andra undertexten */
-    char codec[20];
+    char codec[20]; /* ljud från MPEG heter "MP3" i lager 3, och "MPEG" i andra eller tills det syns */
     char language[20];
     char name[128];
 } dope_track;

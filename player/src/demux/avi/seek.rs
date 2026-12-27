@@ -1,5 +1,6 @@
 //! Hopp i filen, se `MkvDemuxer` för hur anroparen gör sin del.
-use super::{AviDemuxer, Mode};
+use super::{AviDemuxer, Mode, Stream};
+use crate::demux::Codec;
 use std::cmp::Reverse;
 
 /// Ljudet får ligga så här långt före bilden det hör till. Längre bort är filen
@@ -13,6 +14,12 @@ impl AviDemuxer {
     pub(super) fn main(&self) -> Option<usize> {
         let sound = || self.tracks.iter().position(|t| t.audio.is_some());
         self.streams.iter().position(|s| s.video).or_else(sound)
+    }
+
+    /// Det längsta av bild och ljud, för vilket som helst kan ta slut sist. Ljud i ett okänt
+    /// format hörs aldrig, så det räknas inte.
+    pub(super) fn longest(&self, end: impl Fn(&Stream) -> u64) -> Option<u64> {
+        self.streams.iter().zip(&self.tracks).filter(|(s, t)| s.video || t.audio.is_some() && !matches!(t.codec, Codec::Unknown(_))).map(|(s, _)| end(s)).max()
     }
 
     pub(super) fn jump_to(&mut self, at: u64, mode: Mode) {
@@ -56,7 +63,9 @@ impl AviDemuxer {
         }
         // Räcker det inte till målet får resten läsas.
         let end = stream.time(stream.index.end());
-        if goal >= end && self.duration.is_none_or(|d| d > end + NEAR) { self.scan(goal) } else { self.land(goal) }
+        // Ljudet kan vara längre, men det är bildens register som avgör.
+        let whole = if stream.length > 0 { Some(stream.time(stream.length)) } else { self.duration };
+        if goal >= end && whole.is_none_or(|d| d > end + NEAR) { self.scan(goal) } else { self.land(goal) }
     }
 
     /// Registret pekar fel. Då byggs det om av det som ligger i filen.
@@ -124,7 +133,7 @@ impl AviDemuxer {
     pub(super) fn end_reached(&mut self) {
         if self.duration.is_none() && matches!(self.mode, Mode::Play | Mode::Scan { .. }) {
             // Huvudet sa inget, för att inspelningen bröts. Nu vet vi.
-            self.duration = self.main().map(|m| self.streams[m].time(self.streams[m].count));
+            self.duration = self.longest(|s| s.time(s.count));
         }
         match self.mode {
             Mode::Play => {}

@@ -1,5 +1,5 @@
 //! Spolning i TS-filer: rätt nyckelbild, och sedan samma paket som vid rak läsning.
-use dopeplayer::demux::{Codec, Demuxer, Packet, ts::TsDemuxer, ts_file::TsFile};
+use dopeplayer::demux::{Codec, Demuxer, Packet, auto::Auto, keys::Keys, ts::TsDemuxer, ts_file::TsFile};
 use std::time::Instant;
 
 mod common;
@@ -207,4 +207,85 @@ fn korta_konstiga_och_trasiga() {
     println!("{seeks} spolningar i trasiga filer på {:?}, högst {most} hopp", start.elapsed());
     assert!(most <= 30, "{most}");
     assert!(film.len() > 1 << 20 && Codec::H264.is_video());
+}
+
+/// Längden som filen säger att den har, när den läses från en skiva.
+fn length(data: &[u8]) -> Option<f64> {
+    let mut demuxer = Auto::new(Some(data.len() as u64), Keys::default());
+    let mut at = 0;
+    loop {
+        if let Some((_, to)) = demuxer.next_jump() {
+            at = to as usize;
+        }
+        let part = &data[at..(at + PART).min(data.len())];
+        at += part.len();
+        if part.is_empty() { demuxer.finish() } else { demuxer.push(part) }
+        while demuxer.next_packet().is_some() {}
+        if part.is_empty() && let Some((_, to)) = demuxer.next_jump() {
+            at = to as usize;
+        } else if part.is_empty() {
+            return demuxer.duration().map(|d| d as f64 / SECOND as f64);
+        }
+    }
+}
+
+#[test]
+fn langden_ar_det_langsta_av_sparen() {
+    // Bilden tar slut först, och sedan ljudet.
+    for (picture, sound) in [(6, 20), (20, 6)] {
+        for (format, codecs) in [
+            ("mpegts", ["mpeg2video", "mp2"]), ("mpeg", ["mpeg2video", "mp2"]), ("flv", ["libx264", "libmp3lame"]), ("asf", ["wmv2", "wmav2"]),
+            ("matroska", ["mpeg2video", "mp2"]), ("mp4", ["mpeg2video", "aac"]), ("avi", ["mpeg4", "mp2"]),
+        ] {
+            let file = common::Temp::unique(&format!(".{format}"));
+            let (picture, sound) = (format!("testsrc2=size=320x240:rate=25:duration={picture}"), format!("sine=440:sample_rate=44100:duration={sound}"));
+            ffmpeg(&["-f", "lavfi", "-i", &picture, "-f", "lavfi", "-i", &sound, "-c:v", codecs[0], "-c:a", codecs[1], "-f", format, "-y", &file.0, "-map", "0", "-t", "0.1", "-f", "null"], &[]);
+            let found = length(&file.read());
+            println!("{format}, bild {picture}, ljud {sound}: {found:?}");
+            assert!(found.is_some_and(|f| (f - 20.0).abs() < 0.3), "{format}: {found:?}");
+        }
+    }
+}
+
+/// En fil som skrivs medan den läses: längden följer med, och det går att spola till det nya.
+#[test]
+fn filen_vaxer() {
+    let data = tv(40, "testsrc2=", &["-g", "25", "-b:v", "1M"]);
+    let half = data.len() / 2 / 188 * 188 + 100; // Mitt i ett paket.
+    let seconds = |d: &TsFile| d.duration().unwrap() as f64 / SECOND as f64;
+    for exact in [true, false] {
+        let mut drive = Drive::new(&data[..half]);
+        let begun: usize = drive.rest().len();
+        let before = seconds(&drive.demuxer);
+        assert!(begun > 100 && (before - 20.0).abs() < 3.0, "{before}");
+        let tail = if exact { &data[data.len() - (256 << 10)..] } else { &[] };
+        assert_eq!(drive.demuxer.grown(data.len() as u64, tail), exact);
+        let after = seconds(&drive.demuxer);
+        println!("från {before:.2} till {after:.2} s, med slutet: {exact}");
+        // Utan slutet är det en gissning efter storleken.
+        assert!((after - 40.0).abs() < if exact { 0.1 } else { 5.0 }, "{after}");
+        assert!(!drive.demuxer.grown(half as u64, &[]), "den krymper inte");
+        drive.data = &data;
+        drive.demuxer.seek(35 * SECOND, None);
+        let first = drive.rest().iter().filter_map(|p| p.pts).min().unwrap() as f64 / SECOND as f64;
+        // En nyckelbild i sekunden, och bilderna strax före den som hör till samma grupp.
+        assert!((33.9..=35.1).contains(&first), "{first}");
+    }
+    // Slut på data just nu, och sedan kommer resten: samma paket som i ett svep.
+    let mut drive = Drive::new(&data[..half]);
+    let mut out = Vec::new();
+    while drive.at < half {
+        drive.step();
+        out.extend(std::iter::from_fn(|| drive.demuxer.next_packet()));
+    }
+    // Det kan vara slutet som lästes i förväg.
+    while !drive.demuxer.rests() {
+        assert!(drive.step());
+        out.extend(std::iter::from_fn(|| drive.demuxer.next_packet()));
+    }
+    drive.data = &data;
+    assert!(drive.demuxer.grown(data.len() as u64, &data[data.len() - (256 << 10)..]));
+    out.extend(drive.rest());
+    let all = straight(&data);
+    assert!(out.len() == all.len() && out.iter().zip(&all).all(|(a, b)| a.data == b.data), "{} mot {}", out.len(), all.len());
 }

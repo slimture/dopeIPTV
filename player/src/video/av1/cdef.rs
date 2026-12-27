@@ -3,7 +3,9 @@
 //! svagare, tvärs emot.
 //!
 //! Standarden kopierar först hela bilden och skriver sedan över de block som
-//! filtreras. Här skrivs varje punkt en gång, filtrerad eller kopierad.
+//! filtreras. Här filtreras bilden på plats: bara det som ska filtreras och
+//! punkterna närmast runt om hämtas, till ett litet fönster som ryms i den
+//! närmaste cachen.
 use super::consts::*;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use super::cpu;
@@ -11,7 +13,7 @@ use super::cpu;
 use super::cpu::Level;
 use super::plane::{Pixel, PlaneMut, PlaneRef};
 use super::tables::{CDEF_DIRECTIONS, CDEF_PRI_TAPS, CDEF_SEC_TAPS, CDEF_UV_DIR, DIV_TABLE};
-use super::types::{GridRef, MI_SKIP, MiView};
+use super::types::{GridRef, MiView};
 
 #[cfg(target_arch = "aarch64")]
 #[path = "cdef_neon.rs"]
@@ -58,32 +60,8 @@ struct Area {
     height: usize,
 }
 
-/// Det som är lika för alla block i ett anrop.
-struct Setup {
-    areas: [Area; 3],
-    /// 1 eller 3.
-    planes: usize,
-    /// coeffShift
-    bits: u32,
-    places: Places,
-}
-
-/// 7.15: CDEF för raderna `fb_row_start..fb_row_end` av block om 64x64
-/// lumapunkter. Läser `src`, bilden efter kantfiltret, och skriver varje
-/// punkt i de raderna i `dst`: filtrerad, eller kopierad där CDEF inte gäller.
-///
-/// Planen ska täcka alla rutor: `(MiCols * 4) >> sub_x` gånger
-/// `(MiRows * 4) >> sub_y` punkter. Det som ligger utanför rutorna rörs inte.
-///
-/// Läser två rader över och två under raderna som skrivs, i varje plan, där
-/// de finns i bilden. De ska vara färdiga från kantfiltret.
-pub fn cdef_rows<P: Pixel>(
-    f: &CdefFrame,
-    src: &[PlaneRef<P>; 3],
-    dst: &mut [PlaneMut<P>; 3],
-    fb_row_start: usize,
-    fb_row_end: usize,
-) {
+/// Planens ytor i `CdefFrame`, och hur många plan som finns: 1 eller 3.
+fn areas<P: Pixel>(f: &CdefFrame, src: &[PlaneRef<P>; 3], dst: &[PlaneMut<P>; 3]) -> ([Area; 3], usize) {
     let planes = if f.num_planes > 1 { 3 } else { 1 };
     let mut areas = [Area::default(); 3];
     for (plane, area) in areas.iter_mut().enumerate().take(planes) {
@@ -97,66 +75,188 @@ pub fn cdef_rows<P: Pixel>(
             height: fit(f.mi_rows, sub_y, src[plane].height(), dst[plane].height()),
         };
     }
-    let setup = Setup { areas, planes, bits: u32::from(f.bit_depth.clamp(8, 16)) - 8, places: places() };
+    (areas, planes)
+}
+
+/// Så långt utanför sig själv läser ett block.
+const REACH: usize = 2;
+/// Sidan på ett block om 64x64 punkter med det som läses runt om, och
+/// radlängden i `Window`.
+const WINDOW: usize = 64 + 2 * REACH;
+const WINDOW_STRIDE: usize = 72;
+
+/// Ett block om 64x64 lumapunkter så som det var före CDEF, i ett plan, med
+/// två punkter runt om där de finns i bilden.
+struct Window<P> {
+    data: Box<[P; WINDOW * WINDOW_STRIDE]>,
+    /// De två sista kolumnerna i blocket till vänster så som de var, om det
+    /// blocket är filtrerat. Annars står de kvar i bilden.
+    left: Option<[[P; REACH]; WINDOW]>,
+}
+
+/// Det som följer med från en rad av block om 64x64 till nästa, och
+/// arbetsminnet. Ett per bild.
+pub struct CdefLines<P> {
+    /// För varje plan de två raderna ovanför raden `row`, före CDEF.
+    above: [Vec<P>; 3],
+    below: [Vec<P>; 3],
+    row: usize,
+    windows: [Window<P>; 3],
+    places: Places,
+}
+
+impl<P: Pixel> CdefLines<P> {
+    pub fn new() -> Self {
+        let window = || Window { data: Box::new([P::default(); WINDOW * WINDOW_STRIDE]), left: None };
+        Self { above: Default::default(), below: Default::default(), row: usize::MAX, windows: [window(), window(), window()], places: places() }
+    }
+}
+
+/// Lägger de två raderna ovanför raden `y` i `to`.
+fn keep_above<P: Pixel>(src: &PlaneRef<P>, area: &Area, y: usize, to: &mut Vec<P>) {
+    to.clear();
+    if y >= REACH && y <= area.height {
+        for y in y - REACH..y {
+            to.extend_from_slice(&src.row(y)[..area.width]);
+        }
+    }
+}
+
+/// Kopierar en rad om högst `WINDOW` punkter utan anrop.
+#[inline(always)]
+fn copy_row<P: Pixel>(to: &mut [P], from: &[P]) {
+    let (len, from) = (to.len(), &from[..to.len()]);
+    if len < 16 {
+        for (to, from) in to.iter_mut().zip(from) {
+            *to = *from;
+        }
+        return;
+    }
+    for (to, from) in to.as_chunks_mut::<16>().0.iter_mut().zip(from.as_chunks::<16>().0) {
+        *to = *from;
+    }
+    // Det som blev över tas med en bit som går in över den förra.
+    copy_whole::<P, 16>(&mut to[len - 16..], &from[len - 16..]);
+}
+
+impl<P: Pixel> Window<P> {
+    /// Hämtar raderna `rows` (i planet) runt blocket med hörnet i (x, y), och
+    /// sparar det som blocket till höger behöver. `above` är de två raderna
+    /// ovanför `y`. Ger platsen i planet för fönstrets hörn och dess mått.
+    fn load(&mut self, src: &PlaneRef<P>, area: &Area, above: &[P], (x, y): (usize, usize), (first, end): (usize, usize)) -> (usize, usize, usize, usize) {
+        let (from_x, from_y) = (x.saturating_sub(REACH), y.saturating_sub(REACH));
+        let next = x + (64 >> area.sub_x);
+        let end_x = (next + REACH).min(area.width);
+        let end_y = (y + (64 >> area.sub_y) + REACH).min(area.height);
+        let line = |row: usize| if row < y { &above[(row - from_y) * area.width..][..area.width] } else { src.row(row) };
+        let width = end_x - from_x;
+        let known = self.left.take();
+        let mut left = [[P::default(); REACH]; WINDOW];
+        let more = next + REACH <= area.width;
+        for (i, row) in (from_y..end_y).enumerate() {
+            let line = line(row);
+            if (first..end).contains(&row) {
+                let to = &mut self.data[i * WINDOW_STRIDE..][..width];
+                copy_row(to, &line[from_x..end_x]);
+                if let Some(known) = &known {
+                    copy_whole::<P, REACH>(to, &known[i]);
+                }
+            }
+            if more {
+                copy_whole::<P, REACH>(&mut left[i], &line[next - REACH..]);
+            }
+        }
+        if more {
+            self.left = Some(left);
+        }
+        (from_x, from_y, width, end_y - from_y)
+    }
+}
+
+/// 7.15: CDEF för raden `fb_row` av block om 64x64 lumapunkter. Läser `src`,
+/// bilden efter kantfiltret, och skriver i `dst` de block som CDEF ändrar.
+/// Allt annat i `dst` lämnas som det är.
+///
+/// `src` och `dst` får vara samma minne, och är det i avkodaren: det som
+/// läses hämtas till ett litet fönster före varje block om 64x64. Raderna ska
+/// då tas uppifrån och ned med samma `lines`, som minns hur de två raderna
+/// ovanför såg ut.
+///
+/// Planen ska täcka alla rutor: `(MiCols * 4) >> sub_x` gånger
+/// `(MiRows * 4) >> sub_y` punkter. Det som ligger utanför rutorna rörs inte.
+///
+/// Läser två rader över och två under raderna som skrivs, i varje plan, där
+/// de finns i bilden. De ska vara färdiga från kantfiltret.
+pub fn cdef_row<P: Pixel>(f: &CdefFrame, src: &[PlaneRef<P>; 3], dst: &mut [PlaneMut<P>; 3], lines: &mut CdefLines<P>, fb_row: usize) {
+    let (areas, planes) = areas(f, src, dst);
+    let bits = u32::from(f.bit_depth.clamp(8, 16)) - 8;
     // Rutor som har någon lumapunkt.
     let mi_rows = areas[0].height.div_ceil(MI_SIZE);
     let mi_cols = areas[0].width.div_ceil(MI_SIZE);
+    if fb_row >= mi_rows.div_ceil(16) {
+        return;
+    }
+    let CdefLines { above, below, row, windows, places } = lines;
+    for (plane, area) in areas.iter().enumerate().take(planes) {
+        let (y, next) = ((fb_row * 64) >> area.sub_y, ((fb_row + 1) * 64) >> area.sub_y);
+        if *row != fb_row {
+            keep_above(&src[plane], area, y, &mut above[plane]);
+        }
+        keep_above(&src[plane], area, next, &mut below[plane]);
+        windows[plane].left = None;
+    }
 
-    let fb_cols = mi_cols.div_ceil(16);
-    for fb_row in fb_row_start..fb_row_end.min(mi_rows.div_ceil(16)) {
+    for fb_col in 0..mi_cols.div_ceil(16) {
         // cdef_idx för blocket, eller inget där CDEF är av.
-        let idx_at = |fb_col: usize| {
-            let known = fb_row < f.cdef_idx.rows() && fb_col < f.cdef_idx.cols();
-            usize::try_from(if known { *f.cdef_idx.at(fb_row, fb_col) } else { -1 }).ok().filter(|&idx| idx < 8)
+        let known = fb_row < f.cdef_idx.rows() && fb_col < f.cdef_idx.cols();
+        let idx = usize::try_from(if known { *f.cdef_idx.at(fb_row, fb_col) } else { -1 }).ok().filter(|&idx| idx < 8);
+        let strengths = idx.map(|idx| Strengths::new(f, idx, bits)).filter(|s| s.luma != (0, 0) || s.chroma != (0, 0));
+        let (first, end) = (fb_col * 16, (fb_col * 16 + 16).min(mi_cols));
+        // Blocken som hoppas över, en rad om 8 lumapunkter i taget.
+        let mut skips = [u32::MAX; 8];
+        if strengths.is_some() {
+            for (i, r) in (fb_row * 16..(fb_row * 16 + 16).min(mi_rows)).step_by(2).enumerate() {
+                skips[i] = skipped(f, &areas[0], r, first, end);
+            }
+        }
+        let some = skips.iter().position(|&skips| skips != u32::MAX);
+        let (Some(strengths), Some(top)) = (strengths, some) else {
+            windows.iter_mut().for_each(|window| window.left = None);
+            continue;
         };
-        let mut fb_col = 0;
-        while fb_col < fb_cols {
-            let Some(idx) = idx_at(fb_col) else {
-                // Block i följd utan CDEF kopieras i ett svep.
-                let first = fb_col;
-                while fb_col < fb_cols && idx_at(fb_col).is_none() {
-                    fb_col += 1;
-                }
-                for (plane, area) in areas.iter().enumerate().take(planes) {
-                    let (x0, y0) = ((first * 64) >> area.sub_x, (fb_row * 64) >> area.sub_y);
-                    copy(&src[plane], &mut dst[plane], area, x0, y0, ((fb_col - first) * 64) >> area.sub_x, 64 >> area.sub_y);
-                }
-                continue;
-            };
-            // Ett plan utan styrka kopieras i ett svep, och är sedan klart.
-            let strengths = Strengths::new(f, idx, setup.bits);
-            let filtered = [strengths.luma != (0, 0), strengths.chroma != (0, 0), strengths.chroma != (0, 0)];
-            for (plane, area) in areas.iter().enumerate().take(planes).filter(|&(plane, _)| !filtered[plane]) {
-                let (x0, y0) = ((fb_col * 64) >> area.sub_x, (fb_row * 64) >> area.sub_y);
-                copy(&src[plane], &mut dst[plane], area, x0, y0, 64 >> area.sub_x, 64 >> area.sub_y);
-            }
-            if !filtered.contains(&true) {
-                fb_col += 1;
+        let bottom = 8 - skips.iter().rev().take_while(|&&skips| skips == u32::MAX).count();
+        // Vyer över det hämtade och över samma del av `dst`.
+        let mut from = [PlaneRef::from_slice(&[], 0, 0, 0); 3];
+        let mut to = *dst;
+        let mut parts = areas;
+        for (plane, (area, window)) in areas.iter().zip(windows.iter_mut()).enumerate().take(planes) {
+            // Ett plan utan styrka är redan klart.
+            let strength = if plane == 0 { strengths.luma } else { strengths.chroma };
+            let (x, y) = ((fb_col * 64) >> area.sub_x, (fb_row * 64) >> area.sub_y);
+            if strength == (0, 0) || x >= area.width || y >= area.height {
+                window.left = None;
+                (parts[plane].width, parts[plane].height) = (0, 0);
                 continue;
             }
-            let (first, end) = (fb_col * 16, (fb_col * 16 + 16).min(mi_cols));
-            for r in (fb_row * 16..(fb_row * 16 + 16).min(mi_rows)).step_by(2) {
-                let skips = skipped(f, &areas[0], r, first, end);
-                let mut c = first;
-                while c < end {
-                    let run = 2 * (skips >> ((c - first) / 2)).trailing_ones() as usize;
-                    if run == 0 {
-                        cdef_block(&setup, src, dst, r, c, &strengths);
-                        c += 2;
-                        continue;
-                    }
-                    // Block i följd som hoppas över kopieras i ett svep.
-                    let run = run.min(end - c);
-                    for (plane, area) in areas.iter().enumerate().take(planes).filter(|&(plane, _)| filtered[plane]) {
-                        let (x0, y0) = ((c * MI_SIZE) >> area.sub_x, (r * MI_SIZE) >> area.sub_y);
-                        copy(&src[plane], &mut dst[plane], area, x0, y0, (run * MI_SIZE) >> area.sub_x, 8 >> area.sub_y);
-                    }
-                    c += run;
-                }
+            let rows = ((y + ((top * 8) >> area.sub_y)).saturating_sub(REACH), y + ((bottom * 8) >> area.sub_y) + REACH);
+            let (from_x, from_y, width, height) = window.load(&src[plane], area, &above[plane], (x, y), rows);
+            from[plane] = PlaneRef::from_slice(&window.data[..], WINDOW_STRIDE, width, height);
+            to[plane] = dst[plane].part(from_x, from_y, width, height);
+            parts[plane] = Area { width, height, ..*area };
+        }
+        let margin = (if fb_col > 0 { REACH } else { 0 }, if fb_row > 0 { REACH } else { 0 });
+        for (i, skips) in skips.into_iter().enumerate() {
+            let mut left = !skips;
+            while left != 0 {
+                let k = left.trailing_zeros() as usize;
+                left &= left - 1;
+                let at = (fb_col * 64 + k * 8, fb_row * 64 + i * 8);
+                cdef_block(places, &parts[..planes], (&src[0], at), &from, &mut to, margin, (k * 8, i * 8), &strengths, bits);
             }
-            fb_col += 1;
         }
     }
+    std::mem::swap(above, below);
+    *row = fb_row + 1;
 }
 
 /// Styrkorna för ett block om 64x64 lumapunkter, skiftade till bitdjupet:
@@ -189,84 +289,72 @@ fn skipped(f: &CdefFrame, luma: &Area, r: usize, first: usize, end: usize) -> u3
     if r * MI_SIZE + 8 > luma.height || r + 1 >= f.mi.rows() || end < first + 2 {
         return skips;
     }
-    let (upper, lower) = (f.mi.row(r, first, end - first), f.mi.row(r + 1, first, end - first));
+    let (upper, lower) = (f.mi.ids(r, first, end - first), f.mi.ids(r + 1, first, end - first));
+    // De flesta blocken är större än 8x8: då är alla fyra rutorna desamma,
+    // och ofta också de bredvid.
+    let (mut last, mut skip) = (upper[0], f.mi.block(upper[0]).skip());
     for (k, (a, b)) in upper.as_chunks::<2>().0.iter().zip(lower.as_chunks::<2>().0).enumerate() {
-        let all = a[0].flags & a[1].flags & b[0].flags & b[1].flags & MI_SKIP;
-        skips &= !(u32::from(all == 0) << k);
+        let all = if (a[0] ^ a[1]) | (b[0] ^ b[1]) | (a[0] ^ b[0]) != 0 {
+            [a[0], a[1], b[0], b[1]].iter().all(|&id| f.mi.block(id).skip())
+        } else {
+            if a[0] != last {
+                (last, skip) = (a[0], f.mi.block(a[0]).skip());
+            }
+            skip
+        };
+        skips &= !(u32::from(!all) << k);
     }
     skips
 }
 
-/// 7.15.1 för blocket om 8x8 lumapunkter vid rutan (r, c), som har något att
-/// filtrera (se `skipped`). Ett plan helt utan styrka är redan kopierat.
+/// 7.15.1 för blocket om 8x8 lumapunkter vid lumapunkten (x, y) i sitt block
+/// om 64x64, som har något att filtrera (se `skipped`). `margin` är hur många
+/// punkter vyerna har till vänster om och ovanför det större blocket. Ett plan
+/// helt utan styrka rörs inte. `luma` är hela lumaplanet, där blocket ligger
+/// vid `at` och inte är filtrerat än.
+#[allow(clippy::too_many_arguments)]
 fn cdef_block<P: Pixel>(
-    setup: &Setup,
+    places: &Places,
+    areas: &[Area],
+    (luma, at): (&PlaneRef<P>, (usize, usize)),
     src: &[PlaneRef<P>; 3],
     dst: &mut [PlaneMut<P>; 3],
-    r: usize,
-    c: usize,
+    margin: (usize, usize),
+    (x, y): (usize, usize),
     strengths: &Strengths,
+    bits: u32,
 ) {
-    let (areas, bits) = (&setup.areas[..setup.planes], setup.bits);
-    let (x0, y0) = (c * MI_SIZE, r * MI_SIZE);
     let &Strengths { luma: (y_pri, y_sec), chroma: (uv_pri, uv_sec), damping } = strengths;
 
     // Riktningen behövs bara där en primär styrka använder den.
     let (y_dir, var) = if y_pri != 0 || (areas.len() > 1 && uv_pri != 0) {
-        cdef_direction(&src[0], x0, y0, bits)
+        cdef_direction(luma, at.0, at.1, bits)
     } else {
         (0, 0)
     };
     let var_str = if var >> 6 != 0 { floor_log2(var >> 6).min(12) } else { 0 };
     let pri = if var != 0 { (y_pri * (4 + var_str) + 8) >> 4 } else { 0 };
-    // Utan styrka ger filtret punkten själv: då räcker det att kopiera.
-    if (y_pri, y_sec) != (0, 0) {
-        let luma = (pri != 0 || y_sec != 0)
-            .then(|| Taps::new(&setup.places, pri, y_sec, damping, if y_pri == 0 { 0 } else { y_dir }, bits));
-        put(&src[0], &mut dst[0], &areas[0], x0, y0, luma.as_ref());
+    // Utan styrka ger filtret punkten själv, och den står redan där.
+    if pri != 0 || y_sec != 0 {
+        let taps = Taps::new(places, pri, y_sec, damping, if y_pri == 0 { 0 } else { y_dir }, bits);
+        cdef_filter(&src[0], &mut dst[0], &areas[0], margin.0 + x, margin.1 + y, 8, 8, &taps);
     }
 
     // Båda färgplanen filtreras lika.
     if let ([_, first, ..], true) = (areas, (uv_pri, uv_sec) != (0, 0)) {
         let dir = if uv_pri == 0 { 0 } else { usize::from(CDEF_UV_DIR[first.sub_x][first.sub_y][y_dir]) };
-        let taps = Taps::new(&setup.places, uv_pri, uv_sec, damping - 1, dir, bits);
+        let taps = Taps::new(places, uv_pri, uv_sec, damping - 1, dir, bits);
+        let (x, y) = (margin.0 + (x >> first.sub_x), margin.1 + (y >> first.sub_y));
         #[cfg(target_arch = "x86_64")]
         {
             let ([_, u, v], [_, to_u, to_v]) = (src, &mut *dst);
             // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
-            cpu::on_x86!(cpu::level(), k => if unsafe { k::both_colours([u, v], to_u, to_v, first, x0, y0, &taps) } {
+            cpu::on_x86!(cpu::level(), k => if unsafe { k::both_colours([u, v], to_u, to_v, first, x, y, &taps) } {
                 return;
             });
         }
         for (plane, area) in areas.iter().enumerate().skip(1) {
-            put(&src[plane], &mut dst[plane], area, x0, y0, Some(&taps));
-        }
-    }
-}
-
-/// Blocket vid lumapunkten (x0, y0) i ett plan: filtrerat med `taps`, eller
-/// kopierat.
-fn put<P: Pixel>(src: &PlaneRef<P>, dst: &mut PlaneMut<P>, area: &Area, x0: usize, y0: usize, taps: Option<&Taps>) {
-    let (x0, y0, w, h) = (x0 >> area.sub_x, y0 >> area.sub_y, 8 >> area.sub_x, 8 >> area.sub_y);
-    match taps {
-        Some(taps) => cdef_filter(src, dst, area, x0, y0, w, h, taps),
-        None => copy(src, dst, area, x0, y0, w, h),
-    }
-}
-
-/// Kopierar det av rutan som finns i planet.
-fn copy<P: Pixel>(src: &PlaneRef<P>, dst: &mut PlaneMut<P>, area: &Area, x0: usize, y0: usize, w: usize, h: usize) {
-    if x0 >= area.width {
-        return;
-    }
-    let w = w.min(area.width - x0);
-    for y in y0..y0.saturating_add(h).min(area.height) {
-        let (to, from) = (dst.row_mut(x0, y, w), &src.row(y)[x0..x0 + w]);
-        // Ett helt block har en längd som är känd i förväg, och kopieras då utan anrop.
-        match w {
-            8 => copy_whole::<P, 8>(to, from),
-            4 => copy_whole::<P, 4>(to, from),
-            _ => to.copy_from_slice(from),
+            cdef_filter(&src[plane], &mut dst[plane], area, x, y, 8 >> area.sub_x, 8 >> area.sub_y, &taps);
         }
     }
 }
@@ -825,7 +913,7 @@ mod tests {
         fn frame(&self) -> CdefFrame<'_> {
             let fb_cols = self.mi_cols.div_ceil(16);
             CdefFrame {
-                mi: GridRef::from_slice(&self.mi, self.mi_cols, self.mi_rows, self.mi_cols),
+                mi: MiView::from_slice(&self.mi, self.mi_cols, self.mi_rows, self.mi_cols),
                 cdef_idx: GridRef::from_slice(&self.idx, fb_cols, self.fb_rows(), fb_cols),
                 mi_rows: self.mi_rows,
                 mi_cols: self.mi_cols,
@@ -935,6 +1023,54 @@ mod tests {
                 }
                 PlaneMut::from_slice(&mut data[margin * stride + margin..], stride, w + extra, h + extra)
             })
+        }
+    }
+
+    /// Kopierar det av rutan som finns i planet.
+    fn copy<P: Pixel>(src: &PlaneRef<P>, dst: &mut PlaneMut<P>, area: &Area, x0: usize, y0: usize, w: usize, h: usize) {
+        if x0 >= area.width {
+            return;
+        }
+        let w = w.min(area.width - x0);
+        for y in y0..y0.saturating_add(h).min(area.height) {
+            let (to, from) = (dst.row_mut(x0, y, w), &src.row(y)[x0..x0 + w]);
+            to.copy_from_slice(from);
+        }
+    }
+    /// Flera rader med det som inte ändras kopierat, så att hela raderna i
+    /// `dst` går att jämföra med texten.
+    fn cdef_rows<P: Pixel>(f: &CdefFrame, src: &[PlaneRef<P>; 3], dst: &mut [PlaneMut<P>; 3], start: usize, end: usize) {
+        let (areas, planes) = areas(f, src, dst);
+        let mut lines = CdefLines::new();
+        for row in start..end.min(areas[0].height.div_ceil(64)) {
+            for (plane, area) in areas.iter().enumerate().take(planes) {
+                copy(&src[plane], &mut dst[plane], area, 0, (row * 64) >> area.sub_y, area.width, 64 >> area.sub_y);
+            }
+            cdef_row(f, src, dst, &mut lines, row);
+        }
+    }
+
+    /// På plats i samma bild, som i avkodaren, blir det detsamma som i texten.
+    #[test]
+    fn pa_plats_ger_samma_som_texten() {
+        fn compare<P: Pixel>(rng: &mut Rng, shape: Shape) {
+            let s = random_stream(rng, shape);
+            let f = s.frame();
+            let mut image: Image<P> = random_image(rng, &s, 0);
+            let mut reference = Reference::new(&f, &image);
+            reference.cdef();
+            let mut lines = CdefLines::new();
+            let mut views = image.views_mut(0);
+            let src = views.map(|view| view.as_ref());
+            for row in 0..s.fb_rows() {
+                cdef_row(&f, &src, &mut views, &mut lines, row);
+            }
+            assert_same(&reference, &image, &format!("på plats, {shape:?}"));
+        }
+        let mut rng = Rng(21);
+        for _ in 0..200 {
+            let shape = random_shape(&mut rng, 280, 280);
+            if shape.bit_depth == 8 { compare::<u8>(&mut rng, shape) } else { compare::<u16>(&mut rng, shape) }
         }
     }
 
@@ -1546,7 +1682,7 @@ mod tests {
             let idx: Vec<i8> = (0..idx_rows * idx_cols).map(|_| any_idx(&mut rng)).collect();
             let mut any = || rng.next();
             let f = CdefFrame {
-                mi: GridRef::from_slice(&mi, mi_cols, mi_rows, mi_cols),
+                mi: MiView::from_slice(&mi, mi_cols, mi_rows, mi_cols),
                 cdef_idx: GridRef::from_slice(&idx, idx_cols, idx_rows, idx_cols),
                 mi_rows: [mi_rows, any() as usize % 60, usize::MAX][any() as usize % 3],
                 mi_cols: [mi_cols, any() as usize % 60, usize::MAX][any() as usize % 3],
@@ -1644,7 +1780,7 @@ mod tests {
         let mi = [Mi::default(); 4];
         let idx = [0i8];
         let f = CdefFrame {
-            mi: GridRef::from_slice(&mi, 2, 2, 2),
+            mi: MiView::from_slice(&mi, 2, 2, 2),
             cdef_idx: GridRef::from_slice(&idx, 1, 1, 1),
             mi_rows: 2,
             mi_cols: 2,
@@ -1875,7 +2011,7 @@ mod tests {
                 let mut twin: Vec<u8> = (0..dst.height()).flat_map(|y| dst.row(0, y, dst.width()).to_vec()).collect();
                 let mut other = PlaneMut::from_slice(&mut twin, dst.width(), dst.width(), dst.height());
                 let half = Area { sub_x: 1, sub_y: 1, ..*area };
-                if (w, h) == (4, 4) && x86::both_colours([src, src], dst, &mut other, &half, 2 * x0, 2 * y0, taps) {
+                if (w, h) == (4, 4) && x86::both_colours([src, src], dst, &mut other, &half, x0, y0, taps) {
                     for y in 0..dst.height() {
                         assert_eq!(dst.row(0, y, dst.width()), other.row(0, y, dst.width()));
                     }

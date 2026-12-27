@@ -72,6 +72,7 @@ impl State {
         self.pulse.restart();
         self.distance.rest();
         self.fronts = [None; 2];
+        self.reel.clear();
         (self.stalled, self.filling, self.taken) = (None, None, None);
         (self.total, self.first) = (0, None);
         // Tills första bilden visas är det här vi är.

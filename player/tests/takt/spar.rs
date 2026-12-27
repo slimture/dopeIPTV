@@ -291,7 +291,7 @@ fn loggen_namner_spar_som_inte_gar_att_spela() {
     assert_eq!(play(&["-c:v", "wmv2", "-f", "matroska"]), [format!("{picture} V_MS/VFW/FOURCC WMV2")]);
     let mp4 = ["-movflags", "frag_keyframe+empty_moov", "-f"];
     assert_eq!(play(&[&["-c:v", "png"], &mp4[..], &["mp4"]].concat()), [format!("{picture} mp4v 0x6d")]);
-    assert_eq!(play(&[&["-c:v", "prores"], &mp4[..], &["mov"]].concat()), [format!("{picture} apcn")]);
+    assert_eq!(play(&[&["-c:v", "prores"], &mp4[..], &["mov"]].concat()), [format!("{picture} apcn (ProRes)")]);
     assert_eq!(play(&["-vn", "-f", "mpegts"]), ["strömmen har bara ljud"]);
     assert_eq!(play(&["-c:v", "copy", "-f", "matroska"]), [""; 0]);
 

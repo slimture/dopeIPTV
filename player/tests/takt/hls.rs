@@ -3,8 +3,9 @@
 use super::nat::{alone, net, server::{Request, Server, respond}};
 use super::{Seen, check, common::{Temp, fair, ffmpeg}, film, watch, watch_until};
 use dopeplayer::demux::{Demuxer, ts::TsDemuxer};
+use dopeplayer::net::{Feed, Options};
 use dopeplayer::player::tracks::{Kind, Pick, Wishes};
-use dopeplayer::player::Player;
+use dopeplayer::player::{Player, Source};
 use dopeplayer::text::Content;
 use std::collections::HashMap;
 use std::net::TcpStream;
@@ -70,8 +71,13 @@ const MASTER: &str = "#EXTM3U\n\
 
 /// Allt till en film: bilden för sig, två ljud och två undertexter.
 pub fn all(seconds: usize) -> Files {
+    all_from(seconds, "900")
+}
+
+/// Med klockan i strömmen på en egen tid.
+fn all_from(seconds: usize, clock: &str) -> Files {
     let mut files = Files::new();
-    let picture = film(seconds as u32, &["-an", "-force_key_frames", "expr:gte(t,n_forced)", "-output_ts_offset", "900"]);
+    let picture = film(seconds as u32, &["-an", "-force_key_frames", "expr:gte(t,n_forced)", "-output_ts_offset", clock]);
     assert_eq!(pieces(&picture, "bild", &mut files), seconds);
     let mut demuxer = TsDemuxer::new();
     demuxer.push(&files["/bild0.ts"]);
@@ -178,6 +184,71 @@ fn hls_byter_ljud_och_text_som_ligger_for_sig() {
     alone(&server);
 }
 
+/// Tittaren ligger långt efter sändningen, och spelaren har redan hämtat förbi ett avbrott
+/// när ljudet byts. Det nya ljudet ska börja där tittaren är, och bilden inte märka något.
+#[test]
+fn hls_byter_ljud_fore_ett_avbrott_som_redan_ar_hamtat() {
+    const BREAK: usize = 14;
+    const SECONDS: usize = 23;
+    let mut files = all(BREAK);
+    for (name, data) in all_from(SECONDS - BREAK, "3000") {
+        let at = name.find(|c: char| c.is_ascii_digit()).unwrap_or(0);
+        if let Ok(n) = name[at..].trim_end_matches(".ts").parse::<usize>() {
+            files.insert(format!("{}{}.ts", &name[..at], n + BREAK), data);
+        }
+    }
+    std::thread::scope(|scope| {
+        // Den sista har allt sparat när ljudet byts, för då är sändningen slut.
+        for (way, timeshift, over) in [("direkt", 0, 3), ("sparat", 64 << 20, 15), ("sparat och slut", 64 << 20, 3)] {
+            let files = files.clone();
+            scope.spawn(move || {
+                let begun = Instant::now();
+                let server = Server::single(move |r, s| {
+                    if let Some(data) = files.get(&r.path) {
+                        return respond(s, "200 OK", "", data);
+                    }
+                    let Some(name) = r.path.strip_suffix(".m3u8") else { return respond(s, "200 OK", "", MASTER.as_bytes()) };
+                    let end = (SECONDS - 3 + begun.elapsed().as_secs() as usize).min(SECONDS);
+                    let mut text = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-START:TIME-OFFSET=0\n".to_string();
+                    for n in 0..end {
+                        text += if n == BREAK { "#EXT-X-DISCONTINUITY\n" } else { "" };
+                        text += &format!("#EXTINF:1,\n{}{n}.ts\n", &name[1..]);
+                    }
+                    text += if end == SECONDS && begun.elapsed().as_secs() >= over { "#EXT-X-ENDLIST\n" } else { "" };
+                    respond(s, "200 OK", "", text.as_bytes())
+                });
+                let feed = Feed::new(&server.url("/m"), Options { timeshift, ..Options::default() }).unwrap();
+                let (mut step, mut places) = (0, Vec::<f64>::new());
+                let seen = watch(Source::Net(Box::new(feed)), 1.0, |player, time| {
+                    let Some(at) = player.position() else { return };
+                    places.push(at);
+                    let sound = |n: usize| player.choices().into_iter().filter(|c| c.kind == Kind::Audio).nth(n).unwrap().id;
+                    if step == 0 && at > 3.2 {
+                        assert!(player.buffered() > 15.0, "{way}: avbrottet ska vara hämtat, {} vid {time:?}", player.buffered());
+                        assert!(player.choose_audio(Some(sound(1))));
+                        step = 1;
+                    } else if step == 1 && at > 8.2 {
+                        assert!(player.choose_audio(Some(sound(0))));
+                        step = 2;
+                    } else if step == 2 && at > 11.2 {
+                        assert!(player.choose_audio(Some(sound(1))));
+                        step = 3;
+                    }
+                });
+                let still = seen.shown.windows(2).map(|w| w[1] - w[0]).max().unwrap();
+                let (first, last) = (places.first().unwrap(), places.last().unwrap());
+                let jump = places.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+                println!("{way}: {first:.1} till {last:.1}, största hoppet {jump:.2} s, bilden still som mest {still:?}, {:?}", seen.stats);
+                let right = [0.0, 1.0, 2.0, 3.0, 3.5, 4.5, 5.5, 6.5, 7.5, 9.0, 10.0, 11.0].into_iter().chain((11..SECONDS).map(|n| n as f64 + 0.5));
+                same(&beeps(&seen), &right.collect::<Vec<_>>());
+                assert_eq!((seen.flashes.len(), &seen.error, seen.stats.dropped, seen.stats.stalls), (SECONDS, &None, 0, 0), "{way}");
+                assert!(jump < 0.3 && still < Duration::from_millis(200), "{way}: {jump} {still:?}");
+                alone(&server);
+            });
+        }
+    });
+}
+
 /// En film där delar saknas går vidare ändå, med bild och ljud i samma takt.
 #[test]
 fn hls_film_med_bitar_som_saknas() {
@@ -187,9 +258,9 @@ fn hls_film_med_bitar_som_saknas() {
 fn hls_film_med_bitar_som_saknas_en_gang() {
     let files = all(10);
     std::thread::scope(|scope| {
-        // Saknas bara ljudet hoppar bilden fram med det, precis som vid andra hopp i ljudet.
+        // Saknas bara ljudet är det tyst så länge, och varje bild visas.
         for (name, gone, flashes, beeping) in [
-            ("bilden", vec!["/bild4.ts"], 9, 10), ("ljudet", vec!["/en4.ts"], 9, 9), ("båda", vec!["/bild4.ts", "/en4.ts", "/bild5.ts", "/en5.ts"], 8, 8),
+            ("bilden", vec!["/bild4.ts"], 9, 10), ("ljudet", vec!["/en4.ts"], 10, 9), ("båda", vec!["/bild4.ts", "/en4.ts", "/bild5.ts", "/en5.ts"], 8, 8),
             ("den första", vec!["/bild0.ts", "/en0.ts"], 9, 9), ("sist", vec!["/bild9.ts", "/en9.ts"], 9, 9),
         ] {
             let mut files = files.clone();
@@ -202,23 +273,10 @@ fn hls_film_med_bitar_som_saknas_en_gang() {
                     let after = told.last().map_or(0, |t: &(u64, String)| t.0);
                     told.extend(player.event(after).map(|e| (e.0, e.2.to_string())));
                 });
-                // Bilden precis där ljudet tar slut, 4,00, hinner ibland synas och är vit. Det
-                // är rätt båda gångerna. Efter den kommer 5,00 direkt, som också är vit, eller
-                // först en mörk ur skarven: en lång blinkning eller två. Så många ska synas som
-                // det finns vita bilder utan en vit före. Resten av det tysta stycket hoppas
-                // över, så när som på skarven, och allt utanför visas.
                 let frames: Vec<u64> = seen.pts.iter().map(|p| (p - seen.pts[0]) / 3600).collect();
-                let gap: Vec<_> = frames.iter().filter(|f| (100..125).contains(*f)).collect();
                 let white = |f: &u64| f.is_multiple_of(25);
-                let flashes = if name == "ljudet" { 1 + frames.windows(2).filter(|w| white(&w[1]) && !white(&w[0])).count() } else { flashes };
                 if name == "ljudet" {
-                    println!("ur det tysta stycket: {gap:?}");
-                    // Vilka bilder som blinkade, och när bilderna runt skarven visades.
-                    let lit: Vec<_> = seen.flashes.iter().map(|f| frames[seen.shown.partition_point(|s| s < f)]).collect();
-                    let near = frames.iter().zip(&seen.shown).filter(|f| (97..130).contains(f.0));
-                    let near: Vec<_> = near.map(|(f, at)| format!("{f} vid {:.3}", (*at - seen.shown[0]).as_secs_f64())).collect();
-                    println!("blinkade: {lit:?}, {near:?}");
-                    assert!(gap.len() <= 2 && frames.len() - gap.len() == 225, "{gap:?} {}", frames.len());
+                    assert!(frames.iter().copied().eq(0..250) && seen.stats.stalls == 0, "{frames:?} {:?}", seen.stats);
                 }
                 println!("{name}: {} blink, {} pip, {:.1} s, {:?}", seen.flashes.len(), seen.beeps.len(), begun.elapsed().as_secs_f64(), seen.stats);
                 assert_eq!((seen.flashes.len(), seen.beeps.len(), &seen.error), (flashes, beeping, &None), "{name}");
@@ -418,4 +476,69 @@ fn tar_en_mindre_bild_nar_avkodaren_inte_hinner() {
     assert_eq!((heights[0], heights.last()), (2160, Some(&360)));
     assert!(asked.iter().filter(|p| p.starts_with("/b")).count() >= 6, "{asked:?}");
     assert!(late < 0.1, "i kapp igen: {late}");
+}
+
+/// Kodaren börjar om med andra tider, och listan säger inget om det.
+#[test]
+fn hls_direkt_dar_tiderna_borjar_om_utan_forvarning() {
+    fair(|| {
+        std::thread::scope(|scope| {
+            for (name, second) in [("bakåt", "100"), ("lite bakåt", "897"), ("framåt", "5000")] {
+                for apart in [false, true] {
+                    scope.spawn(move || {
+                        const BEFORE: usize = 8;
+                        let mut files = Files::new();
+                        let muxed = |start: &str| film(10, &["-force_key_frames", "expr:gte(t,n_forced)", "-output_ts_offset", start]);
+                        for (from, start) in [(0, "900"), (BEFORE, second)] {
+                            let mut part = Files::new();
+                            if apart { part = all_from(10, start); } else { pieces(&muxed(start), "bild", &mut part); }
+                            for kind in ["bild", "en", "sv"].iter().take(if apart { 3 } else { 1 }) {
+                                (0..10).for_each(|n| drop(files.insert(format!("/{kind}{}.ts", from + n), part[&format!("/{kind}{n}.ts")].clone())));
+                            }
+                        }
+                        let server = serve(files, 18, 6, Some(Instant::now() - Duration::from_secs(6)));
+                        let address = server.url(if apart { "/m" } else { "/bild.m3u8" });
+                        let mut places: Vec<f64> = Vec::new();
+                        let seen = watch_until(net(&address), 1.0, Duration::from_secs(13), |player, _| places.extend(player.position()));
+                        let least = places.windows(2).map(|w| w[1] - w[0]).fold(9.0, f64::min);
+                        let most = places.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
+                        let name = format!("{name}, ljudet för sig: {apart}");
+                        let errors = super::errors(&seen);
+                        println!("{name}: {} bilder, {} blink, {} pip, steg {least:.2} till {most:.2}, {errors:.0?}, {:?}", seen.shown.len(), seen.flashes.len(), seen.beeps.len(), seen.stats);
+                        assert!(seen.stats.shown >= 25 * 11 && seen.stats.stalls == 0 && seen.stats.dropped <= 2, "{name}");
+                        assert!(least > -0.05 && most < 0.3, "{name}: platsen hoppar");
+                        assert!(seen.flashes.len() >= 11 && errors.iter().all(|e| e.abs() < 40.0), "{name}: {errors:?}");
+                        alone(&server);
+                    });
+                }
+            }
+        });
+    });
+}
+
+/// Ett ljud som väljs i en sändning börjar lite före där vi är. Det är inte en ny klocka.
+#[test]
+fn hls_direkt_byter_ljud_fram_och_tillbaka() {
+    fair(|| {
+        let server = serve(all(30), 30, 20, Some(Instant::now() - Duration::from_secs(12)));
+        let mut step = 0;
+        let seen = watch_until(net(&server.url("/m")), 1.0, Duration::from_secs(12), |player, time| {
+            if step < 3 && time.as_millis() > [3200, 6200, 9200][step] {
+                let sounds: Vec<_> = player.choices().into_iter().filter(|c| c.kind == Kind::Audio).collect();
+                assert!(player.choose_audio(Some(sounds[(step + 1) % 2].id)));
+                step += 1;
+            }
+        });
+        // Engelskan piper med bilden, svenskan en halv sekund efter.
+        let off: Vec<f64> = seen.beeps.iter().map(|b| {
+            let after = (*b).max(seen.shown[0]) - seen.shown[0];
+            (after.as_secs_f64() - (seen.flashes[0] - seen.shown[0]).as_secs_f64()).rem_euclid(1.0)
+        }).collect();
+        println!("{off:.2?} {:?}", seen.stats);
+        assert_eq!((seen.stats.dropped, seen.stats.stalls), (0, 0));
+        let near = |o: f64, to: f64| ((o - to + 0.5).rem_euclid(1.0) - 0.5).abs() < 0.04;
+        assert!(off.iter().all(|o| near(*o, 0.0) || near(*o, 0.5)), "{off:.2?}");
+        assert!(near(off[1], 0.0) && near(*off.last().unwrap(), 0.5), "{off:.2?}");
+        alone(&server);
+    });
 }

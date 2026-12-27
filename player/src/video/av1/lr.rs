@@ -32,6 +32,8 @@ mod sse {
 const CHUNK: usize = 256;
 /// Filtren når tre punkter utanför det de räknar.
 const PAD: usize = 3;
+/// Så många rader har en rand som mest.
+const HELD: usize = 64;
 /// A och B i 7.17.3 finns för en punkt extra på var sida.
 const SUMS: usize = CHUNK + 2;
 
@@ -168,6 +170,9 @@ pub struct LrScratch {
     /// flt0 och flt1 i 7.17.2 för en rad.
     flt0: Vec<i32>,
     flt1: Vec<i32>,
+    /// De sista kolumnerna i en bit, som de var och som de ska bli.
+    kept: Box<[[u16; PAD]; HELD]>,
+    held: Box<[[u16; PAD]; HELD]>,
 }
 
 impl LrScratch {
@@ -191,6 +196,8 @@ impl LrScratch {
             b444: vec![0; 3 * CHUNK],
             flt0: vec![0; CHUNK],
             flt1: vec![0; CHUNK],
+            kept: Box::new([[0; PAD]; HELD]),
+            held: Box::new([[0; PAD]; HELD]),
         }
     }
 }
@@ -199,6 +206,52 @@ impl Default for LrScratch {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Så många gränser mellan ränder ligger kvar i `Deblocked`.
+pub const EDGES: usize = 4;
+/// Rader som sparas runt varje gräns, hälften på var sida.
+pub const EDGE_ROWS: usize = 4;
+
+/// UpscaledCurrFrame: bilden före CDEF. Av den läser filtren bara två rader på
+/// var sida om varje gräns mellan ränder, så bara de sparas.
+#[derive(Clone, Copy)]
+pub struct Deblocked<'a, P: Pixel> {
+    plane: PlaneRef<'a, P>,
+    /// subY om bara raderna runt gränserna finns, annars är `plane` hela planet.
+    edges: Option<usize>,
+}
+
+impl<'a, P: Pixel> Deblocked<'a, P> {
+    #[cfg(test)]
+    fn whole(plane: PlaneRef<'a, P>) -> Self {
+        Self { plane, edges: None }
+    }
+
+    /// `plane` har `EDGE_ROWS` rader för var och en av de `EDGES` senaste
+    /// gränserna, på platsen som `edge_slot` säger.
+    pub fn edges(plane: PlaneRef<'a, P>, sub_y: usize) -> Self {
+        Self { plane, edges: Some(sub_y) }
+    }
+
+    /// Raden `y`, högst två rader från gränsen före raden `edge`.
+    #[inline(always)]
+    fn row(&self, y: isize, edge: isize) -> &'a [P] {
+        match self.edges {
+            None => self.plane.row(y as usize),
+            Some(sub_y) => self.plane.row(edge_slot(((edge << sub_y) as usize + 8) / 64) + (y + 2 - edge) as usize),
+        }
+    }
+
+    fn height(&self) -> usize {
+        if self.edges.is_some() { usize::MAX } else { self.plane.height() }
+    }
+}
+
+/// Första raden för gräns nummer `number`, den mellan rand `number - 1` och
+/// `number`.
+pub fn edge_slot(number: usize) -> usize {
+    number % EDGES * EDGE_ROWS
 }
 
 /// 7.17 för raderna y0..y1 (i planets egna punkter) i ett plan. `cdef` är
@@ -216,9 +269,13 @@ impl Default for LrScratch {
 /// raderna närmast över och under en rand, och aldrig rader utanför bilden:
 /// den närmaste i bilden tas i stället.
 ///
+/// `dst` får vara samma plan som `cdef`, och är det i avkodaren. Då ska hela
+/// ränder tas, för en rand läser bara sig själv ur `cdef`, och enheterna ska
+/// börja vid en rand, som de alltid gör i en ström. Det som inte filtreras
+/// rörs då inte.
+///
 /// Förutsättningar: `cdef`, `deblocked` och `dst` är minst så stora som planet
-/// (`f.plane_width` gånger `f.plane_height`), och `dst` är inte samma minne
-/// som de andra. Är en vy mindre räknas bara det som ryms i alla tre, och då
+/// (`f.plane_width` gånger `f.plane_height`). Är en vy mindre räknas bara det som ryms i alla tre, och då
 /// är resultatet inte standardens vid kanten. Stämmer inte planets enheter
 /// (ingen storlek eller för litet rutnät) kopieras raderna.
 #[allow(clippy::too_many_arguments)]
@@ -226,18 +283,19 @@ pub fn restore_rows<P: Pixel>(
     f: &LrFrame,
     plane: usize,
     cdef: PlaneRef<P>,
-    deblocked: PlaneRef<P>,
+    deblocked: Deblocked<P>,
     dst: &mut PlaneMut<P>,
     y0: usize,
     y1: usize,
     scratch: &mut LrScratch,
 ) {
-    let width = f.plane_width(plane).min(cdef.width()).min(deblocked.width()).min(dst.width());
+    let width = f.plane_width(plane).min(cdef.width()).min(deblocked.plane.width()).min(dst.width());
     let height = f.plane_height(plane).min(cdef.height()).min(deblocked.height()).min(dst.height());
     let y1 = y1.min(height);
     if width == 0 || y0 >= y1 {
         return;
     }
+    let in_place = std::ptr::eq(cdef.ptr(0, y0), dst.ptr(0, y0));
     let (unit_rows, unit_cols) = (f.unit_rows(plane), f.unit_cols(plane));
     let units = f.planes.get(plane).filter(|p| {
         p.frame_restoration_type != RESTORE_NONE
@@ -246,7 +304,9 @@ pub fn restore_rows<P: Pixel>(
             && p.units.cols() >= unit_cols
     });
     let Some(lr) = units else {
-        copy_rect(cdef, dst, (0, width), (y0, y1));
+        if !in_place {
+            copy_rect(cdef, dst, (0, width), (y0, y1));
+        }
         return;
     };
     let unit_size = lr.loop_restoration_size;
@@ -283,6 +343,8 @@ pub fn restore_rows<P: Pixel>(
         }
         let end = end.max(y + 1);
 
+        // Kolumnerna strax till vänster om `x` väntar i `held`.
+        let mut waiting = false;
         let mut x = 0;
         while x < width {
             let unit_col = (x / block_w * block_w / unit_size).min(unit_cols - 1);
@@ -298,19 +360,53 @@ pub fn restore_rows<P: Pixel>(
                     let mut from = x;
                     while from < x_end {
                         let to = x_end.min(from + CHUNK);
+                        // På plats: nästa bit läser de sista kolumnerna i den
+                        // här som de var, så de får sina nya värden sedan.
+                        let hold = in_place && to < width && to - from >= PAD && end - y <= HELD;
+                        if hold {
+                            columns(dst, to, (y, end), |row, i| scratch.kept[i] = row.map(|px| px.to_i32() as u16));
+                        }
                         if unit.kind == RESTORE_WIENER {
                             wiener_rect(&source, unit, dst, (from, to), (y, end), scratch);
                         } else {
                             sgr_rect(&source, unit, dst, (from, to), (y, end), scratch);
                         }
+                        if waiting {
+                            columns(dst, from, (y, end), |row, i| *row = scratch.held[i].map(|px| P::from_i32(px.into())));
+                        }
+                        if hold {
+                            columns(dst, to, (y, end), |row, i| {
+                                scratch.held[i] = row.map(|px| px.to_i32() as u16);
+                                *row = scratch.kept[i].map(|px| P::from_i32(px.into()));
+                            });
+                        }
+                        waiting = hold;
                         from = to;
                     }
                 }
-                _ => copy_rect(cdef, dst, (x, x_end), (y, end)),
+                _ => {
+                    if waiting {
+                        columns(dst, x, (y, end), |row, i| *row = scratch.held[i].map(|px| P::from_i32(px.into())));
+                        waiting = false;
+                    }
+                    if !in_place {
+                        copy_rect(cdef, dst, (x, x_end), (y, end));
+                    }
+                }
             }
             x = x_end;
         }
         y = end;
+    }
+}
+
+/// Kör `each` för de `PAD` kolumnerna till vänster om `x` i raderna y0..y1.
+#[inline(always)]
+fn columns<P: Pixel>(dst: &mut PlaneMut<P>, x: usize, (y0, y1): (usize, usize), mut each: impl FnMut(&mut [P; PAD], usize)) {
+    for (i, y) in (y0..y1).enumerate() {
+        if let Some(row) = dst.row_mut(x - PAD, y, PAD).first_chunk_mut() {
+            each(row, i);
+        }
     }
 }
 
@@ -323,7 +419,7 @@ fn copy_rect<P: Pixel>(src: PlaneRef<P>, dst: &mut PlaneMut<P>, (x0, x1): (usize
 /// Det filtren läser: de två bilderna, planets mått och randen som gäller.
 struct Source<'a, P: Pixel> {
     cdef: PlaneRef<'a, P>,
-    deblocked: PlaneRef<'a, P>,
+    deblocked: Deblocked<'a, P>,
     /// PlaneEndX + 1 och PlaneEndY + 1.
     width: usize,
     height: usize,
@@ -341,9 +437,9 @@ impl<'a, P: Pixel> Source<'a, P> {
     fn row(&self, y: isize) -> &'a [P] {
         let y = y.clamp(0, self.height as isize - 1);
         let row = if y < self.stripe_start {
-            self.deblocked.row(y.max(self.stripe_start - 2) as usize)
+            self.deblocked.row(y.max(self.stripe_start - 2), self.stripe_start)
         } else if y > self.stripe_end {
-            self.deblocked.row(y.min(self.stripe_end + 2) as usize)
+            self.deblocked.row(y.min(self.stripe_end + 2), self.stripe_end + 1)
         } else {
             self.cdef.row(y as usize)
         };
@@ -548,6 +644,7 @@ fn sgr_rect<P: Pixel>(
     let row = &mut row[..w + 2 * PAD];
     let (box_sum, box_sq, a, b) = (&mut box_sum[..n], &mut box_sq[..n], &mut a[..n], &mut b[..n]);
     let (flt0, flt1) = (&mut flt0[..w], &mut flt1[..w]);
+    let mut line = [P::default(); CHUNK];
 
     // Rad k av A och B hör till bildens rad y0 - 1 + k, och rad m av summorna
     // längs raden till bildens rad y0 - 1 - reach + m.
@@ -590,7 +687,9 @@ fn sgr_rect<P: Pixel>(
         // Raderna k - 2, k - 1 och k av A och B ligger över, på och under den
         // här raden i bilden.
         let y = y0 + k - 2;
-        let px = &src.cdef.row(y)[x0..x1];
+        // Raden skrivs på samma plats, så den läses ur en kopia.
+        line[..w].copy_from_slice(&src.cdef.row(y)[x0..x1]);
+        let px = &line[..w];
         if pass0.is_some() {
             if odd {
                 let (above, below) = ((k - 2) / 2 % 2 * CHUNK, k / 2 % 2 * CHUNK);
@@ -956,7 +1055,7 @@ mod tests {
             let mut out = Picture::<P>::new(width, height);
             let mut scratch = LrScratch::new();
             for &(y0, y1) in pieces {
-                restore_rows(&self.frame(), self.plane, cdef.view(), deblocked.view(), &mut out.view_mut(), y0, y1, &mut scratch);
+                restore_rows(&self.frame(), self.plane, cdef.view(), Deblocked::whole(deblocked.view()), &mut out.view_mut(), y0, y1, &mut scratch);
             }
             out.rows()
         }
@@ -1525,7 +1624,7 @@ mod tests {
             };
             let (cdef, deblocked) = (guard(&case.cdef, &cdef_rows), guard(&case.deblocked, &deblocked_rows));
             let mut out = Picture::<Guarded>::new(width, height);
-            restore_rows(&f, case.plane, cdef.view(), deblocked.view(), &mut out.view_mut(), y0, y1, &mut LrScratch::new());
+            restore_rows(&f, case.plane, cdef.view(), Deblocked::whole(deblocked.view()), &mut out.view_mut(), y0, y1, &mut LrScratch::new());
             let want = case.run_whole::<u16>();
             for y in y0..y1 {
                 for x in 0..width {
@@ -1635,13 +1734,52 @@ mod tests {
             let mut out = Picture::<Guarded>::new(width, height);
             let mut scratch = LrScratch::new();
             // Rand för rand, som en avkodare gör det.
-            restore_rows(&f, 0, cdef.view(), deblocked.view(), &mut out.view_mut(), 48, 56, &mut scratch);
-            restore_rows(&f, 0, cdef.view(), deblocked.view(), &mut out.view_mut(), 56, 64, &mut scratch);
+            restore_rows(&f, 0, cdef.view(), Deblocked::whole(deblocked.view()), &mut out.view_mut(), 48, 56, &mut scratch);
+            restore_rows(&f, 0, cdef.view(), Deblocked::whole(deblocked.view()), &mut out.view_mut(), 56, 64, &mut scratch);
             let want = hex(known.want);
             for y in 48..64 {
                 let got: Vec<u16> = (0..width).map(|x| out.data[y * (width + 3) + x].0).collect();
                 assert_eq!(got, want[(y - 48) * width..][..width], "{:?}, rad {y}", known.unit);
             }
+        }
+    }
+
+    /// Som i avkodaren: på plats, rand för rand, med bara raderna runt
+    /// gränserna kvar av bilden före CDEF.
+    #[test]
+    fn pa_plats_ger_samma_som_texten() {
+        fn compare<P: Pixel>(case: &Case) {
+            let (width, height) = case.size();
+            let f = case.frame();
+            let mut picture = Picture::<P>::from_values(width, height, &case.cdef);
+            let deblocked = Picture::<P>::from_values(width, height, &case.deblocked);
+            let mut edges = Picture::<P>::new(width, EDGES * EDGE_ROWS);
+            let sub_y = f.subsampling(case.plane).1;
+            let mut scratch = LrScratch::new();
+            let (mut y, mut number) = (0, 0);
+            while y < height {
+                let end = f.stripe(case.plane, y).end;
+                number += 1;
+                for i in (0..EDGE_ROWS).filter(|i| (2..height + 2).contains(&(end + i))) {
+                    let from = deblocked.view().row(end + i - 2).to_vec();
+                    edges.view_mut().row_mut(0, edge_slot(number) + i, width).copy_from_slice(&from);
+                }
+                let mut dst = picture.view_mut();
+                restore_rows(&f, case.plane, dst.as_ref(), Deblocked::edges(edges.view(), sub_y), &mut dst, y, end, &mut scratch);
+                y = end;
+            }
+            assert!(picture.rows() == case.by_the_text(), "{width}x{height}, plan {}", case.plane);
+        }
+        let mut rng = Rng(0xbeef);
+        let mut count = 0;
+        while count < 300 {
+            let case = random_case(&mut rng);
+            // Enheter som en ström kan ha: gränserna mellan dem går mellan ränder.
+            if case.unit_size % (64 >> case.frame().subsampling(case.plane).1) != 0 {
+                continue;
+            }
+            count += 1;
+            if case.bit_depth == 8 { compare::<u8>(&case) } else { compare::<u16>(&case) }
         }
     }
 
@@ -1695,7 +1833,7 @@ mod tests {
             let mut dst = PlaneMut::from_slice(&mut out, 40, width, height);
             let y0 = rng.below(45);
             let y1 = [y0 + rng.below(45), usize::MAX, 0][rng.below(3)];
-            restore_rows(&f, rng.below(5), cdef, deblocked, &mut dst, y0, y1, &mut scratch);
+            restore_rows(&f, rng.below(5), cdef, Deblocked::whole(deblocked), &mut dst, y0, y1, &mut scratch);
             let _ = (f.stripe(1, y1), f.unit_rows(7), f.unit_cols(2));
         }
     }
@@ -2077,7 +2215,7 @@ mod tests {
                     let mut y = 0;
                     while y < height {
                         let end = case.frame().stripe(0, y).end;
-                        restore_rows(&case.frame(), 0, cdef.view(), deblocked.view(), &mut out.view_mut(), y, end, &mut scratch);
+                        restore_rows(&case.frame(), 0, cdef.view(), Deblocked::whole(deblocked.view()), &mut out.view_mut(), y, end, &mut scratch);
                         y = end;
                     }
                     best = best.min(start.elapsed().as_secs_f64() * 1e9 / (width * height) as f64);
@@ -2105,7 +2243,7 @@ mod tests {
             let picture = Picture::<P>::from_values(width, height, &noise);
             let source = Source {
                 cdef: picture.view(),
-                deblocked: picture.view(),
+                deblocked: Deblocked::whole(picture.view()),
                 width,
                 height,
                 stripe_start: 0,

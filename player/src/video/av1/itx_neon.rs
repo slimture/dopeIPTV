@@ -6,7 +6,7 @@
 //! konstanter är under 4096, så 8c ryms i 16 bitar med tecken.
 use super::super::super::plane::{Pixel, same_mut};
 use super::super::{Clip, Num, SINPI_1_9, SINPI_2_9, SINPI_3_9, SINPI_4_9};
-use super::{Narrow, Reg, identity_narrow, identity_shifted};
+use super::{Narrow, Put, Reg, identity_narrow, identity_shifted};
 use std::arch::aarch64::*;
 
 /// Åtta tal om 16 bitar.
@@ -147,6 +147,18 @@ impl Num for Eight {
     }
 }
 
+impl Put<i16> for Eight {
+    #[inline(always)]
+    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
+        // SAFETY: som ovan, och varje skrivning går till en skiva med åtta tal.
+        unsafe {
+            for (i, row) in turn(t.map(|v| v.0)).into_iter().enumerate() {
+                vst1q_s16(res[i * stride..][..8].as_mut_ptr(), row);
+            }
+        }
+    }
+}
+
 impl Reg for Eight {
     type Elem = i16;
     const NOTHING: i16 = 0;
@@ -165,16 +177,6 @@ impl Reg for Eight {
                 any = vorrq_s16(any, *row);
             }
             (turn(rows).map(Eight), vmaxvq_u16(vreinterpretq_u16_s16(any)) != 0)
-        }
-    }
-
-    #[inline(always)]
-    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
-        // SAFETY: som ovan, och varje skrivning går till en skiva med åtta tal.
-        unsafe {
-            for (i, row) in turn(t.map(|v| v.0)).into_iter().enumerate() {
-                vst1q_s16(res[i * stride..][..8].as_mut_ptr(), row);
-            }
         }
     }
 
@@ -205,7 +207,25 @@ impl Reg for Eight {
     }
 
     #[inline(always)]
-    fn add_to<P: Pixel>(self, row: &mut [P], _: i32) {
+    fn add_to<P: Pixel>(self, row: &mut [P], max: i32) {
+        if let Some(row) = same_mut::<P, u16>(row) {
+            // SAFETY: NEON finns på alla processorer med aarch64.
+            let sum = |p| unsafe {
+                let sum = vqaddq_s16(vreinterpretq_s16_u16(p), self.0);
+                vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(sum, vdupq_n_s16(0)), vdupq_n_s16(max as i16)))
+            };
+            if let Some(row) = row.first_chunk_mut::<8>() {
+                // SAFETY: fältet har åtta tal.
+                unsafe { vst1q_u16(row.as_mut_ptr(), sum(vld1q_u16(row.as_ptr()))) };
+            } else if let Some(row) = row.first_chunk_mut::<4>() {
+                // SAFETY: fältet har fyra tal, och bara de rörs.
+                unsafe {
+                    let p = vcombine_u16(vld1_u16(row.as_ptr()), vdup_n_u16(0));
+                    vst1_u16(row.as_mut_ptr(), vget_low_u16(sum(p)));
+                }
+            }
+            return;
+        }
         let Some(row) = same_mut::<P, u8>(row) else { return };
         // SAFETY: NEON finns på alla processorer med aarch64.
         let sum = |p: [u8; 8]| unsafe {
@@ -337,6 +357,37 @@ impl Num for Long {
     }
 }
 
+impl Put<i32> for Long {
+    #[inline(always)]
+    fn put_rows(t: [Self; 8], res: &mut [i32], stride: usize) {
+        let [a, b, c, d, e, f, g, h] = t.map(|v| v.0);
+        // SAFETY: som ovan, och varje rad skrivs i en skiva med åtta tal.
+        unsafe {
+            let (left, right) = (turn_long([a, b, c, d]), turn_long([e, f, g, h]));
+            for (i, (left, right)) in left.into_iter().zip(right).enumerate() {
+                let row = &mut res[i * stride..][..8];
+                vst1q_s32(row[..4].as_mut_ptr(), left);
+                vst1q_s32(row[4..].as_mut_ptr(), right);
+            }
+        }
+    }
+}
+
+impl Put<i16> for Long {
+    #[inline(always)]
+    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
+        let [a, b, c, d, e, f, g, h] = t.map(|v| v.0);
+        // SAFETY: som ovan, och varje rad skrivs i en skiva med åtta tal.
+        unsafe {
+            let (left, right) = (turn_long([a, b, c, d]), turn_long([e, f, g, h]));
+            for (i, (left, right)) in left.into_iter().zip(right).enumerate() {
+                let row = &mut res[i * stride..][..8];
+                vst1q_s16(row.as_mut_ptr(), vcombine_s16(vqmovn_s32(left), vqmovn_s32(right)));
+            }
+        }
+    }
+}
+
 impl Reg for Long {
     type Elem = i32;
     const NOTHING: i32 = 0;
@@ -357,20 +408,6 @@ impl Reg for Long {
             }
             let ([a, b, c, d], [e, f, g, h]) = (turn_long(left), turn_long(right));
             ([a, b, c, d, e, f, g, h].map(Long), vmaxvq_u32(vreinterpretq_u32_s32(any)) != 0)
-        }
-    }
-
-    #[inline(always)]
-    fn put_rows(t: [Self; 8], res: &mut [i32], stride: usize) {
-        let [a, b, c, d, e, f, g, h] = t.map(|v| v.0);
-        // SAFETY: som ovan, och varje rad skrivs i en skiva med åtta tal.
-        unsafe {
-            let (left, right) = (turn_long([a, b, c, d]), turn_long([e, f, g, h]));
-            for (i, (left, right)) in left.into_iter().zip(right).enumerate() {
-                let row = &mut res[i * stride..][..8];
-                vst1q_s32(row[..4].as_mut_ptr(), left);
-                vst1q_s32(row[4..].as_mut_ptr(), right);
-            }
         }
     }
 

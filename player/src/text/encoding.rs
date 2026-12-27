@@ -55,7 +55,7 @@ pub fn to_text_as(data: &[u8], charset: Option<&str>, language: Option<&str>) ->
     }
     let known = charset.and_then(|c| table(data, &c.trim().to_ascii_lowercase()));
     let habit = || HABITS.iter().find(|h| language.is_some_and(|l| h.1.iter().any(|h| same_language(h, l)))).map(|h| h.0);
-    let guess = || guess(data).or_else(habit).unwrap_or("windows-1252");
+    let guess = || guess(data).or_else(habit).or_else(|| (language.is_none() && central(data)).then_some("windows-1250")).unwrap_or("windows-1252");
     clean(known.or_else(|| table(data, guess())).unwrap_or_default())
 }
 
@@ -127,6 +127,33 @@ fn guess(data: &[u8]) -> Option<&'static str> {
     COMMON.iter().map(|c| (score(c), c.0)).max_by_key(|s| s.0).filter(|s| s.0 * 5 > high * 2).map(|s| s.1)
 }
 
+/// Är det snarare windows-1250 än windows-1252? Bara det som inget västeuropeiskt språk
+/// skriver räknas, och vid minsta tvekan är svaret nej.
+fn central(data: &[u8]) -> bool {
+    let data = &data[..data.len().min(64 << 10)];
+    let count = |bytes: &[u8]| data.iter().filter(|b| bytes.contains(b)).count();
+    let letter = |b: u8| b.is_ascii_alphabetic() || b >= 0xc0 && b != 0xd7 && b != 0xf7;
+    // Tecken som ³, ¹, ¿ och £ mitt i ett ord: ł, ą, ż och Ł i polska, ş i rumänska, ľ i slovakiska.
+    let signs = [0x8d, 0x8f, 0x9d, 0x9f, 0xa3, 0xa5, 0xaf, 0xb3, 0xb9, 0xba, 0xbe, 0xbf];
+    // Ť, Ź och ť finns inte alls i 1252, så där räcker en bokstav efter.
+    let unused = [0x8d, 0x8f, 0x9d];
+    let inside = data.windows(3).filter(|w| signs.contains(&w[1]) && (letter(w[0]) || unused.contains(&w[1])) && letter(w[2])).count();
+    if inside >= 2 && inside * 20 >= count(&(0xc0..=0xff).collect::<Vec<u8>>()) {
+        return true;
+    }
+    // š och ž ihop med è, som är č: tjeckiska och språken söderut. Franska har è, men också à.
+    let (hooks, grave) = (count(&[0x9a, 0x9e]), count(&[0xe8, 0xc8]));
+    if hooks >= 2 && grave >= 2 && hooks * 2 >= grave && count(&[0xe0]) * 4 < grave {
+        return true;
+    }
+    // ø ihop med ì är ř och ě i tjeckiska. Där ø hör hemma finns å eller æ.
+    if count(&[0xf8]) >= 2 && count(&[0xec]) >= 2 && count(&[0xe5, 0xe6]) == 0 {
+        return true;
+    }
+    // õ och û är ő och ű i ungerska. Portugisiska har också ã, och estniska ä.
+    count(&[0xf5]) >= 2 && count(&[0xfb]) >= 1 && count(&[0xe3, 0xe4, 0xe7]) == 0
+}
+
 fn wide(data: &[u8], read: fn([u8; 2]) -> u16) -> String {
     let units = data.chunks_exact(2).map(|b| read([b[0], b[1]]));
     char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
@@ -165,6 +192,35 @@ mod tests {
         text.chars().map(byte).collect()
     }
 
+    /// Utan språk: varje rad ska bli rätt, och inget västeuropeiskt får bli något annat.
+    #[test]
+    fn ost_och_vast() {
+        for words in [
+            "Był już późny wieczór, więc wyszłam. Możesz mi pomóc?",
+            "Příliš žluťoučký kůň úpěl ďábelské ódy. Kdo tě poslal? Můžeš už jít, řekni něco.",
+            "Možete li mi reći što se događa? Čekaj, došla je večeras i želi razgovarati.",
+            "Kaj počneš? Že dolgo te čakam, res želim, da prideš domov.",
+            "Hová mész? Nincs időm, az ő fülű nyúl. Egy erdőben élt a hűséges őr.",
+            "Bună seara. Vreau să ştiu ce faceţi şi unde aţi fost. Aşteaptă puţin, îşi aminteşte.",
+            "Mám veľmi rád túto krajinu. Ešte neviem, či prídeš, ľúbim ťa a všetko bude dobré.",
+        ] {
+            assert_eq!(to_text_as(&packed(words, "windows-1250"), None, None), words);
+        }
+        for words in [
+            "Où est-il ? À l'hôtel, très près de la mère. Ça va, Noël ? Le père de Miloš, Miloš lui-même et sa sœur, là-bas.",
+            "¿Qué pasa? ¡Mañana! El niño está aquí.¿Cómo? 25 m³ de agua, la 1ª y el 2º.",
+            "Perché è così? Più tardi andrò in città, sì. È già qui.",
+            "Jeg så en rød bæk på øen. Hvad gør du, Søren? Få æbler, òg ègde.",
+            "Não, as ações são ótimas. Põe à mesa, você e o avô. As lições dos corações.",
+            "Var är du? Jag sålde båten för £50 på ön. Café à la carte, 10 m² och 5 m³.",
+            "Größe, Äpfel, über und süß. Übermorgen fährt Zoë.",
+            "Põhjas öösel jäi külm, šokolaad ja žürii. Õhtul läks täiesti pimedaks, šašlõkk.",
+            "Þetta er allt í lagi, ég æfði það. Hvað ertu að gera, Ævar?",
+        ] {
+            assert_eq!(to_text_as(&packed(words, "windows-1252"), None, None), words);
+        }
+    }
+
     #[test]
     fn sprak_och_gissning() {
         let time = "1\n00:00:01,000 --> 00:00:02,000\n";
@@ -183,7 +239,8 @@ mod tests {
         let data = packed(&polish, "windows-1250");
         assert_eq!(to_text_as(&data, None, Some("pol")), polish);
         assert_eq!(to_text_as(&data, Some("CP1250"), None), polish);
-        assert_ne!(to_text_as(&data, None, None), polish);
+        assert_eq!(to_text_as(&data, None, None), polish);
+        assert_ne!(to_text_as(&data, None, Some("fre")), polish, "språket går före gissningen");
         assert_eq!(to_text_as(polish.as_bytes(), Some("windows-1251"), Some("ru")), polish, "UTF-8 går före");
         assert_eq!(to_text_as(b"sm\xf6rg\xe5s", None, Some("sv")), "smörgås");
         let bare: Vec<u8> = polish.encode_utf16().flat_map(u16::to_le_bytes).collect();

@@ -62,9 +62,8 @@ impl AviDemuxer {
             let size = [v.width as u16, v.height as u16].map(u16::to_be_bytes).concat();
             self.tracks.iter_mut().filter(|t| t.codec == Codec::Xsub).for_each(|t| t.private.extend(&size));
         }
-        let end = |s: &Stream| if s.length > 0 { Some(s.time(s.length)) } else { None };
-        let of = |video: bool| self.streams.iter().filter(|s| s.video == video).filter_map(end).max();
-        self.duration = of(true).or(of(false)).filter(|&d| d > 0);
+        let end = |s: &Stream| if s.length > 0 { s.time(s.length) } else { 0 };
+        self.duration = self.longest(end).filter(|&d| d > 0);
     }
 
     fn stream(&mut self, data: &[u8]) -> (Stream, Track) {

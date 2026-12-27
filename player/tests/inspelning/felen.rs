@@ -181,6 +181,17 @@ fn ratt_fel_utan_adress() {
 }
 
 #[test]
+fn en_last_kanal_sager_att_nyckeln_saknas() {
+    let mut data = film(4, &[]);
+    for packet in data.chunks_mut(188).filter(|p| p[1] & 31 == 1 && p[3] & 0x10 != 0) {
+        packet[3] |= 0x80;
+    }
+    let path = Temp::new("last-kanal.mp4");
+    let status = run("låst", whole(&data), to(&path), Options::default());
+    assert_eq!((status.phase, status.cause), (Phase::Failed, Some(Cause::Key)), "{:?}", status.error);
+}
+
+#[test]
 fn det_som_inte_ryms_har_en_egen_kod() {
     let film = film(2, &["-map", "0", "-map", "1", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-c:a", "flac", "-f", "matroska"]);
     for (format, words) in [(Format::Ts, "kan inte sparas i TS"), (Format::Mp4, "kan inte sparas i MP4")] {

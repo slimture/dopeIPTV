@@ -88,7 +88,7 @@ fn rows(line: &Line, texts: &mut i32, sounds: &mut i32) -> Vec<Content> {
         channels: audio.map_or(0, |a| a.channels as i32),
         text_number: number,
         rate: line.rate,
-        codec: fixed(&codec_name(track.codec)),
+        codec: fixed(&codec_name(track.codec, line.layer)),
         format: fixed(line.format.as_deref().unwrap_or("")),
         language: fixed(page.and_then(|p| p.language.as_deref()).or(track.language.as_deref()).unwrap_or("")),
         name: fixed(track.name.as_deref().unwrap_or("")),

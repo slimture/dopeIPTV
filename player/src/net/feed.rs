@@ -32,6 +32,10 @@ const TELLS: u64 = 32 << 10;
 /// än så här läses det om, för att se om det fortsätter, men bara så här länge.
 const REPLAYED: u64 = 16 << 20;
 const REPLAY_TIME: Duration = Duration::from_secs(3);
+/// Så mycket av det senast lästa sparas, för att känna igen en fil som har fått ett nytt märke.
+const KNOWN: usize = 4 << 10;
+/// Så länge får frågan om filen har vuxit ta, i varje steg.
+const MORE_TIME: Duration = Duration::from_secs(2);
 /// Så mycket ska ha kommit innan en förbindelse räknas som en som fungerar.
 const PROGRESS: u64 = 64 << 10;
 
@@ -64,6 +68,34 @@ struct File {
     skip: u64,
     open: bool,
     since: u64,
+    known: Known,
+    /// Servern ger filen ett nytt märke när den växer.
+    renames: bool,
+}
+
+/// Det senast lästa, och var i filen det slutar.
+#[derive(Default)]
+struct Known {
+    end: u64,
+    data: Vec<u8>,
+}
+
+impl Known {
+    fn add(&mut self, at: u64, data: &[u8]) {
+        if at != self.end {
+            if data.len() < KNOWN {
+                return; // Det förra säger mer.
+            }
+            self.data.clear();
+        }
+        self.end = at + data.len() as u64;
+        self.data.extend_from_slice(&data[data.len().saturating_sub(KNOWN)..]);
+        self.data.drain(..self.data.len().saturating_sub(KNOWN));
+    }
+
+    fn start(&self) -> u64 {
+        self.end - self.data.len() as u64
+    }
 }
 
 enum Source {
@@ -574,6 +606,7 @@ impl Feed {
             out[..count].copy_from_slice(&self.head[..count]);
             self.head.drain(..count);
             if let Source::File(file) = &mut self.source {
+                file.known.add(file.offset, &out[..count]);
                 file.offset += count as u64;
             }
             return Ok(Chunk::Data(count));
@@ -744,7 +777,7 @@ impl Feed {
         };
         Ok(match total {
             Some(total) => {
-                Source::File(File { url, total, etag: head.etag, offset: 0, skip: 0, open: true, since: 0 })
+                Source::File(File { url, total, etag: head.etag, offset: 0, skip: 0, open: true, since: 0, known: Known::default(), renames: false })
             }
             None => {
                 let mut given = Given::default();
@@ -929,6 +962,37 @@ impl Feed {
         Ok(Again::Onward)
     }
 
+    /// Allt är läst. Har filen vuxit sedan dess? En enda fråga, och går den inte bra är svaret nej.
+    pub fn more(&mut self) -> bool {
+        let Source::File(file) = &mut self.source else { return false };
+        if file.offset < file.total {
+            return true;
+        }
+        let before = file.total;
+        let options = &mut self.client.options;
+        let usual = (options.connect_timeout, options.response_timeout, options.silence);
+        for time in [&mut options.connect_timeout, &mut options.response_timeout, &mut options.silence] {
+            *time = MORE_TIME.min(*time);
+        }
+        let mut quiet = Quiet::new(options);
+        let url = file.url.clone();
+        let mut result = reopen(&mut self.client, &mut quiet, file, &url);
+        // Adressen vi skickades till kan ha gått ut under filmen.
+        if matches!(&result, Err(e) if matches!(e.kind, Kind::Status { code: 401 | 403 | 404 | 410, .. })) && url != self.url {
+            self.client.close();
+            result = reopen(&mut self.client, &mut quiet, file, &self.url);
+        }
+        let options = &mut self.client.options;
+        (options.connect_timeout, options.response_timeout, options.silence) = usual;
+        self.quiet = Quiet::new(options);
+        let more = result.is_ok() && file.total > before;
+        if !more {
+            self.client.close();
+            (file.open, file.skip) = (false, 0);
+        }
+        more
+    }
+
     fn file(&mut self, out: &mut [u8]) -> Result<Chunk, Error> {
         let Source::File(file) = &mut self.source else { return Ok(Chunk::End) };
         loop {
@@ -942,7 +1006,7 @@ impl Feed {
                 self.quiet = Quiet::new(&self.client.options);
                 // Adressen vi skickades till kan ha gått ut, men sparar en fråga.
                 let url = if self.backoff.failures() % 2 == 0 { file.url.clone() } else { self.url.clone() };
-                match reopen(&mut self.client, file, &url) {
+                match reopen(&mut self.client, &mut self.quiet, file, &url) {
                     Ok(()) => continue,
                     Err(error) => Err(error),
                 }
@@ -961,6 +1025,7 @@ impl Feed {
                     }
                     out.copy_within(skip..count, 0);
                     let count = (count - skip).min((file.total - file.offset) as usize);
+                    file.known.add(file.offset, &out[..count]);
                     file.offset += count as u64;
                     return Ok(Chunk::Data(count));
                 }
@@ -979,31 +1044,93 @@ impl Feed {
     }
 }
 
-/// Fortsätter i filen, om det är samma fil.
-fn reopen(client: &mut Client, file: &mut File, url: &Url) -> Result<(), Error> {
-    let (head, url) = client.get(url, Some((file.offset, None)))?;
-    let same = match head.range {
-        Some((from, total)) if head.status == 206 => {
-            if from != file.offset {
-                return Err(Error::from(Kind::Malformed("fel del av filen")).at(&url));
-            }
-            total.is_none_or(|t| t == file.total)
+/// Ett svar med filen från en plats till slutet.
+struct Part {
+    from: u64,
+    total: u64,
+    etag: Option<String>,
+    url: Url,
+}
+
+fn part(client: &mut Client, file: &File, url: &Url, from: u64) -> Result<Part, Error> {
+    let (head, url) = client.get(url, Some((from, None)))?;
+    let (from, total) = match head.range {
+        Some((given, _)) if head.status == 206 && given != from => {
+            return Err(Error::from(Kind::Malformed("fel del av filen")).at(&url));
         }
+        Some((_, total)) if head.status == 206 => (from, total),
         // Hela filen i stället för en del.
-        _ if file.offset > NEAR => {
+        _ if from > NEAR => {
             return Err(Error::from(Kind::Unsupported("servern ger inte delar av filer")).at(&url));
         }
-        _ => {
-            file.skip = file.offset;
-            head.length.is_none_or(|l| l == file.total)
-        }
+        _ => (0, head.length),
     };
-    // Speglar av samma fil kan ha olika märken.
-    let tags = file.etag.as_ref().zip(head.etag.as_ref()).filter(|_| url.same_place(&file.url));
-    if !same || tags.is_some_and(|(a, b)| a != b) {
-        return Err(Error::from(Kind::Malformed("filen har bytts ut")).at(&url));
+    Ok(Part { from, total: total.unwrap_or(file.total), etag: head.etag, url })
+}
+
+/// Står det vi redan har läst kvar på samma plats? Efteråt är svaret framme där det slutar.
+fn is_known(client: &mut Client, quiet: &mut Quiet, known: &Known, from: u64) -> Result<bool, Error> {
+    let mut at = from;
+    let mut buffer = vec![0; KNOWN];
+    while at < known.end {
+        let to = if at < known.start() { known.start() } else { known.end };
+        let most = buffer.len().min((to - at) as usize);
+        let count = quiet.read(client, &mut buffer[..most])?;
+        if count == 0 {
+            return Err(Kind::Closed.into());
+        }
+        if at >= known.start() && buffer[..count] != known.data[(at - known.start()) as usize..][..count] {
+            return Ok(false);
+        }
+        at += count as u64;
     }
-    (file.open, file.url) = (true, url);
+    Ok(true)
+}
+
+/// Fortsätter i filen, om det är samma fil.
+fn reopen(client: &mut Client, quiet: &mut Quiet, file: &mut File, url: &Url) -> Result<(), Error> {
+    let other = |url: &Url| Err(Error::from(Kind::Malformed("filen har bytts ut")).at(url));
+    let known = &file.known;
+    let joins = !known.data.is_empty() && known.end == file.offset;
+    let mut found = part(client, file, url, if file.renames && joins { known.start() } else { file.offset })?;
+    let mut at = found.from;
+    // En inspelning som pågår, eller ett arkiv som slutar nu, är samma fil fast den har vuxit.
+    // Många servrar gör märket av storlek och tid, så då avgör det vi redan har läst.
+    if found.total > file.total && found.etag != file.etag {
+        if known.data.is_empty() {
+            return other(&found.url);
+        }
+        if found.from > known.start() {
+            client.close();
+            found = part(client, file, url, known.start())?;
+            if found.total <= file.total {
+                return other(&found.url);
+            }
+        }
+        if !is_known(client, quiet, known, found.from)? {
+            return other(&found.url);
+        }
+        at = known.end;
+        if file.offset < at || file.offset - at > NEAR {
+            // Den kan ha vuxit igen, och då är märket ett annat igen.
+            client.close();
+            let total = found.total;
+            found = part(client, file, url, file.offset)?;
+            if found.total < total {
+                return other(&found.url);
+            }
+            at = found.from;
+        }
+        file.renames = true;
+    } else {
+        // Speglar av samma fil kan ha olika märken.
+        let tags = file.etag.as_ref().zip(found.etag.as_ref()).filter(|_| found.url.same_place(&file.url));
+        if found.total < file.total || tags.is_some_and(|(a, b)| a != b) {
+            return other(&found.url);
+        }
+    }
+    file.skip = file.offset - at;
+    (file.open, file.url, file.total, file.etag) = (true, found.url, found.total, found.etag.or(file.etag.take()));
     client.tell(None);
     Ok(())
 }

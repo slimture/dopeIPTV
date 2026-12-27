@@ -34,6 +34,26 @@ fn matroska_ar_exakt_som_ffmpeg() {
     }
 }
 
+/// Beskrivningen ligger i fält i MP4 och MOV, och åtta bitar har ibland tecken där.
+#[test]
+fn mov_och_mp4_ar_exakt_som_ffmpeg() {
+    let all = ["s8", "u8", "s16le", "s16be", "s24le", "s24be", "s32le", "s32be", "f32le", "f32be", "f64le", "f64be"];
+    let mp4 = ["s16le", "s16be", "s24le", "s24be", "s32le", "s32be", "f32le", "f32be", "f64le", "f64be"];
+    for (format, names) in [("mov", &all[..]), ("mp4", &mp4)] {
+        for name in names {
+            for (rate, layout) in [(48_000, "stereo"), (44_100, "mono"), (96_000, "5.1")] {
+                let args = format!("-c:a pcm_{name} -movflags frag_keyframe+empty_moov -f {format}");
+                let file = encode(&source(rate, layout, 0.3), &args);
+                let theirs = doubles(&ffmpeg(&["-i", "pipe:0", "-f", "f64le"], &file));
+                let (our_rate, _, ours) = exact(&file, 997);
+                assert_eq!(our_rate, rate);
+                assert!(ours == theirs, "{format} {name} {rate} {layout}");
+                assert!(ours.iter().any(|v| v.abs() > 0.3));
+            }
+        }
+    }
+}
+
 #[test]
 fn bluray_ar_exakt_som_ffmpeg() {
     for layout in ["mono", "stereo", "3.0", "3.0(back)", "4.0", "quad(side)", "5.0(side)", "5.1(side)", "7.0", "7.1"] {

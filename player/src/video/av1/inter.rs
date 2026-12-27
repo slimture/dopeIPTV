@@ -378,7 +378,7 @@ impl Call {
             (b.compound_type, b.wedge_sign)
         };
         let obmc = !intrabc && b.motion_mode == OBMC;
-        let interp_filter = if intrabc { [BILINEAR; 2] } else { mi.interp_filter };
+        let interp_filter = if intrabc { [BILINEAR; 2] } else { mi.interp_filter() };
         // En byte per punkt rymmer bara åtta bitar, vad än bilden påstår.
         let bit_depth = if P::BYTES == 1 { 8 } else { u32::from(f.bit_depth).clamp(8, 12) };
         let rnd = rounding_variables(bit_depth, is_compound);
@@ -1467,7 +1467,7 @@ fn overlapped_motion_compensation<P: Pixel>(
         let Some(plan) = plan_overlap(f, call, overlap) else { return };
         let obmc_pred = &mut preds[0][..pred_w * pred_h];
         let mut work = Work { inter: &mut inter[..], edge8: &mut edge8[..], edge16: &mut edge16[..] };
-        let filter = overlap.cand.interp_filter;
+        let filter = overlap.cand.interp_filter();
         if block_inter(way, &plan, pred_w, pred_h, filter, call.rnd, call.bias, false, &mut work, obmc_pred).is_none() {
             return;
         }
@@ -1555,7 +1555,7 @@ fn predict_simple<P: Pixel>(
         let inside = phases == 0 && x0 >= 0 && y0 >= 0 && x0 + w as i32 - 1 <= src.last_x && y0 + h as i32 - 1 <= src.last_y;
         inside.then_some((x0 as usize, y0 as usize))
     };
-    let filters = (filter_index(mi.interp_filter[1], w), filter_index(mi.interp_filter[0], h));
+    let filters = (filter_index(mi.interp_filter()[1], w), filter_index(mi.interp_filter()[0], h));
     let bit_depth = if P::BYTES == 1 { 8 } else { u32::from(f.bit_depth).clamp(8, 12) };
     let max = (1 << bit_depth) - 1;
     let rnd = rounding_variables(bit_depth, compound);
@@ -1797,7 +1797,7 @@ pub fn inter_rows_needed<P: Pixel>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::types::MI_INTER;
+    use super::super::types::{MI_INTER, pair};
     use super::super::warp::block_warp;
     use super::*;
 
@@ -2099,13 +2099,13 @@ mod tests {
     }
 
     fn inter_mi(ref_frame: [i8; 2], mv: [Mv; 2], interp_filter: [u8; 2]) -> Mi {
-        Mi { ref_frame, mv, interp_filter, y_mode: NEWMV, flags: MI_INTER, ..Mi::default() }
+        Mi { ref_frame, mv, either: pair(interp_filter), y_mode: NEWMV, flags: MI_INTER, ..Mi::default() }
     }
 
     /// Det intrabc sparar för blocket: ingen referens, och BILINEAR.
     fn intrabc_mi(mv: Mv) -> Mi {
         let bilinear = [BILINEAR, BILINEAR];
-        Mi { ref_frame: [INTRA_FRAME, NONE], mv: [mv, [0, 0]], interp_filter: bilinear, flags: MI_INTER, ..Mi::default() }
+        Mi { ref_frame: [INTRA_FRAME, NONE], mv: [mv, [0, 0]], either: pair(bilinear), flags: MI_INTER, ..Mi::default() }
     }
 
     const THREE_REFS: [i8; 3] = [LAST_FRAME, LAST2_FRAME, LAST3_FRAME];
@@ -2789,7 +2789,7 @@ mod tests {
         let frame_size = (scene.width as i64, scene.height as i64);
         let (x, y) = (at.0 as i64, at.1 as i64);
         let (x, y, step_x, step_y) = skalning_efter_texten(x, y, mi.mv[list], scene.subs(plane), ref_size, frame_size);
-        block_efter_texten(picture, plane, last, x, y, (step_x, step_y), size.0, size.1, mi.interp_filter, rnd)
+        block_efter_texten(picture, plane, last, x, y, (step_x, step_y), size.0, size.1, mi.interp_filter(), rnd)
     }
 
     /// Maskens värde för punkten (x, y) i ett plan, så som 7.11.3.14 läser det
@@ -4186,7 +4186,7 @@ mod tests {
                     ref_frame: [rng.range(-2, 9) as i8, rng.range(-2, 9) as i8],
                     mi_size: rng.range(0, 25) as u8,
                     y_mode: rng.pick(&[NEWMV, GLOBALMV, GLOBAL_GLOBALMV, 0]),
-                    interp_filter: [rng.range(0, 6) as u8, rng.range(0, 6) as u8],
+                    either: pair([rng.range(0, 6) as u8, rng.range(0, 6) as u8]),
                     ..Mi::default()
                 })
                 .collect();

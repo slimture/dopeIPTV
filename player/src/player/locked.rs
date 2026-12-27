@@ -3,7 +3,7 @@
 //! kommer ut är brus.
 use super::pulse::Event;
 use super::{HIDDEN, SECOND, Shared, State, Timed};
-use crate::demux::{Codec, Lock, Packet};
+use crate::demux::{Codec, Lock, Packet, scrambled};
 use crate::net::Cause;
 use crate::video::{Kind, Picture};
 use std::time::Instant;
@@ -283,6 +283,12 @@ impl State {
     fn tell(&mut self, error: &str) {
         self.journal.add(Event::Failed(format!("{error} ({})", Cause::Key)), Instant::now());
         (self.error, self.cause) = (Some(error.into()), Some(Cause::Key));
+    }
+
+    /// Både bild och ljud är låsta, och det finns ingen nyckel att fråga efter.
+    pub(super) fn shut_out(&mut self) {
+        self.tell(scrambled::WHY);
+        self.give_up();
     }
 
     fn heals(&mut self, told: Option<&str>) {

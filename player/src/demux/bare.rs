@@ -23,6 +23,15 @@ pub(crate) struct Frame {
     pace: f64,
 }
 
+/// Lagret i ljud från MPEG, 1 till 3, ur ramens eget huvud. Börjar paketet inte med en ram
+/// ska nästa ram stämma också, för annars kan det vara ljudets innehåll som liknar en.
+pub(crate) fn layer(data: &[u8]) -> Option<u8> {
+    let size = |at: usize| frame(data.get(at..)?).filter(|f| f.codec == Codec::MpegAudio).map(|f| f.size);
+    let found = |at: &usize| size(*at).is_some_and(|size_here| *at == 0 || size(at + size_here).is_some());
+    let at = (0..data.len().saturating_sub(7)).find(found)?;
+    Some(4 - (data[at + 1] >> 1 & 3))
+}
+
 /// Ramens huvud. Åtta bytes räcker.
 pub(crate) fn frame(d: &[u8]) -> Option<Frame> {
     if let Some(h) = Dolby::parse(d) {
@@ -328,6 +337,16 @@ impl Demuxer for BareDemuxer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lagret_star_i_ramen() {
+        let of = |second: u8| [vec![0xff, second, 0x90, 0], vec![0; frame(&[0xff, second, 0x90, 0, 0, 0, 0, 0]).unwrap().size - 4]].concat();
+        let (one, two, three) = (of(0xff), of(0xfd), of(0xfb));
+        assert_eq!([&one, &two, &three].map(|d| layer(d)), [Some(1), Some(2), Some(3)]);
+        // Mitt i ett paket, efter något som liknar en ram men inte är det.
+        assert_eq!(layer(&[&[7, 0xff, 0xfd, 0x90, 0][..], &three, &three].concat()), Some(3));
+        assert_eq!((layer(&[&[7][..], &three].concat()), layer(&[]), layer(&[0xff; 100])), (None, None, None));
+    }
 
     #[test]
     fn ramarnas_langd() {

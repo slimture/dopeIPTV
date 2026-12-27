@@ -4,24 +4,19 @@
 //! och andra bilder kan börja läsa den.
 use std::sync::Arc;
 
-use super::cdef::{CdefFrame, cdef_rows};
+use super::cdef::{CdefFrame, CdefLines, cdef_row};
 use super::frame::{Layout, Picture};
 use super::lf::{LfFrame, loop_filter_rows};
-use super::lr::{LrFrame, LrScratch, restore_rows};
-use super::plane::Pixel;
+use super::lr::{Deblocked, EDGE_ROWS, EDGES, LrFrame, LrScratch, edge_slot, restore_rows};
+use super::plane::{Pixel, PlaneMut, PlaneRef};
 use super::superres::{UpscaleParams, upscale_rows};
 
-/// Bildens plan genom filtren. Där ett steg inte körs är dess plan samma som
-/// stegets före.
+/// Bildens plan genom filtren. Allt sker på plats, så det är samma bild, utom
+/// när den skalas upp: då läggs den i en annan på vägen.
 pub(super) struct Buffers<P: Pixel> {
-    /// CurrFrame: det återskapade, som kantfiltret ändrar på plats.
+    /// CurrFrame och CdefFrame.
     pub cur: Arc<Picture<P>>,
-    /// CdefFrame.
-    pub cdef: Arc<Picture<P>>,
-    /// UpscaledCdefFrame och UpscaledCurrFrame.
-    pub up_cdef: Arc<Picture<P>>,
-    pub up_cur: Arc<Picture<P>>,
-    /// LrFrame: den färdiga bilden.
+    /// UpscaledCdefFrame och LrFrame: den färdiga bilden.
     pub done: Arc<Picture<P>>,
 }
 
@@ -34,17 +29,18 @@ pub(super) struct PostFrame<'a> {
     pub lr: Option<LrFrame<'a>>,
 }
 
-/// Hur långt varje steg har kommit. Raderna är lumarader.
-pub(super) struct PostState {
+/// Hur långt varje steg har kommit, och det av bilden som filtren skriver över
+/// men behöver längre fram.
+pub(super) struct PostState<P: Pixel> {
     /// Rader av superblock som har gått genom kantfiltret.
     deblocked_sb: usize,
-    /// Rader om 64 lumapunkter som har gått genom CDEF.
-    cdef_fb: usize,
-    /// Rader som är uppskalade, ur CdefFrame och ur CurrFrame.
-    up_cdef: usize,
-    up_cur: usize,
-    /// Rader som är helt färdiga.
+    /// Rader om 64 lumapunkter som har gått genom de andra stegen.
+    rows64: usize,
+    /// Lumarader som är helt färdiga.
     done: usize,
+    cdef: Option<CdefLines<P>>,
+    /// Raderna runt gränserna mellan ränderna, uppskalade men före CDEF.
+    edges: [Vec<P>; 3],
 }
 
 /// Kantfiltret ändrar upp till så här många rader ovanför en vågrät kant
@@ -52,9 +48,9 @@ pub(super) struct PostState {
 /// egna. Med åtta rader till godo räcker det för alla plan.
 const LAG: usize = 8;
 
-impl PostState {
+impl<P: Pixel> PostState<P> {
     pub fn new() -> Self {
-        Self { deblocked_sb: 0, cdef_fb: 0, up_cdef: 0, up_cur: 0, done: 0 }
+        Self { deblocked_sb: 0, rows64: 0, done: 0, cdef: None, edges: Default::default() }
     }
 
     /// Kör filtren så långt det går när `recon_sb` rader av superblock är
@@ -63,101 +59,125 @@ impl PostState {
     ///
     /// # Safety
     /// Ingen annan får röra de rader i `bufs` som filtren läser och skriver:
-    /// i `cur` raderna i de `recon_sb` första raderna av superblock, i de
-    /// andra planen allt.
-    pub unsafe fn advance<P: Pixel>(&mut self, f: &PostFrame<'_>, bufs: &Buffers<P>, recon_sb: usize, scratch: &mut LrScratch) -> usize {
+    /// i `cur` raderna i de `recon_sb` första raderna av superblock, i den
+    /// andra bilden allt.
+    pub unsafe fn advance(&mut self, f: &PostFrame<'_>, bufs: &Buffers<P>, recon_sb: usize, scratch: &mut LrScratch) -> usize {
         let layout = &f.layout;
         let sb_rows = layout.sb_rows();
         let recon_sb = recon_sb.min(sb_rows);
-        let all = recon_sb == sb_rows;
         let sbh = layout.sb4 * 4;
         // Så många lumarader som avkodas: hela rutor om 4x4.
         let height = layout.mi_rows * 4;
-        // SAFETY: anroparens löfte gäller alla vyer nedan.
-        let (mut cur, cdef_src) = unsafe { (bufs.cur.views_mut(), bufs.cur.views()) };
-
-        // Kantfiltret. En rad av superblock kan filtreras först när raden
-        // under är återskapad: den förutsägs ur de ofiltrerade punkterna.
-        let deblocked = if let Some(lf) = &f.lf {
-            while self.deblocked_sb < sb_rows && (all || self.deblocked_sb + 2 <= recon_sb) {
-                let start = self.deblocked_sb * layout.sb4;
-                let end = (start + layout.sb4).min(layout.mi_rows);
-                for pass in 0..2 {
-                    for plane in 0..layout.planes() {
-                        loop_filter_rows(lf, plane, &mut cur, pass, start, end);
-                    }
-                }
-                self.deblocked_sb += 1;
-            }
-            if self.deblocked_sb == sb_rows { height } else { (self.deblocked_sb * sbh).saturating_sub(LAG) }
-        } else {
-            (recon_sb * sbh).min(height)
+        let Some(lf) = &f.lf else {
+            // SAFETY: anroparens löfte.
+            return unsafe { self.after_deblocking(f, bufs, (recon_sb * sbh).min(height), scratch) };
         };
-        let whole = |rows: usize| rows >= height;
-
-        // CDEF läser två rader under sina egna, i varje plan.
-        let cdef_done = if let Some(cdef) = &f.cdef {
-            let fb_rows = layout.mi_rows.div_ceil(16);
-            // SAFETY: som ovan.
-            let mut dst = unsafe { bufs.cdef.views_mut() };
-            while self.cdef_fb < fb_rows && (whole(deblocked) || (self.cdef_fb + 1) * 64 + LAG <= deblocked) {
-                cdef_rows(cdef, &cdef_src, &mut dst, self.cdef_fb, self.cdef_fb + 1);
-                self.cdef_fb += 1;
-            }
-            (self.cdef_fb * 64).min(height)
-        } else {
-            deblocked
-        };
-
-        // Uppskalningen går rad för rad och läser bara sin egen rad.
-        if let Some(params) = &f.superres {
-            // SAFETY: som ovan.
-            let (cdef, mut up_cdef, mut up_cur) = unsafe { (bufs.cdef.views(), bufs.up_cdef.views_mut(), bufs.up_cur.views_mut()) };
-            for plane in 0..layout.planes() {
-                // Gränserna är jämna tal, så färgplanens rader går jämnt upp.
-                let sy = layout.sub_of(plane).1;
-                upscale_rows(cdef[plane], &mut up_cdef[plane], &params[plane], self.up_cdef >> sy, cdef_done >> sy);
-                if f.lr.is_some() {
-                    upscale_rows(cdef_src[plane], &mut up_cur[plane], &params[plane], self.up_cur >> sy, deblocked >> sy);
-                }
-            }
-            self.up_cdef = cdef_done;
-            self.up_cur = deblocked;
-        }
-
-        // Loop restoration går i ränder om 64 rader som börjar åtta rader
-        // högre upp. En rand läser sina egna rader ur CdefFrame och två
-        // rader under sig ur CurrFrame.
-        if let Some(lr) = &f.lr {
-            let limit = if whole(cdef_done) && whole(deblocked) {
-                height
-            } else {
-                let rows = cdef_done.min(deblocked.saturating_sub(LAG));
-                ((rows + 8) / 64 * 64).saturating_sub(8)
-            };
-            if limit > self.done {
-                // SAFETY: som ovan.
-                let (cdef, deb, mut dst) = unsafe { (bufs.up_cdef.views(), bufs.up_cur.views(), bufs.done.views_mut()) };
+        // Raden under förutsägs ur de ofiltrerade punkterna, men de är sparade
+        // (se `keep_last_row`). De andra stegen följer efter varje rad, medan
+        // den ligger kvar nära.
+        while self.deblocked_sb < recon_sb {
+            let start = self.deblocked_sb * layout.sb4;
+            let end = (start + layout.sb4).min(layout.mi_rows);
+            // SAFETY: anroparens löfte.
+            let mut cur = unsafe { bufs.cur.views_mut() };
+            for pass in 0..2 {
                 for plane in 0..layout.planes() {
-                    let sy = layout.sub_of(plane).1;
-                    restore_rows(lr, plane, cdef[plane], deb[plane], &mut dst[plane], self.done >> sy, limit >> sy, scratch);
+                    loop_filter_rows(lf, plane, &mut cur, pass, start, end);
                 }
-                self.done = limit;
             }
-        } else {
-            self.done = cdef_done;
+            self.deblocked_sb += 1;
+            let deblocked = if self.deblocked_sb == sb_rows { height } else { (self.deblocked_sb * sbh).saturating_sub(LAG) };
+            // SAFETY: anroparens löfte.
+            unsafe { self.after_deblocking(f, bufs, deblocked, scratch) };
         }
         self.done
+    }
+
+    /// CDEF, uppskalningen och loop restoration, så långt det går när
+    /// `deblocked` lumarader är färdiga från kantfiltret.
+    ///
+    /// # Safety
+    /// Som för `advance`.
+    unsafe fn after_deblocking(&mut self, f: &PostFrame<'_>, bufs: &Buffers<P>, deblocked: usize, scratch: &mut LrScratch) -> usize {
+        let layout = &f.layout;
+        let height = layout.mi_rows * 4;
+        if f.cdef.is_none() && f.superres.is_none() && f.lr.is_none() {
+            self.done = deblocked;
+            return self.done;
+        }
+        // SAFETY: anroparens löfte gäller alla vyer nedan.
+        let (mut cur, src, mut done) = unsafe { (bufs.cur.views_mut(), bufs.cur.views(), bufs.done.views_mut()) };
+        // CDEF läser två rader under sina egna, i varje plan.
+        while self.rows64 * 64 < height && (deblocked >= height || (self.rows64 + 1) * 64 + LAG <= deblocked) {
+            let (start, end) = (self.rows64 * 64, ((self.rows64 + 1) * 64).min(height));
+            if f.lr.is_some() {
+                self.keep_edge(f, &src, &done);
+            }
+            if let Some(cdef) = &f.cdef {
+                cdef_row(cdef, &src, &mut cur, self.cdef.get_or_insert_with(CdefLines::new), self.rows64);
+            }
+            // Uppskalningen går rad för rad och läser bara sin egen rad.
+            if let Some(params) = &f.superres {
+                for plane in 0..layout.planes() {
+                    // Gränserna är jämna tal, så färgplanens rader går jämnt upp.
+                    let sy = layout.sub_of(plane).1;
+                    upscale_rows(src[plane], &mut done[plane], &params[plane], start >> sy, end >> sy);
+                }
+            }
+            self.rows64 += 1;
+            // Loop restoration går i ränder om 64 rader som börjar åtta
+            // rader högre upp.
+            if let Some(lr) = &f.lr {
+                let limit = if end == height { height } else { end - 8 };
+                for plane in 0..layout.planes() {
+                    let sy = layout.sub_of(plane).1;
+                    let width = done[plane].width();
+                    let edges = Deblocked::edges(PlaneRef::from_slice(&self.edges[plane], width, width, EDGES * EDGE_ROWS), sy);
+                    restore_rows(lr, plane, done[plane].as_ref(), edges, &mut done[plane], self.done >> sy, limit >> sy, scratch);
+                }
+                self.done = limit;
+            } else {
+                self.done = end;
+            }
+        }
+        self.done
+    }
+
+    /// Sparar raderna runt gränsen mellan ränderna som ligger i raden
+    /// `rows64`, innan CDEF ändrar dem.
+    fn keep_edge(&mut self, f: &PostFrame<'_>, src: &[PlaneRef<'_, P>; 3], done: &[PlaneMut<'_, P>; 3]) {
+        let layout = &f.layout;
+        let number = self.rows64 + 1;
+        for plane in 0..layout.planes() {
+            let sy = layout.sub_of(plane).1;
+            let width = done[plane].width();
+            self.edges[plane].resize(width * EDGES * EDGE_ROWS, P::default());
+            let first = ((number * 64 - 8) >> sy) - EDGE_ROWS / 2;
+            let rows = EDGE_ROWS.min(src[plane].height().saturating_sub(first));
+            if rows == 0 {
+                continue;
+            }
+            let from = src[plane].part(0, first, src[plane].width(), rows);
+            let to = &mut self.edges[plane][edge_slot(number) * width..][..rows * width];
+            match &f.superres {
+                Some(params) => upscale_rows(from, &mut PlaneMut::from_slice(to, width, width, rows), &params[plane], 0, rows),
+                None => {
+                    for (i, to) in to.chunks_exact_mut(width).enumerate() {
+                        to.copy_from_slice(&from.row(i)[..width]);
+                    }
+                }
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::consts::*;
-    use super::super::frame::{Grids, Pool};
+    use super::super::frame::{Grids, Pool, Pools};
     use super::super::lf::Cell;
     use super::super::lr::{LrPlane, LrUnit, count_units_in_frame};
-    use super::super::types::Mi;
+    use super::super::types::{MI_SEGMENT, Mi};
     use super::*;
 
     struct Rng(u64);
@@ -201,23 +221,22 @@ mod tests {
             let (sx, sy) = layout.sub_of(plane);
             (count_units_in_frame(lr_size[plane], (height + sy) >> sy), count_units_in_frame(lr_size[plane], (upscaled + sx) >> sx))
         });
-        let grids = Grids::new(&layout, lr_units);
+        let grids = Grids::new(&Pools::new(Default::default()), &layout, lr_units);
         // SAFETY: bara den här tråden rör näten.
         unsafe {
-            let mut mi = grids.mi.view_mut();
+            let mut mi = grids.mi_mut();
+            mi.area(0..layout.mi_rows, 0..layout.mi_cols);
             for row in 0..layout.mi_rows {
                 for col in 0..layout.mi_cols {
                     let inter = rng.below(2) == 0;
-                    *mi.at_mut(row, col) = Mi {
+                    let value = Mi {
                         mi_size: rng.below(BLOCK_SIZES as u32) as u8,
                         y_mode: if inter { NEARESTMV + rng.below(4) as u8 } else { rng.below(13) as u8 },
                         ref_frame: [if inter { 1 + rng.below(7) as i8 } else { 0 }, -1],
-                        flags: (rng.below(4) == 0) as u8 | (inter as u8) << 1,
-                        segment_id: rng.below(8) as u8,
-                        tx_size: rng.below(TX_SIZES_ALL as u32) as u8,
-                        delta_lf: [rng.below(5) as i8 - 2; 4],
+                        flags: (rng.below(4) == 0) as u8 | (inter as u8) << 1 | (rng.below(8) as u8) << MI_SEGMENT,
                         ..Mi::default()
                     };
+                    mi.put(row, col, 1, 1, value);
                 }
             }
             for plane in 0..3 {
@@ -273,11 +292,8 @@ mod tests {
         let pool = Pool::new(Default::default());
         let picture = |(w, h): (usize, usize)| Arc::new(Picture::<u16>::new(&pool, w, h, layout.sub, false));
         let cur = picture(layout.work_size());
-        let cdef = if cdef_on { picture(layout.work_size()) } else { cur.clone() };
-        let (up_cdef, up_cur) =
-            if superres_on { (picture(layout.final_size()), if lr_on { picture(layout.final_size()) } else { cur.clone() }) } else { (cdef.clone(), cur.clone()) };
-        let done = if lr_on { picture(layout.final_size()) } else { up_cdef.clone() };
-        let bufs = Buffers { cur, cdef, up_cdef, up_cur, done };
+        let done = if superres_on { picture(layout.final_size()) } else { cur.clone() };
+        let bufs = Buffers { cur, done };
         // SAFETY: bara den här tråden rör bilderna och näten.
         unsafe {
             for mut plane in bufs.cur.views_mut() {
@@ -285,7 +301,7 @@ mod tests {
                     plane.row_mut(0, y, plane.width()).fill(0x155);
                 }
             }
-            let mi = scene.grids.mi.view();
+            let mi = scene.grids.mi();
             let frame = PostFrame {
                 layout,
                 lf: lf_on.then(|| LfFrame {

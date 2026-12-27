@@ -13,6 +13,8 @@ const MAX_PES: usize = 8 << 20;
 const MAX_ALL: usize = 64 << 20;
 /// Så många PES i rad ska se ut som AV1 innan privat data utan beskrivning räknas som det.
 const SURE: usize = 3;
+/// Färre låsta paket än så säger inget.
+const SCRAMBLED: u32 = 20;
 
 #[derive(Default)]
 struct Pes {
@@ -52,6 +54,9 @@ pub struct TsDemuxer {
     pes: HashMap<u16, Pes>,
     out: VecDeque<Packet>,
     secret: Option<Secret>,
+    /// Bild eller ljud har kommit öppet, och så många paket som har varit låsta före det.
+    clear: bool,
+    locked: u32,
     /// Bytes som hoppades över för att hitta takten i strömmen.
     pub skipped: u64,
     /// Hopp i paketens räknare.
@@ -97,6 +102,9 @@ impl TsDemuxer {
             announced = length > 0 && p[5] & 0x80 != 0;
             at = 5 + length;
         }
+        if has_payload && !self.clear && self.shows_or_sounds(pid) {
+            (self.clear, self.locked) = (!scrambled, self.locked.saturating_add(1));
+        }
         if !has_payload || scrambled || at >= PACKET {
             return;
         }
@@ -117,6 +125,12 @@ impl TsDemuxer {
         } else {
             self.section_payload(pid, start, payload);
         }
+    }
+
+    /// Hör paketen till en bild eller ett ljud vi känner igen?
+    fn shows_or_sounds(&self, pid: u16) -> bool {
+        let text = |codec| matches!(codec, Codec::DvbSubtitle | Codec::Teletext | Codec::Pgs | Codec::Text | Codec::Unknown(_));
+        self.tracks.iter().any(|t| t.id == u32::from(pid) && !text(t.codec))
     }
 
     fn lose(&mut self, pid: u16) {
@@ -466,6 +480,10 @@ impl Demuxer for TsDemuxer {
             pids.into_iter().for_each(|pid| self.emit(pid));
             self.secret = listed;
         }
+    }
+
+    fn is_scrambled(&self) -> bool {
+        !self.clear && self.locked >= SCRAMBLED
     }
 
     fn key(&self, _: bool) -> Option<[u8; 16]> {
@@ -829,6 +847,32 @@ mod tests {
             let [a, b, c] = [Codec::Mpeg2Video, Codec::H264, Codec::Hevc];
             assert_eq!(seen, [(a, 1), (a, 2), (b, 3), (b, 4), (c, 5)], "{size}");
         }
+    }
+
+    #[test]
+    fn helt_last_ar_inte_samma_som_last_ibland() {
+        let list = table(0, 0, 0, &[0, 1, 0xe1, 1]);
+        // Bild, ljud och text på 0x100, 0x102 och 0x103.
+        let map = table(0x101, 0, 2, &[0xe1, 0, 0xf0, 0, 0x1b, 0xe1, 0, 0xf0, 0, 0x03, 0xe1, 2, 0xf0, 0, 0x06, 0xe1, 3, 0xf0, 2, 0x56, 0]);
+        let packet = |pid: u8, counter: usize, locked: bool| {
+            let mut packet = picture(counter as u8 & 15, 7);
+            (packet[2], packet[3]) = (pid, packet[3] | if locked { 0x80 } else { 0 });
+            packet
+        };
+        let ends = |open: &dyn Fn(u8, usize) -> bool| {
+            let mut demuxer = TsDemuxer::new();
+            demuxer.push(&[list.clone(), map.clone()].concat());
+            for n in 0..40 {
+                [0, 2, 3].iter().for_each(|pid| demuxer.push(&packet(*pid, n, !open(*pid, n))));
+            }
+            demuxer.is_scrambled()
+        };
+        assert!(ends(&|_, _| false));
+        assert!(ends(&|pid, _| pid == 3), "öppen text räcker inte");
+        assert!(!ends(&|pid, _| pid == 2), "ljudet är öppet");
+        assert!(!ends(&|_, n| n > 30), "låst bara i början");
+        assert!(!ends(&|_, n| n < 2), "låst efter ett tag");
+        assert!(!TsDemuxer::new().is_scrambled());
     }
 
     #[test]

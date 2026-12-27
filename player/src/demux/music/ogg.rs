@@ -3,7 +3,7 @@
 use super::flac::describe;
 use super::{Reel, Search, samples, ticks};
 use crate::audio::{flac, opus::packet as opus, vorbis};
-use crate::demux::{AudioInfo, Codec, Demuxer, Packet, Tags, Track};
+use crate::demux::{AudioInfo, Codec, Demuxer, Packet, Tags, Track, VideoInfo, mp4::shorten};
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
@@ -12,6 +12,8 @@ use std::sync::Arc;
 const MOST_PACKET: usize = 32 << 20;
 /// Så mycket av slutet läses för att se hur lång filen är.
 const TAIL: u64 = 128 << 10;
+/// Med en film emellan ligger ljudets sidor glesare.
+const TAIL_WITH_PICTURE: u64 = 1 << 20;
 
 pub fn looks_like(data: &[u8]) -> bool {
     data.starts_with(b"OggS\0")
@@ -103,6 +105,17 @@ fn sum(before: &[u8], after: &[u8]) -> u32 {
     };
     let run = |crc: u32, data: &[u8]| data.iter().fold(crc, |crc, &b| crc << 8 ^ TABLE[usize::from((crc >> 24) as u8 ^ b)]);
     run(run(run(0, before), &[0; 4]), after)
+}
+
+/// Theoras första huvud: storleken, och formen på en punkt. Bilden går inte att avkoda, men
+/// den som tittar ska få veta att den finns.
+fn theora(d: &[u8]) -> Option<Track> {
+    let d = d.strip_prefix(b"\x80theora")?;
+    let number = |at: usize| Some(d.get(at..at + 3)?.iter().fold(0, |n, &b| n << 8 | u32::from(b)));
+    let (width, height, across, down) = (number(7)?, number(10)?, number(23)?.max(1), number(26)?.max(1));
+    let display = shorten(u64::from(width) * u64::from(across), u64::from(height) * u64::from(down))?;
+    let video = Some(VideoInfo { width, height, display }).filter(|_| width > 0 && height > 0)?;
+    Some(Track { video: Some(video), codec_id: "Theora".into(), ..Track::new(2, Codec::Unknown(0)) })
 }
 
 enum Kind {
@@ -239,6 +252,8 @@ enum Out {
 pub struct OggDemuxer {
     reel: Reel,
     link: Option<Link>,
+    /// Bilden som ljudet hör ihop med.
+    picture: Option<Track>,
     /// Paketet som fortsätter på nästa sida.
     partial: Option<Vec<u8>>,
     /// Där den här strömmen börjar i den långa, i 90 kHz.
@@ -261,6 +276,7 @@ impl OggDemuxer {
         Self {
             reel: Reel::new(length),
             link: None,
+            picture: None,
             partial: None,
             base: 0,
             lost: false,
@@ -317,8 +333,17 @@ impl OggDemuxer {
             }
             return;
         }
+        let first = page.parts.first().map_or(&[][..], |p| &data[p.clone()]);
+        if page.first && let Some(track) = theora(first) {
+            self.picture = Some(track);
+            return;
+        }
+        if !page.first && self.link.is_none() && let Some(track) = self.picture.take() {
+            // Alla strömmar säger till före innehållet, så det finns inget ljud.
+            self.out.push_back(Out::Begin(vec![track], None));
+            return self.settle();
+        }
         if page.first && self.link.as_ref().is_none_or(|l| l.origin.is_some() || l.kind.is_some() && l.serial != page.serial) {
-            let first = page.parts.first().map_or(&[][..], |p| &data[p.clone()]);
             if let Some(link) = Link::new(page.serial, first) {
                 if let Some(old) = &self.link {
                     self.base += old.at.map_or(0, |at| old.ticks(at));
@@ -371,7 +396,8 @@ impl OggDemuxer {
             match link.open() {
                 Ok((track, tags)) => {
                     let tags = Some(Arc::new(tags)).filter(|t| !t.is_empty());
-                    self.out.push_back(Out::Begin(vec![track], tags));
+                    let tracks = [Some(track), self.picture.take()].into_iter().flatten().collect();
+                    self.out.push_back(Out::Begin(tracks, tags));
                     self.settle_first();
                 }
                 Err(error) => {
@@ -390,7 +416,8 @@ impl OggDemuxer {
         let (Some(link), Some(length)) = (&self.link, self.reel.length) else { return };
         if self.base == 0 && link.data < length && !self.chained {
             self.tail = true;
-            self.reel.go(length.saturating_sub(TAIL).max(link.data));
+            let tail = if self.tracks.len() > 1 { TAIL_WITH_PICTURE } else { TAIL };
+            self.reel.go(length.saturating_sub(tail).max(link.data));
         }
     }
 

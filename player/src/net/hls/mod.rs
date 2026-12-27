@@ -119,6 +119,8 @@ pub struct Place {
     /// Var biten börjar och hur lång den är, i sekunder.
     pub start: f64,
     pub length: f64,
+    /// Så många stycken efter bilden, som i `Chunk::Behind`.
+    pub behind: usize,
     /// Var det huvudet före bitarna, och finns det ett?
     pub head: bool,
     pub headed: bool,
@@ -156,6 +158,9 @@ struct Lane {
     tries: usize,
     /// Avbrottet före biten `next` är redan sagt.
     crossed: bool,
+    /// Stycket den är i, när bilden har hunnit längre, och om läsaren vet var den är.
+    part: Option<usize>,
+    told: bool,
     failures: usize,
     behind: u32,
     /// Huvudet som gäller, och det som inte är lämnat vidare av det.
@@ -202,6 +207,8 @@ pub struct Hls {
     variant: usize,
     /// Bilden, och sedan ljudet och texten om de ligger för sig.
     lanes: Vec<Lane>,
+    /// Var varje nytt stycke har börjat sedan vi började här, och om listan sa det.
+    parts: Vec<(f64, bool)>,
     /// Ljud och text som ska bytas till, och var spelaren var då.
     wanted: [Option<(Option<usize>, Option<i64>)>; 2],
     /// Den vi håller på med, och den vi har sagt att det som kommer hör till.
@@ -318,6 +325,8 @@ impl Lane {
             given: 0,
             tries: 0,
             crossed: false,
+            part: None,
+            told: false,
             failures: 0,
             behind: 0,
             map: None,
@@ -428,12 +437,39 @@ impl Lane {
         }
     }
 
-    /// Närmare vi är `time`, men aldrig bakåt över ett avbrott.
-    fn back_to(&mut self, time: f64) {
-        while self.position > time && self.next > self.list.first && !self.segment().is_some_and(|s| s.discontinuity) {
+    /// Närmare vi är `time`, men bakåt bara över de avbrott som är kända.
+    fn back_to(&mut self, time: f64, known: &[f64]) {
+        let stops = |l: &Self| l.segment().is_some_and(|s| s.discontinuity && !l.is_at(known, s));
+        while self.position > time && self.next > self.list.first && !stops(self) {
             let Some(before) = self.list.segments.get((self.next - 1 - self.list.first) as usize) else { return };
             self.go(self.next - 1, self.position - before.duration);
         }
+    }
+
+    /// Börjar biten på tur vid något av ställena? Listornas tider är ungefärliga.
+    fn is_at(&self, places: &[f64], segment: &Segment) -> bool {
+        places.iter().any(|p| (p - self.position).abs() <= segment.duration / 2.0)
+    }
+
+    /// Går vidare till stycket som biten på tur ligger i. Sant när läsaren ska få veta det.
+    fn catch_up(&mut self, parts: &[(f64, bool)]) -> bool {
+        let (length, mut breaks) = self.segment().map_or((0.0, false), |s| (s.duration, s.discontinuity && !self.crossed));
+        let before = self.part;
+        while let Some(part) = self.part {
+            let Some(&(begins, listed)) = parts.get(part) else {
+                self.part = None;
+                break;
+            };
+            // Utan märke i den egna listan får tiden avgöra, för ett avbrott först när det är säkert.
+            let late = if listed { length } else { -length / 2.0 };
+            if !(listed && std::mem::take(&mut breaks)) && self.position < begins + late {
+                break;
+            }
+            self.part = Some(part + 1);
+            self.crossed = true;
+        }
+        let first = !std::mem::replace(&mut self.told, true);
+        self.part != before || first && !parts.is_empty()
     }
 
     /// Biten där tiden ligger, eller den närmaste. Hellre lite tidigare än senare.
@@ -528,6 +564,7 @@ impl Hls {
             master: url.clone(),
             variant: 0,
             lanes: vec![Lane::new(Role::Picture, 0, None, url.clone())],
+            parts: Vec::new(),
             wanted: [None, None],
             at: 0,
             told: 0,
@@ -770,10 +807,21 @@ impl Hls {
             };
             lane.take(list, url, loaded);
             lane.follow(&self.lanes[0]);
+            // Bilden kan stå vid ett avbrott som inte är sagt än. Då möts de där sedan.
+            let main = &self.lanes[0];
+            let ahead = main.segment().is_some_and(|s| s.discontinuity) && !main.crossed;
+            let sound = role == Role::Sound;
+            let known: Vec<f64> = self.parts.iter().filter(|p| p.1).map(|p| p.0).chain(ahead.then_some(main.position)).filter(|_| sound).collect();
             if let Some(now) = now {
-                lane.back_to(now as f64 / 90_000.0 - BEFORE);
+                lane.back_to(now as f64 / 90_000.0 - BEFORE, &known);
             }
-            lane.crossed = lane.segment().is_some_and(|s| s.discontinuity);
+            let breaks = lane.segment().filter(|s| s.discontinuity);
+            lane.crossed = breaks.is_some_and(|s| !(sound && ahead && lane.is_at(&[main.position], s)));
+            if sound {
+                let half = lane.segment().map_or(0.0, |s| s.duration / 2.0);
+                let part = self.parts.partition_point(|p| p.0 <= lane.position + half);
+                lane.part = Some(part).filter(|p| *p < self.parts.len());
+            }
             new = Some(lane);
         }
         if let Some(old) = old {
@@ -848,6 +896,8 @@ impl Hls {
     /// Bilden från en viss bit, och ljudet från samma tid.
     fn start_from(&mut self, number: u64) {
         self.say.clear();
+        self.parts.clear();
+        self.lanes.iter_mut().for_each(|l| l.part = None);
         let Some((main, others)) = self.lanes.split_first_mut() else { return };
         main.go(number, main.begins + main.start_of(number));
         others.iter_mut().for_each(|l| l.follow(main));
@@ -913,7 +963,8 @@ impl Hls {
     pub fn place(&self) -> Place {
         let lane = &self.lanes[self.at];
         let length = lane.segment().map_or(0.0, |s| s.duration);
-        Place { role: lane.role, lane: lane.number, number: lane.next, start: lane.position, length, head: self.heading, headed: lane.map.is_some() }
+        let behind = lane.part.map_or(0, |part| self.parts.len() - part);
+        Place { role: lane.role, lane: lane.number, number: lane.next, start: lane.position, length, behind, head: self.heading, headed: lane.map.is_some() }
     }
 
     /// Bitarnas längd, ungefär.
@@ -1050,11 +1101,11 @@ impl Hls {
     fn may_cross(&self, at: usize, other: usize) -> bool {
         let this = &self.lanes[at];
         let breaks = |l: &Lane| l.segment().is_some_and(|s| s.discontinuity) && !l.crossed;
-        if !breaks(this) {
+        if !breaks(this) || this.part.is_some() {
             return true;
         }
         let other = &self.lanes[other];
-        other.done() || breaks(other) || other.position > this.position + APART * this.target()
+        other.done() || breaks(other) && other.part.is_none() || other.position > this.position + APART * this.target()
     }
 
     /// Öppnar nästa bit.
@@ -1235,11 +1286,17 @@ impl Hls {
         let lane = &self.lanes[self.at];
         let (first, text) = (self.begun && lane.given == 0, lane.role == Role::Text);
         let renew = self.at == 0 && first && std::mem::take(&mut self.quality.renew);
+        // Den som ligger bakom bilden har sina avbrott för sig.
+        let behind = self.lanes[self.at].part.is_some();
+        if self.lanes[self.at].role == Role::Sound && self.lanes[self.at].given == 0 && self.lanes[self.at].catch_up(&self.parts) {
+            self.say.push(Chunk::Behind(self.place().behind));
+        }
         let lane = &self.lanes[self.at];
-        if first && !text && (segment.discontinuity && !lane.crossed || renew) {
+        if first && !text && !behind && (segment.discontinuity && !lane.crossed || renew) {
             self.say.push(Chunk::New);
+            self.parts.push((lane.position, segment.discontinuity));
             // Den andra är framme vid samma avbrott, eller har redan passerat det.
-            for lane in self.lanes.iter_mut().filter(|l| l.role != Role::Text) {
+            for lane in self.lanes.iter_mut().filter(|l| l.role != Role::Text && l.part.is_none()) {
                 lane.crossed = lane.segment().is_some_and(|s| s.discontinuity);
             }
         }

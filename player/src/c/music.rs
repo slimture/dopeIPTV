@@ -1,5 +1,5 @@
 //! Det som bara musik har, genom gränssnittet.
-use super::{Handle, Inner, Player, Url, between, is_address, local, source, string, with, write_text};
+use super::{Handle, Inner, Player, Url, alter, between, is_address, local, source, string, with, write_text};
 use crate::audio::{effects::Bands, scope::FLOOR};
 use crate::player::{Even, MOST_BAND, Opener};
 use crate::demux::Tags;
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn dope_next(handle: *mut Handle, address: *const c_char) 
                 0
             })
         };
-        with(handle, -1, queue).unwrap_or(-1)
+        alter(handle, -1, queue).unwrap_or(-1)
     }
 }
 

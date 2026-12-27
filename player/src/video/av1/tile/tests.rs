@@ -679,13 +679,15 @@ struct Grids {
     cdfs: Box<Cdfs>,
     rows: usize,
     cols: usize,
-    mi: Vec<Mi>,
+    mi: MiGrid,
     tx: [Vec<Cell>; 3],
     cdef: Vec<i8>,
     lr: [Vec<LrUnit>; 3],
     lr_dims: [(usize, usize); 3],
     prev_segment_ids: Option<Vec<u8>>,
     motion_field: Vec<MfMv>,
+    /// DeltaLFs för varje block i den ruta som tolkades sist.
+    delta_lf: Vec<[i8; 4]>,
 }
 
 /// Det som blev av en ruta: raderna som gick att tolka, felet om det blev
@@ -715,7 +717,7 @@ impl Grids {
             cdfs: Cdfs::new(hdr.base_q_idx),
             rows,
             cols,
-            mi: vec![Mi::default(); rows * cols],
+            mi: MiGrid::new(rows, cols, Mi::default()),
             tx: std::array::from_fn(|plane| {
                 let (sx, sy) = sub(plane);
                 if plane < seq.num_planes { vec![Cell::default(); (rows >> sy) * (cols >> sx)] } else { Vec::new() }
@@ -725,6 +727,7 @@ impl Grids {
             lr_dims,
             prev_segment_ids: None,
             motion_field: vec![MfMv::default(); (hdr.mi_rows >> 1) * (hdr.mi_cols >> 1)],
+            delta_lf: Vec::new(),
         }
     }
 
@@ -744,7 +747,7 @@ impl Grids {
             tile_row: tile / hdr.tile_cols.max(1),
             tile_col: tile % hdr.tile_cols.max(1),
             cdfs: &self.cdfs,
-            mi: GridMut::from_slice(&mut self.mi, cols, rows, cols),
+            mi: self.mi.view_mut(),
             lf_cells: [
                 GridMut::from_slice(tx0, cols, rows, cols),
                 GridMut::from_slice(tx1, c_cols, c_rows, c_cols),
@@ -779,12 +782,13 @@ impl Grids {
         if parsed.error.is_none() {
             assert_eq!(parser.parse_sb_row(&mut RowRec::default()), Err(Error::Invalid("rutan har inga fler rader")));
         }
+        self.delta_lf = std::mem::take(&mut parser.seen_delta_lf);
         parsed.clean = parser.finish().1;
         parsed
     }
 
     fn mi(&self, row: usize, col: usize) -> &Mi {
-        &self.mi[row * self.cols + col]
+        self.mi.view().at(row, col)
     }
 }
 
@@ -831,8 +835,13 @@ fn check(rows: &[RowRec], hdr: &FrameHeader) {
                 let area = usize::from(TX_WIDTH[usize::from(t.tx_size)]).min(32) * usize::from(TX_HEIGHT[usize::from(t.tx_size)]).min(32);
                 let eob = usize::from(t.eob);
                 assert!(eob <= area && (eob == 0 || !b.has(B_SKIP)), "eob {eob} i ett transformblock med {area} platser");
-                assert!(rec.coefs[coefs..coefs + eob].iter().all(|v| (-top..top).contains(v)), "koefficient utanför sitt område");
-                coefs += eob;
+                if eob > 0 {
+                    let count = 1 + rec.coefs[coefs..].iter().position(|v| v.last()).expect("ingen sista koefficient");
+                    let own = &rec.coefs[coefs..coefs + count];
+                    assert!(count <= eob, "fler koefficienter än eob");
+                    assert!(own.iter().all(|v| (-top..top).contains(&v.value()) && v.pos() < area), "koefficient utanför sitt område");
+                    coefs += count;
+                }
             }
             txs += usize::from(b.tx_count);
         }
@@ -845,15 +854,15 @@ fn check(rows: &[RowRec], hdr: &FrameHeader) {
 /// inget värde pekar utanför en tabell.
 fn check_grid(grids: &Grids, tile: usize) {
     let hdr = &grids.hdr;
+    assert!(grids.delta_lf.iter().flatten().all(|&d| (-MAX_LOOP_FILTER..=MAX_LOOP_FILTER).contains(&i32::from(d))));
     let (tile_row, tile_col) = (tile / hdr.tile_cols, tile % hdr.tile_cols);
     for row in hdr.mi_row_starts[tile_row]..hdr.mi_row_starts[tile_row + 1].min(hdr.mi_rows) {
         for col in hdr.mi_col_starts[tile_col]..hdr.mi_col_starts[tile_col + 1].min(hdr.mi_cols) {
             let mi = grids.mi(row, col);
-            assert!(usize::from(mi.mi_size) < BLOCK_SIZES && usize::from(mi.tx_size) < TX_SIZES_ALL && usize::from(mi.inter_tx_size) < TX_SIZES_ALL);
-            assert!(usize::from(mi.segment_id) < MAX_SEGMENTS && mi.palette_size(0).max(mi.palette_size(1)) <= 8);
+            assert!(usize::from(mi.mi_size) < BLOCK_SIZES && usize::from(mi.inter_tx_size) < TX_SIZES_ALL);
+            assert!(usize::from(mi.segment_id()) < MAX_SEGMENTS && mi.palette_size(0).max(mi.palette_size(1)) <= 8);
             assert!((INTRA_FRAME..=ALTREF_FRAME).contains(&mi.ref_frame[0]) && (NONE..=ALTREF_FRAME).contains(&mi.ref_frame[1]));
-            assert!(mi.y_mode <= NEW_NEWMV && mi.interp_filter.iter().all(|&f| f < 4));
-            assert!(mi.delta_lf.iter().all(|&d| (-MAX_LOOP_FILTER..=MAX_LOOP_FILTER).contains(&i32::from(d))));
+            assert!(mi.y_mode <= NEW_NEWMV && (!mi.is_inter() || mi.interp_filter().iter().all(|&f| f < 4)));
             if mi.flags & MI_INTER == 0 {
                 assert_eq!(mi.ref_frame, [INTRA_FRAME, NONE]);
                 continue;
@@ -941,14 +950,16 @@ fn reach_grid(reached: &mut std::collections::BTreeMap<&'static str, usize>, gri
         for col in hdr.mi_col_starts[tile_col]..hdr.mi_col_starts[tile_col + 1].min(hdr.mi_cols) {
             let mi = grids.mi(row, col);
             let inter = mi.flags & MI_INTER != 0 && mi.ref_frame[0] > INTRA_FRAME;
-            mark("olika filter åt de två hållen", inter && mi.interp_filter[0] != mi.interp_filter[1]);
+            mark("olika filter åt de två hållen", inter && mi.interp_filter()[0] != mi.interp_filter()[1]);
             mark("vektor i hela bildpunkter mellan bilder", inter && hdr.force_integer_mv && mi.mv[0] != [0, 0]);
             mark("vektor i åttondelar", inter && mi.mv[0].iter().any(|&comp| comp & 1 != 0));
             mark("skip_mode", mi.flags & MI_SKIP_MODE != 0);
-            mark("segment över noll", mi.segment_id > 0);
-            mark("delta_lf", mi.delta_lf[0] != 0);
-            mark("delta_lf för flera filter", mi.delta_lf[1..].iter().any(|&d| d != 0));
+            mark("segment över noll", mi.segment_id() > 0);
         }
+    }
+    for delta_lf in &grids.delta_lf {
+        mark("delta_lf", delta_lf[0] != 0);
+        mark("delta_lf för flera filter", delta_lf[1..].iter().any(|&d| d != 0));
     }
     mark("cdef_idx över noll", grids.cdef.iter().any(|&idx| idx > 0));
     mark("loop restoration med Wiener", grids.lr.iter().flatten().any(|unit| unit.kind == RESTORE_WIENER));
@@ -1134,7 +1145,13 @@ fn avsokningarna_ar_hela_och_ratt_valda() {
     }
     let scan = |tx_size: u8, tx_type: u8| -> Vec<i32> {
         let mut out = vec![-1; 16];
-        scatter(tx_size, tx_type, &[0, 1, 2, 3, 4, 5], &mut out);
+        let positions: Vec<usize> = match get_scan(tx_size, tx_type) {
+            Scan::Short(scan) => scan.iter().map(|&pos| usize::from(pos)).collect(),
+            Scan::Long(scan) => scan.iter().map(|&pos| usize::from(pos)).collect(),
+        };
+        for (c, &pos) in positions[..6].iter().enumerate() {
+            out[pos] = c as i32;
+        }
         out
     };
     // Default_Scan_4x4 börjar 0, 1, 4, 8, 5, 2. Mrow går rad för rad och Mcol kolumn för kolumn.
@@ -1155,25 +1172,38 @@ fn avsokningarna_ar_hela_och_ratt_valda() {
     }
 }
 
-/// scatter lägger aldrig något utanför `out`, vad som än står i argumenten.
+/// scatter lägger aldrig något utanför `out`, och bara till och med den märkta.
 #[test]
 fn scatter_haller_sig_inom_out() {
-    let coefs = [7i32; 1100];
     let mut rng = Rng(0x5ca7_7e12);
-    for tx_size in (0..TX_SIZES_ALL as u8).chain([19, 77, 255]) {
-        for tx_type in (0..16).chain([16, 99, 255]) {
-            for len in [0, 1, 15, 16, 17, 64, 255, 256, 1023, 1024, 1100] {
-                let size = rng.below(1100);
-                let mut out = vec![0i32; size];
-                scatter(tx_size, tx_type, &coefs[..len], &mut out);
-                assert!(out.iter().filter(|&&v| v == 7).count() <= len);
-            }
+    for _ in 0..2000 {
+        let size = rng.below(1100);
+        let count = 1 + rng.below(40);
+        let mut coefs: Vec<Coef> = (0..count).map(|_| Coef::new(rng.below(1024), rng.below(1 << 20) as i32 - (1 << 19))).collect();
+        let mut out = vec![0i32; size];
+        assert_eq!(scatter(&coefs, &mut out), None, "ingen är märkt");
+        let end = rng.below(count);
+        coefs[end] = coefs[end].ending();
+        let mut out = vec![0i32; size];
+        let answer = scatter(&coefs, &mut out);
+        let own = &coefs[..=end];
+        let mut want = vec![0i32; size];
+        if own.iter().all(|c| c.pos() < size) {
+            own.iter().for_each(|c| want[c.pos()] = c.value());
+            assert_eq!(answer, Some((end + 1, own.iter().map(|c| c.pos()).max().unwrap())));
+            assert_eq!(out, want);
+        } else {
+            assert_eq!(answer, None);
         }
     }
-    // Ett helt transformblock fyller precis sitt område.
-    let mut out = [0i32; 32 * 8];
-    scatter(TX_32X8, DCT_DCT, &coefs[..256], &mut out);
-    assert!(out.iter().all(|&v| v == 7));
+    assert_eq!(scatter(&[], &mut [0; 16]), None);
+    for value in [-(1 << 19), -1, 0, 1, (1 << 19) - 1] {
+        for pos in [0, 1, 1023] {
+            let coef = Coef::new(pos, value);
+            assert_eq!((coef.pos(), coef.value(), coef.last()), (pos, value, false));
+            assert_eq!((coef.ending().pos(), coef.ending().value(), coef.ending().last()), (pos, value, true));
+        }
+    }
 }
 
 /// blockWidth och blockHeight i palette_tokens (5.11.49).
@@ -1344,9 +1374,9 @@ fn en_handgjord_ruta_slutar_rent() {
         let mi = grids.mi(row, col);
         // CompGroupIdxs och CompoundIdxs läses aldrig från block inom bilden, så de prövas inte.
         let flags = mi.flags & (MI_SKIP | MI_INTER | MI_SKIP_MODE);
-        assert_eq!((mi.mi_size, mi.tx_size, flags, mi.ref_frame, mi.y_mode), (BLOCK_64X64, TX_64X64, MI_SKIP, [INTRA_FRAME, NONE], DC_PRED));
+        assert_eq!((mi.mi_size, mi.inter_tx_size, flags, mi.ref_frame, mi.y_mode), (BLOCK_64X64, TX_64X64, MI_SKIP, [INTRA_FRAME, NONE], DC_PRED));
         let rules = Rules::new(&level_params(&grids.hdr));
-        assert_eq!(grids.tx[0][row * grids.cols + col], rules.cell(0, TX_64X64, None, rules.levels(&mi)));
+        assert_eq!(grids.tx[0][row * grids.cols + col], rules.cell(0, TX_64X64, None, rules.levels(&mi, [0; 4])));
         assert_ne!(grids.tx[0][row * grids.cols + col], Cell::default());
     }
 
@@ -1434,7 +1464,7 @@ fn golombkoden_och_omkvantiseringen_i_en_handgjord_ruta() {
         let rec = &parsed.rows[0];
         assert_eq!(rec.txs, [TxRec::new(0, 0, 0, TX_8X8, DCT_DCT, 1)]);
         assert_eq!(rec.coefs.len(), 1);
-        rec.coefs[0]
+        rec.coefs[0].value()
     };
     // Nivån är x + 14, och koefficienten nivån gånger 8.
     assert_eq!(dc(1, false, 1), 15 * 8);
@@ -1466,7 +1496,7 @@ fn golombkoden_och_omkvantiseringen_i_en_handgjord_ruta() {
 /// där är vikten 38 i Quantizer_Matrix[ 0 ][ 0 ]. Ac_Qlookup[ 0 ][ 96 ] är 104.
 #[test]
 fn kvantiseringsmatrisen_i_en_handgjord_ruta() {
-    let run = |qm: Option<[u32; 3]>, tx_type_symbol: usize, negative: bool| -> (Vec<i32>, u8) {
+    let run = |qm: Option<[u32; 3]>, tx_type_symbol: usize, negative: bool| -> (usize, i32, u8) {
         let (mut grids, cdfs) = still(Seq { width: 8, height: 8, mono: true, ..SEQ }, Frame { base_q_idx: 96, qm, ..KEY });
         let mut c = Coder::new();
         block_8x8(&mut c, &cdfs, tx_type_symbol);
@@ -1495,22 +1525,19 @@ fn kvantiseringsmatrisen_i_en_handgjord_ruta() {
         let rec = &parsed.rows[0];
         assert_eq!(rec.txs.len(), 1);
         assert_eq!((rec.txs[0].eob, rec.txs[0].tx_size), (4, TX_8X8));
-        (rec.coefs.clone(), rec.txs[0].tx_type())
+        assert_eq!(rec.coefs.len(), 1);
+        assert!(rec.coefs[0].last());
+        (rec.coefs[0].pos(), rec.coefs[0].value(), rec.txs[0].tx_type())
     };
     // Utan matris: 3 * 104.
-    assert_eq!(run(None, 1, false), (vec![0, 0, 0, 312], DCT_DCT));
+    assert_eq!(run(None, 1, false), (16, 312, DCT_DCT));
     // Med matris: q2 = Round2( 104 * 38, 5 ) = 124, och 3 * 124.
-    assert_eq!(run(Some([0, 0, 0]), 1, false), (vec![0, 0, 0, 372], DCT_DCT));
-    assert_eq!(run(Some([0, 0, 0]), 1, true), (vec![0, 0, 0, -372], DCT_DCT));
-    assert_eq!(run(Some([0, 0, 0]), 4, false), (vec![0, 0, 0, 372], ADST_ADST));
+    assert_eq!(run(Some([0, 0, 0]), 1, false), (16, 372, DCT_DCT));
+    assert_eq!(run(Some([0, 0, 0]), 1, true), (16, -372, DCT_DCT));
+    assert_eq!(run(Some([0, 0, 0]), 4, false), (16, 372, ADST_ADST));
     // Nivå 15 är ingen matris, och IDTX får aldrig någon.
-    assert_eq!(run(Some([15, 0, 0]), 1, false), (vec![0, 0, 0, 312], DCT_DCT));
-    assert_eq!(run(Some([0, 0, 0]), 0, false), (vec![0, 0, 0, 312], IDTX));
-    // scatter lägger koefficienten på rad 2, kolumn 0.
-    let mut out = [0i32; 64];
-    scatter(TX_8X8, DCT_DCT, &[0, 0, 0, 372], &mut out);
-    assert_eq!(out[16], 372);
-    assert_eq!(out.iter().filter(|&&v| v != 0).count(), 1);
+    assert_eq!(run(Some([15, 0, 0]), 1, false), (16, 312, DCT_DCT));
+    assert_eq!(run(Some([0, 0, 0]), 0, false), (16, 312, IDTX));
 }
 
 /// read_lr_unit (5.11.58) med decode_signed_subexp_with_ref_bool, NS(n) och
@@ -1651,8 +1678,8 @@ fn delta_lf_multi_i_en_handgjord_ruta() {
         assert_eq!(parsed.error, None);
         assert!(parsed.clean);
         check_grid(&grids, 0);
-        assert_eq!(grids.mi(0, 0).delta_lf, grids.mi(1, 1).delta_lf);
-        let delta_lf = grids.mi(0, 0).delta_lf;
+        assert_eq!(grids.delta_lf.len(), 1);
+        let delta_lf = grids.delta_lf[0];
         damage(&mut grids, &data);
         delta_lf
     };
@@ -1770,7 +1797,7 @@ fn vektorer_och_tva_filter_i_en_handgjord_ruta() {
         for (row, filter) in filters.into_iter().enumerate() {
             for col in 0..2 {
                 let mi = grids.mi(row, col);
-                assert_eq!((mi.ref_frame, mi.y_mode, mi.interp_filter), ([ALTREF_FRAME, NONE], NEWMV, filter));
+                assert_eq!((mi.ref_frame, mi.y_mode, mi.interp_filter()), ([ALTREF_FRAME, NONE], NEWMV, filter));
                 assert_eq!(mi.flags & (MI_INTER | MI_SKIP | MI_SKIP_MODE), MI_INTER | MI_SKIP);
                 assert_eq!(mi.mv[0], grids.mi(row, 0).mv[0]);
             }
@@ -2058,7 +2085,7 @@ fn omojliga_anrop_ger_fel_och_inte_panik() {
     // Kör en ruta med rutnät av de mått som ges. Svarar med felet.
     type Dims = (usize, usize);
     let run = |tile_row: usize, tile_col: usize, mi_dims: Dims, tx_dims: Dims, cdef_dims: Dims, prev_dims: Option<Dims>, data: &[u8]| {
-        let mut mi = vec![Mi::default(); mi_dims.0 * mi_dims.1];
+        let mut mi = MiGrid::new(mi_dims.0, mi_dims.1, Mi::default());
         let mut tx: [Vec<Cell>; 3] = std::array::from_fn(|_| vec![Cell::default(); tx_dims.0 * tx_dims.1]);
         let mut cdef = vec![-1i8; cdef_dims.0 * cdef_dims.1];
         let prev = prev_dims.map(|(r, c)| (vec![9u8; r * c], r, c));
@@ -2069,7 +2096,7 @@ fn omojliga_anrop_ger_fel_och_inte_panik() {
             tile_row,
             tile_col,
             cdfs: &cdfs,
-            mi: GridMut::from_slice(&mut mi, mi_dims.1, mi_dims.0, mi_dims.1),
+            mi: mi.view_mut(),
             lf_cells: [
                 GridMut::from_slice(tx0, tx_dims.1, tx_dims.0, tx_dims.1),
                 GridMut::from_slice(tx1, tx_dims.1, tx_dims.0, tx_dims.1),

@@ -111,6 +111,11 @@ fn compare_streams(name: &str, path: &str, demuxer: &Mp4Demuxer) {
         assert_eq!(a.default, b["disposition:default"] == "1", "{name}");
         let private = match a.codec {
             Codec::Flac => &a.private[8..42],
+            // Vår egen beskrivning, för avkodaren.
+            Codec::Pcm { .. } => {
+                assert_eq!(dopeplayer::demux::AudioInfo::from_bytes(&a.private), a.audio, "{name}");
+                &[]
+            }
             _ => &a.private[..],
         };
         // Dolbys låda får följa med, fast FFmpeg inte visar den. MPEG-2 hämtar den ur bilden.

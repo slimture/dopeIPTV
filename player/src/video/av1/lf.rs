@@ -152,16 +152,16 @@ impl Rules {
     }
 
     /// 7.14.5: nivåerna för ett block, i ordningen luma lodrätt och vågrätt,
-    /// U och V.
+    /// U och V. `delta_lf` är DeltaLFs för blocket.
     #[inline]
-    pub fn levels(&self, mi: &Mi) -> [u8; FRAME_LF_COUNT] {
-        let segment = usize::from(mi.segment_id) % MAX_SEGMENTS;
+    pub fn levels(&self, mi: &Mi, delta_lf: [i8; FRAME_LF_COUNT]) -> [u8; FRAME_LF_COUNT] {
+        let segment = usize::from(mi.segment_id()) % MAX_SEGMENTS;
         // Referenser under INTRA_FRAME räknas dit, och för stora som den sista.
         let reference = (mi.ref_frame[0].max(INTRA_FRAME) as usize).min(TOTAL_REFS_PER_FRAME - 1);
         let mode = usize::from(mi.y_mode >= NEARESTMV && mi.y_mode != GLOBALMV && mi.y_mode != GLOBAL_GLOBALMV);
         match self.delta {
             None => self.ready[segment][reference][mode],
-            Some(which) => self.count(segment, reference, mode, which.map(|i| i32::from(mi.delta_lf[i]))),
+            Some(which) => self.count(segment, reference, mode, which.map(|i| i32::from(delta_lf[i]))),
         }
     }
 
@@ -728,7 +728,7 @@ fn wide_filter<const N: usize, const N2: usize, const LOG2: u32>(line: &mut Line
 mod tests {
     use super::super::tables::MAX_TX_DEPTH as MAX_TX_DEPTH_OF;
     use super::super::tables::{MAX_TX_SIZE_RECT, PARTITION_SUBSIZE, SPLIT_TX_SIZE};
-    use super::super::types::{MI_INTER, MI_SKIP, MiView};
+    use super::super::types::{MI_INTER, MI_SEGMENT, MI_SKIP, MiView};
     use super::*;
 
     thread_local! {
@@ -793,8 +793,9 @@ mod tests {
 
     /// Bilden så som standarden beskriver den, det som `Cell` räknas ur.
     struct Described<'a> {
-        /// MiSizes, Skips, RefFrames, YModes, SegmentIds och DeltaLFs per ruta.
+        /// MiSizes, Skips, RefFrames, YModes och SegmentIds per ruta.
         mi: MiView<'a>,
+        delta_lf: GridRef<'a, [i8; 4]>,
         /// LoopfilterTxSizes för varje plan, i rutor om 4x4 punkter i planet:
         /// `at(row >> sub_y, col >> sub_x)`. Med ett plan läses bara det första.
         tx_sizes: [GridRef<'a, u8>; 3],
@@ -852,7 +853,7 @@ mod tests {
                     }
                     let mi = self.mi.at(row, col);
                     let whole = (mi.skip() && mi.ref_frame[0] > INTRA_FRAME).then_some(mi.mi_size);
-                    rules.cell(plane, *grid.at(v, u), whole, rules.levels(mi))
+                    rules.cell(plane, *grid.at(v, u), whole, rules.levels(mi, *self.delta_lf.at(row, col)))
                 };
                 (grid.rows(), grid.cols(), (0..grid.rows() * grid.cols()).map(cell).collect())
             })
@@ -879,6 +880,8 @@ mod tests {
     /// huvud som filtret läser.
     struct Stream {
         mi: Vec<Mi>,
+        /// DeltaLFs för varje ruta.
+        delta_lf: Vec<[i8; 4]>,
         tx: [Vec<u8>; 3],
         mi_rows: usize,
         mi_cols: usize,
@@ -925,7 +928,8 @@ mod tests {
 
         fn frame(&self) -> Described<'_> {
             Described {
-                mi: GridRef::from_slice(&self.mi, self.mi_cols, self.mi_rows, self.mi_cols),
+                mi: MiView::from_slice(&self.mi, self.mi_cols, self.mi_rows, self.mi_cols),
+                delta_lf: GridRef::from_slice(&self.delta_lf, self.mi_cols, self.mi_rows, self.mi_cols),
                 tx_sizes: [self.grid(0), self.grid(1), self.grid(2)],
                 mi_rows: self.mi_rows,
                 mi_cols: self.mi_cols,
@@ -1091,18 +1095,18 @@ mod tests {
                 self.fill_inter_tx(r, c, bh4, bw4, tx_size);
             }
 
-            let mi = Mi {
+            let mut mi = Mi {
                 mi_size,
                 flags: if skip { MI_SKIP } else { 0 } | if is_inter { MI_INTER } else { 0 },
                 ref_frame: [if is_inter { self.rng.range(1, 7) as i8 } else { INTRA_FRAME }, NONE],
                 y_mode: if is_inter { NEARESTMV + self.rng.below(12) as u8 } else { self.rng.below(13) as u8 },
-                segment_id: self.rng.below(8) as u8,
-                delta_lf: self.delta_lf,
                 ..Mi::default()
             };
+            mi.flags |= (self.rng.below(8) as u8) << MI_SEGMENT;
             for row in r..(r + bh4).min(self.s.mi_rows) {
                 for col in c..(c + bw4).min(self.s.mi_cols) {
                     self.s.mi[row * self.s.mi_cols + col] = mi;
+                    self.s.delta_lf[row * self.s.mi_cols + col] = self.delta_lf;
                 }
             }
 
@@ -1276,6 +1280,7 @@ mod tests {
         };
         let mut s = Stream {
             mi: vec![Mi::default(); mi_rows * mi_cols],
+            delta_lf: vec![[0; 4]; mi_rows * mi_cols],
             tx: std::array::from_fn(|plane| {
                 let (sub_x, sub_y) = if plane == 0 { (0, 0) } else { (shape.sub_x, shape.sub_y) };
                 vec![0; if plane < shape.planes { (mi_rows >> sub_y) * (mi_cols >> sub_x) } else { 0 }]
@@ -1531,14 +1536,15 @@ mod tests {
         fn strength(&self, row: usize, col: usize, plane: usize, pass: usize) -> (i32, i32, i32, i32) {
             let f = self.f;
             let mi = f.mi.at(row, col);
-            let segment = usize::from(mi.segment_id);
+            let segment = usize::from(mi.segment_id());
             let reference = mi.ref_frame[0];
             let mode = mi.y_mode;
             let mode_type = usize::from(mode >= NEARESTMV && mode != GLOBALMV && mode != GLOBAL_GLOBALMV);
+            let delta_lf = f.delta_lf.at(row, col);
             let delta_lf = if !f.delta_lf_multi {
-                mi.delta_lf[0]
+                delta_lf[0]
             } else {
-                mi.delta_lf[if plane == 0 { pass } else { plane + 1 }]
+                delta_lf[if plane == 0 { pass } else { plane + 1 }]
             };
             let lvl = self.strength_selection(segment, reference, mode_type, i32::from(delta_lf), plane, pass);
             let sharpness = i32::from(f.loop_filter_sharpness);
@@ -2070,9 +2076,7 @@ mod tests {
                 s.delta_enabled = false;
                 s.segmentation_enabled = false;
                 s.delta_lf_present = true;
-                for mi in &mut s.mi {
-                    mi.delta_lf = [-1; 4];
-                }
+                s.delta_lf.fill([-1; 4]);
                 let mut image = original.clone();
                 filter_whole(&s.frame(), &mut image);
                 assert!(image == original, "{shape:?}");
@@ -2088,14 +2092,12 @@ mod tests {
                 let shape = Shape { bit_depth: 8, ..random_shape(&mut rng, 100, 100) };
                 let mut s = random_stream(&mut rng, shape);
                 s.delta_lf_present = false;
-                for mi in &mut s.mi {
-                    mi.delta_lf = [0; 4];
-                }
+                s.delta_lf.fill([0; 4]);
                 let original: Image<u8> = random_image(&mut rng, &s, 0);
                 let mut expected = original.clone();
                 filter_whole(&s.frame(), &mut expected);
-                for mi in &mut s.mi {
-                    mi.delta_lf = std::array::from_fn(|_| rng.range(-63, 63) as i8);
+                for delta_lf in &mut s.delta_lf {
+                    *delta_lf = std::array::from_fn(|_| rng.range(-63, 63) as i8);
                 }
                 let mut image = original.clone();
                 filter_whole(&s.frame(), &mut image);
@@ -2177,17 +2179,17 @@ mod tests {
         let mut rng = Rng(seed);
         let mi_rows = rng.below(40);
         let mi_cols = rng.below(40);
+        let mut delta_lf = Vec::new();
         let mi: Vec<Mi> = (0..mi_rows * mi_cols)
             .map(|_| {
                 let mut bytes = [0u8; 12];
                 bytes.fill_with(|| rng.next() as u8);
+                delta_lf.push([bytes[6] as i8, bytes[7] as i8, bytes[8] as i8, bytes[9] as i8]);
                 Mi {
                     ref_frame: [bytes[0] as i8, bytes[1] as i8],
                     mi_size: if round % 2 == 0 { bytes[2] } else { bytes[2] % 22 },
                     y_mode: bytes[3],
                     flags: bytes[4],
-                    segment_id: bytes[5],
-                    delta_lf: [bytes[6] as i8, bytes[7] as i8, bytes[8] as i8, bytes[9] as i8],
                     ..Mi::default()
                 }
             })
@@ -2199,7 +2201,8 @@ mod tests {
         });
         let mut any = || rng.next();
         let f = Described {
-            mi: GridRef::from_slice(&mi, mi_cols, mi_rows, mi_cols),
+            mi: MiView::from_slice(&mi, mi_cols, mi_rows, mi_cols),
+            delta_lf: GridRef::from_slice(&delta_lf, mi_cols, mi_rows, mi_cols),
             tx_sizes: std::array::from_fn(|i| GridRef::from_slice(&grids[i].2, grids[i].1, grids[i].0, grids[i].1)),
             mi_rows: [mi_rows, any() as usize % 60, usize::MAX][any() as usize % 3],
             mi_cols: [mi_cols, any() as usize % 60, usize::MAX][any() as usize % 3],
@@ -2349,7 +2352,8 @@ mod tests {
             let tx = vec![TX_8X8; 8];
             let grid = GridRef::from_slice(&tx, 4, 2, 4);
             let f = Described {
-                mi: GridRef::from_slice(&mi, 4, 2, 4),
+                mi: MiView::from_slice(&mi, 4, 2, 4),
+                delta_lf: GridRef::from_slice(&[[0; 4]; 8], 4, 2, 4),
                 tx_sizes: [grid; 3],
                 mi_rows: 2,
                 mi_cols: 4,

@@ -17,9 +17,10 @@ pub fn predict_intra<P: Pixel>(
     mode: u8,
     log2_w: usize,
     log2_h: usize,
+    top: Option<(&[P], usize)>,
     p: &IntraParams,
 ) {
-    super::predict_intra_plain(frame, x, y, have_left, have_above, have_above_rt, have_below_lft, mode, log2_w, log2_h, p);
+    super::predict_intra_plain(frame, x, y, have_left, have_above, have_above_rt, have_below_lft, mode, log2_w, log2_h, top, p);
 }
 
 #[target_feature(enable = "avx2")]

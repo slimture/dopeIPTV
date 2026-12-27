@@ -1,6 +1,6 @@
 //! Vilket ljud och vilken undertext som spelas, och byte mellan dem.
 use super::{Format, SECOND, State, Timed, decoder};
-use crate::demux::auto::lane_of;
+use crate::demux::{auto::lane_of, bare};
 use crate::demux::{Codec, Packet, PageKind, Track};
 use crate::text::{self, Cue, Look, Timeline};
 use std::collections::VecDeque;
@@ -28,6 +28,8 @@ pub struct Choice {
     pub kind: Kind,
     pub id: Id,
     pub codec: Codec,
+    /// 1, 2 eller 3 i ljud från MPEG när det är känt, annars 0.
+    pub layer: u8,
     pub language: Option<String>,
     pub name: Option<String>,
     pub default: bool,
@@ -101,6 +103,7 @@ fn choices(tracks: &[Track]) -> Vec<Choice> {
                 Some(PageKind::Caption { digital: true, .. }) => Codec::Cea708,
                 _ => t.codec,
             },
+            layer: 0,
             language: t.pages.get(page).and_then(|p| p.language.clone()).or(t.language.clone()),
             name: t.name.clone().or(match t.pages.get(page).map(|p| p.kind) {
                 Some(PageKind::Teletext { magazine, page, .. }) => Some(format!("{magazine}{page:02x}")),
@@ -317,7 +320,7 @@ impl State {
         let named = choices(captions.as_slice()).into_iter().map(|c| Choice { name: self.captions.name(c.id.1), ..c });
         all.extend(named);
         all.extend(self.texts.own.iter().map(|o| Choice {
-            kind: Kind::Text, id: o.id, codec: Codec::Text, language: o.language.clone(), name: o.name.clone(), default: false,
+            kind: Kind::Text, id: o.id, codec: Codec::Text, layer: 0, language: o.language.clone(), name: o.name.clone(), default: false,
             forced: false, hearing_impaired: false, described: false, selected: false, second: false,
         }));
         all
@@ -327,6 +330,7 @@ impl State {
         let (tracks, audio) = self.heard_tracks();
         let mut all = self.available(tracks);
         for c in &mut all {
+            c.layer = self.layers.iter().find(|l| c.kind == Kind::Audio && l.0 == c.id.0).map_or(0, |l| l.1);
             c.second = c.kind == Kind::Text && self.texts.id(true) == Some(c.id);
             c.selected = match c.kind {
                 Kind::Audio => audio == Some(c.id.0),
@@ -401,7 +405,9 @@ impl State {
         let Some(from) = from else { return };
         let queued = std::mem::take(&mut self.audio);
         let now = self.clock.now(Instant::now()).map(|t| t as i64);
-        let cut = queued.iter().find_map(|p| p.time).or(now).unwrap_or(i64::MIN);
+        // Är det tyst en lång stund i det förra kan det nya höras tidigare.
+        let soon = now.map_or(i64::MAX, |now| now + SECOND);
+        let cut = queued.iter().find_map(|p| p.time).map(|t| t.min(soon)).or(now).unwrap_or(i64::MIN);
         self.audio_bytes = 0;
         let mut first = true;
         for (track, mut packet) in std::mem::take(&mut self.spare) {
@@ -440,6 +446,18 @@ impl State {
                 self.coming = None;
                 self.switch(Some(track));
             }
+        }
+    }
+
+    /// Ser efter vilket lager ett ljud från MPEG är i. Behållaren säger det sällan säkert.
+    pub fn note_layer(&mut self, packet: &Packet) {
+        if !self.sounds.iter().any(|s| s.0 == packet.track && s.1.0 == Codec::MpegAudio) {
+            return;
+        }
+        let Some(layer) = bare::layer(&packet.data) else { return };
+        match self.layers.iter_mut().find(|l| l.0 == packet.track) {
+            Some(known) => known.1 = layer,
+            None => self.layers.push((packet.track, layer)),
         }
     }
 
@@ -493,7 +511,7 @@ mod tests {
         read(&mut texts, 60, 120);
         let tracks = [track(3, Codec::Text, "swe", false, false)];
         let choice = Choice {
-            kind: Kind::Text, id: (3, 0), codec: Codec::Text, language: None, name: None, default: false, forced: false,
+            kind: Kind::Text, id: (3, 0), codec: Codec::Text, layer: 0, language: None, name: None, default: false, forced: false,
             hearing_impaired: false, described: false, selected: false, second: false,
         };
         texts.select(false, Some(&choice), false, &tracks);

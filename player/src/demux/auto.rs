@@ -102,6 +102,8 @@ struct Lane {
     listed: Option<Secret>,
     /// Filens längd i bytes, när det går att läsa var som helst i den.
     length: Option<u64>,
+    /// Slutet får läsas i förväg, för att veta hur lång filen är.
+    ends: bool,
     /// Så långt har det kommit, i 90 kHz.
     last: Option<i64>,
 }
@@ -135,8 +137,11 @@ impl Lane {
                     None => Box::new(TsDemuxer::new()),
                 },
                 Format::Mkv => Box::new(MkvDemuxer::new()),
-                Format::Mp4 if self.length.is_some() => Box::new(Mp4Demuxer::new()),
-                Format::Mp4 => Box::new(Mp4Demuxer::forward_only()),
+                Format::Mp4 => match self.length {
+                    Some(length) if self.ends => Box::new(Mp4Demuxer::with_length(length)),
+                    Some(_) => Box::new(Mp4Demuxer::new()),
+                    None => Box::new(Mp4Demuxer::forward_only()),
+                },
                 Format::Avi if self.length.is_some() => Box::new(AviDemuxer::new()),
                 Format::Avi => Box::new(AviDemuxer::forward_only()),
                 Format::Asf => match self.length {
@@ -173,6 +178,15 @@ impl Lane {
     fn flush(&mut self) {
         if !self.head.is_empty() {
             self.begin();
+        }
+    }
+
+    fn restart(&mut self) {
+        self.head.clear();
+        self.look = self.length.is_none();
+        self.last = None;
+        if let Some(demuxer) = self.demuxer() {
+            demuxer.discontinuity();
         }
     }
 
@@ -220,8 +234,14 @@ struct Behind {
 impl Auto {
     /// `length` är filens längd i bytes, när det går att läsa var som helst i den.
     pub fn new(length: Option<u64>, keys: Keys) -> Self {
-        let lane = Lane { given: keys.clone(), length, ..Lane::default() };
+        let lane = Lane { given: keys.clone(), length, ends: true, ..Lane::default() };
         Self { lanes: BTreeMap::from([(0, lane)]), at: 0, listed: Vec::new(), tracks: Vec::new(), keys, behind: None }
+    }
+
+    /// Läser inte slutet i förväg, för den som inte behöver veta längden.
+    pub fn straight(mut self) -> Self {
+        self.lanes.values_mut().for_each(|l| l.ends = false);
+        self
     }
 
     fn main(&self) -> &Lane {
@@ -313,6 +333,11 @@ impl Auto {
         self.main().length.is_some()
     }
 
+    /// Är det ett format där filen kan spelas medan den skrivs?
+    pub fn may_grow(&self) -> bool {
+        self.main().length.is_some() && matches!(self.main().demuxer, Some((Format::Ts, _)))
+    }
+
     /// Bildens fil går att spola i. Ljudets får följa med så gott det går.
     pub fn can_seek_whole(&self) -> bool {
         self.main().demuxer.as_ref().is_some_and(|d| d.1.can_seek())
@@ -360,14 +385,17 @@ impl Auto {
 
     /// Något annat börjar i alla strömmar, kanske i ett annat format.
     pub fn restart(&mut self) {
-        for lane in self.lanes.values_mut() {
-            lane.head.clear();
-            lane.look = lane.length.is_none();
-            lane.last = None;
-            if let Some(demuxer) = lane.demuxer() {
-                demuxer.discontinuity();
-            }
-        }
+        self.lanes.values_mut().for_each(Lane::restart);
+    }
+
+    /// Något annat börjar i strömmen som läses nu, men inte i de andra.
+    pub fn restart_lane(&mut self) {
+        self.lanes.get_mut(&self.at).into_iter().for_each(Lane::restart);
+    }
+
+    /// Strömmen som läses nu.
+    pub fn at_lane(&self) -> usize {
+        self.at
     }
 
     fn merge(&mut self) {
@@ -503,6 +531,11 @@ impl Demuxer for Auto {
         open.clone().find(|d| d.1.error().is_some()).or_else(|| open.find(|d| d.1.shut_out().is_some())).is_some_and(|d| d.1.lacks_key())
     }
 
+    fn is_scrambled(&self) -> bool {
+        let mut open = self.lanes.values().filter_map(|l| l.demuxer.as_ref()).peekable();
+        open.peek().is_some() && open.all(|d| d.1.is_scrambled())
+    }
+
     fn key(&self, video: bool) -> Option<[u8; 16]> {
         self.lanes.values().find_map(|l| l.demuxer.as_ref()?.1.key(video))
     }
@@ -533,6 +566,22 @@ impl Demuxer for Auto {
                 demuxer.seek(time, length);
             }
         }
+    }
+
+    fn rests(&mut self) -> bool {
+        self.may_grow() && self.lanes.get_mut(&0).and_then(Lane::demuxer).is_some_and(|d| d.rests())
+    }
+
+    fn grown(&mut self, length: u64, tail: &[u8]) -> bool {
+        if !self.may_grow() || self.main().length >= Some(length) {
+            return false;
+        }
+        let Some(lane) = self.lanes.get_mut(&0) else { return false };
+        let known = lane.demuxer().is_some_and(|d| d.grown(length, tail));
+        if known || tail.is_empty() {
+            lane.length = Some(length);
+        }
+        known
     }
 
     fn jump(&mut self) -> Option<u64> {

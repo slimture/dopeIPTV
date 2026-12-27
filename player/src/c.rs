@@ -15,6 +15,7 @@ use crate::demux::{Codec, keys::Keys};
 use crate::draw::{figure::{self, Figure, Figures}, font::Fonts, fonts, still::Still, subtitles::Subtitles, view::{SHARPEST, Shape, View, Zoom}};
 use crate::player::memory::Memory;
 use crate::player::tracks::{Choice, Id, Kind, Pick, Wishes};
+use crate::player::unplayable;
 use crate::player::{Deinterlace, FASTEST_DISPLAY, SLOWEST_DISPLAY, MOST_BEHIND, MOST_DELAY, MOST_SOUND_DELAY, Player, Poll, Source, TextFrom, can_show};
 use crate::record::Fail;
 use crate::show::Shared;
@@ -36,9 +37,27 @@ const LEAST_MEMORY: usize = 64;
 const MOST_MEMORY: usize = 65536;
 const MOST_DISK: usize = 4 << 20;
 
-/// Den andra väcker `dope_wait_frame`, och den tredje en `dope_show`.
 /// Sist: hur många gånger någon har öppnat eller stoppat.
-pub struct Handle(Mutex<Inner>, Condvar, Mutex<Option<Arc<Shared>>>, AtomicU64);
+pub struct Handle(Mutex<Inner>, Arc<Bell>, AtomicU64);
+
+/// Väcker den som väntar på nästa bild när något annat än tiden kan ha ändrat den.
+#[derive(Default)]
+struct Bell {
+    rung: Mutex<bool>,
+    /// För `dope_wait_frame`.
+    woken: Condvar,
+    show: Mutex<Option<Arc<Shared>>>,
+}
+
+impl Bell {
+    fn ring(&self) {
+        *self.rung.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.woken.notify_all();
+        if let Some(show) = &*self.show.lock().unwrap_or_else(|e| e.into_inner()) {
+            show.wake();
+        }
+    }
+}
 
 /// Räknar bilderna som byts mot nästa innan de har ritats, för att den som ritar
 /// inte hinner. En dold bild ritas inte alls, och då är inget tappat.
@@ -68,6 +87,7 @@ impl Undrawn {
 }
 
 struct Inner {
+    bell: Arc<Bell>,
     /// Ljudutgången, och hur ljudet ska vara.
     sound: Arc<Control>,
     options: Options,
@@ -164,6 +184,19 @@ unsafe fn with<T>(handle: *const Handle, otherwise: T, run: impl FnOnce(&mut Inn
     // SAFETY: enligt ovan.
     let handle = unsafe { handle.as_ref() }?;
     Some(guard(otherwise, || run(&mut handle.0.lock().unwrap_or_else(|e| e.into_inner()))))
+}
+
+/// Som `with`, för det som kan ändra bilden.
+///
+/// # Safety
+/// Som `with`.
+unsafe fn alter<T>(handle: *const Handle, otherwise: T, run: impl FnOnce(&mut Inner) -> T) -> Option<T> {
+    // SAFETY: enligt ovan.
+    unsafe {
+        let result = with(handle, otherwise, run);
+        handle.as_ref().inspect(|h| h.1.ring());
+        result
+    }
 }
 
 /// # Safety
@@ -523,6 +556,8 @@ impl Inner {
             player.listen(self.figures.is_some());
             player.set_speed(self.speed);
             delay(&player, self.delays);
+            let bell = self.bell.clone();
+            player.set_waker(Arc::new(move || bell.ring()));
             player.wish(self.wishes.clone());
             player.only_forced_text(self.only_forced);
             player.set_text_look(self.look);
@@ -565,6 +600,12 @@ impl Inner {
             Some(Poll::Wait(time)) => Err(time),
             Some(Poll::Ended) | None => Err(IDLE),
         }
+    }
+
+    /// Händer inget med bilden förrän någon ringer i `Bell`? Efter slutet går klockan
+    /// vidare, och då kan en undertext vara kvar att ta bort.
+    fn rests(&self) -> bool {
+        self.player.as_ref().is_none_or(|p| if self.ended { self.text.is_none() && !p.has_next() } else { p.rests() })
     }
 
     /// Hur länge till nästa figur av musiken, om det är en sådan som visas.
@@ -647,11 +688,13 @@ pub unsafe extern "C" fn dope_new(device: *const c_char) -> *mut Handle {
     // SAFETY: enligt huvudfilen.
     let device = unsafe { string(device) }.unwrap_or_else(|| "default".into());
     guard(std::ptr::null_mut(), || {
+        let bell = Arc::<Bell>::default();
         let inner = Inner {
+            bell: bell.clone(),
             sound: Control::new(output::Wishes { device, ..Default::default() }), options: Options::default(), verify: true, authorities: String::new(), host: None, volume: 1.0, deinterlace: Deinterlace::Auto, most_behind: None, card: card::Choice::No, video_memory: None, display: (None, false), drawn: None, undrawn: Undrawn::default(), figures: None, figure_color: BLUE, figured: None, speed: 1.0, delays: [0.0; 2], view: View::default(), look: Look::default(), home: None, player: None, picture: None, plain: None, text: None,
             overlays: Arc::default(), covered: false, wishes: Wishes::default(), only_forced: false, keys: Keys::default(), memory: None, start: None, beside: None, beside_headers: Vec::new(), ended: false, record: Default::default(), music: Default::default(), error: None,
         };
-        Box::into_raw(Box::new(Handle(Mutex::new(inner), Condvar::new(), Mutex::default(), AtomicU64::new(0))))
+        Box::into_raw(Box::new(Handle(Mutex::new(inner), bell, AtomicU64::new(0))))
     })
 }
 
@@ -672,7 +715,7 @@ pub unsafe extern "C" fn dope_set(handle: *mut Handle, name: *const c_char, valu
     // SAFETY: enligt huvudfilen.
     unsafe {
         let (Some(name), Some(value)) = (string(name), string(value)) else { return -1 };
-        with(handle, -1, |p| if p.set(&name, &value).is_ok() { 0 } else { -1 }).unwrap_or(-1)
+        alter(handle, -1, |p| if p.set(&name, &value).is_ok() { 0 } else { -1 }).unwrap_or(-1)
     }
 }
 
@@ -711,7 +754,7 @@ pub unsafe extern "C" fn dope_open(handle: *mut Handle, address: *const c_char) 
     // SAFETY: enligt huvudfilen.
     unsafe {
         let Some(address) = string(address) else { return -1 };
-        let Some(turns) = handle.as_ref().map(|h| &h.3) else { return -1 };
+        let Some(turns) = handle.as_ref().map(|h| &h.2) else { return -1 };
         let turn = turns.fetch_add(1, Ordering::Relaxed) + 1;
         let opened = guard(None, || local(&address));
         let open = |p: &mut Inner| {
@@ -728,7 +771,7 @@ pub unsafe extern "C" fn dope_open(handle: *mut Handle, address: *const c_char) 
                 }
             }
         };
-        with(handle, -1, open).unwrap_or(-1)
+        alter(handle, -1, open).unwrap_or(-1)
     }
 }
 
@@ -738,8 +781,8 @@ pub unsafe extern "C" fn dope_open(handle: *mut Handle, address: *const c_char) 
 pub unsafe extern "C" fn dope_stop(handle: *mut Handle) {
     // SAFETY: enligt huvudfilen.
     unsafe {
-        handle.as_ref().inspect(|h| _ = h.3.fetch_add(1, Ordering::Relaxed));
-        with(handle, (), |p| {
+        handle.as_ref().inspect(|h| _ = h.2.fetch_add(1, Ordering::Relaxed));
+        alter(handle, (), |p| {
             p.keep_recording();
             (p.player, p.picture, p.plain, p.error, p.ended) = (None, None, None, None, false);
         })
@@ -751,7 +794,7 @@ pub unsafe extern "C" fn dope_stop(handle: *mut Handle) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_pause(handle: *mut Handle, paused: i32) {
     // SAFETY: enligt huvudfilen.
-    unsafe { with(handle, (), |p| p.player.iter().for_each(|p| p.pause(paused != 0))) };
+    unsafe { alter(handle, (), |p| p.player.iter().for_each(|p| p.pause(paused != 0))) };
 }
 
 /// # Safety
@@ -764,7 +807,7 @@ pub unsafe extern "C" fn dope_seek(handle: *mut Handle, seconds: f64) -> i32 {
         if done { 0 } else { -1 }
     };
     // SAFETY: enligt huvudfilen.
-    unsafe { with(handle, -1, seek) }.unwrap_or(-1)
+    unsafe { alter(handle, -1, seek) }.unwrap_or(-1)
 }
 
 /// # Safety
@@ -773,7 +816,7 @@ pub unsafe extern "C" fn dope_seek(handle: *mut Handle, seconds: f64) -> i32 {
 pub unsafe extern "C" fn dope_step(handle: *mut Handle, forward: i32) -> i32 {
     // SAFETY: enligt huvudfilen.
     let done = unsafe {
-        with(handle, false, |p| {
+        alter(handle, false, |p| {
             let done = p.player.as_ref().is_some_and(|p| p.step(forward != 0));
             p.ended &= !done;
             done
@@ -789,7 +832,7 @@ pub unsafe extern "C" fn dope_repeat(handle: *mut Handle, from: f64, to: f64) ->
     let range = (from >= 0.0).then_some((from, Some(to).filter(|&to| to >= 0.0)));
     let valid = !from.is_nan() && !to.is_nan();
     // SAFETY: enligt huvudfilen.
-    let done = unsafe { with(handle, false, |p| valid && p.player.as_ref().is_some_and(|p| p.repeat(range))) };
+    let done = unsafe { alter(handle, false, |p| valid && p.player.as_ref().is_some_and(|p| p.repeat(range))) };
     if done == Some(true) { 0 } else { -1 }
 }
 
@@ -1013,7 +1056,7 @@ unsafe fn write_text(text: &str, out: *mut c_char, size: usize) -> usize {
 }
 
 /// Ska något ritas nu? `Ok(true)` är en ny bild och `Ok(false)` något annat, som en undertext.
-/// Annars hur länge det går att vänta.
+/// Annars hur länge det går att vänta, om ingen ringer i `Bell` under tiden.
 ///
 /// # Safety
 /// Som `with`.
@@ -1021,7 +1064,7 @@ pub(crate) unsafe fn due(handle: *const Handle) -> Option<Result<bool, Duration>
     // SAFETY: enligt ovan.
     unsafe {
         with(handle, Err(Duration::MAX), |p| {
-            let next = p.next().map(|_| true);
+            let next = p.next().map(|_| true).map_err(|wait| if p.rests() { Duration::MAX } else { wait });
             let covered = std::mem::take(&mut p.covered);
             if p.text_changed() || covered {
                 return Ok(next.is_ok());
@@ -1045,7 +1088,7 @@ pub(crate) unsafe fn due(handle: *const Handle) -> Option<Result<bool, Duration>
 pub(crate) unsafe fn set_waker(handle: *const Handle, waker: Option<Arc<Shared>>) {
     // SAFETY: enligt ovan.
     if let Some(handle) = unsafe { handle.as_ref() } {
-        *handle.2.lock().unwrap_or_else(|e| e.into_inner()) = waker;
+        *handle.1.show.lock().unwrap_or_else(|e| e.into_inner()) = waker;
     }
 }
 
@@ -1055,6 +1098,9 @@ pub(crate) unsafe fn set_waker(handle: *const Handle, waker: Option<Arc<Shared>>
 pub unsafe extern "C" fn dope_wait_frame(handle: *mut Handle, timeout_ms: i32) -> i32 {
     let end = Instant::now() + Duration::from_millis(timeout_ms.max(0) as u64);
     loop {
+        // SAFETY: enligt huvudfilen.
+        let Some(bell) = (unsafe { handle.as_ref() }).map(|h| &h.1) else { return 0 };
+        *bell.rung.lock().unwrap_or_else(|e| e.into_inner()) = false;
         // Låset släpps mellan varven, så att andra kan styra under tiden.
         // SAFETY: enligt huvudfilen.
         let next = unsafe { due(handle) };
@@ -1063,10 +1109,8 @@ pub unsafe extern "C" fn dope_wait_frame(handle: *mut Handle, timeout_ms: i32) -
         if left.is_zero() {
             return 0;
         }
-        // SAFETY: enligt huvudfilen, och `with` hittade den nyss.
-        let Handle(inner, woken, ..) = unsafe { &*handle };
-        let inner = inner.lock().unwrap_or_else(|e| e.into_inner());
-        drop(woken.wait_timeout_while(inner, wait.min(left), |p| !p.covered));
+        let rung = bell.rung.lock().unwrap_or_else(|e| e.into_inner());
+        drop(bell.woken.wait_timeout_while(rung, wait.min(left), |rung| !*rung));
     }
 }
 
@@ -1089,7 +1133,7 @@ pub unsafe extern "C" fn dope_overlay(
     };
     // SAFETY: enligt huvudfilen.
     let done = unsafe {
-        with(handle, false, |p| {
+        alter(handle, false, |p| {
             let all = Arc::make_mut(&mut p.overlays);
             p.covered |= match new {
                 Some(new) => {
@@ -1101,16 +1145,7 @@ pub unsafe extern "C" fn dope_overlay(
             true
         })
     };
-    if done != Some(true) {
-        return -1;
-    }
-    // SAFETY: `with` hittade den nyss.
-    let Handle(_, woken, waker, _) = unsafe { &*handle };
-    woken.notify_all();
-    if let Some(waker) = &*waker.lock().unwrap_or_else(|e| e.into_inner()) {
-        waker.wake();
-    }
-    0
+    if done == Some(true) { 0 } else { -1 }
 }
 
 #[repr(C)]
@@ -1138,7 +1173,7 @@ impl Inner {
             return Media { failed: self.error.is_some().into(), ..Media::default() };
         };
         let (tracks, choices) = (player.tracks(), player.choices());
-        let video = tracks.iter().find(|t| can_show(t.codec)).or(tracks.iter().find(|t| t.codec.is_video()));
+        let video = tracks.iter().find(|t| can_show(t.codec)).or(tracks.iter().find(|t| unplayable::is_picture(t)));
         let heard = choices.iter().find(|c| c.kind == Kind::Audio && c.selected);
         let sound = heard.and_then(|c| tracks.iter().find(|t| t.id == c.id.0)?.audio);
         let mut media = Media {
@@ -1149,7 +1184,7 @@ impl Inner {
             channels: sound.map_or(0, |s| s.channels as i32),
             sample_rate: sound.map_or(0, |s| s.rate as i32),
             buffered: player.buffered(),
-            video_codec: fixed(&video.map(|v| codec_name(v.codec)).unwrap_or_default()),
+            video_codec: fixed(&video.map(|v| if can_show(v.codec) { codec_name(v.codec, 0) } else { unplayable::name(v) }).unwrap_or_default()),
             ..Media::default()
         };
         if let Some(info) = video.and_then(|v| v.video) {
@@ -1291,11 +1326,13 @@ fn number(id: Id) -> i64 {
     i64::from(id.0) << 16 | id.1 as i64 & 0xffff
 }
 
-fn codec_name(codec: Codec) -> String {
+/// `layer` är lagret i ljud från MPEG, eller noll när det inte är känt.
+fn codec_name(codec: Codec, layer: u8) -> String {
     match codec {
         Codec::Pcm { .. } => "PCM".into(),
         Codec::Eac3 => "E-AC-3".into(),
         Codec::Ac3 => "AC-3".into(),
+        Codec::MpegAudio if layer == 3 => "MP3".into(),
         Codec::MpegAudio => "MPEG".into(),
         Codec::AacLatm | Codec::Aac => "AAC".into(),
         Codec::DvbSubtitle => "DVB".into(),
@@ -1316,7 +1353,7 @@ fn track(c: &Choice) -> Track {
         hearing_impaired: c.hearing_impaired.into(),
         described: c.described.into(),
         second: c.second.into(),
-        codec: fixed(&codec_name(c.codec)),
+        codec: fixed(&codec_name(c.codec, c.layer)),
         language: fixed(c.language.as_deref().unwrap_or("")),
         name: fixed(c.name.as_deref().unwrap_or("")),
     }
@@ -1357,7 +1394,7 @@ pub unsafe extern "C" fn dope_choose(handle: *mut Handle, kind: i32, id: i64) ->
         }
     };
     // SAFETY: enligt huvudfilen.
-    if unsafe { with(handle, false, choose) } == Some(true) { 0 } else { -1 }
+    if unsafe { alter(handle, false, choose) } == Some(true) { 0 } else { -1 }
 }
 
 #[repr(C)]
@@ -1396,7 +1433,7 @@ pub unsafe extern "C" fn dope_add_text(
     unsafe {
         let Some(address) = string(address) else { return -1 };
         let (language, name) = (string(language), string(name));
-        with(handle, None, |p| p.add_text(&address, language, name)).flatten().unwrap_or(-1)
+        alter(handle, None, |p| p.add_text(&address, language, name)).flatten().unwrap_or(-1)
     }
 }
 

@@ -13,6 +13,8 @@ pub struct Notes {
     pub guard: Option<Guard>,
     /// Bytes per prov, för ljud utan packning.
     pub raw: Option<u32>,
+    /// Åtta bitar med tecken.
+    pub signed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,9 +51,12 @@ pub fn describe(track: &mut Track, medium: Medium, stsd: &[u8], timescale: u32, 
         }
         Medium::Audio => {
             let (info, length, bytes) = sound(body, version == 0, timescale)?;
-            track.audio = Some(info);
+            let inside = Inside(body.get(length..).unwrap_or(&[]));
+            // Höga takter får inte plats i fältet, och står då i en egen låda.
+            let exact = inside.get(b"srat").and_then(Fields::full).and_then(|(_, _, mut f)| f.u32()).filter(|&r| r > 0);
+            track.audio = Some(AudioInfo { rate: exact.unwrap_or(info.rate), ..info });
             notes.raw = bytes;
-            Inside(body.get(length..).unwrap_or(&[]))
+            inside
         }
         _ => Inside(body),
     };
@@ -176,11 +181,18 @@ fn audio(track: &mut Track, kind: &Kind, inside: &Inside, body: &[u8], notes: &m
     let info = track.audio.get_or_insert(AudioInfo { rate: 0, channels: 0, bits: 0 });
     let frame = notes.raw.take();
     let said = info.bits;
+    // Fältet i `lpcm` säger det själv, och `raw ` är alltid utan.
+    let signed = match kind {
+        b"raw " | b"NONE" => false,
+        b"lpcm" => Fields(body.get(44..).unwrap_or(&[])).u32().unwrap_or(0) & 4 != 0,
+        _ => true,
+    };
     let mut pcm = |bits: u32, big_endian: bool, float: bool| {
         info.bits = bits;
+        notes.signed = bits == 8 && signed;
         // En del gamla filer säger en byte per prov i `stsz`, vad det än är.
         notes.raw = Some(frame.unwrap_or(info.channels * bits.div_ceil(8))).filter(|&b| (1..=1 << 12).contains(&b));
-        (Codec::Pcm { big_endian, float }, Vec::new())
+        (Codec::Pcm { big_endian, float }, info.to_bytes())
     };
     // `enda` säger att bytes ligger i omvänd ordning.
     let little = inside.get(b"enda").and_then(|e| e.get(1)) == Some(&1);

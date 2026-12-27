@@ -369,3 +369,21 @@ fn nasta_lat_orort() {
     assert_eq!(r.world.bursts, a.bursts + b.bursts);
     assert!(r.world.raw == [a.raw, b.raw].concat());
 }
+
+/// Ett hål i ljudet medan bilden går vidare: ledningen får tystnad så länge.
+#[test]
+fn hal_i_ljudet_orort() {
+    std::thread::scope(|scope| {
+        for (codec, name) in [("ac3", "ac3"), ("dca", "dts")] {
+            scope.spawn(move || {
+                let rate = if codec == "dca" { "1509k" } else { "384k" };
+                let data = super::hal::holed(10, 2.2, 6.2, &["-c:a", codec, "-ac", "2", "-strict", "-2", "-b:a", rate, "-f", "matroska"]);
+                let r = play(name, wishes(name), once(data), 40.0, |_, _, _, _| {});
+                assert_eq!((r.seen.stats.shown, r.seen.stats.dropped, r.seen.stats.stalls), (250, 0, 0), "{codec}");
+                assert_eq!((r.seen.beeps.len(), r.seen.flashes.len(), r.world.opened.len(), r.world.plain, r.world.broken), (6, 10, 1, 0, 0), "{codec}");
+                let apart = |f: usize, b: usize| (r.seen.flashes[f].max(r.seen.beeps[b]) - r.seen.flashes[f].min(r.seen.beeps[b])).as_secs_f64();
+                assert!((1..3).all(|n| apart(n, n) < 0.03) && (3..6).all(|n| apart(n + 4, n) < 0.03), "{codec}");
+            });
+        }
+    });
+}

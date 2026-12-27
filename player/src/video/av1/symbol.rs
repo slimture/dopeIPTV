@@ -133,6 +133,10 @@ impl<'a> SymbolDecoder<'a> {
         if L == 2 {
             return self.two::<UPDATE>(&mut cdf.0[..]);
         }
+        #[cfg(target_arch = "x86_64")]
+        if L == 4 {
+            return self.four::<N, UPDATE>(cdf.0.first_chunk_mut().unwrap());
+        }
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         return self.lanes::<N, L, UPDATE>(cdf);
         #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -195,7 +199,52 @@ impl<'a> SymbolDecoder<'a> {
         symbol
     }
 
-    /// Fler än två symboler: alla gränser räknas på en gång, åtta tal per
+    /// Tre eller fyra symboler. Nästa symbol väntar på bredden och fönstret
+    /// efter den här, och bara det, så gränserna räknas och väljs med vanliga
+    /// register: vägen genom ett brett register och minnet är nästan dubbelt
+    /// så lång. Tabellen anpassas brett, för den väntar ingen på.
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    fn four<const N: usize, const UPDATE: bool>(&mut self, cdf: &mut [u16; 4]) -> usize {
+        use std::arch::x86_64::*;
+        let value = (self.window >> 48) as u32;
+        let range = self.span >> 8;
+        // Efter tabellens sista tal är gränsen noll, som alltid är nådd.
+        let limit = |i: usize| if i + 1 < N { ((range * (u32::from(cdf[i]) >> 6)) >> 1) + 4 * (N - 1 - i) as u32 } else { 0 };
+        let limits = [limit(0), limit(1), limit(2)];
+        let before = [value < limits[0], value < limits[1], value < limits[2]];
+        let cur = select(before[2], 0, limits[2]);
+        let cur = select(before[1], cur, limits[1]);
+        let cur = select(before[0], cur, limits[0]);
+        let prev = select(before[2], limits[2], limits[1]);
+        let prev = select(before[1], prev, limits[0]);
+        let prev = select(before[0], prev, self.span);
+        let symbol = usize::from(before[0]) + usize::from(before[1]) + usize::from(before[2]);
+        if UPDATE {
+            let rate = Self::rate::<N>(cdf[3]);
+            // SAFETY: SSE2 finns alltid på x86-64, och tabellen har fyra tal.
+            unsafe {
+                let f = _mm_loadl_epi64(cdf.as_ptr().cast());
+                // Båda svaren räknas medan symbolen väljs: läser nästa symbol
+                // samma tabell väntar den på det här också.
+                let rate = _mm_cvtsi32_si128(rate as i32);
+                let up = _mm_add_epi16(f, _mm_srl_epi16(_mm_sub_epi16(_mm_set1_epi16(i16::MIN), f), rate));
+                let down = _mm_sub_epi16(f, _mm_srl_epi16(f, rate));
+                // Satt från och med symbolen.
+                let reached = _mm_cvtsi64_si128((u64::MAX << (16 * symbol as u32)) as i64);
+                let new = _mm_or_si128(_mm_and_si128(reached, down), _mm_andnot_si128(reached, up));
+                // Räknaren ett steg upp, tills den är 32. Takten är så hög att
+                // den själv skiftas bort ovan.
+                let one = _mm_setr_epi16(0, 0, 0, 1, 0, 0, 0, 0);
+                let one = _mm_and_si128(_mm_cmpgt_epi16(_mm_set1_epi16(32), f), one);
+                _mm_storel_epi64(cdf.as_mut_ptr().cast(), _mm_add_epi16(new, one));
+            }
+        }
+        self.take(prev, cur);
+        symbol
+    }
+
+    /// Fler än fyra symboler: alla gränser räknas på en gång, åtta tal per
     /// register (SSE2, som alla processorer med x86-64 har).
     ///
     /// Platserna efter tabellens sista tal är noll, och räknaren sist är

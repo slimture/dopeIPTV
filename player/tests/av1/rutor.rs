@@ -46,7 +46,7 @@ use dopeplayer::video::av1::obu::{self, Obu, Parser, TileGroup};
 use dopeplayer::video::av1::rec::*;
 use dopeplayer::video::av1::tables::{NUM_4X4_BLOCKS_HIGH, NUM_4X4_BLOCKS_WIDE, TX_HEIGHT, TX_WIDTH};
 use dopeplayer::video::av1::tile::{TileParser, TileSetup, color_map_size, scatter};
-use dopeplayer::video::av1::types::{GridMut, GridRef, Mi};
+use dopeplayer::video::av1::types::{MiGrid, GridMut, GridRef, Mi};
 
 // ---------------------------------------------------------------------------
 // Program och strömmar (samma hjälp som i huvuden.rs)
@@ -449,7 +449,7 @@ struct Picture {
     motion_field: Vec<MfMv>,
     grid_rows: usize,
     grid_cols: usize,
-    mi: Vec<Mi>,
+    mi: MiGrid,
     lf_cells: [Vec<Cell>; 3],
     cdef_idx: Vec<i8>,
     lr_units: [Vec<LrUnit>; 3],
@@ -655,7 +655,7 @@ impl Driver {
             motion_field,
             grid_rows,
             grid_cols,
-            mi: vec![Mi { mi_size: UNWRITTEN, ..Mi::default() }; grid_rows * grid_cols],
+            mi: MiGrid::new(grid_rows, grid_cols, Mi { mi_size: UNWRITTEN, ..Mi::default() }),
             lf_cells: std::array::from_fn(|plane| {
                 let (sx, sy) = sub(plane);
                 if plane < planes { vec![Cell::UNWRITTEN; (grid_rows >> sy) * (grid_cols >> sx)] } else { Vec::new() }
@@ -704,7 +704,7 @@ impl Driver {
             tile_row: index / hdr.tile_cols,
             tile_col: index % hdr.tile_cols,
             cdfs: &pic.start,
-            mi: GridMut::from_slice(&mut pic.mi, grid_cols, grid_rows, grid_cols),
+            mi: pic.mi.view_mut(),
             lf_cells: [
                 GridMut::from_slice(tx0, grid_cols, grid_rows, grid_cols),
                 GridMut::from_slice(tx1, c_cols, c_rows, c_cols),
@@ -732,7 +732,7 @@ impl Driver {
             }
             self.tally.blocks += self.rec.blocks.len();
             self.tally.txs += self.rec.txs.len();
-            self.tally.coefs += self.rec.coefs.len();
+            self.tally.coefs += self.rec.txs.iter().map(|t| usize::from(t.eob)).sum::<usize>();
             if self.check
                 && let Err(what) = check_row(&self.rec, &hdr)
             {
@@ -783,7 +783,7 @@ impl Driver {
         note_header(&mut self.seen, hdr);
         if self.check && pic.whole {
             // Varje ruta om 4x4 i bilden ska ha fått sitt block och sin transformstorlek.
-            let mi = GridRef::from_slice(&pic.mi, pic.grid_cols, pic.grid_rows, pic.grid_cols);
+            let mi = pic.mi.view();
             for row in 0..mi_rows {
                 for col in 0..mi_cols {
                     assert!(mi.at(row, col).mi_size != UNWRITTEN, "rutan ({row}, {col}) fick aldrig något block");
@@ -817,7 +817,7 @@ impl Driver {
             Vec::new()
         } else {
             let mut saved = vec![SavedMv::default(); (mi_rows >> 1) * (mi_cols >> 1)];
-            let mi = GridRef::from_slice(&pic.mi, pic.grid_cols, pic.grid_rows, pic.grid_cols);
+            let mi = pic.mi.view();
             save_motion_field(mi, mi_rows, mi_cols, &Self::order(hdr), 0..mi_rows >> 1, &mut saved);
             saved
         };
@@ -829,7 +829,7 @@ impl Driver {
         } else {
             let mut ids = Vec::with_capacity(mi_rows * mi_cols);
             for row in 0..mi_rows {
-                ids.extend(pic.mi[row * pic.grid_cols..][..mi_cols].iter().map(|mi| mi.segment_id));
+                ids.extend((0..mi_cols).map(|col| pic.mi.view().at(row, col).segment_id()));
             }
             Some(Arc::new(ids))
         };
@@ -841,8 +841,6 @@ impl Driver {
         }
     }
 }
-
-const ONES: [i32; 1024] = [1; 1024];
 
 /// Går igenom en rad av superblock så som återskapandet gör, och ser att
 /// leden räcker precis och att inget pekar utanför bilden.
@@ -925,18 +923,21 @@ fn check_row(rec: &RowRec, hdr: &FrameHeader) -> Result<(), String> {
             if b.has(B_SKIP) && eob != 0 {
                 return Err("koefficienter i ett block med skip".into());
             }
-            let Some(values) = rec.coefs.get(coefs..coefs + eob) else { return Err("koefficienterna tog slut".into()) };
-            coefs += eob;
-            if values.iter().any(|&v| v < -top || v >= top) {
-                return Err("en koefficient är större än den får bli".into());
-            }
             if eob > 0 {
                 // Den sista koefficienten är aldrig noll före omkvantiseringen,
                 // och scatter ska lägga alla på var sin plats.
                 let area = &mut residual[..tw * th];
                 area.fill(i32::MIN);
-                scatter(t.tx_size, t.tx_type(), &ONES[..eob], area);
-                if area.iter().filter(|&&v| v == 1).count() != eob {
+                let Some((count, _)) = scatter(&rec.coefs[coefs..], area) else { return Err("koefficienterna tog slut".into()) };
+                let values = &rec.coefs[coefs..coefs + count];
+                coefs += count;
+                if count > eob {
+                    return Err(format!("{count} koefficienter med eob {eob}"));
+                }
+                if values.iter().any(|v| v.value() < -top || v.value() >= top) {
+                    return Err("en koefficient är större än den får bli".into());
+                }
+                if area.iter().filter(|&&v| v != i32::MIN).count() != count {
                     return Err("scatter lade två koefficienter på samma plats".into());
                 }
             }

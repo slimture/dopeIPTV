@@ -114,6 +114,14 @@ impl<'a, P: Pixel> PlaneRef<'a, P> {
         self.stride
     }
 
+    /// En ruta ur planet, sedd som ett eget plan.
+    #[inline(always)]
+    pub fn part(&self, x: usize, y: usize, width: usize, height: usize) -> PlaneRef<'a, P> {
+        assert!(x < self.width && width <= self.width - x && y < self.height && height <= self.height - y);
+        // SAFETY: rutan ligger inom planet.
+        PlaneRef { data: unsafe { self.data.add(y * self.stride + x) }, stride: self.stride, width, height, life: PhantomData }
+    }
+
     /// Hela raden `y`.
     #[inline(always)]
     pub fn row(&self, y: usize) -> &'a [P] {
@@ -186,6 +194,14 @@ impl<'a, P: Pixel> PlaneMut<'a, P> {
     #[inline(always)]
     pub fn stride(&self) -> usize {
         self.stride
+    }
+
+    /// En ruta ur planet, sedd som ett eget plan.
+    #[inline(always)]
+    pub fn part(&self, x: usize, y: usize, width: usize, height: usize) -> PlaneMut<'a, P> {
+        assert!(x < self.width && width <= self.width - x && y < self.height && height <= self.height - y);
+        // SAFETY: rutan ligger inom planet.
+        PlaneMut { data: unsafe { self.data.add(y * self.stride + x) }, stride: self.stride, width, height, life: PhantomData }
     }
 
     /// Samma plan att läsa.

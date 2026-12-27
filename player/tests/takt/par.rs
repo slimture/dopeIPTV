@@ -44,7 +44,7 @@ fn bild_och_ljud_fran_varsin_adress() {
             scope.spawn(move || {
                 let [picture, sound] = servers(picture, sound);
                 // Framåt till 8,5 och bakåt till 9,5.
-                let seen = watch(pair(&picture.url("/b"), &sound.url("/l")), 1.0, seeks(name != "i bitar"));
+                let seen = watch(pair(&picture.url("/b"), &sound.url("/l")), 1.0, seeks(true));
                 check(name, &seen, 8, 30.0);
                 assert_eq!((seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (0, 0, 0), "{name}");
                 println!("{name}: {} och {} förbindelser", picture.connections(), sound.connections());

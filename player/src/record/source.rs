@@ -2,11 +2,12 @@
 use super::timeline::{SECOND, WRAP};
 use super::{Done, Fail, Goal, Options, Recording, Tap};
 use super::mux::{first_apart, sounds};
-use crate::demux::{Codec, Demuxer, Lock, Packet, Track, auto::{Auto, PAIR, lane_of}, keys::Keys, ts::TsDemuxer};
+use crate::demux::{Codec, Demuxer, Lock, Packet, Track, auto::{Auto, PAIR, lane_of}, keys::Keys, scrambled, ts::TsDemuxer};
 use crate::net::{Cause, Chunk, http::Trouble};
 use crate::player::{Source, listed};
 use std::collections::VecDeque;
 use std::io::{Read, Seek, SeekFrom};
+use std::time::Instant;
 
 /// Så mycket läses i var ände av en fil för att se hur lång den är.
 const LOOK: u64 = 4 << 20;
@@ -151,6 +152,9 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
     let (mut timed, mut missing) = (false, 0);
     // Ljudet någon har valt, och var det ska börja.
     let (mut picked, mut begins) = (tap.choice(&[]).is_none(), None);
+    // En egen ström som ligger i ett stycke som bilden har lämnat. Dess tider gäller inte här.
+    let mut late = None;
+    let mut shut = scrambled::Wait::default();
     loop {
         while let Some(jump) = demuxer.as_mut().and_then(Auto::next_jump) {
             input.go(jump)?;
@@ -183,9 +187,10 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
         match kind {
             // I TS finns inget längre fram att leta efter.
             Chunk::Data(_) if demuxer.is_none() => {
-                demuxer = Some(Auto::new(length.filter(|_| measures || chunk[0] != 0x47), keys.clone()));
+                let new = Auto::new(length.filter(|_| measures || chunk[0] != 0x47), keys.clone());
+                demuxer = Some(if measures { new } else { new.straight() });
             }
-            Chunk::Lane(_) | Chunk::Shift(_) | Chunk::Key(_) if demuxer.is_none() => demuxer = Some(Auto::new(None, keys.clone())),
+            Chunk::Lane(_) | Chunk::Shift(_) | Chunk::Key(_) | Chunk::Behind(_) if demuxer.is_none() => demuxer = Some(Auto::new(None, keys.clone())),
             _ => {}
         }
         if let Some(demuxer) = &mut demuxer {
@@ -200,10 +205,10 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
                     }
                     demuxer.push(&chunk[..size]);
                 }
-                Chunk::Done => demuxer.finish_lane(),
+                Chunk::Done | Chunk::Behind(_) => demuxer.finish_lane(),
                 Chunk::Lost | Chunk::Skipped => {
                     // Det som är helt hör till det förra.
-                    if start.is_none() && !hand_over(demuxer, tap, &mut tracks)? {
+                    if start.is_none() && !hand_over(demuxer, tap, &mut tracks, late)? {
                         return Ok(());
                     }
                     demuxer.discontinuity();
@@ -280,12 +285,19 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
                     feed.choose(false, lane.filter(|l| *l != PAIR), begins);
                 }
             }
-            if start.is_none() && (picked || end) && !hand_over(demuxer, tap, &mut tracks)? {
+            if start.is_none() && (picked || end) && !hand_over(demuxer, tap, &mut tracks, late)? {
                 return Ok(());
+            }
+            if shut.is_over(!tap.has_any() && demuxer.is_scrambled(), end, Instant::now()) {
+                return Err(Fail::new(Cause::Key, scrambled::WHY));
             }
             if kind == Chunk::New {
                 demuxer.restart();
                 tap.new_part();
+            }
+            if let Chunk::Behind(parts) = kind {
+                demuxer.restart_lane();
+                late = Some(demuxer.at_lane()).filter(|_| parts > 0);
             }
         }
         if end {
@@ -325,7 +337,7 @@ fn seconds(input: &mut Source, length: Option<u64>) -> Result<Option<f64>, Strin
 }
 
 /// Det som finns att spara lämnas vidare. Falskt när ingen tar emot det.
-fn hand_over(demuxer: &mut Auto, tap: &mut dyn Listener, tracks: &mut Vec<Track>) -> Result<bool, Fail> {
+fn hand_over(demuxer: &mut Auto, tap: &mut dyn Listener, tracks: &mut Vec<Track>, late: Option<usize>) -> Result<bool, Fail> {
     if tracks != demuxer.tracks() {
         *tracks = demuxer.tracks().to_vec();
         if !tap.tracks(tracks) {
@@ -333,7 +345,8 @@ fn hand_over(demuxer: &mut Auto, tap: &mut dyn Listener, tracks: &mut Vec<Track>
         }
     }
     while let Some(packet) = demuxer.next_packet() {
-        if packet.lock != Lock::Shut && !tap.packet(packet) {
+        let passed = late.is_some() && lane_of(packet.track) == late;
+        if packet.lock != Lock::Shut && !passed && !tap.packet(packet) {
             return Ok(false);
         }
     }
@@ -352,7 +365,7 @@ fn unplayable(demuxer: &Auto) -> Cause {
 fn finish(demuxer: Option<Auto>, tap: &mut dyn Listener, tracks: &mut Vec<Track>) -> Result<(), Fail> {
     if let Some(mut demuxer) = demuxer {
         demuxer.finish();
-        hand_over(&mut demuxer, tap, tracks)?;
+        hand_over(&mut demuxer, tap, tracks, None)?;
     }
     empty(tap, tracks, None)
 }

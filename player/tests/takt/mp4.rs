@@ -90,7 +90,7 @@ fn spolar_i_mp4_en_gang() {
                     let copy = data.clone();
                     let server = Server::single(move |r, s| file(r, s, &copy));
                     let input = if through_net { net(&server.url("/film.mp4")) } else { whole(data) };
-                    let seen = watch(input, 1.0, seeks(*name != "bitar"));
+                    let seen = watch(input, 1.0, seeks(true));
                     // 0, 1, 2 | 9, 10, 11 | 10, 11
                     check(&format!("{name}, genom nätet: {through_net}"), &seen, 8, 20.0);
                     assert_eq!((seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (0, 0, 0), "{name}");

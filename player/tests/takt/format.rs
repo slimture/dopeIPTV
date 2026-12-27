@@ -134,11 +134,32 @@ fn okant_format_i_behallaren_sags() {
         (named("matroska", b"V_VP9", b"V_XP9"), "V_XP9"),
         (named("matroska", b"\x86\x85V_VP9", b"\xec"), "V_UNKNOWN"),
         (named("mp4", b"vp09", b"xp09"), "xp09"),
+        (film(5, &["-c:v", "prores_ks", "-pix_fmt", "yuv422p10le", "-c:a", "pcm_s16le", "-f", "mov"]), "apch (ProRes)"),
+        (film(5, &["-c:v", "libtheora", "-c:a", "libvorbis", "-f", "ogg"]), "Theora"),
     ] {
         let (seen, told) = told(whole(&data));
         let told = told.expect("inget fel sades");
         println!("{format}: {:?} efter {:?}, {} pip", seen.error, told.after, seen.beeps.len());
         assert_eq!(seen.error, Some(format!("bilden går inte att visa: {format} stöds inte")));
         assert!(told.cause == Some(Cause::Format) && !told.failed && told.after < Duration::from_secs(2) && seen.beeps.len() == 5, "{format}");
+    }
+}
+
+/// Går varken bild eller ljud är det slut på en gång, men det får inte se ut som ett vanligt slut.
+#[test]
+fn ljud_som_inte_gar_ar_ett_fel() {
+    let twelve = |args: &[&str]| {
+        let mut data = film(5, &[args, &["-c:a", "pcm_s16le", "-f", "matroska"]].concat());
+        // BitDepth i Matroska: ingen gör ljud med tolv bitar åt oss.
+        let at = data.windows(4).position(|w| w == [0x62, 0x64, 0x81, 16]).unwrap();
+        data[at + 3] = 12;
+        data
+    };
+    for (name, args, failed) in [("utan bild", &["-vn"][..], true), ("ProRes", &["-c:v", "prores_ks", "-pix_fmt", "yuv422p10le"], true), ("MPEG-2", &[], false)] {
+        let (seen, told) = told(whole(&twelve(args)));
+        let told = told.expect("inget fel sades");
+        println!("{name}: {:?} {:?} {}, slut efter {:?}", seen.error, told.cause, told.failed, seen.length);
+        assert!(seen.error.is_some_and(|e| e.contains("12 bitar")), "{name}");
+        assert_eq!((told.cause, told.failed, seen.stats.shown), (Some(Cause::Format), failed, if failed { 0 } else { 125 }), "{name}");
     }
 }

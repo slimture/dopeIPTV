@@ -7,7 +7,7 @@
 //! med 2^(15 - n) för n > 0.
 use super::super::super::plane::{Pixel, same_mut};
 use super::super::{Clip, Num, SINPI_1_9, SINPI_2_9, SINPI_3_9, SINPI_4_9};
-use super::{Narrow, Reg, identity_narrow, identity_shifted};
+use super::{Narrow, Put, Reg, identity_narrow, identity_shifted};
 use std::arch::x86_64::*;
 
 /// Åtta tal om 16 bitar.
@@ -100,6 +100,20 @@ fn add_eight(v: __m128i, row: &mut [u8]) {
     } else if let Ok(row) = <&mut [u8; 8]>::try_from(row) {
         let out = sum(_mm_cvtsi64_si128(i64::from_le_bytes(*row)));
         *row = _mm_cvtsi128_si64(out).to_le_bytes();
+    }
+}
+
+/// Lägger åtta tal till fyra eller åtta bildpunkter om 16 bitar och klipper.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn add_eight_wide(v: __m128i, row: &mut [u16], max: i32) {
+    let sum = |p| _mm_min_epi16(_mm_max_epi16(_mm_adds_epi16(p, v), _mm_setzero_si128()), _mm_set1_epi16(max as i16));
+    if let Some(row) = row.first_chunk_mut::<8>() {
+        // SAFETY: fältet har åtta tal.
+        unsafe { _mm_storeu_si128(row.as_mut_ptr().cast(), sum(_mm_loadu_si128(row.as_ptr().cast()))) };
+    } else if let Some(row) = row.first_chunk_mut::<4>() {
+        // SAFETY: fältet har fyra tal, och bara de rörs.
+        unsafe { _mm_storel_epi64(row.as_mut_ptr().cast(), sum(_mm_loadl_epi64(row.as_ptr().cast()))) };
     }
 }
 
@@ -241,6 +255,28 @@ num16!(
     _mm256_xor_si256
 );
 
+impl Put<i16> for Eight {
+    #[inline(always)]
+    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
+        // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
+        // åtta tal.
+        unsafe {
+            let rows = turn!(
+                t.map(|v| v.0),
+                _mm_unpacklo_epi16,
+                _mm_unpackhi_epi16,
+                _mm_unpacklo_epi32,
+                _mm_unpackhi_epi32,
+                _mm_unpacklo_epi64,
+                _mm_unpackhi_epi64
+            );
+            for (i, row) in rows.into_iter().enumerate() {
+                _mm_storeu_si128(res[i * stride..][..8].as_mut_ptr().cast(), row);
+            }
+        }
+    }
+}
+
 impl Reg for Eight {
     type Elem = i16;
     const NOTHING: i16 = 0;
@@ -276,26 +312,6 @@ impl Reg for Eight {
     }
 
     #[inline(always)]
-    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
-        // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
-        // åtta tal.
-        unsafe {
-            let rows = turn!(
-                t.map(|v| v.0),
-                _mm_unpacklo_epi16,
-                _mm_unpackhi_epi16,
-                _mm_unpacklo_epi32,
-                _mm_unpackhi_epi32,
-                _mm_unpacklo_epi64,
-                _mm_unpackhi_epi64
-            );
-            for (i, row) in rows.into_iter().enumerate() {
-                _mm_storeu_si128(res[i * stride..][..8].as_mut_ptr().cast(), row);
-            }
-        }
-    }
-
-    #[inline(always)]
     fn load(from: &[i16]) -> Self {
         // SAFETY: AVX2 finns, se `Reg`, och skivan har åtta tal.
         unsafe { Eight(_mm_loadu_si128(from[..8].as_ptr().cast())) }
@@ -322,10 +338,36 @@ impl Reg for Eight {
     }
 
     #[inline(always)]
-    fn add_to<P: Pixel>(self, row: &mut [P], _: i32) {
+    fn add_to<P: Pixel>(self, row: &mut [P], max: i32) {
         if let Some(row) = same_mut::<P, u8>(row) {
             // SAFETY: AVX2 finns, se `Reg`.
             unsafe { add_eight(self.0, row) }
+        } else if let Some(row) = same_mut::<P, u16>(row) {
+            // SAFETY: som ovan.
+            unsafe { add_eight_wide(self.0, row, max) }
+        }
+    }
+}
+
+impl Put<i16> for Sixteen {
+    #[inline(always)]
+    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
+        // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
+        // åtta tal.
+        unsafe {
+            let rows = turn!(
+                t.map(|v| v.0),
+                _mm256_unpacklo_epi16,
+                _mm256_unpackhi_epi16,
+                _mm256_unpacklo_epi32,
+                _mm256_unpackhi_epi32,
+                _mm256_unpacklo_epi64,
+                _mm256_unpackhi_epi64
+            );
+            for (i, row) in rows.into_iter().enumerate() {
+                _mm_storeu_si128(res[i * stride..][..8].as_mut_ptr().cast(), _mm256_castsi256_si128(row));
+                _mm_storeu_si128(res[(i + 8) * stride..][..8].as_mut_ptr().cast(), _mm256_extracti128_si256::<1>(row));
+            }
         }
     }
 }
@@ -366,27 +408,6 @@ impl Reg for Sixteen {
     }
 
     #[inline(always)]
-    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
-        // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
-        // åtta tal.
-        unsafe {
-            let rows = turn!(
-                t.map(|v| v.0),
-                _mm256_unpacklo_epi16,
-                _mm256_unpackhi_epi16,
-                _mm256_unpacklo_epi32,
-                _mm256_unpackhi_epi32,
-                _mm256_unpacklo_epi64,
-                _mm256_unpackhi_epi64
-            );
-            for (i, row) in rows.into_iter().enumerate() {
-                _mm_storeu_si128(res[i * stride..][..8].as_mut_ptr().cast(), _mm256_castsi256_si128(row));
-                _mm_storeu_si128(res[(i + 8) * stride..][..8].as_mut_ptr().cast(), _mm256_extracti128_si256::<1>(row));
-            }
-        }
-    }
-
-    #[inline(always)]
     fn load(from: &[i16]) -> Self {
         // SAFETY: AVX2 finns, se `Reg`, och skivan har sexton tal.
         unsafe { Sixteen(_mm256_loadu_si256(from[..16].as_ptr().cast())) }
@@ -413,7 +434,7 @@ impl Reg for Sixteen {
     }
 
     #[inline(always)]
-    fn add_to<P: Pixel>(self, row: &mut [P], _: i32) {
+    fn add_to<P: Pixel>(self, row: &mut [P], max: i32) {
         if let Some(row) = same_mut::<P, u8>(row) {
             let row = &mut row[..16];
             // SAFETY: AVX2 finns, se `Reg`, och skivan har sexton byte.
@@ -422,6 +443,14 @@ impl Reg for Sixteen {
                 let sum = _mm256_adds_epi16(p, self.0);
                 let out = _mm_packus_epi16(_mm256_castsi256_si128(sum), _mm256_extracti128_si256::<1>(sum));
                 _mm_storeu_si128(row.as_mut_ptr().cast(), out);
+            }
+        } else if let Some(row) = same_mut::<P, u16>(row) {
+            let row = &mut row[..16];
+            // SAFETY: som ovan, och skivan har sexton tal.
+            unsafe {
+                let sum = _mm256_adds_epi16(_mm256_loadu_si256(row.as_ptr().cast()), self.0);
+                let out = _mm256_min_epi16(_mm256_max_epi16(sum, _mm256_setzero_si256()), _mm256_set1_epi16(max as i16));
+                _mm256_storeu_si256(row.as_mut_ptr().cast(), out);
             }
         }
     }
@@ -533,6 +562,33 @@ impl Num for Long {
     }
 }
 
+impl Put<i32> for Long {
+    #[inline(always)]
+    fn put_rows(t: [Self; 8], res: &mut [i32], stride: usize) {
+        // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
+        // åtta tal.
+        unsafe {
+            for (i, row) in turn_long(t.map(|v| v.0)).into_iter().enumerate() {
+                _mm256_storeu_si256(res[i * stride..][..8].as_mut_ptr().cast(), row);
+            }
+        }
+    }
+}
+
+impl Put<i16> for Long {
+    #[inline(always)]
+    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
+        // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
+        // åtta tal.
+        unsafe {
+            for (i, v) in turn_long(t.map(|v| v.0)).into_iter().enumerate() {
+                let row = _mm_packs_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
+                _mm_storeu_si128(res[i * stride..][..8].as_mut_ptr().cast(), row);
+            }
+        }
+    }
+}
+
 impl Reg for Long {
     type Elem = i32;
     const NOTHING: i32 = 0;
@@ -553,17 +609,6 @@ impl Reg for Long {
                 any = _mm256_or_si256(any, *row);
             }
             (turn_long(rows).map(Long), _mm256_testz_si256(any, any) == 0)
-        }
-    }
-
-    #[inline(always)]
-    fn put_rows(t: [Self; 8], res: &mut [i32], stride: usize) {
-        // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
-        // åtta tal.
-        unsafe {
-            for (i, row) in turn_long(t.map(|v| v.0)).into_iter().enumerate() {
-                _mm256_storeu_si256(res[i * stride..][..8].as_mut_ptr().cast(), row);
-            }
         }
     }
 
@@ -607,17 +652,7 @@ impl Reg for Long {
             // fyra steg, så packningen till 16 bitar ändrar inget som inte
             // ändå hade klippts, och summan får mättas.
             let v = _mm_packs_epi32(_mm256_castsi256_si128(self.0), _mm256_extracti128_si256::<1>(self.0));
-            let sum = |p| {
-                let sum = _mm_adds_epi16(p, v);
-                _mm_min_epi16(_mm_max_epi16(sum, _mm_setzero_si128()), _mm_set1_epi16(max as i16))
-            };
-            if let Some(row) = row.first_chunk_mut::<8>() {
-                let out = sum(_mm_loadu_si128(row.as_ptr().cast()));
-                _mm_storeu_si128(row.as_mut_ptr().cast(), out);
-            } else if let Some(row) = row.first_chunk_mut::<4>() {
-                let out = sum(_mm_loadl_epi64(row.as_ptr().cast()));
-                _mm_storel_epi64(row.as_mut_ptr().cast(), out);
-            }
+            add_eight_wide(v, row, max);
         }
     }
 }

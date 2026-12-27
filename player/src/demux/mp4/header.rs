@@ -167,7 +167,7 @@ fn read_track(trak: &[u8], movie_scale: u32, fragmented: bool, silence: Option<S
         guard.tables(stbl, table.count);
     }
     let mut stream = Stream::new(&track, medium, (timescale, movie_scale), table, edits, readable, raw);
-    stream.guard = notes.guard;
+    (stream.guard, stream.signed) = (notes.guard, notes.signed);
     Some((track, stream, notes.encrypted))
 }
 

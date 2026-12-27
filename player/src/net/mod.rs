@@ -65,6 +65,9 @@ pub enum Chunk {
     /// Det som följer är bilden (0), eller ljud eller text för sig med ett
     /// nummer från `Feed::listed`, tills något annat sägs.
     Lane(usize),
+    /// Strömmen som kommer nu är så många stycken (`New`) efter bilden, tills något annat
+    /// sägs. Det som kom före är helt. Så blir det när ett ljud väljs i efterhand.
+    Behind(usize),
     /// Så här heter det som kommer nu, enligt radion. Texten är så många bytes.
     Title(usize),
     /// Bilden och ljudet som kommer nu är låsta var för sig, eller inte längre.

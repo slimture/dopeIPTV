@@ -266,20 +266,46 @@ pub(super) fn conceal<P: Pixel>(
     }
 }
 
+/// Sparar den nedersta raden i en rad av superblock i en ruta, som den är före
+/// filtren: nästa rad förutsägs ur den. Så kan filtren gå på genast, medan
+/// raden de ska filtrera ligger kvar nära. Efter rutans sista rad behövs inget.
+pub(super) fn keep_last_row<P: Pixel>(layout: &Layout, area: &TileArea, sb_row: usize, cur: &[PlaneMut<'_, P>; 3], over: &mut [Vec<P>; 3]) {
+    let end = area.mi_row_start + (sb_row + 1) * layout.sb4;
+    for (plane, over) in over.iter_mut().enumerate().take(layout.planes()) {
+        over.clear();
+        if end < area.mi_row_end {
+            let (sx, sy) = layout.sub_of(plane);
+            let cur = &cur[plane];
+            let (x0, y) = ((area.mi_col_start * MI_SIZE) >> sx, ((end * MI_SIZE) >> sy) - 1);
+            // Blocken får sticka ut till höger om bilden, så långt planet räcker.
+            let x1 = if area.mi_col_end >= layout.mi_cols { cur.width() } else { (area.mi_col_end * MI_SIZE) >> sx };
+            over.extend_from_slice(cur.row(x0, y, x1 - x0));
+        }
+    }
+}
+
 /// Återskapar en rad av superblock i en ruta. `cur` är bilden som avkodas;
 /// raden skriver bara i sin egen del och läser bara det som redan är
-/// återskapat i samma ruta.
+/// återskapat i samma ruta. `over` är raden närmast ovanför, om den är sparad
+/// (se `keep_last_row`).
 pub(super) fn recon_row<P: Pixel>(
     f: &ReconFrame<'_, P>,
     area: &TileArea,
     st: &mut ReconScratch,
     cur: &mut [PlaneMut<'_, P>; 3],
+    over: &[Vec<P>; 3],
     rec: &RowRec,
 ) -> Result<(), &'static str> {
     let layout = &f.layout;
     let sb_mask = layout.sb4 - 1;
     let (mut tx_at, mut coef_at, mut color_at, mut map_at, mut warp_at) = (0, 0, 0, 0, 0);
     st.sb = None;
+    // Den sparade raden, för det som ligger överst i raden av superblock.
+    let top = |plane: usize, y: usize| {
+        let (sx, sy) = layout.sub_of(plane);
+        let first = y & (((layout.sb4 * MI_SIZE) >> sy) - 1) == 0;
+        (first && !over[plane].is_empty()).then(|| (&over[plane][..], (area.mi_col_start * MI_SIZE) >> sx))
+    };
     for b in &rec.blocks {
         let (mi_row, mi_col) = (usize::from(b.mi_row), usize::from(b.mi_col));
         let bsize = usize::from(b.mi_size);
@@ -367,7 +393,7 @@ pub(super) fn recon_row<P: Pixel>(
                     let log2_w = MI_SIZE_LOG2 + usize::from(MI_WIDTH_LOG2[plane_sz]);
                     let log2_h = MI_SIZE_LOG2 + usize::from(MI_HEIGHT_LOG2[plane_sz]);
                     let (base_x, base_y) = ((mi_col >> sx) * MI_SIZE, (mi_row >> sy) * MI_SIZE);
-                    predict_intra(&mut cur[plane], base_x, base_y, left, up, above_rt, below_lft, mode, log2_w, log2_h, &params);
+                    predict_intra(&mut cur[plane], base_x, base_y, left, up, above_rt, below_lft, mode, log2_w, log2_h, top(plane, base_y), &params);
                 }
                 let scratch = &mut st.scratch;
                 inter_pieces(layout, f.mi, b, plane, |p| {
@@ -449,6 +475,7 @@ pub(super) fn recon_row<P: Pixel>(
                         mode,
                         log2_w,
                         log2_h,
+                        top(plane, start_y),
                         &params,
                     );
                     if is_cfl {
@@ -472,13 +499,20 @@ pub(super) fn recon_row<P: Pixel>(
             let eob = usize::from(t.eob);
             if eob > 0 {
                 // 7.12.3 från steg 2: koefficienterna är redan avkvantiserade.
-                let values = take(&rec.coefs, &mut coef_at, eob)?;
                 let area = w.min(32) * h.min(32);
                 if eob > area {
                     return Err("fler koefficienter än transformblocket rymmer");
                 }
                 let coefs = &mut st.coefs[..area];
-                scatter(t.tx_size, t.tx_type(), values, coefs);
+                let left = rec.coefs.get(coef_at..).unwrap_or_default();
+                let Some((count, furthest)) = scatter(left, coefs) else {
+                    coefs.fill(0);
+                    return Err("ledet från tolkningen tog slut");
+                };
+                coef_at += count;
+                // Bara DC, eller annars så många rader som har något. Efter det
+                // är allt noll, och det är vad transformen använder eob till.
+                let eob = if furthest == 0 { 1 } else { eob.min(furthest / w.min(32) + 1).max(2) };
                 inverse_transform_add(
                     &mut cur[plane],
                     start_x,

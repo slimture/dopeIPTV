@@ -11,6 +11,7 @@ use crate::audio::mp2::Format;
 use crate::audio::passthrough::{Burst, Kind, Kinds, Line, Packer, Unsuited};
 use crate::audio::stretch::Stretch;
 use crate::demux::{Codec, Packet};
+use crate::net::Cause;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,6 +20,10 @@ use std::time::{Duration, Instant};
 const SLACK: i64 = SECOND / 50;
 /// Större än så är ett hopp i strömmen, inte ett glapp.
 const LEAP: i64 = SECOND;
+/// Så mycket tystnad i taget, så att ett byte av ljud märks.
+const PIECE: i64 = SECOND / 4;
+/// Så länge är det tyst i väntan på att få veta om bilden fortsätter.
+const UNSURE: i64 = 3 * SECOND / 2;
 /// Så länge väntar ljudet på första bilden.
 const PICTURE_PATIENCE: Duration = Duration::from_millis(1500);
 /// Och så länge på en bild som hämtas efter ljudet.
@@ -63,6 +68,8 @@ struct Out<'a> {
     /// Det som senast sades om det, och för vilken kanal.
     way: Option<(u64, Kind, Option<String>)>,
     ear: Ear,
+    /// Ljudet är i ett format som inte går.
+    refused: bool,
 }
 
 /// Vägen från strömmen till kortet.
@@ -195,13 +202,16 @@ fn decode(shared: &Shared, feed: &Feed) {
     let usual = Format { rate: 48_000, channels: 2 };
     let mut out = Out {
         shared, feed, gaps: Vec::new(), told: None, format: None, next: None, paused: false, epoch: 0, catching_up: true,
-        stretch: Stretch::new(usual), speed: 1.0, joint: Joint::default(), heard: Heard::default(), late: 0, joining: false, even: None, line: None, way: None, ear: Ear::default(),
+        stretch: Stretch::new(usual), speed: 1.0, joint: Joint::default(), heard: Heard::default(), late: 0, joining: false, even: None, line: None, way: None, ear: Ear::default(), refused: false,
     };
     loop {
         let finished = out.play().is_ok();
         let mut state = shared.lock();
         if finished && state.sound_epoch == out.epoch {
             state.audio_done = !state.more_sound();
+            if state.audio_done && state.paused {
+                shared.wake();
+            }
             out.feed.excuse();
             shared.changed.notify_all();
         }
@@ -275,6 +285,7 @@ fn next_packet(out: &mut Out) -> Result<Option<Timed<Packet>>, Interrupted> {
         if state.quit || state.sound_epoch != out.epoch {
             return Err(Interrupted);
         }
+        state.alone = left_behind;
         if left_behind {
             state.drop_heard(Instant::now());
         }
@@ -294,8 +305,11 @@ fn next_packet(out: &mut Out) -> Result<Option<Timed<Packet>>, Interrupted> {
         }
         let waited = |since: Instant| since.elapsed() > REFILL_PATIENCE + Duration::from_secs_f64(reserve * if reserve > 4.0 { 1.5 } else { 1.0 });
         let settled = coming.is_some_and(|since| since.elapsed() >= SETTLE);
-        let ready = if empty { settled && met && span >= refill || coming.is_some_and(waited) } else { span >= 0 };
+        // Går bilden själv och ljudet hör till senare finns reserven redan: det är tyst fram till dess.
+        let later = left_behind && state.audio.front().and_then(|p| p.time).zip(state.clock.now(Instant::now())).is_some_and(|(time, now)| time as f64 - now > LEAP as f64);
+        let ready = if empty { settled && met && span >= refill || later || coming.is_some_and(waited) } else { span >= 0 };
         if ready || state.read {
+            state.alone = false;
             let mut packet = state.audio.pop_front();
             if let Some(packet) = &mut packet {
                 state.audio_bytes -= packet.item.data.len();
@@ -304,7 +318,9 @@ fn next_packet(out: &mut Out) -> Result<Option<Timed<Packet>>, Interrupted> {
                     (out.next, out.catching_up) = (Some(now as i64), true);
                 }
             }
-            state.resume(span.max(0) as f64 / SECOND as f64, Instant::now());
+            if packet.is_some() {
+                state.resume(span.max(0) as f64 / SECOND as f64, Instant::now());
+            }
             drop(state);
             shared.changed.notify_all();
             return Ok(packet);
@@ -333,7 +349,10 @@ fn next_packet(out: &mut Out) -> Result<Option<Timed<Packet>>, Interrupted> {
         if !empty || state.paused || !state.audio.is_empty() || !state.sound_missing() {
             alone = None;
         } else if alone.get_or_insert_with(Instant::now).elapsed() > ALONE_PATIENCE {
-            state.clock.go(Instant::now());
+            let now = Instant::now();
+            state.clock.go(now);
+            let reserve = state.fronts[0].zip(state.clock.now(now)).map_or(0.0, |(front, now)| (front as f64 - now).max(0.0) / SECOND as f64);
+            state.resume(reserve, now);
             left_behind = true;
         }
         state = shared.wait_for(state, Duration::from_millis(20));
@@ -346,6 +365,7 @@ impl Out<'_> {
         let mut stream: Option<Stream> = None;
         let mut playing: Option<super::Format> = None;
         self.ear.restart();
+        self.refused = false;
         loop {
             let Some(packet) = next_packet(self)? else { break };
             if packet.begins || packet.format != playing && playing.is_some() {
@@ -366,9 +386,14 @@ impl Out<'_> {
                 self.finish(&mut stream)?;
                 self.joining |= packet.begins;
                 stream = match packet.format.as_ref().map(|(codec, private, _)| Stream::new(*codec, private.clone())) {
-                    Some(Ok(stream)) => Some(stream),
+                    Some(Ok(stream)) => {
+                        self.refused = false;
+                        Some(stream)
+                    }
                     Some(Err(error)) => {
-                        self.shared.lock().error = Some(format!("Ljudet: {error}"));
+                        self.refused = true;
+                        let mut state = self.shared.lock();
+                        (state.error, state.cause) = (Some(format!("Ljudet: {error}")), Some(Cause::Format));
                         None
                     }
                     None => None,
@@ -385,6 +410,10 @@ impl Out<'_> {
         }
         self.finish(&mut stream)?;
         self.drain()?;
+        // Varken bild eller ljud: då är det här inget vanligt slut.
+        let mut state = self.shared.lock();
+        state.gave_up |= self.refused && !state.has_video;
+        drop(state);
         // Det sista ska höras innan allt är slut.
         while self.feed.delay() > 0.0 && !self.shared.lock().more_sound() {
             self.hold()?;
@@ -538,20 +567,63 @@ impl Out<'_> {
     /// Som `frame`, för ett varv som går orört. Det går inte att dela, tona eller sträcka ut.
     fn burst(&mut self, time: i64, burst: &Burst) -> Result<(), Interrupted> {
         self.join(time);
-        let next = match self.next {
-            Some(next) => next,
-            None => self.start(time)?,
-        };
         let line = burst.line;
+        let Some(next) = self.reach(Some(line), time)? else { return Ok(()) };
         let gap = time - next;
         if gap > SLACK && (gap <= LEAP || self.catching_up && gap <= LEAP + self.late) {
-            let frames = (gap * i64::from(line.format.rate) / SECOND) as usize;
-            self.write_raw(line, next, &vec![0; frames * line.frame()])?;
+            self.silence(Some(line), next, gap)?;
         } else if gap < -SLACK && (gap >= -LEAP || self.catching_up) {
             self.next.get_or_insert(next);
             return Ok(());
         }
         self.write_raw(line, time, &burst.data)
+    }
+
+    /// Hit är ljudet framme när det som börjar vid `time` ska spelas. Är det långt dit är det
+    /// tyst så länge bilden går vidare, och resten är ett hopp för båda. Inget när
+    /// ljudet inte behövs längre.
+    fn reach(&mut self, line: Option<Line>, time: i64) -> Result<Option<i64>, Interrupted> {
+        let mut next = match self.next {
+            Some(next) => next,
+            None => self.start(time)?,
+        };
+        let mut unsure = 0;
+        while time - next > LEAP {
+            let state = self.shared.lock();
+            if state.quit || state.sound_epoch != self.epoch {
+                return Err(Interrupted);
+            }
+            // Någon har bytt till ett ljud som finns redan här.
+            if state.audio.front().and_then(|p| p.time).is_some_and(|t| t < time - LEAP) {
+                return Ok(None);
+            }
+            let (to, over) = state.picture_reaches(next);
+            drop(state);
+            let length = if to > next || time - to <= LEAP {
+                unsure = 0;
+                if time - to <= LEAP { PIECE } else { PIECE.min(to - next) }
+            } else if over || unsure >= UNSURE {
+                break;
+            } else {
+                unsure += PIECE;
+                PIECE
+            };
+            self.silence(line, next, length)?;
+            next = self.next.unwrap_or(next + length);
+        }
+        Ok(Some(next))
+    }
+
+    /// Så lång tystnad, till kortet som det är öppet.
+    fn silence(&mut self, line: Option<Line>, from: i64, length: i64) -> Result<(), Interrupted> {
+        if let Some(line) = line {
+            let frames = (length * i64::from(line.format.rate) / SECOND).max(1) as usize;
+            return self.write_raw(line, from, &vec![0; frames * line.frame()]);
+        }
+        let Some(format) = self.format else { return Ok(()) };
+        let mut hush = vec![0.0; (length * i64::from(format.rate) / SECOND).max(1) as usize * format.channels];
+        self.joint.run(format.channels, format.rate, true, &mut hush);
+        self.write(format, from, &hush)
     }
 
     fn write_raw(&mut self, line: Line, time: i64, data: &[u8]) -> Result<(), Interrupted> {
@@ -584,19 +656,15 @@ impl Out<'_> {
             self.stretch = Stretch::new(format);
         }
         self.join(time);
-        let next = match self.next {
-            Some(next) => next,
-            None => self.start(time)?,
-        };
+        let before = self.next;
+        let Some(next) = self.reach(None, time)? else { return Ok(()) };
         let gap = time - next;
         let samples = |time: i64| (time * i64::from(format.rate) / SECOND) as usize * format.channels;
         let mut skip = 0;
         // Tystnad och det som hoppas över skarvas mjukt.
-        let mut cut = self.next.is_none();
+        let mut cut = before != Some(next);
         if gap > SLACK && (gap <= LEAP || self.catching_up && gap <= LEAP + self.late) {
-            let mut hush = vec![0.0; samples(gap)];
-            self.joint.run(format.channels, format.rate, true, &mut hush);
-            self.write(format, next, &hush)?;
+            self.silence(None, next, gap)?;
             cut = true;
         } else if gap < -SLACK && (gap >= -LEAP || self.catching_up) {
             skip = samples(-gap);
@@ -626,6 +694,9 @@ impl Out<'_> {
             let coming = state.awaits_picture && !state.read && since.elapsed() < COMING_PATIENCE;
             if state.origin.is_some() || !waiting && !coming {
                 let from = state.origin.or(state.from).unwrap_or(time);
+                // Bilden kan ha gått en bit själv, om ljudet börjar sent.
+                let now = state.clock.now(Instant::now()).map(|now| now as i64).filter(|now| state.has_video && *now < time);
+                let from = now.map_or(from, |now| now.max(from));
                 // Först en liten reserv. En snabb server har redan gett den.
                 let begun = *holding.get_or_insert_with(Instant::now);
                 let reserve = state.first_reserve();

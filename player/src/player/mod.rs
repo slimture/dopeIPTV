@@ -13,6 +13,7 @@ pub mod fault;
 mod feed;
 pub(crate) mod fields;
 mod gapless;
+mod growth;
 pub(crate) mod join;
 mod leap;
 mod locked;
@@ -21,6 +22,7 @@ mod measure;
 mod pace;
 pub mod pulse;
 mod record;
+mod reel;
 mod refused;
 mod songs;
 mod sound;
@@ -50,6 +52,7 @@ pub use control::{MOST_DELAY, MOST_SOUND_DELAY};
 pub use fields::Deinterlace;
 use fields::{Fields, Shot};
 use gapless::Item;
+use growth::Turn;
 pub use gapless::Opener;
 use join::{Join, Which};
 use memory::Memory;
@@ -256,6 +259,8 @@ struct State {
     second_pick: Option<Id>,
     /// Hur varje ljudspår ska avkodas.
     sounds: Vec<(u32, Format)>,
+    /// Lagret i dem som är från MPEG, ur paketen.
+    layers: Vec<(u32, u8)>,
     /// Ljudspåren som inte spelas, från nu och framåt, för ett snabbt byte.
     spare: VecDeque<(u32, Timed<Packet>)>,
     /// Nästa ljudpaket är från ett annat spår än det förra.
@@ -266,6 +271,8 @@ struct State {
     /// Ljudet kommer för sig, och bilden är på väg.
     awaits_picture: bool,
     sound_begun: bool,
+    /// Ljudet kom av sig, och bilden går själv så länge.
+    alone: bool,
     /// Allt är läst.
     read: bool,
     video_done: bool,
@@ -382,6 +389,8 @@ struct State {
     live: bool,
     /// Så långt har bild och ljud kommit.
     fronts: [Option<i64>; 2],
+    /// Var det finns bild.
+    reel: reel::Reel,
     /// Sedan när bilden väntar på att en ström utan ljud ska få sin reserv.
     filling: Option<Instant>,
     behind: Behind,
@@ -644,9 +653,20 @@ struct Shared {
     memory_limit: AtomicUsize,
     /// Det som hörs, för den som ritar musiken.
     tape: Mutex<tape::Tape>,
+    /// Väcker den som frågar efter bilder, när den sover för att `Player::rests` sa ja.
+    waker: Mutex<Option<Waker>>,
 }
 
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
 impl Shared {
+    /// Något som kan ändra det som syns har hänt av sig självt.
+    fn wake(&self) {
+        if let Some(wake) = &*self.waker.lock().unwrap_or_else(|e| e.into_inner()) {
+            wake();
+        }
+    }
+
     fn tape(&self) -> MutexGuard<'_, tape::Tape> {
         self.tape.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -693,7 +713,7 @@ impl Player {
 
     /// Utan något att spela än, så att allt kan ställas in före `change`.
     pub fn new(sink: OpenSink) -> Self {
-        let shared = Arc::new(Shared { state: Mutex::default(), changed: Condvar::new(), effects: Mutex::default(), scope: Scope::default(), wishes: Mutex::default(), keys: Mutex::default(), memory: Mutex::default(), start: Mutex::default(), video: AtomicBool::new(true), deinterlace: AtomicU8::new(Deinterlace::default() as u8), card: Mutex::default(), memory_limit: AtomicUsize::new(budget::USUAL), tape: Mutex::default() });
+        let shared = Arc::new(Shared { state: Mutex::default(), changed: Condvar::new(), effects: Mutex::default(), scope: Scope::default(), wishes: Mutex::default(), keys: Mutex::default(), memory: Mutex::default(), start: Mutex::default(), video: AtomicBool::new(true), deinterlace: AtomicU8::new(Deinterlace::default() as u8), card: Mutex::default(), memory_limit: AtomicUsize::new(budget::USUAL), tape: Mutex::default(), waker: Mutex::default() });
         tidy::begin();
         let s = shared.clone();
         std::thread::spawn(move || decode_pictures(&s));
@@ -970,6 +990,7 @@ impl Player {
             return;
         }
         state.paused = paused;
+        state.tended = None; // Den som ser efter förrådet ska få veta det genast.
         state.measured.silence();
         if paused {
             state.clock.stop(Instant::now());
@@ -978,6 +999,20 @@ impl Player {
         }
         drop(state);
         self.shared.changed.notify_all();
+    }
+
+    /// Anropas när något har ändrats av sig självt, från vilken tråd som helst och ibland
+    /// med spelarens lås taget. Behövs bara för den som sover när `rests` säger ja.
+    pub fn set_waker(&self, waker: Waker) {
+        *self.shared.waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(waker);
+    }
+
+    /// Ger `poll` inget nytt förrän någon gör något, eller den som väcker anropas? Så är
+    /// det i en paus, när bilden där vi är redan har visats.
+    pub fn rests(&self) -> bool {
+        let s = self.shared.lock();
+        let there = s.origin.is_some() || s.sound_begun && !s.has_video && !s.awaits_picture;
+        s.paused && s.steps == 0 && s.seek.is_none() && there && (s.tended.is_some() || !s.net)
     }
 
     /// Var i filen vi är, i sekunder.
@@ -1053,14 +1088,16 @@ fn choose(s: &mut State, now: Instant) -> Poll {
     let Some(&(time, _)) = s.pictures.front() else {
         let ended = s.read && s.video_done && s.audio_done;
         // Utan ljud är det bilden som märker att data tog slut.
+        let alone = !s.has_audio || s.alone;
         let hungry = now - *s.hungry.get_or_insert(now) > HUNGRY && s.video.is_empty();
-        if hungry && s.origin.is_some() && !s.has_audio && !s.read && !s.paused && !s.clock.is_stopped() {
+        if hungry && s.origin.is_some() && alone && !s.read && !s.paused && !s.clock.is_stopped() {
             s.stall(now);
         }
         return if ended { Poll::Ended } else { Poll::Wait(IDLE) };
     };
     s.hungry = None;
-    if s.origin.is_some() && !s.has_audio && !s.paused && s.clock.is_stopped() {
+    // Är ljudet slut startar det inte klockan igen, och då kan de sista bilderna vara kvar.
+    if s.origin.is_some() && (!s.has_audio || s.audio_done) && !s.paused && s.clock.is_stopped() {
         if !s.filled(time, now) {
             return Poll::Wait(IDLE);
         }
@@ -1226,9 +1263,12 @@ fn read(shared: &Shared, input: Source, number: u64) {
         }
         if wanted.is_some() {
             item.seam = Default::default(); // Tiderna i kön är låtens egna igen.
+            item.growth.restart();
         }
         let apart = if item.entering { item.asked } else { state.apart() };
-        let Item { input, length, demuxer, waiting, latest, join, asked, keys, end, .. } = &mut item;
+        let over = item.growth.is_over(&state, Instant::now());
+        let turn = item.growth.turn(&state, Instant::now());
+        let Item { input, length, demuxer, waiting, latest, join, asked, keys, end, growth, .. } = &mut item;
         if apart != *asked && let Source::Net(feed) = input {
             let now = state.clock.now(Instant::now()).map(|t| t as i64);
             if apart.0 != asked.0 {
@@ -1263,7 +1303,12 @@ fn read(shared: &Shared, input: Source, number: u64) {
             }
         }
 
+        if growth.is_due() && let Some(demuxer) = demuxer.as_mut() {
+            growth.look(input, demuxer, length);
+        }
+
         let mut plain = None;
+        let mut rests = false;
         let mut read = |demuxer: &mut Option<Auto>| -> Result<Chunk, String> {
             while let Some(jump) = demuxer.as_mut().and_then(Auto::next_jump) {
                 input.go(jump)?;
@@ -1280,6 +1325,9 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 let demuxer = demuxer.get_or_insert_with(|| Auto::new(length, keys.clone()));
                 if let Source::Net(feed) = &*input {
                     demuxer.sized(feed.length_here());
+                    if let Some(length) = length {
+                        demuxer.grown(length, &[]);
+                    }
                 }
                 demuxer.push(&chunk[..size]);
                 return Ok(kind);
@@ -1287,7 +1335,7 @@ fn read(shared: &Shared, input: Source, number: u64) {
             if let Chunk::At(time) = kind {
                 join.at(time);
             }
-            if let Chunk::Lane(_) | Chunk::Shift(_) | Chunk::Key(_) = kind {
+            if let Chunk::Lane(_) | Chunk::Shift(_) | Chunk::Key(_) | Chunk::Behind(_) = kind {
                 demuxer.get_or_insert_with(|| Auto::new(None, keys.clone()));
             }
             let Some(demuxer) = demuxer else { return Ok(kind) };
@@ -1302,8 +1350,24 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 }
                 Chunk::Segment => demuxer.boundary(),
                 Chunk::New => demuxer.finish(),
-                Chunk::Done => demuxer.finish_lane(),
+                Chunk::Done | Chunk::Behind(_) => demuxer.finish_lane(),
                 Chunk::End => {
+                    if matches!(input, Source::File(_)) && !over && demuxer.rests() {
+                        rests = true;
+                        return Ok(Chunk::Nothing);
+                    }
+                    if let Source::Net(feed) = &mut *input && feed.length().is_some() && turn != Turn::Over && demuxer.rests() {
+                        rests = true;
+                        if turn == Turn::Wait {
+                            return Ok(Chunk::Nothing);
+                        }
+                        let more = feed.more();
+                        growth.answered(more);
+                        if more || growth.has_grown() {
+                            return Ok(Chunk::Nothing);
+                        }
+                        rests = false;
+                    }
                     demuxer.finish();
                     // Slutet kan vara ett svar på vägen till rätt plats.
                     if let Some(jump) = demuxer.next_jump() {
@@ -1320,6 +1384,11 @@ fn read(shared: &Shared, input: Source, number: u64) {
         };
         let result = read(demuxer);
         *end = matches!(result, Ok(Chunk::End) | Err(_));
+        match result {
+            _ if rests => growth.rest(),
+            Ok(Chunk::Data(1..)) => growth.came(),
+            _ => {}
+        }
 
         let mut state = shared.lock();
         if state.epoch != epoch || state.queue.undo {
@@ -1338,15 +1407,17 @@ fn read(shared: &Shared, input: Source, number: u64) {
             item.enter(from);
         }
         let end = item.end;
-        let Item { input, length, demuxer, waiting, latest, counted, join, video, told, seam, only_sound, .. } = &mut item;
+        let Item { input, length, demuxer, waiting, latest, counted, join, video, told, seam, only_sound, scrambled, growth, .. } = &mut item;
         if let Source::Net(feed) = &*input {
             *length = feed.length();
+            growth.sized(*length);
             state.duration = feed.duration();
             state.can_seek = feed.can_seek_time();
             (state.window, state.range) = (feed.window(), feed.range());
             state.quiet = feed.quiet();
             state.live = feed.is_live() && !feed.is_behind();
-            join.smooth = feed.is_live() && !feed.is_list();
+            join.smooth = feed.is_live();
+            join.placed = feed.list() == Some("DASH");
             if state.tail.is_none() {
                 state.tail = feed.tail();
             }
@@ -1366,6 +1437,8 @@ fn read(shared: &Shared, input: Source, number: u64) {
             }
         }
         state.note();
+        // Finns det kanske en ny text att visa?
+        let mut texted = false;
         if let Ok(Chunk::Title(size)) = result {
             state.songs.title(&String::from_utf8_lossy(&chunk[..size]), *latest);
         }
@@ -1434,11 +1507,16 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 state.chapters = demuxer.chapters().to_vec();
             }
             state.can_seek |= length.is_some() && demuxer.can_seek();
-            while let Some(packet) = demuxer.next_packet() {
+            while let Some(mut packet) = demuxer.next_packet() {
                 // I webbradio kan nästa låt ha sin egen beskrivning.
                 state.meet(shared, demuxer, *latest);
                 let shut = packet.lock == Lock::Shut;
-                state.tapped(|tap| {
+                if !shut {
+                    state.note_layer(&packet);
+                }
+                let late = join.place_late(&mut packet);
+                // En inspelning har redan passerat det, med tider som inte längre gäller.
+                state.tapped(|tap| late || {
                     if !tap.is_placed() && let Some(time) = packet.pts.and_then(|pts| join.follow(pts)) {
                         tap.landed(Some(time));
                     }
@@ -1460,11 +1538,15 @@ fn read(shared: &Shared, input: Source, number: u64) {
                     }
                 };
                 let raw = packet.pts;
-                let Some(joined) = join.take(which, packet) else { continue };
-                let (time, fresh, packet) = (joined.time, joined.fresh, joined.packet);
+                let (time, fresh, packet) = if late {
+                    (raw.map(|t| t as i64), packet.discontinuity, packet)
+                } else {
+                    let Some(joined) = join.take(which, packet) else { continue };
+                    (joined.time, joined.fresh, joined.packet)
+                };
                 let size = packet.data.len();
                 if let (Source::Net(feed), Some(raw), Some(time)) = (&mut *input, raw, time)
-                    && (which == Which::Video || !state.has_video)
+                    && (which == Which::Video || !state.has_video && !late)
                 {
                     feed.placed(raw & 0x1_ffff_ffff, time);
                 }
@@ -1478,6 +1560,9 @@ fn read(shared: &Shared, input: Source, number: u64) {
                     if let Some(time) = *latest {
                         state.measured.video(time, size);
                     }
+                    if let Some(time) = time {
+                        state.reel.add(time);
+                    }
                     let hidden = (packet.trim_start.max(packet.trim_end) as f64 * 0.000_09 + 1.0) as u64;
                     let hidden = hidden > 1 && packet.duration.is_some_and(|d| hidden >= d);
                     let shown = time;
@@ -1485,6 +1570,7 @@ fn read(shared: &Shared, input: Source, number: u64) {
                     let format = state.picture.clone();
                     if let Some(format) = format.as_ref() {
                         let found = state.captions.push(format, &packet, shown, fresh);
+                        texted |= !found.0.is_empty();
                         state.captioned(shared, found);
                     }
                     if fresh {
@@ -1519,6 +1605,7 @@ fn read(shared: &Shared, input: Source, number: u64) {
                     state.push_audio(track, Some(time), false, packet);
                 } else {
                     state.texts.push(track, time, packet);
+                    texted = true;
                 }
             }
             if end {
@@ -1553,6 +1640,10 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 demuxer.restart();
                 join.new_part();
             }
+            if let Ok(Chunk::Behind(parts)) = result {
+                demuxer.restart_lane();
+                join.behind(demuxer.at_lane(), parts);
+            }
         }
         if let Some(demuxer) = &*demuxer {
             let State { unplayable, journal, .. } = &mut *state;
@@ -1562,6 +1653,11 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 state.error = Some(format!("bilden går inte att visa: {format} stöds inte"));
                 state.cause = Some(Cause::Format);
             }
+        }
+        // Den som redan har visat något väntar på att det blir öppet igen.
+        let begun = state.origin.is_some() || state.sound_begun || state.error.is_some();
+        if scrambled.is_over(!begun && demuxer.as_ref().is_some_and(|d| d.is_scrambled()), end, Instant::now()) {
+            state.shut_out();
         }
         // Inget här går att spela, och det blir inte bättre av att läsa vidare.
         let hopeless = !state.has_video && !state.has_audio && demuxer.as_ref().is_some_and(|d| d.error().is_some());
@@ -1586,11 +1682,35 @@ fn read(shared: &Shared, input: Source, number: u64) {
             let error = result.err().filter(|_| !cut_off).or(state.error.clone().filter(|_| hopeless));
             state.untap(error.map(|e| plain.unwrap_or(e.into())));
         }
+        if state.paused {
+            // Ingen annan ser efter förrådet medan den som visar sover.
+            state.tend(Instant::now());
+            if texted || end || hopeless {
+                shared.wake();
+            }
+        }
         shared.changed.notify_all();
         if hopeless {
             return;
         }
+        if let Some(nap) = growth.nap(&state) {
+            state.pulse.restart(); // Det är inte nätet som är långsamt.
+            let until = Instant::now() + nap;
+            while !state.quit && state.epoch == epoch && !state.queue.undo && let left = until.saturating_duration_since(Instant::now()) && !left.is_zero() {
+                state = shared.wait_for(state, left);
+            }
+        }
         while !end && !state.quit && state.epoch == epoch && state.full() && !state.must_record() {
+            if matches!(input, Source::File(_)) && growth.is_due() && let Some(demuxer) = demuxer.as_mut() {
+                // Längden följer med också när det inte får plats mer.
+                drop(state);
+                growth.look(input, demuxer, length);
+                state = shared.lock();
+                if state.epoch == epoch {
+                    state.duration = demuxer.duration().map(|d| d as i64).or(state.duration);
+                }
+                continue;
+            }
             state.pulse.restart(); // Nu är det vi som bromsar.
             state = shared.wait_for(state, Duration::from_millis(500));
             if let Source::Net(feed) = &*input {
@@ -1859,6 +1979,9 @@ fn decode_pictures(shared: &Arc<Shared>) {
             if state.epoch == epoch {
                 arrival.finish(&mut state);
                 state.video_done = true;
+                if state.paused {
+                    shared.wake();
+                }
             }
             drop(state);
             shared.changed.notify_all();

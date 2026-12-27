@@ -5,6 +5,7 @@ use super::super::consts::*;
 #[cfg(target_arch = "x86_64")]
 use super::super::cpu;
 use super::super::obu::Error;
+use super::super::rec::Coef;
 use super::super::symbol::{Cdf, SymbolDecoder};
 use super::super::tables::*;
 use super::{Block, SB4_MAX, Scan, TileParser, bsz, get_scan, txs};
@@ -370,7 +371,7 @@ fn levels_by_cpu<const CLASS: usize>(
 
 /// Den andra genomgången i coeffs: tecknen och resten av de stora nivåerna,
 /// framifrån, bara för dem som inte är noll. Lägger de omkvantiserade
-/// koefficienterna i `out` och nollar `levels` för nästa transformblock.
+/// koefficienterna i `out`, lika lång som `found`, och nollar `levels` för nästa transformblock.
 /// Svarar med culLevel och dcCategory.
 #[inline(always)]
 fn signs<S: Copy + Into<usize>>(
@@ -381,12 +382,12 @@ fn signs<S: Copy + Into<usize>>(
     plan: &[u32],
     t: &TxInfo,
     dc_sign_cdf: &mut Cdf<2, 2>,
-    out: &mut [i32],
+    out: &mut [Coef],
 ) -> Result<(u32, u8), Error> {
     let mut s = sym.clone();
     let mut cul_level = 0u32;
     let mut dc_category = 0;
-    for &c in found.iter().rev() {
+    for (&c, out) in found.iter().rev().zip(out.iter_mut()) {
         let c = usize::from(c);
         let pos: usize = scan[c].into();
         let at = (plan[c] & AT) as usize;
@@ -420,7 +421,10 @@ fn signs<S: Copy + Into<usize>>(
             Some(matrix) => weigh(q, matrix[pos]),
             None => q,
         };
-        out[c] = dequant(level, negative, q2, t.dq_shift, t.max);
+        *out = Coef::new(pos, dequant(level, negative, q2, t.dq_shift, t.max));
+    }
+    if let Some(last) = out.last_mut() {
+        *last = last.ending();
     }
     *sym = s;
     Ok((cul_level, dc_category))
@@ -435,7 +439,7 @@ fn read_signs<S: Copy + Into<usize>>(
     scan: (&[S], &[u32]),
     t: &TxInfo,
     dc_sign_cdf: &mut Cdf<2, 2>,
-    out: &mut [i32],
+    out: &mut [Coef],
 ) -> Result<(u32, u8), Error> {
     signs(sym, levels, found, scan.0, scan.1, t, dc_sign_cdf, out)
 }
@@ -451,7 +455,7 @@ fn read_signs_fast<S: Copy + Into<usize>>(
     scan: (&[S], &[u32]),
     t: &TxInfo,
     dc_sign_cdf: &mut Cdf<2, 2>,
-    out: &mut [i32],
+    out: &mut [Coef],
 ) -> Result<(u32, u8), Error> {
     signs(sym, levels, found, scan.0, scan.1, t, dc_sign_cdf, out)
 }
@@ -459,7 +463,7 @@ fn read_signs_fast<S: Copy + Into<usize>>(
 impl TileParser<'_> {
     /// 5.11.39. `x4` och `y4` är startX / 4 och startY / 4. Svarar med eob och
     /// PlaneTxType, och lägger koefficienterna sist i `coefs`.
-    pub(super) fn coeffs(&mut self, b: &Block, plane: usize, x4: usize, y4: usize, tx_sz: u8, coefs: &mut Vec<i32>) -> Result<(usize, u8), Error> {
+    pub(super) fn coeffs(&mut self, b: &Block, plane: usize, x4: usize, y4: usize, tx_sz: u8, coefs: &mut Vec<Coef>) -> Result<(usize, u8), Error> {
         let tx = txs(tx_sz);
         let (sx, sy) = if plane == 0 { (0, 0) } else { (self.sub_x, self.sub_y) };
         let (w, h) = (usize::from(TX_WIDTH[tx]), usize::from(TX_HEIGHT[tx]));
@@ -590,7 +594,7 @@ impl TileParser<'_> {
     /// De två genomgångarna i coeffs: först nivåerna bakifrån, sedan tecknen
     /// och resten av de stora nivåerna framifrån. Svarar med eob, culLevel
     /// och dcCategory.
-    fn read_coefs<S: Copy + Into<usize>>(&mut self, scan: &[S], eob: usize, t: &TxInfo, coefs: &mut Vec<i32>) -> Result<(usize, u32, u8), Error> {
+    fn read_coefs<S: Copy + Into<usize>>(&mut self, scan: &[S], eob: usize, t: &TxInfo, coefs: &mut Vec<Coef>) -> Result<(usize, u32, u8), Error> {
         let plan = plan(t.tx, t.class);
         let eob = eob.clamp(1, scan.len().min(plan.len()).min(t.area).min(FOUND));
         let (scan, plan) = (&scan[..eob], &plan[..eob]);
@@ -630,9 +634,10 @@ impl TileParser<'_> {
         }
 
         let start = coefs.len();
-        coefs.resize(start + eob, 0);
         let dc_sign_cdf = &mut cdfs.dc_sign[t.ptype][t.dc_sign_ctx];
-        let (found, out) = (&found[..count.min(eob)], &mut coefs[start..]);
+        let found = &found[..count.min(eob)];
+        coefs.resize(start + found.len(), Coef::default());
+        let out = &mut coefs[start..];
         #[cfg(target_arch = "x86_64")]
         if cpu::level() == cpu::Level::Avx2 {
             // SAFETY: cpu::level() har sett att processorn har det bygget kräver.

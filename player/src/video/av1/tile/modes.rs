@@ -203,7 +203,7 @@ impl TileParser<'_> {
     /// 5.11.9
     fn read_segment_id(&mut self, b: &mut Block) -> Result<(), Error> {
         let (r, c) = (b.mi_row, b.mi_col);
-        let seg = |row: usize, col: usize| i32::from(self.mi.at(row, col).segment_id.min(MAX_SEGMENTS as u8 - 1));
+        let seg = |row: usize, col: usize| i32::from(self.mi.at(row, col).segment_id().min(MAX_SEGMENTS as u8 - 1));
         let prev_ul = if b.avail_u && b.avail_l { seg(r - 1, c - 1) } else { -1 };
         let prev_u = if b.avail_u { seg(r - 1, c) } else { -1 };
         let prev_l = if b.avail_l { seg(r, c - 1) } else { -1 };
@@ -446,7 +446,7 @@ impl TileParser<'_> {
     }
 
     /// 5.11.17
-    pub(super) fn read_var_tx_size(&mut self, b: &mut Block, row: usize, col: usize, tx_sz: u8, depth: usize) {
+    pub(super) fn read_var_tx_size(&mut self, b: &mut Block, cell: &Mi, row: usize, col: usize, tx_sz: u8, depth: usize) {
         if row >= self.mi_rows || col >= self.mi_cols {
             return;
         }
@@ -471,16 +471,12 @@ impl TileParser<'_> {
             let step_h = usize::from(TX_HEIGHT[txs(sub_tx_sz)]) / MI_SIZE;
             for i in (0..h4).step_by(step_h) {
                 for j in (0..w4).step_by(step_w) {
-                    self.read_var_tx_size(b, row + i, col + j, sub_tx_sz, depth + 1);
+                    self.read_var_tx_size(b, cell, row + i, col + j, sub_tx_sz, depth + 1);
                 }
             }
         } else {
-            for r in row..(row + h4).min(self.mi.rows()) {
-                let len = w4.min(self.mi.cols() - col);
-                for m in self.mi.row_mut(r, col, len) {
-                    m.inter_tx_size = tx_sz;
-                }
-            }
+            // Varje del blir ett eget block i nätet: bara InterTxSizes skiljer.
+            self.mi.put(row, col, h4, w4, Mi { inter_tx_size: tx_sz, ..*cell });
             b.tx_size = tx_sz;
         }
     }
@@ -613,7 +609,7 @@ impl TileParser<'_> {
                         if avail {
                             let m = self.mi.at(row, col);
                             if m.ref_frame[0] == b.ref_frame[0] || m.ref_frame[1] == b.ref_frame[0] {
-                                return usize::from(m.interp_filter[dir]).min(3);
+                                return usize::from(m.interp_filter()[dir]).min(3);
                             }
                         }
                         3

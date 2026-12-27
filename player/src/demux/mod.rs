@@ -16,6 +16,7 @@ pub mod music;
 mod order;
 pub mod ps;
 mod sample_aes;
+pub mod scrambled;
 pub mod ts;
 pub mod ts_file;
 pub mod ts_write;
@@ -285,6 +286,11 @@ pub trait Demuxer {
     fn lacks_key(&self) -> bool {
         false
     }
+    /// Har all bild och allt ljud hittills varit låst för den som inte har kort i mottagaren?
+    /// Det kan gå över.
+    fn is_scrambled(&self) -> bool {
+        false
+    }
     /// Vilken nyckel bilden, eller annars ljudet, är upplåst med: namnet, eller nyckeln själv
     /// när den inte har något. Bara för att jämföra.
     fn key(&self, _video: bool) -> Option<[u8; 16]> {
@@ -300,6 +306,15 @@ pub trait Demuxer {
     /// bilden börjar, och inte först vid `time`.
     fn seek_whole(&mut self, time: u64, length: Option<u64>) {
         self.seek(time, length);
+    }
+    /// Det finns inget mer att läsa just nu. Sant när det går att fortsätta här om filen
+    /// växer, och falskt när slutet behövs för något annat.
+    fn rests(&mut self) -> bool {
+        false
+    }
+    /// Filen är större nu, och slutar så här. Sant när det räckte för att veta hur lång den är.
+    fn grown(&mut self, _length: u64, _tail: &[u8]) -> bool {
+        false
     }
     /// Var nästa `push` ska börja, om det inte är där den förra slutade.
     fn jump(&mut self) -> Option<u64> {

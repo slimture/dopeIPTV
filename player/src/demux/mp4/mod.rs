@@ -25,6 +25,7 @@ mod codec;
 mod crypt;
 mod fragment;
 mod header;
+mod length;
 mod seek;
 mod table;
 
@@ -75,6 +76,8 @@ struct Stream {
     /// Vi vet vad det är.
     known: bool,
     webvtt: bool,
+    /// Åtta bitar med tecken. Avkodaren vill ha dem utan.
+    signed: bool,
     /// Alla ramar är lika långa: är den sista kortare är resten utfyllnad.
     whole: bool,
     timescale: u32,
@@ -150,6 +153,7 @@ pub struct Mp4Demuxer {
     keys: Keys,
     out: VecDeque<Packet>,
     seeking: Seeking,
+    length: length::Length,
     duration: Option<u64>,
     chapters: Vec<Chapter>,
     tags: Option<Arc<Tags>>,
@@ -172,6 +176,7 @@ impl Stream {
             readable,
             known: !matches!(track.codec, Codec::Unknown(_)),
             webvtt: track.codec == Codec::WebVtt,
+            signed: false,
             whole: track.codec == Codec::Aac,
             timescale,
             movie_scale,
@@ -358,6 +363,9 @@ impl Stream {
                 data.clear();
             }
         }
+        if self.signed {
+            data.iter_mut().for_each(|b| *b ^= 0x80);
+        }
         let packet = Packet {
             track: self.id,
             pts: Some(next.pts as u64),
@@ -467,12 +475,12 @@ impl Mp4Demuxer {
             Ok(_) | Err(Bad) => return self.lose(),
         };
         let Head { kind, header, size } = head;
-        if self.wrong_landing(&kind) {
+        if self.wrong_landing(&kind) || self.turn_to_end(&head) {
             return true;
         }
         let end = size.map_or(u64::MAX, |s| self.position.saturating_add(s));
         let wanted = match &kind {
-            b"moov" => MAX_MOVIE as u64,
+            b"moov" if !self.looks_at_end() => MAX_MOVIE as u64,
             b"moof" | b"sidx" | b"mfra" | b"mfro" => MAX_FRAGMENT,
             b"mdat" if !self.tracks.is_empty() && !self.seeking.active() => {
                 self.consume(header);
@@ -506,9 +514,12 @@ impl Mp4Demuxer {
     }
 
     fn lose(&mut self) -> bool {
-        self.losses += 1;
         self.consume(1);
         (self.searching, self.data_end) = (true, None);
+        if self.looks_at_end() {
+            return true; // Det som spelas är helt.
+        }
+        self.losses += 1;
         self.streams.iter_mut().for_each(|s| s.lost = true);
         true
     }
@@ -520,6 +531,7 @@ impl Mp4Demuxer {
         let found = self.data().windows(LOOK).position(|w| match &w[4..8] {
             b"moof" => &w[12..] == b"mfhd" && w[..2] == [0, 0],
             b"moov" => &w[12..] == b"mvhd" && !only_fragments,
+            b"mfra" => &w[12..] == b"tfra" && self.looks_at_end(),
             _ => false,
         });
         match found {
@@ -719,6 +731,7 @@ impl Mp4Demuxer {
         if self.fragment_seen(at, &parts) {
             return;
         }
+        self.count_ends(&parts);
         // I HLS räknas platser från en fil vi inte ser början av. Då börjar
         // proven direkt efter huvudet.
         let first = parts.iter().flat_map(|p| &p.runs).map(|r| r.offset).min();
@@ -752,6 +765,7 @@ impl Mp4Demuxer {
             Mode::Walk => {
                 let missing = |s: &Stream| s.next.is_some() || s.runs.iter().any(|r| r.next().is_some());
                 self.losses += self.streams.iter().filter(|s| missing(s)).count() as u64;
+                self.end_came();
                 self.forget_data();
             }
             Mode::Done => {}

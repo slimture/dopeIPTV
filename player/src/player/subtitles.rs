@@ -112,6 +112,7 @@ impl Player {
             state.select(&wishes);
             drop(state);
             shared.changed.notify_all();
+            shared.wake();
         });
         let mut fetches = self.fetches.lock().unwrap_or_else(|e| e.into_inner());
         fetches.retain(|f| !f.0.is_finished());
