@@ -88,6 +88,8 @@ MP4_PATHS = (".mp4", ".m4v", ".mov")
 # longer GOP made segments far longer than the playlist's target, and
 # the Apple TV gave up (CoreMedia -12888, playlist unchanged too long).
 SEGMENT_S = 6
+#: The least a playlist says its picture may peak at, in bits a second.
+PEAK_MIN = 20_000_000
 #: A seek's pieces (cast_feed) in shorter segments: the Apple TV wants
 #: LEAD of them before it takes a stream, so a moment gone back to is on
 #: the TV after 6 s of it converted rather than 18.
@@ -339,11 +341,18 @@ def shown_subtitle(master: bytes) -> bytes:
     return "".join(out).encode()
 
 
+def roomy(master: bytes) -> bytes:
+    """*master* with a peak the whole film stays under. It is written as the
+    first segment is ready, which is often a dark opening: AVFoundation
+    reports every heavier one after it as more than the playlist said."""
+    return re.sub(rb"(?<![-A-Z])BANDWIDTH=(\d+)", lambda m: b"BANDWIDTH=%d" % max(int(m.group(1)) * 3, PEAK_MIN), master)
+
+
 class _Folder(cast_player.Folder):
     """A run's files, the subtitle named for Apple."""
 
     def _chosen(self, data: bytes) -> bytes:
-        return shown_subtitle(super()._chosen(data))
+        return roomy(shown_subtitle(super()._chosen(data)))
 
 
 class _Server(ConnectionLimitMixin, ExclusiveBindMixin, ThreadingHTTPServer):

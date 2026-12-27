@@ -521,6 +521,12 @@ class _Picker:
     def setDelegate_(self, d):
         self.delegate = d
 
+    def isAccessibilityElement(self):
+        return False
+
+    def accessibilityChildren(self):
+        return list(getattr(self, "parts", ()))
+
     def setRoutePickerButtonBordered_(self, on):
         self.bordered = on
 
@@ -1230,6 +1236,65 @@ def test_where_the_pointer_is_decides_where_apple_s_button_opens(monkeypatch):
     monkeypatch.setattr(am, "_at_pointer", lambda *_a: None)
     monkeypatch.setattr(am, "_beside_front_window", lambda w: ("beside", w))
     assert am._Panel.place() == ("beside", am._Panel.W)
+
+
+def test_apple_s_menu_opens_by_itself_and_never_once_the_tv_has_it(qapp, macos):
+    am, _center = macos
+    rx = am.AirPlayReceiver()
+    rx.cast(am.NAME, "http://p/live/u/pw/1.m3u8", "SVT1", ["h264", "aac"])
+    assert rx._open_timer.isActive()
+    rx._open_menu()                     # a button that takes no press: by hand
+    pressed = []
+    _Picker.made[-1].parts = [types.SimpleNamespace(
+        isAccessibilityElement=lambda: True, accessibilityChildren=lambda: None,
+        accessibilityPerformPress=lambda: pressed.append(1) or True)]
+    rx._open_menu()
+    assert pressed == [1]
+    _Player.made[-1].route(True)
+    _pump(qapp)
+    _settle(am, rx)
+    rx._open_menu()
+    assert pressed == [1]
+    rx.stop()
+    assert not rx._open_timer.isActive()
+
+
+def test_a_pause_as_the_apple_tv_takes_it_is_undone_a_person_s_is_not(qapp, macos):
+    """AVPlayer paused by itself half a second after the picture moved to the
+    TV, and the film stood still there. The person's own pause stands, and
+    one later is the TV's remote."""
+    am, _center = macos
+    rx = am.AirPlayReceiver()
+    rx.cast(am.NAME, "http://p/live/u/pw/1.m3u8", "SVT1", ["h264", "aac"])
+    p = _Player.made[-1]
+    p.route(True)
+    _pump(qapp)
+    _settle(am, rx)
+    assert rx._external and p.rate() == 1.0
+    p._rate = 0.0
+    p.changed("timeControlStatus")
+    _pump(qapp)
+    assert p.rate() == 1.0
+    rx.pause()
+    _pump(qapp)
+    p.changed("timeControlStatus")
+    _pump(qapp)
+    assert p.rate() == 0.0
+    rx.resume()
+    _pump(qapp)
+    rx._external_since -= 2 * am.BEGINS_S
+    p._rate = 0.0
+    p.changed("timeControlStatus")
+    _pump(qapp)
+    assert p.rate() == 0.0
+    rx.stop()
+
+
+def test_the_playlist_says_a_peak_the_film_stays_under():
+    from dopeiptv.providers import airplay_bridge as ab
+    line = b'#EXT-X-STREAM-INF:BANDWIDTH=9000000,AVERAGE-BANDWIDTH=8000000,CODECS="hvc1"\n'
+    assert ab.roomy(line) == line.replace(b"BANDWIDTH=9000000", b"BANDWIDTH=27000000", 1)
+    assert b":BANDWIDTH=20000000," in ab.roomy(line.replace(b"=9000000", b"=100"))
 
 
 def test_the_window_steps_aside_once_the_apple_tv_holds_the_stream(qapp, macos):

@@ -96,6 +96,9 @@ SETTLE_S = 2.0          # a provider still counting the player's connection
 DETECT_AFTER_MS = 250   # the cast window is on screen before Apple's parts are loaded
 DETECT_SETTLE_S = 3.0   # AVRouteDetector's first answer once it is on
 MENU_HINT_S = 8.0       # Apple's menu closed this long, and still no route
+OPEN_MENU_MS = 500      # the panel is on screen and the cast dialog gone before its menu opens
+BEGINS_S = 8.0          # on the TV this long, a pause nobody asked for is undone
+BEGINS_AGAIN = 3        # ... so many times: the TV's own remote may pause it
 PANEL_HIDE_S = 4.0      # on the Apple TV this long: the panel steps aside
 ERROR_LOG_MAX = 20      # AVFoundation error-log entries logged per cast
 SEEN_MAX = 256          # streams whose codecs this session remembers
@@ -528,6 +531,21 @@ class _Panel:
                          "shown as before", type(e).__name__, e)
         self.panel.orderFront_(None)
 
+    def open_menu(self) -> bool:
+        """Apple's menu of Apple TVs opened, as VoiceOver's press on the
+        button opens it (NSAccessibility, which every control answers to).
+        False where the button does not take it: it is clicked by hand."""
+        waiting = [self.picker]
+        while waiting:
+            part = waiting.pop(0)
+            try:
+                if part.isAccessibilityElement() and part.accessibilityPerformPress():
+                    return True
+                waiting.extend(part.accessibilityChildren() or ())
+            except Exception as e:      # noqa: BLE001 - whatever AppKit raises
+                log.debug("airplay: Apple's button could not be pressed (%s)", type(e).__name__)
+        return False
+
     def hide(self) -> None:
         """Out of the way, not closed: the player keeps its layer, so the
         Apple TV keeps the picture."""
@@ -640,6 +658,7 @@ class AirPlayReceiver(QObject):
         self._timer.timeout.connect(self._sync)
         self._settle = self._one_shot(int(ROUTE_SETTLE_S * 1000) + 50,
                                       self._sync)
+        self._open_timer = self._one_shot(OPEN_MENU_MS, self._open_menu)
         self._menu_timer = self._one_shot(int(MENU_HINT_S * 1000),
                                           self._menu_hint)
         self._detect_timer = self._one_shot(int(DETECT_SETTLE_S * 1000),
@@ -1126,6 +1145,7 @@ class AirPlayReceiver(QObject):
         self._opened_url = target
         self._to_show = self._beside
         self._user_paused = False
+        self._begun_again = 0
         self._said_unreached = False
         p.setVolume_(self._volume)
         # Never on this Mac's speakers or screen: paused and muted until the
@@ -1178,6 +1198,7 @@ class AirPlayReceiver(QObject):
         except Exception as e:
             log.debug("airplay: not told when the window closes (%s)", e)
         panel.show(focus=True)
+        self._open_timer.start()
         log.info("airplay: the AirPlay window is open - waiting for an Apple "
                  "TV to be picked with its AirPlay button")
 
@@ -1309,6 +1330,13 @@ class AirPlayReceiver(QObject):
                  e.errorDomain(), int(e.errorStatusCode()),
                  _clean(str(e.errorComment() or "")),
                  self._where(str(e.URI() or "")))
+
+    def _open_menu(self) -> None:
+        """The list of Apple TVs, without a click on Apple's button first."""
+        panel = self._panel
+        if panel is None or self._external or not panel.open_menu():
+            return
+        log.info("airplay: Apple's menu asked to open by itself")
 
     def _menu_hint(self) -> None:
         p = self._player
@@ -1463,6 +1491,7 @@ class AirPlayReceiver(QObject):
         self._timer.stop()
         self._settle.stop()
         self._menu_timer.stop()
+        self._open_timer.stop()
         self._hide_timer.stop()
         self._closing = True
         try:
@@ -1589,7 +1618,7 @@ class AirPlayReceiver(QObject):
             self._external = raw
             if raw:
                 self._ever_external, self._lost_at = True, 0.0
-                self._external_since = now
+                self._external_since, self._begun_again = now, 0
                 self._apply_mute(p)
                 self._hide_timer.start()
                 if not self._user_paused and self._note != "end":
@@ -1602,6 +1631,15 @@ class AirPlayReceiver(QObject):
                 if self._ever_external:
                     self._lost_at = now
                 log.info("airplay: no longer on an AirPlay route - paused")
+        if self._external and raw and self._begun_again < BEGINS_AGAIN \
+                and not self._user_paused and self._note != "end" \
+                and 0 < now - self._external_since < BEGINS_S \
+                and int(p.timeControlStatus()) not in (_TC_PLAYING, _TC_WAITING):
+            # The picture moving to the Apple TV pauses the player by itself,
+            # half a second after it was told to play: it stood still there.
+            self._begun_again += 1
+            log.info("airplay: paused by itself as the Apple TV took it - playing again")
+            p.play()
         if not raw and not self._external and float(p.rate()) != 0.0:
             p.pause()                   # nothing plays on this Mac
             log.debug("airplay: paused - not on an AirPlay route")

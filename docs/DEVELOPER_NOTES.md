@@ -492,8 +492,9 @@ Apple's views. `services/airplay_macos.py` makes an `AVPlayer` with
 its own (an `NSPanel`): an `AVPlayerLayer`, the player's video output, and
 AVKit's `AVRoutePickerView` with `player` set (macOS 10.15+), which is
 Apple's documented control for routing one AVPlayer's video. The user
-clicks Apple's AirPlay button there and picks the Apple TV; the app never
-clicks it. `AVPlayerView` was not used: its own play button and timeline
+picks the Apple TV in Apple's menu, which the app opens by itself the way
+VoiceOver presses the button (`_Panel.open_menu`, NSAccessibility); where
+that is not taken, the button is there to click. `AVPlayerView` was not used: its own play button and timeline
 would sit beside the cast card's, and its play plays on the Mac. The panel
 is made once per cast (a fallback or a seek keeps it), floats over the
 cast dialog and works while it is modal (`worksWhenModal`; Qt runs a modal
