@@ -637,6 +637,7 @@
   "rec_delete_n": "Hapus {n} rekaman",
   "rec_delete_all": "Hapus semua rekaman di sini…",
   "rec_n_recordings": "{n} rekaman",
+  "rec_n_recordings_one": "{n} rekaman",
   "rec_change_folder": "Ubah folder rekaman…",
   "rec_saved_in": "Rekaman disimpan di",
   "rec_custom_size_title": "Batas ukuran khusus",

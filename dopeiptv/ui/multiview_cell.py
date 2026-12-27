@@ -942,6 +942,8 @@ class _MultiviewCell(QWidget):
         if again is not None and again.pause_pressed():
             return
         try:
+            if m.pause and getattr(m, "eof_reached", False) and m.duration:
+                m.command("seek", 0, "absolute")    # over: played from its beginning
             m.pause = not m.pause
         except Exception:
             pass

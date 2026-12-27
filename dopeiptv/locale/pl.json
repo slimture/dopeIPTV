@@ -637,6 +637,7 @@
   "rec_delete_n": "Usuń nagrania ({n})",
   "rec_delete_all": "Usuń wszystkie nagrania tutaj…",
   "rec_n_recordings": "Nagrania: {n}",
+  "rec_n_recordings_one": "Nagrania: {n}",
   "rec_change_folder": "Zmień folder nagrań…",
   "rec_saved_in": "Nagrania są zapisywane w",
   "rec_custom_size_title": "Niestandardowy limit rozmiaru",

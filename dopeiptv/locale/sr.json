@@ -637,6 +637,7 @@
   "rec_delete_n": "Obriši snimke ({n})",
   "rec_delete_all": "Obriši sve snimke ovde…",
   "rec_n_recordings": "Snimaka: {n}",
+  "rec_n_recordings_one": "Snimaka: {n}",
   "rec_change_folder": "Promeni fasciklu snimaka…",
   "rec_saved_in": "Snimci se čuvaju u",
   "rec_custom_size_title": "Prilagođeno ograničenje veličine",

@@ -637,6 +637,7 @@
   "rec_delete_n": "ลบ {n} การบันทึก",
   "rec_delete_all": "ลบการบันทึกทั้งหมดที่นี่…",
   "rec_n_recordings": "{n} การบันทึก",
+  "rec_n_recordings_one": "{n} การบันทึก",
   "rec_change_folder": "เปลี่ยนโฟลเดอร์การบันทึก…",
   "rec_saved_in": "การบันทึกถูกบันทึกไว้ใน",
   "rec_custom_size_title": "จำกัดขนาดกำหนดเอง",

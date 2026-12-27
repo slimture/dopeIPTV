@@ -1713,6 +1713,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "rec_delete_n": {"en": "Delete {n} recordings"},
     "rec_delete_all": {"en": "Delete all recordings here…"},
     "rec_n_recordings": {"en": "{n} recordings"},
+    "rec_n_recordings_one": {"en": "{n} recording"},
     "rec_change_folder": {"en": "Change recordings folder…"},
     "rec_saved_in": {"en": "Recordings are saved in"},
     "rec_custom_size_title": {"en": "Custom size limit"},

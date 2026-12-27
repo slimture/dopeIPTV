@@ -637,6 +637,7 @@
   "rec_delete_n": "حذف {n} تسجيل",
   "rec_delete_all": "حذف كل التسجيلات هنا…",
   "rec_n_recordings": "{n} تسجيل",
+  "rec_n_recordings_one": "{n} تسجيل",
   "rec_change_folder": "تغيير مجلد التسجيلات…",
   "rec_saved_in": "تُحفظ التسجيلات في",
   "rec_custom_size_title": "حدّ حجم مخصص",

@@ -437,3 +437,12 @@ def test_a_player_late_after_its_correction_is_no_reason_to_stop():
     assert clock.update(states(*ats), now + 1) == ()
     ats = [ats[0] + .3, ats[1] + 1]                 # one that stalls later still ends it
     assert clock.update(states(*ats), now + 2) is None
+
+
+def test_play_where_a_cells_film_ended_starts_it_over():
+    cell, = _cells(1)
+    m = cell.video.mpv
+    m.pause = m.eof_reached = True
+    m.duration, m.command = 5400.0, lambda *a: m.commands.append(a)
+    _MultiviewCell.toggle_pause(cell)
+    assert m.commands == [("seek", 0, "absolute")] and m.pause is False

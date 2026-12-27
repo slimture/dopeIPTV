@@ -637,6 +637,7 @@
   "rec_delete_n": "Eliminar {n} grabaciones",
   "rec_delete_all": "Eliminar todas las grabaciones aquí…",
   "rec_n_recordings": "{n} grabaciones",
+  "rec_n_recordings_one": "{n} grabación",
   "rec_change_folder": "Cambiar carpeta de grabaciones…",
   "rec_saved_in": "Las grabaciones se guardan en",
   "rec_custom_size_title": "Límite de tamaño personalizado",

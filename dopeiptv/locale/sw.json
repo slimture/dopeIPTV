@@ -637,6 +637,7 @@
   "rec_delete_n": "Futa rekodi {n}",
   "rec_delete_all": "Futa rekodi zote hapa…",
   "rec_n_recordings": "rekodi {n}",
+  "rec_n_recordings_one": "rekodi {n}",
   "rec_change_folder": "Badilisha folda ya rekodi…",
   "rec_saved_in": "Rekodi zimehifadhiwa katika",
   "rec_custom_size_title": "Kikomo maalum cha ukubwa",

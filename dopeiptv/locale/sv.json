@@ -647,6 +647,7 @@
   "rec_delete_n": "Radera {n} inspelningar",
   "rec_delete_all": "Radera alla inspelningar här…",
   "rec_n_recordings": "{n} inspelningar",
+  "rec_n_recordings_one": "{n} inspelning",
   "rec_change_folder": "Byt inspelningsmapp…",
   "rec_saved_in": "Inspelningar sparas i",
   "rec_custom_size_title": "Anpassad storleksgräns",

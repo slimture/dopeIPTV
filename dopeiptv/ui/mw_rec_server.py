@@ -298,7 +298,8 @@ class RecServer:
                 row.setData(Qt.ItemDataRole.UserRole, key)
                 row.setData(COUNT_ROLE, n)
                 row.setData(Qt.ItemDataRole.AccessibleTextRole,
-                            f"{name}, {tr('rec_n_recordings', n=n)}")
+                            name + ", " + tr("rec_n_recordings_one" if n == 1
+                                             else "rec_n_recordings", n=n))
             side.setFixedHeight(sum(side.sizeHintForRow(i) for i in range(side.count()))
                                 + 2 * side.frameWidth() + 2)
         current = 1 if self._rec_at == SERVER else 0

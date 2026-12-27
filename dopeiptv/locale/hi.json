@@ -637,6 +637,7 @@
   "rec_delete_n": "{n} रिकॉर्डिंग हटाएँ",
   "rec_delete_all": "यहाँ की सभी रिकॉर्डिंग हटाएँ…",
   "rec_n_recordings": "{n} रिकॉर्डिंग",
+  "rec_n_recordings_one": "{n} रिकॉर्डिंग",
   "rec_change_folder": "रिकॉर्डिंग फ़ोल्डर बदलें…",
   "rec_saved_in": "रिकॉर्डिंग यहाँ सहेजी जाती हैं",
   "rec_custom_size_title": "कस्टम आकार सीमा",

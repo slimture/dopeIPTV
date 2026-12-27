@@ -637,6 +637,7 @@
   "rec_delete_n": "Видалити записи ({n})",
   "rec_delete_all": "Видалити всі записи тут…",
   "rec_n_recordings": "Записів: {n}",
+  "rec_n_recordings_one": "Записів: {n}",
   "rec_change_folder": "Змінити теку записів…",
   "rec_saved_in": "Записи зберігаються в",
   "rec_custom_size_title": "Власне обмеження розміру",

@@ -52,7 +52,7 @@ _COUNT_KEYS = {
     "radio": "count_stations",
 }
 # The kinds whose count has a word of its own for one (`<key>_one`).
-_ONE_KEYS = frozenset({"live", "vod", "series"})
+_ONE_KEYS = frozenset({"live", "vod", "series", "rec"})
 
 
 class _ListsMixin(_SmartFoldersMixin):

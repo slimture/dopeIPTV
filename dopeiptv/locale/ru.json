@@ -637,6 +637,7 @@
   "rec_delete_n": "Удалить записи ({n})",
   "rec_delete_all": "Удалить все записи здесь…",
   "rec_n_recordings": "Записей: {n}",
+  "rec_n_recordings_one": "Записей: {n}",
   "rec_change_folder": "Изменить папку записей…",
   "rec_saved_in": "Записи сохраняются в",
   "rec_custom_size_title": "Свой лимит размера",

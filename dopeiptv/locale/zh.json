@@ -637,6 +637,7 @@
   "rec_delete_n": "删除 {n} 个录制",
   "rec_delete_all": "删除此处所有录制…",
   "rec_n_recordings": "{n} 个录制",
+  "rec_n_recordings_one": "{n} 个录制",
   "rec_change_folder": "更改录制文件夹…",
   "rec_saved_in": "录制保存在",
   "rec_custom_size_title": "自定义大小限制",

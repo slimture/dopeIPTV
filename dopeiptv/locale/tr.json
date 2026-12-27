@@ -637,6 +637,7 @@
   "rec_delete_n": "{n} kaydı sil",
   "rec_delete_all": "Buradaki tüm kayıtları sil…",
   "rec_n_recordings": "{n} kayıt",
+  "rec_n_recordings_one": "{n} kayıt",
   "rec_change_folder": "Kayıtlar klasörünü değiştir…",
   "rec_saved_in": "Kayıtlar şuraya kaydedilir",
   "rec_custom_size_title": "Özel boyut sınırı",

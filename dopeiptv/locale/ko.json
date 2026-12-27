@@ -637,6 +637,7 @@
   "rec_delete_n": "{n}개의 녹화 삭제",
   "rec_delete_all": "여기의 모든 녹화 삭제…",
   "rec_n_recordings": "{n}개의 녹화",
+  "rec_n_recordings_one": "{n}개의 녹화",
   "rec_change_folder": "녹화 폴더 변경…",
   "rec_saved_in": "녹화 저장 위치",
   "rec_custom_size_title": "사용자 지정 크기 제한",

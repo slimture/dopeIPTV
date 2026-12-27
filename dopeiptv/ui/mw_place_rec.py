@@ -499,7 +499,7 @@ class _PlaceRecMixin(RecServer):
         n = len(cards)
         if not n:
             return ""
-        parts = [tr("rec_n_recordings", n=n)]
+        parts = [tr("rec_n_recordings_one" if n == 1 else "rec_n_recordings", n=n)]
         if not self._rp_jobs_view():
             total = 0
             for c in cards:

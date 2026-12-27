@@ -3002,6 +3002,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if last and last.get("kind") == "virtual":
             return              # goes on by itself (mw_virtual)
         if not last or last.get("kind") != "episode":
+            if last and last.get("kind") == "movie":
+                # Over, though it is left standing: not under Continue.
+                self._save_resume_position()
+                self._maybe_auto_mark_watched()
             self._ended_wake()    # a film that is over keeps no screen awake
             return
         # Give the just-finished episode its watched mark (it reached the end).

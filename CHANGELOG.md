@@ -66,8 +66,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   opened anew every few seconds.
 - At the end of a film the picture is paused for real: going back shows it there,
   and the time shown stands still.
-- Play at the end of a film starts it over. It looked as if it played, and
-  nothing did.
+- Play at the end of a film starts it over, in multiview too. It looked as if it
+  played, and nothing did.
+- A film that has ended is marked watched and leaves Continue at once, not only when
+  Stop is pressed.
 - Leaving full screen keeps the list at the channel changed to there. It went back
   to the one before, and with previews on it played that one.
 - "Last channel" after a change of source goes back to the channel of the source it

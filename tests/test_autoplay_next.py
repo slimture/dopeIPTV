@@ -33,7 +33,7 @@ def _make(autoplay="true", mode="embedded", last=None):
     f.series_ctx = {"series_id": 7}
     f.played = []
     f.marked = []
-    f._save_resume_position = lambda: None
+    f._save_resume_position = f._ended_wake = lambda: None
     f._maybe_auto_mark_watched = (
         lambda: f.marked.append(f._last_playback.get("key")))
     f.playback_mode = lambda: mode
@@ -89,7 +89,7 @@ def test_movie_finish_ignored_by_autoplay():
     f = _make(last={"kind": "movie", "key": 99})
     MainWindow._on_player_finished(f)
     assert f.played == []
-    assert f.marked == []
+    assert f.marked == [99]          # watched at its end, as an episode is
 
 
 def test_external_mode_does_not_autoplay_in_app():
@@ -561,3 +561,16 @@ def test_a_hidden_channel_cannot_hide_a_movie_that_shares_its_id():
     # A plain channel list (no _kind on the rows) is unchanged.
     assert f._channel_hidden({"stream_id": 1234}, "live") is True
     assert f._channel_hidden({"stream_id": 9}, "live") is False
+
+
+def test_a_film_that_ended_leaves_continue_and_is_watched_at_once():
+    from types import SimpleNamespace
+
+    from dopeiptv.ui.main_window import MainWindow
+    told: list = []
+    w = SimpleNamespace(_last_playback={"kind": "movie", "key": 1},
+                        _save_resume_position=lambda: told.append("place"),
+                        _maybe_auto_mark_watched=lambda: told.append("watched"),
+                        _ended_wake=lambda: told.append("sleep"))
+    MainWindow._on_player_finished(w)
+    assert told == ["place", "watched", "sleep"]

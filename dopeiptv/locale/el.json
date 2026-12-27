@@ -637,6 +637,7 @@
   "rec_delete_n": "Διαγραφή {n} εγγραφών",
   "rec_delete_all": "Διαγραφή όλων των εγγραφών εδώ…",
   "rec_n_recordings": "{n} εγγραφές",
+  "rec_n_recordings_one": "{n} εγγραφή",
   "rec_change_folder": "Αλλαγή φακέλου εγγραφών…",
   "rec_saved_in": "Οι εγγραφές αποθηκεύονται στο",
   "rec_custom_size_title": "Προσαρμοσμένο όριο μεγέθους",

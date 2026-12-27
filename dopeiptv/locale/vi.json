@@ -637,6 +637,7 @@
   "rec_delete_n": "Xóa {n} bản ghi",
   "rec_delete_all": "Xóa tất cả bản ghi ở đây…",
   "rec_n_recordings": "{n} bản ghi",
+  "rec_n_recordings_one": "{n} bản ghi",
   "rec_change_folder": "Đổi thư mục bản ghi…",
   "rec_saved_in": "Bản ghi được lưu trong",
   "rec_custom_size_title": "Giới hạn kích thước tùy chỉnh",

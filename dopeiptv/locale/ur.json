@@ -637,6 +637,7 @@
   "rec_delete_n": "{n} ریکارڈنگز حذف کریں",
   "rec_delete_all": "یہاں کی تمام ریکارڈنگز حذف کریں…",
   "rec_n_recordings": "{n} ریکارڈنگز",
+  "rec_n_recordings_one": "{n} ریکارڈنگ",
   "rec_change_folder": "ریکارڈنگز فولڈر بدلیں…",
   "rec_saved_in": "ریکارڈنگز محفوظ ہوتی ہیں",
   "rec_custom_size_title": "حسب ضرورت سائز کی حد",

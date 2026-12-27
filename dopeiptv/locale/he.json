@@ -637,6 +637,7 @@
   "rec_delete_n": "מחק {n} הקלטות",
   "rec_delete_all": "מחק את כל ההקלטות כאן…",
   "rec_n_recordings": "{n} הקלטות",
+  "rec_n_recordings_one": "הקלטות: {n}",
   "rec_change_folder": "שנה תיקיית הקלטות…",
   "rec_saved_in": "ההקלטות נשמרות בתיקייה",
   "rec_custom_size_title": "מגבלת גודל מותאמת אישית",

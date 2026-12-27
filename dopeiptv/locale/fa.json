@@ -637,6 +637,7 @@
   "rec_delete_n": "حذف {n} ضبط",
   "rec_delete_all": "حذف همه ضبط‌های اینجا…",
   "rec_n_recordings": "{n} ضبط",
+  "rec_n_recordings_one": "{n} ضبط",
   "rec_change_folder": "تغییر پوشه ضبط‌ها…",
   "rec_saved_in": "ضبط‌ها ذخیره می‌شوند در",
   "rec_custom_size_title": "محدودیت اندازه سفارشی",
