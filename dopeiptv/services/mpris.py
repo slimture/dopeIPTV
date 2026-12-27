@@ -95,11 +95,11 @@ def _build_adaptors(service: MprisService) -> None:
             from PyQt6.QtGui import QGuiApplication
             return QGuiApplication.desktopFileName() or "dopeiptv"
 
-        @pyqtProperty("QStringList")
+        @pyqtProperty("QStringList")  # type: ignore[arg-type,unused-ignore]
         def SupportedUriSchemes(self) -> list[str]:
             return []
 
-        @pyqtProperty("QStringList")
+        @pyqtProperty("QStringList")  # type: ignore[arg-type,unused-ignore]
         def SupportedMimeTypes(self) -> list[str]:
             return []
 
@@ -141,7 +141,7 @@ def _build_adaptors(service: MprisService) -> None:
         def Shuffle(self) -> bool:
             return False
 
-        @pyqtProperty("QVariantMap")
+        @pyqtProperty("QVariantMap")  # type: ignore[arg-type,unused-ignore]
         def Metadata(self) -> dict:
             return service.metadata()
 
@@ -153,7 +153,7 @@ def _build_adaptors(service: MprisService) -> None:
 
         Volume = pyqtProperty(float, fget=_volume, fset=_set_volume)
 
-        @pyqtProperty("qlonglong")
+        @pyqtProperty("qlonglong")  # type: ignore[arg-type,unused-ignore]
         def Position(self) -> int:
             return service.position_us()
 
