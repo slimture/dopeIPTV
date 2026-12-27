@@ -29,6 +29,9 @@ website/
 │   ├── screenshots/        the app's pictures, <lang>/<name>.webp (from the app's tools/site_screenshots.py):
 │   │                       hero-1 (the first view), hero-3 (the home server), feat-<key> (the other views,
 │   │                       the three tiles and /features/)
+│   ├── android/test/       the Android app's hidden test page (en, and sv/): linked from nowhere, noindex. open.txt holds
+│   │                       the test's last day, asked for by the test app at start and every hour: without the line or
+│   │                       the file every test app closes. The two .apk files are put there by hand (git-ignored)
 │   └── apple/source/       FFmpeg's source for the Apple app, as the LGPL asks: per release <version>/ with the
 │                           source from ffmpeg.org, its signature, the build script and the licence (/apple/source/)
 ├── site/                   what the pages are made from - not web-served

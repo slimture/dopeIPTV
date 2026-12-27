@@ -1,0 +1,9 @@
+/* The Android app's hidden test page: what style.css does not have. */
+main .aps-top { padding-top: 28px; }
+.at-bar { display: flex; justify-content: space-between; align-items: center; margin: 0 0 34px; }
+.at-bar a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); font-weight: 600; }
+.at-bar a[hreflang] { color: var(--accent); font-weight: 500; }
+.at-until { margin: 12px auto 0; color: var(--muted); max-width: 60ch; }
+.at-addr { display: block; margin-top: 8px; font-family: var(--mono); font-size: 17px; overflow-wrap: anywhere; }
+.at-get { margin: 18px 0 0; }
+.at-list { color: var(--muted); line-height: 1.6; margin: 0; padding-inline-start: 20px; display: grid; gap: 10px; }
