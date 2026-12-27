@@ -261,6 +261,12 @@ def test_last_channel_asks_the_source_it_was_watched_from():
     now["id"] = "B"
     MainWindow._last_channel(h)
     assert calls == [("here", one), ({"id": "A"}, one, "http://a/1", "One")]
+    # Left while a programme of its archive played: the channel's own address
+    # is asked for, never the archive's opened as a channel.
+    h._play_channel_elsewhere = lambda *a: calls.append(("asked", *a))
+    h._prev_live_from = (one, "A", None, "One")
+    MainWindow._last_channel(h)
+    assert calls.pop() == ("asked", {"id": "A"}, one)
     h._prev_live_item = two                          # left by a cast: no source noted
     MainWindow._last_channel(h)
     assert calls[-1] == ("here", two)

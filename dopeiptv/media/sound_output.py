@@ -90,7 +90,9 @@ class SoundOutputMixin:
 
         def changed(_name, value) -> None:          # the player's thread
             player = me()
-            if value and player is not None:
+            if value and player is not None and not getattr(player, "_soundless_said", False):
+                # Once: the player begins its wait anew with every channel.
+                player._soundless_said = True
                 try:
                     player.sound_missing.emit()
                 except (RuntimeError, AttributeError):

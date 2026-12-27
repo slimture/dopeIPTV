@@ -110,6 +110,15 @@ def test_a_window_that_goes_is_let_go_of_and_another_s_is_left_alone(made):
     show.busy = False
     show.told.clear()
     assert r.release(one) and show.told == [("window", None)]
+    # Hidden while a frame was long in it, and shown again: handed over anew,
+    # as the thread left it once it was free.
+    r.set_target(_Target(one, 640, 360, True))
+    show.busy = True
+    r.set_target(_Target(one, 640, 360, False))
+    show.busy = False
+    show.told.clear()
+    r.set_target(_Target(one, 640, 360, True))
+    assert ("window", 0xA) in show.told
 
 
 def test_the_end_waits_for_a_frame_and_never_for_ever(made):

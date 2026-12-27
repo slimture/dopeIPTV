@@ -943,7 +943,13 @@ class _MultiviewCell(QWidget):
             return
         try:
             if m.pause and getattr(m, "eof_reached", False) and m.duration:
-                m.command("seek", 0, "absolute")    # over: played from its beginning
+                # Over: played from its beginning, opened again where it
+                # cannot be wound back.
+                if getattr(m, "seekable", None) is False and self._live_url:
+                    m.pause = False
+                    self._mpv_play(self._live_url)
+                    return
+                m.command("seek", 0, "absolute")
             m.pause = not m.pause
         except Exception:
             pass

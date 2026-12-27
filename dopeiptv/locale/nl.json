@@ -3929,7 +3929,7 @@
   "diag_no_dash": "Deze zender is een DASH-stream (.mpd), en de speler van deze kopie van dopeIPTV is gebouwd zonder DASH-lezer, dus hij kan hem niet openen.",
   "diag_license_failed": "De sleutelserver van de zender gaf geen sleutels - probeer het later opnieuw of vraag het je provider.",
   "diag_scrambled_stream": "De stream van deze zender is versleuteld en er is geen sleutel voor bekend - hij kan hier niet worden afgespeeld.",
-  "diag_web_page": "De aanbieder stuurde een webpagina in plaats van de zender.",
+  "diag_web_page": "De aanbieder antwoordde met een webpagina.",
   "cast_err_clearkey": "Een versleutelde zender gaat vanuit de app naar een Chromecast: speel hem eerst hier af en cast hem dan.",
   "clearkey_fetching": "Sleutels van de zender opvragen…",
   "rec_reason_protected": "de zender is beveiligd met een DRM dat dopeIPTV niet kan gebruiken",

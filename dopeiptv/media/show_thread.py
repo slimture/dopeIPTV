@@ -135,7 +135,11 @@ class ShowRenderer(QObject):
     def _leave(self) -> bool:
         if self._on and self._show is not None:
             if not self._show.window(None, LET_GO_MS):
-                return False        # still drawn into: let go of again when asked
+                # Still drawn into: let go of again when asked. The thread does
+                # leave it once it is free, so it is handed over anew when it
+                # is shown again (-1: no window's handle).
+                self._on = -1
+                return False
             self._on = 0
         self._window = None
         return True

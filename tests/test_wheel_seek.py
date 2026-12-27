@@ -45,7 +45,22 @@ p._seek_mode, p._program_window = "live", 0
 assert not p._mpv_seekable()
 p._seek_mode, p._program_window = "program", 1800
 assert p._mpv_seekable()
-p._seek_mode, p._program_window = "live", 0
+opened = []
+p.program_seek.connect(opened.append)
+p.playback_position, p.current_url = (lambda: 22.0), "http://x/archive"
+for _ in range(3):
+    p._relative_seek(10)
+assert opened == [] and p._program_steps.isActive(), "gathered: each is an opening"
+p._program_steps.stop(); p._program_stepped()
+assert opened == [52], opened
+p._relative_seek(10); p._program_steps.stop(); p._program_stepped()
+assert opened == [52, 62], "goes on from there while it opens"
+p.set_program_window(1800, 60)
+p._relative_seek(-10); p._program_steps.stop(); p._program_stepped()
+assert opened == [52, 62, 72], opened
+p.set_program_window(0)
+del p.playback_position
+p._seek_mode, p.current_url = "live", None
 
 # -- the seek step: 10 by default, one of 5/10/15/30, anything else the default
 assert p.seek_step() == 10

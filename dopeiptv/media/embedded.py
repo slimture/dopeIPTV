@@ -606,6 +606,9 @@ def _weak(m):
 #: its way: a step meanwhile starts from it, and the seek that answers it
 #: is followed as the person's own.
 JOINED_ASK_S = 8.0
+#: The archive's steps are opened as one this long after the last, and the next
+#: ones go on from there for this long, while it opens.
+PROGRAM_STEPS_MS, PROGRAM_ASK_S = 600, 5.0
 
 
 class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
@@ -984,6 +987,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._seek_mode = "vod"
         self._program_window = 0.0        # 'program' mode: clamp bar to N secs
         self._program_base = 0.0          # secs of the programme before this segment
+        # Where the steps with the keys and the wheel lead, and since when.
+        self._program_to: tuple[float, float] | None = None
+        self._program_steps = QTimer(self)
+        self._program_steps.setSingleShot(True)
+        self._program_steps.setInterval(PROGRAM_STEPS_MS)
+        self._program_steps.timeout.connect(self._program_stepped)
         self.seek_overlay = QWidget(self.bar)
         so = QHBoxLayout(self.seek_overlay)
         so.setContentsMargins(10, 4, 10, 0)
@@ -2936,6 +2945,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # seeked in place (it snaps to live), so ask the app to re-load the
         # archive at the chosen programme offset instead.
         if self._seek_mode == "program" and self._program_window > 1:
+            self._program_steps.stop()
+            self._program_to = None
             self.program_seek.emit(int(max(0, seconds)))
             return
         m = self.video.mpv
@@ -2970,9 +2981,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # 'program' mode: a relative nudge is a re-load at the new offset (see
         # _do_seek) - the loaded archive segment isn't seekable in place.
         if self._seek_mode == "program" and self._program_window > 1:
-            cur = self._program_base + self.playback_position()
-            target = max(0, min(self._program_window, cur + seconds))
-            self.program_seek.emit(int(target))
+            now = time.monotonic()
+            if self._program_to is None or now - self._program_to[1] > PROGRAM_ASK_S:
+                self._program_to = (self._program_base + self.playback_position(), now)
+            target = max(0.0, min(self._program_window, self._program_to[0] + seconds))
+            self._program_to = (target, now)
+            # Each opening is one more at the provider: a held key's steps,
+            # or several presses, are one.
+            self._program_steps.start()
             return
         m = self.video.mpv
         if m is None:
@@ -2985,6 +3001,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._movie_seek_requested = getattr(self, "_movie_seek_requested", 0) + 1
         except Exception:
             pass
+
+    def _program_stepped(self) -> None:
+        if self._program_to is not None and self._seek_mode == "program" and self.current_url:
+            self.program_seek.emit(int(self._program_to[0]))
 
     def _movie_seek_event(self, name: str, _value: object) -> None:
         """Publish a deliberate jump only once mpv has started at its target.
@@ -3064,7 +3084,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             if m.pause and m.eof_reached:
                 # Play where it ended: from its beginning - what cannot be
                 # wound back is opened again.
-                if not self._seekable or self._seek_mode == "live":
+                if (not self._seekable or self._seek_mode == "live"
+                        or getattr(m, "seekable", None) is False):
                     self.resume_requested.emit()
                     return
                 m.command("seek", 0, "absolute")
@@ -3624,6 +3645,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if self._seek_mode == "program" and self._program_window > 1:
             dur = self._program_window
             pos = max(0.0, min(self._program_base + (pos or 0.0), dur))
+            if self._program_to is not None and self._program_steps.isActive():
+                pos = self._program_to[0]       # where the steps lead so far
         for slider, label, end in ((self.seek, self.time_lbl, self.end_lbl),
                                    (self.fs_seek, self.fs_time_lbl, self.fs_end_lbl)):
             label.setText(_format_time(pos))

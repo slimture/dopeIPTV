@@ -117,6 +117,30 @@ def test_an_mp4_shorter_than_the_recording_never_replaces_it(tmp_path, own, monk
     assert rec_mp4.remux(src, free=_room).ok
 
 
+def _clocked(times) -> bytes:
+    """A transport stream of 1400 packets for each second, *times* its clock."""
+    out = []
+    for t in times:
+        base = int(t * 90000) >> 1
+        out.append(b"\x47\x01\x00\x30\x07\x10" + base.to_bytes(4, "big") + b"\0\0" + b"\xff" * 176)
+        out.append((b"\x47\x01\x00\x10" + b"\xff" * 184) * 1399)
+    return b"".join(out)
+
+
+@pytest.mark.parametrize("times, jumped", [
+    (list(range(60)), 0), (list(range(30)) + list(range(60, 90)), 30),
+    (list(range(1000, 1030)) + list(range(30)), 971)])
+def test_time_nothing_was_sent_in_is_not_missing_from_the_mp4(tmp_path, own, monkeypatch, times, jumped):
+    src = _ts(tmp_path)
+    (tmp_path / "Show.ts").write_bytes(_clocked(times))
+    assert abs(rec_mp4._jumped(src) - jumped) <= 1.5
+    _holds(monkeypatch, 59.0 + jumped, 48000)
+    own(seconds=20.0)
+    assert not rec_mp4.remux(src, free=_room).ok, "a part of it is still too short"
+    own(seconds=59.0)
+    assert rec_mp4.remux(src, free=_room).ok
+
+
 def test_a_sound_that_is_listed_and_never_sent_is_no_loss(tmp_path, own, monkeypatch):
     empty = "Eac3 " + rec_mp4._EMPTY
     src = _ts(tmp_path)

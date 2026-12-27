@@ -58,6 +58,9 @@ DURATION_SLACK_S = 3.0
 SPARE_BYTES = 512 * 1024 * 1024
 #: How long a remux may take: a minute, plus a second per 5 MB.
 BASE_TIMEOUT_S = 60.0
+#: Where a recording's clock is looked at (``_jumped``), and how much there.
+LOOKS = 400
+LOOK_BYTES = 188 * 1400
 BYTES_PER_S = 5 * 1024 * 1024
 
 class Readable(Protocol):
@@ -186,8 +189,52 @@ def _lost(src: str, said: str, seconds: float) -> str:
         return "it has no length"
     want = float(got[0].seconds) if got is not None else 0.0
     if seconds < want * DURATION_RATIO - DURATION_SLACK_S:
-        return f"it lasts {seconds:.0f} s, the recording {want:.0f} s"
+        want -= _jumped(src)
+        if seconds < want * DURATION_RATIO - DURATION_SLACK_S:
+            return f"it lasts {seconds:.0f} s, the recording {want:.0f} s"
     return ""
+
+
+def _clock(data: bytes) -> float | None:
+    """The first PCR in *data*, a stretch of a transport stream, in seconds."""
+    at = data.find(b"G")
+    while 0 <= at < len(data) - 3 * 188:
+        if data[at + 188] == data[at + 376] == 0x47:
+            for p in range(at, len(data) - 187, 188):
+                if data[p] != 0x47:
+                    break
+                if data[p + 3] & 0x20 and data[p + 4] >= 7 and data[p + 5] & 0x10:
+                    return int.from_bytes(data[p + 6:p + 10], "big") * 2 / 90000
+            return None
+        at = data.find(b"G", at + 1)
+    return None
+
+
+def _jumped(src: str) -> float:
+    """How many seconds *src*'s own length counts that nothing was sent in:
+    the clock leapt where the provider dropped out, or began anew, and an
+    MP4 has no such holes. From a look at LOOKS places."""
+    clocks = []
+    try:
+        with open(src, "rb") as fh:
+            step = max(LOOK_BYTES, os.path.getsize(src) // LOOKS)
+            for i in range(LOOKS):
+                fh.seek(i * step)
+                data = fh.read(LOOK_BYTES)
+                if not data:
+                    break
+                clock = _clock(data)
+                if clock is not None:
+                    clocks.append(clock)
+    except OSError:
+        return 0.0
+    steps = [b - a for a, b in zip(clocks, clocks[1:], strict=False)]
+    forward = sorted(s for s in steps if s > 0)
+    if not forward:
+        return 0.0
+    usual = forward[len(forward) // 2]
+    held = sum(s if 0 <= s <= 3 * usual + 1 else usual for s in steps)
+    return max(0.0, (max(clocks) - min(clocks)) - held)
 
 
 def remux(src: str, free: Callable[[str], int] | None = None, keep_subtitles: bool = False) -> Result:

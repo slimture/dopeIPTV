@@ -905,6 +905,13 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Don't scrub past the very end of the programme (leave a few seconds so
         # there's something to play).
         new_start = min(new_start, int(stop) - 5)
+        at = (self._ts_segment_start or origin) + (self.player.playback_position() if self.player else 0.0)
+        if getattr(self, "_ts_whole_minutes", False) and new_start > at >= new_start - new_start % 60:
+            # The address says whole minutes, and this one began before what
+            # plays: on is the next.
+            new_start += 60 - new_start % 60
+            if new_start > int(stop) - 5:
+                return
         if new_start < origin:
             new_start = origin
         prog = {"start_timestamp": new_start, "stop_timestamp": int(stop),
@@ -3296,7 +3303,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # Where it came from: with another source in use, its number there
             # is another channel's.
             self._prev_live_from = (row, (getattr(self, "_playing_src", None) or ("",))[0],
-                                    left.get("url"), left.get("title"))
+                                    None if left.get("catchup") else left.get("url"), left.get("title"))
         self._playing_item = item if kind == "live" else None
         other = kind == "live" and item is None and not self._failover_named
         self._playing_other_row = self._failover_row_for(key) if other else None
@@ -3310,7 +3317,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                "key": key, "kind": kind, "item": item,
                                "series_ctx": (self.series_ctx
                                               if kind == "episode" else None),
-                               "own_buffer": own_buffer}
+                               "own_buffer": own_buffer,
+                               "catchup": bool(getattr(self, "_playing_catchup", False))}
         privacy.playback_started(kind, key)
         note_titles(self._last_playback)
         # Snapshot the ordered episode queue + current index so a natural
@@ -4505,8 +4513,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             row, src, url, title = getattr(self, "_prev_live_from", None) or (None, "", None, "")
             if row is prev and src and src != str((self._active_source() or {}).get("id") or ""):
                 origin = self.playlist_store.get(src) if self.playlist_store else None
-                if origin and url:
+                if origin and url and origin.get("kind") != "stalker":
                     self._play_other_source(origin, prev, url, title or "")
+                elif origin:
+                    # A programme of its archive, or a portal's link for one
+                    # play: the channel's address is asked for.
+                    self._play_channel_elsewhere(origin, prev)
                 return
             # play_live_channel -> _start_playback records the channel we're
             # leaving as the new 'previous', so pressing it again bounces back.

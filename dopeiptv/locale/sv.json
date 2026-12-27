@@ -3941,7 +3941,7 @@
   "diag_no_dash": "Den här kanalen är en DASH-ström (.mpd), och spelaren i den här kopian av dopeIPTV byggdes utan DASH-läsare, så den kan inte öppna den.",
   "diag_license_failed": "Kanalens nyckelserver gav inga nycklar – försök igen senare, eller fråga din leverantör.",
   "diag_scrambled_stream": "Kanalens ström är krypterad, och ingen nyckel till den är känd – den kan inte spelas här.",
-  "diag_web_page": "Leverantören skickade en webbsida i stället för kanalen.",
+  "diag_web_page": "Leverantören svarade med en webbsida.",
   "cast_err_clearkey": "En krypterad kanal går till en Chromecast från appen: spela den här först och casta den sedan.",
   "clearkey_fetching": "Hämtar kanalens nycklar…",
   "rec_reason_protected": "kanalen är skyddad med en DRM som dopeIPTV inte kan använda",

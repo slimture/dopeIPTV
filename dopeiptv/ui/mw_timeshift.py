@@ -447,8 +447,8 @@ class _TimeshiftMixin:
             self._ts_candidate_started = time.monotonic()
             # Most addresses say whole minutes: the archive begins there, and
             # the bar with it. One that says the second begins at it.
-            self._ts_segment_start = (
-                start if str(int(start)) in found[0] else start - start % 60)
+            self._ts_whole_minutes = str(int(start)) not in found[0]
+            self._ts_segment_start = start - start % 60 if self._ts_whole_minutes else start
             # Where what was asked for ends (past it a minute or two are
             # asked for besides), at the latest now: what ends well before
             # it dropped (_ts_go_on).
