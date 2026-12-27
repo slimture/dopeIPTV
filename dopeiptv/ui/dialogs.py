@@ -621,9 +621,10 @@ class SourceFields:
                     options[connections.OWN_KEY] = value
             # Whether its recordings may take another connection (rec_more).
             more = getattr(self, "rec_more_box", None)
-            options.pop(connections.REC_MORE_KEY, None)
-            if more is not None and more.isChecked() and out["kind"] in connections.OWN_KINDS:
-                options[connections.REC_MORE_KEY] = "true"
+            if more is not None:
+                options.pop(connections.REC_MORE_KEY, None)
+                if not more.isChecked() and out["kind"] in connections.OWN_KINDS:
+                    options[connections.REC_MORE_KEY] = "false"
         if out["kind"] == "satip":
             options = self._satip_options(options)
         if out["kind"] == "dvb":

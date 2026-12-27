@@ -894,8 +894,6 @@
   "tools_multiview": "Sinkroniziraj multiview",
   "tools_sport_hint": "Prati momčadi i lige u TV vodiču. Odaberi koje utakmice želiš snimiti.",
   "tools_channels_hint": "Pronađi duplikate i kanale bez podataka u vodiču.",
-  "setting_sub_second": "Pripremi drugi zapis titlova",
-  "setting_sub_second_hint": "Od sljedećeg filma ili epizode koju gledaš putem prijenosa učitavat će se i drugi ugrađeni tekstni zapis ako postoji. Za prikaz odaberi „Prikaži drugi jezik” u odjeljku „Titlovi”.",
   "tools_subtitles_hint": "Prikaži titlove na dva jezika u lokalnim videozapisima ili pripremi drugi zapis za filmove i epizode u odjeljku „Slika i zvuk”.",
   "tools_recording_hint": "Pronađi drugi termin kad se snimanja preklapaju.",
   "tools_folders_hint": "Grupiraj filmove i serije koji odgovaraju tvojim filtrima.",

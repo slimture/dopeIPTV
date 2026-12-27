@@ -894,8 +894,6 @@
   "tools_multiview": "Multiview synchronisieren",
   "tools_sport_hint": "Verfolge Teams und Ligen im TV-Guide. Wähle die Spiele aus, die du aufnehmen möchtest.",
   "tools_channels_hint": "Finde doppelte Sender und Sender ohne Programmdaten.",
-  "setting_sub_second": "Zweite Untertitelspur vorbereiten",
-  "setting_sub_second_hint": "Ab dem nächsten gestreamten Film oder der nächsten Folge wird eine zweite eingebettete Textspur geladen, sofern vorhanden. Wähle unter „Untertitel“ die Option „Zweite Sprache anzeigen“, um sie einzublenden.",
   "tools_subtitles_hint": "Zwei Sprachen in lokalen Videos anzeigen oder unter „Bild und Ton“ eine zweite Spur für Filme und Folgen vorbereiten.",
   "tools_recording_hint": "Finde eine andere Sendezeit, wenn sich Aufnahmen überschneiden.",
   "tools_folders_hint": "Sammle Filme und Serien, die deinen Filtern entsprechen.",

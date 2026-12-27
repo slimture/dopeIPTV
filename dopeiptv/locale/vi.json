@@ -894,8 +894,6 @@
   "tools_multiview": "Đồng bộ chế độ xem đa kênh",
   "tools_sport_hint": "Theo dõi đội và giải đấu trong lịch phát. Chọn trận bạn muốn ghi hình.",
   "tools_channels_hint": "Tìm các kênh trùng lặp và các kênh thiếu dữ liệu lịch phát.",
-  "setting_sub_second": "Chuẩn bị bản phụ đề thứ hai",
-  "setting_sub_second_hint": "Từ bộ phim hoặc tập phim tiếp theo bạn xem trực tuyến, ứng dụng sẽ tải thêm bản phụ đề dạng văn bản thứ hai nếu có sẵn trong video. Để hiển thị, chọn “Hiện ngôn ngữ thứ hai” trong mục “Phụ đề”.",
   "tools_subtitles_hint": "Hiện phụ đề song ngữ trong video trên máy hoặc chuẩn bị phụ đề thứ hai cho phim và các tập phim trong mục “Hình ảnh & âm thanh”.",
   "tools_recording_hint": "Tìm khung giờ phát khác khi lịch ghi hình trùng nhau.",
   "tools_folders_hint": "Tập hợp phim và loạt phim phù hợp với bộ lọc của bạn.",

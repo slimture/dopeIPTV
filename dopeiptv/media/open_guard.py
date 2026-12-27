@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import threading
 import weakref
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -65,8 +64,3 @@ def expected(core: Any) -> Opened | None:
 def _forget(key: int) -> None:
     with _lock:
         _expected.pop(key, None)
-
-
-def on_preloaded(core: Any, callback: Callable[[Any], None]) -> bool:
-    """No track can be chosen before the stream opens yet: False."""
-    return False

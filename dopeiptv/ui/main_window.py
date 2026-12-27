@@ -798,10 +798,13 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._apply_play_icon()
         lp = getattr(self, "_last_playback", None)
         on_live = bool(lp) and lp.get("kind") == "live"
-        if not paused and getattr(self, "_wake_over", False):
-            self._wake_over = False
-            if self.player is not None and self.player.current_url is not None:
-                self.wake.acquire(wake_reason(str((lp or {}).get("title") or "")))
+        if paused:
+            # A picture that stands still lets the screen sleep - but not the
+            # computer, while it records.
+            if not self.rec.active_count():
+                self._release_wake()
+        elif self.player is not None and self.player.current_url is not None:
+            self.wake.acquire(wake_reason(str((lp or {}).get("title") or "")))
         if paused:
             self._pause_started = time.time()
             # Pausing a live stream means you're no longer at the live edge:
@@ -2983,8 +2986,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 # on with the next (mw_portal_archive).
                 if it is not None and self._portal_archive_next(it):
                     return
-                if it is not None and self._ts_go_on(it):
-                    return      # dropped, not over: on from where it was
+                if it is not None and (self._ts_go_on(it) or self._ts_next_programme(it)):
+                    return      # dropped, not over: on from where it was; or the next one
                 if not (dur and dur > 10):
                     self._set_status(tr("ts_archive_unavailable"),
                                      emphasis=True)
@@ -3732,15 +3735,15 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
 
     def _ended_wake(self) -> None:
         """What played is over and nothing follows: the screen may sleep.
-        Played on from an earlier place, it is kept awake again."""
-        self._wake_over = True
+        Played on from an earlier place, it is kept awake again
+        (_on_paused_changed)."""
         self._release_wake()
 
     def _release_wake(self) -> None:
         """Let the screen sleep again - unless multiview is still showing
         video, which has no wake lock of its own."""
         win = getattr(self, "_multiview_win", None)
-        if win is not None and any(c.url for c in win.cells):
+        if win is not None and any(c.moving() for c in win.cells):
             return
         self.wake.release()
 

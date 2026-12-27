@@ -619,12 +619,17 @@ assert until(lambda: len(played) == 5), played
 assert "/archive/%s.ts" % nxt["id"] in played[-1][0] and played[-1][1] == 600.0, played[-1]
 del w.player.playback_position
 
-# A programme picked plays to its end, then live - as on every source.
+# A programme picked plays to its end, then the next one - as on every source.
 w._play_timeshift(it, prog=pick)
 assert until(lambda: len(played) == 6), played
 w._ts_candidate_started -= 60
 w._on_player_finished()
 assert until(lambda: len(played) == 7), played
+after = prog_at("11", pick["stop_timestamp"])
+assert "/archive/%s.ts" % after["id"] in played[-1][0] and played[-1][1] == 0.0, played[-1]
+assert w._playing_catchup and not w._ts_catchup_program
+w.play_live_channel(it)
+assert until(lambda: len(played) == 8), played
 assert played[-1][0].startswith(portal.url + "/live/11.ts"), played[-1]
 assert not w._playing_catchup and not w._ts_from_portal
 
@@ -634,25 +639,25 @@ w._play_timeshift(it, prog=pick)
 assert until(lambda: status() == tr("ts_archive_unavailable")), status()
 w.pool.waitForDone(2000)
 app.processEvents()
-assert len(played) == 7 and not w._playing_catchup
+assert len(played) == 8 and not w._playing_catchup
 assert w.player._seek_mode == "timeline"
 portal.opts["refuse"] = False
 
 # No programme in the guide then: the same note, and no link asked for.
 links = len(portal.of("create_link", "tv_archive"))
 w.play_live_channel(chans[13])
-assert until(lambda: len(played) == 8), played
+assert until(lambda: len(played) == 9), played
 w._flash_status("")
 w._play_timeshift(chans[13], back_min=60)
 assert until(lambda: status() == tr("ts_archive_unavailable")), status()
-assert len(portal.of("create_link", "tv_archive")) == links and len(played) == 8
+assert len(portal.of("create_link", "tv_archive")) == links and len(played) == 9
 
 # The portal is not reached: that says nothing about the archive.
 portal.close()
 w._flash_status("")
 w._play_timeshift(it, back_min=600)
 assert until(lambda: status() == tr("ts_check_failed")), status()
-assert len(played) == 8 and not w._playing_catchup
+assert len(played) == 9 and not w._playing_catchup
 assert str(w._item_key(it)) not in w._ts_broken_set()
 assert all(g is False for g in on_gui), on_gui
 print("ARCHIVE_OK", flush=True)

@@ -894,8 +894,6 @@
   "tools_multiview": "Sinhronizuj višestruki prikaz",
   "tools_sport_hint": "Prati timove i lige u TV vodiču. Izaberi koje utakmice želiš da snimiš.",
   "tools_channels_hint": "Pronađi duplikate i kanale bez podataka TV vodiča.",
-  "setting_sub_second": "Pripremi drugu traku titlova",
-  "setting_sub_second_hint": "Od sledećeg filma ili epizode koju gledaš putem strima učitavaće se i druga ugrađena tekstualna traka ako postoji. Za prikaz izaberi „Prikaži drugi jezik“ u odeljku „Titlovi“.",
   "tools_subtitles_hint": "Prikaži titlove na dva jezika u lokalnim video-zapisima ili pripremi drugu traku za filmove i epizode u odeljku „Slika i zvuk“.",
   "tools_recording_hint": "Pronađi drugi termin kada se snimanja preklapaju.",
   "tools_folders_hint": "Grupiši filmove i serije koji odgovaraju tvojim filterima.",

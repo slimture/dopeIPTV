@@ -225,7 +225,8 @@ assert w._ts_program_start == prog["start_timestamp"], "the bar keeps the whole 
 # the minute where it says no more than that.
 assert int(w._ts_segment_start) == started[0]
 ended(2350)
-assert not started and live, "its real end: live, as before"
+assert started and abs(started[0] - prog["stop_timestamp"]) < 3 and not live, "its real end: on with the next"
+assert w._ts_program_start is None, "one the guide does not know: the live timeline"
 exact, w.client.timeshift_urls = w.client.timeshift_urls, lambda sid, when, minutes: [
     f"http://192.0.2.1/{int(when.timestamp()) // 60}.ts"]
 off = {"start_timestamp": now // 60 * 60 - 7170, "stop_timestamp": now - 3600, "title": "Q"}

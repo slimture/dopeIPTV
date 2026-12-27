@@ -88,9 +88,7 @@ _SPACE = re.compile(r"\s+")
 #: What the window plays as music (core/library.AUDIO_EXTS) - an audiobook
 #: (.m4b) left out.
 MUSIC_EXTS = (".mp3", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus",
-              ".wav", ".wma", ".aiff", ".aif", ".alac", ".ape", ".wv",
-              ".dsf", ".dff", ".mpc", ".mka", ".mp2", ".ac3",
-              ".dts", ".amr", ".spx", ".tta")
+              ".wav", ".wma", ".aiff", ".aif", ".alac", ".mka", ".mp2", ".ac3")
 
 
 class ListenBrainzError(Exception):

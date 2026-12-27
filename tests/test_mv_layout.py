@@ -188,7 +188,56 @@ assert not win.cell_drop(small, center)            # no drag on: not the cell's
 # A saved set asks for its own layout, whatever Settings say.
 other = _MultiviewWindow(owner, layout="2")
 assert other.layout_name == "2" and len(other.cells) == 2 and other.big_cell() is None
-for w in (win, other):
+# The volume: the app's, in every cell, and one control for it here.
+class Core(dict):
+    pause = False
+    time_pos = 1.0
+    core_idle = False
+from dopeiptv.media.seek_slider import VolumeSlider
+app_vol = VolumeSlider(str)
+app_vol.setValue(40)
+owner.player = SimpleNamespace(vol=app_vol, fs_vol=None, current_url=None)
+held = []
+owner.wake = SimpleNamespace(acquire=lambda _why: held.append(True), release=lambda: held.append(False))
+owner.rec = SimpleNamespace(active_count=lambda: 0)
+loud = _MultiviewWindow(owner, layout="2")
+one, two = loud.cells
+loud.show()
+loud._reveal_overlays()
+assert loud._vol.isHidden() and loud._mute_btn.isHidden()      # nothing is heard yet
+for c in (one, two):
+    c.url, c.video.mpv = "http://x/1.ts", Core()
+    c.refresh_state = lambda: None
+loud._focus_cell(one)
+loud._reveal_overlays()
+assert not loud._vol.isHidden() and loud._vol.value() == 40 == one.level
+assert loud._vol.accessibleName() and loud._mute_btn.accessibleName() == tr("mv_mute")
+loud._vol.setValue(70)
+assert app_vol.value() == 70 and one.video.mpv["volume"] == two.video.mpv["volume"] == 70.0
+app_vol.setValue(20)
+assert loud._vol.value() == 20 and two.level == 20
+app_vol.blockSignals(True); app_vol.setValue(55); app_vol.blockSignals(False)
+loud._refresh_states()                                         # a remote's, said by nothing
+assert loud._vol.value() == 55 == one.level
+loud._mute_btn.click()
+assert one.is_muted() and two.is_muted() and loud._mute_btn.accessibleName() == tr("mv_unmute")
+from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtGui import QKeyEvent
+loud._cell_key(one, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Up, Qt.KeyboardModifier.NoModifier))
+assert app_vol.value() == 60 and not one.is_muted() and two.is_muted()
+# Every cell paused, the screen may sleep; one goes on and it may not.
+del held[:]
+loud._awake = None
+loud._keep_awake()
+one.video.mpv.pause = two.video.mpv.pause = True
+loud._keep_awake()
+loud._keep_awake()
+two.video.mpv.pause = False
+loud._keep_awake()
+assert held == [True, False, True], held
+for c in (one, two):
+    c.url = c.video.mpv = None
+for w in (win, other, loud):
     for c in w.cells:
         c.shutdown()
 print("LAYOUT_OK", flush=True)

@@ -77,9 +77,6 @@ The tabs are **Subtitles** (languages, appearance and transcription),
   choices (`sub_lang`, `sub_lang2`) and live TV switch (`sub_live`) but keeps
   their values. The language also picks a teletext subtitle page. The
   player's menu stores per-channel choices in `teletext_pages` (no row).
-- **Prepare a second subtitle track** (`_prepare_second_subtitle`) is an
-  opt-in per profile for the next supported movie or episode. Hiding the
-  subtitle tool or turning subtitles off also disables preparation.
 - How subtitles look: `sub_scale`, `sub_color`, `sub_background`
 - Subtitles from the sound: `whisper_model` (the speech model whisper.cpp
   writes subtitles with - Fast, Balanced (the default), Most accurate; this
@@ -258,9 +255,9 @@ or "Shared" and where the shared one lives. Nerd's rows only while it is on.
   connections at once (Xtream, M3U, Stalker), option `conn_limit`: left out
   for Automatic (what the provider says), 1-50, or `none` for no limit -
   the person's word wins over the provider's; Recordings may use another
-  connection, option `rec_more` (`true`, left out when off - the default),
-  shown only while the limit is above 1: a scheduled recording opens no
-  connection of its own while dopeIPTV already uses one unless it is on
+  connection, option `rec_more` (`false`, left out when on - the default),
+  shown only while the limit is above 1: off, a scheduled recording opens no
+  connection of its own while dopeIPTV already uses one
 - Connection, Load (Xtream and Stalker alone): TV, Movies and Series as
   chips, one always on; option `load_off`, the kinds turned off
   (core/source_load.py) - none stored while all three load

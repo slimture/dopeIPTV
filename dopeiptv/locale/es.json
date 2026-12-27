@@ -894,8 +894,6 @@
   "tools_multiview": "Sincronizar multivista",
   "tools_sport_hint": "Sigue equipos y ligas en la guía. Elige qué partidos grabar.",
   "tools_channels_hint": "Encuentra canales duplicados o sin datos en la guía.",
-  "setting_sub_second": "Preparar una segunda pista de subtítulos",
-  "setting_sub_second_hint": "A partir de la próxima película o episodio en streaming, se cargará una segunda pista de texto integrada si está disponible. Para verla, elige «Mostrar un segundo idioma» en «Subtítulos».",
   "tools_subtitles_hint": "Muestra dos idiomas en los vídeos locales o prepara una segunda pista para películas y episodios en «Imagen y sonido».",
   "tools_recording_hint": "Busca otra emisión cuando coincidan dos grabaciones.",
   "tools_folders_hint": "Agrupa películas y series que coincidan con tus filtros.",

@@ -2143,11 +2143,20 @@ def test_played_on_after_the_end_keeps_the_screen_awake_again():
     told = []
     w = NS(player=NS(current_url="/v/film.mkv"), _apply_play_icon=lambda: None, _pause_started=None,
            _last_playback={"kind": "movie", "title": "Film"},
-           _release_wake=lambda: told.append("sleep"),
+           _release_wake=lambda: told.append("sleep"), rec=NS(active_count=lambda: recording[0]),
            wake=NS(acquire=lambda _why: told.append("awake")))
-    MainWindow._on_paused_changed(w, False)
-    assert told == []                       # nothing ended: nothing to take back
+    recording = [0]
     MainWindow._ended_wake(w)
     MainWindow._on_paused_changed(w, False)
-    MainWindow._on_paused_changed(w, False)
     assert told == ["sleep", "awake"]
+    # Paused, the screen may sleep; played on, it may not - and the computer
+    # stays awake for a recording however long the picture stands still.
+    MainWindow._on_paused_changed(w, True)
+    MainWindow._on_paused_changed(w, False)
+    assert told[2:] == ["sleep", "awake"]
+    recording[0] = 1
+    MainWindow._on_paused_changed(w, True)
+    assert len(told) == 4
+    w.player.current_url = None
+    MainWindow._on_paused_changed(w, False)
+    assert len(told) == 4                   # stopped: nothing to stay awake for

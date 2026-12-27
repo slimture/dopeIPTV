@@ -894,8 +894,6 @@
   "tools_multiview": "多画面同步",
   "tools_sport_hint": "在节目指南中关注球队和联赛，选择要录制的比赛。",
   "tools_channels_hint": "查找重复的频道和缺少节目指南数据的频道。",
-  "setting_sub_second": "准备第二条字幕轨",
-  "setting_sub_second_hint": "从下一部在线播放的电影或下一集开始，如果视频内嵌了第二条文本字幕轨，应用会将其加载。要显示该字幕，请在“字幕”中选择“显示第二种语言”。",
   "tools_subtitles_hint": "播放本地视频时显示双语字幕，或在“画面与声音”中为电影和剧集准备第二条字幕轨。",
   "tools_recording_hint": "录制时间冲突时，查找同一节目的其他播出时间。",
   "tools_folders_hint": "汇集符合筛选条件的电影和剧集。",

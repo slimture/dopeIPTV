@@ -894,8 +894,6 @@
   "tools_multiview": "Sincronizar Multiview",
   "tools_sport_hint": "Acompanhe times e ligas no guia. Escolha quais partidas gravar.",
   "tools_channels_hint": "Encontre canais duplicados ou sem dados no guia.",
-  "setting_sub_second": "Preparar uma segunda faixa de legendas",
-  "setting_sub_second_hint": "A partir do próximo filme ou episódio em streaming, uma segunda faixa de texto incorporada será carregada se estiver disponível. Para exibi-la, escolha “Mostrar um segundo idioma” em “Legendas”.",
   "tools_subtitles_hint": "Mostre dois idiomas em vídeos locais ou prepare uma segunda faixa para filmes e episódios em “Imagem e som”.",
   "tools_recording_hint": "Busque outra exibição quando houver conflito entre gravações.",
   "tools_folders_hint": "Reúna filmes e séries que correspondam aos seus filtros.",

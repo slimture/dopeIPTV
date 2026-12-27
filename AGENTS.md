@@ -24,7 +24,8 @@ Windows must not make Linux worse; one connection - assume the account
 allows one connection to the provider (nearly every account does), so
 nothing may open a second one by itself: a feature that needs one is off
 until the person turns it on knowing what it costs, and asks first when
-the limit is full or unknown; run the quality gate yourself before you
+the limit is full or unknown (one exception: a scheduled recording starts by
+itself where the limit is known and leaves room, `core/connections.rec_more`); run the quality gate yourself before you
 say something works.
 
 **Playback is changed only with the maintainer's yes, asked for first.**

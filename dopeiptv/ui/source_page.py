@@ -560,7 +560,7 @@ class SourcePage(SourceFields, QScrollArea):
 
     def _build_rec_more(self, c: SettingsCard, limit_box: QComboBox) -> None:
         """Whether a scheduled recording may open a connection of its own
-        while dopeIPTV uses one already (core/connections.rec_more): off by
+        while dopeIPTV uses one already (core/connections.rec_more): on by
         default, shown only where the account allows more than one - the
         number set here, else the provider's while it is known."""
         more = self.rec_more_box = ToggleSwitch(connections.rec_more(self._options))

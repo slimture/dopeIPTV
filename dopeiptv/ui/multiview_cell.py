@@ -137,6 +137,8 @@ class _MultiviewCell(QWidget):
     relink = False
     #: Its stream opened again after a drop (ui/multiview_reconnect.py).
     _again: CellReconnect | None = None
+    #: The grid's volume, per cent (set_level).
+    level = 100
     hovered = pyqtSignal(object)
     maximize_requested = pyqtSignal()
 
@@ -528,6 +530,7 @@ class _MultiviewCell(QWidget):
             m["cache-secs"] = 600
             back_mb = 200 if self._ts_capable else 48
             m["demuxer-max-back-bytes"] = back_mb * 1024 * 1024
+            m["volume"] = float(self.level)
             m["mute"] = self._muted
             # Re-assert the user's chosen tracks: a (re)load - notably every
             # timeshift jump - resets mpv's selection to its defaults.
@@ -854,6 +857,25 @@ class _MultiviewCell(QWidget):
 
     def is_muted(self) -> bool:
         return self._muted
+
+    def set_level(self, level: int) -> None:
+        """The grid's volume (multiview_window.set_level), muted or not."""
+        self.level = level
+        if self.video.mpv is not None:
+            try:
+                self.video.mpv["volume"] = float(level)
+            except Exception as e:
+                log.debug("multiview: volume not set: %s", e)
+
+    def moving(self) -> bool:
+        """A stream here that is not paused: what keeps the screen awake."""
+        m = self.video.mpv
+        if self.url is None:
+            return False
+        try:
+            return m is None or not m.pause
+        except Exception:
+            return True
 
     def resume_pos(self) -> float:
         """Where finite content (a film / an episode) is right now, so a

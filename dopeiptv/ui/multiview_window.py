@@ -14,11 +14,14 @@ from __future__ import annotations
 
 import time
 
-from PyQt6.QtCore import QEvent, Qt, QTimer
-from PyQt6.QtWidgets import QApplication, QGridLayout, QMenu, QWidget
+from PyQt6.QtCore import QEvent, QSize, Qt, QTimer
+from PyQt6.QtWidgets import QApplication, QGridLayout, QMenu, QPushButton, QWidget
 
 from ..core import mv_layout
+from ..core.log import log
 from ..i18n import tr
+from ..media.control_icons import _control_icon
+from ..media.seek_slider import VolumeSlider
 from ..media.video_thread import WindowChanges
 from .widgets import (
     submenu,
@@ -43,6 +46,8 @@ class _MultiviewWindow(WindowChanges, QWidget):
 
     MIN_W = 480      # a grid of cells needs more room than a single video
     MIN_H = 300
+    VOL_W = 84
+    VOL_STEP = 5     # per cent an arrow key goes
 
     def __init__(self, owner, layout: str | None = None) -> None:
         super().__init__()
@@ -98,6 +103,7 @@ class _MultiviewWindow(WindowChanges, QWidget):
         self._close_btn.setAccessibleName(tr("mv_close"))      # a drawn ✕
         self._close_btn.clicked.connect(self.close)
         self._close_btn.hide()
+        self._build_volume()
         self._overlay_timer = QTimer(self)
         self._overlay_timer.setSingleShot(True)
         self._overlay_timer.timeout.connect(self._hide_overlays)
@@ -107,10 +113,109 @@ class _MultiviewWindow(WindowChanges, QWidget):
         self._state_timer.timeout.connect(self._refresh_states)
         self._automatic_sync = None
         self._state_timer.timeout.connect(self._maintain_sync)
+        self._awake: bool | None = None
+        self._state_timer.timeout.connect(self._keep_awake)
         self._state_timer.start()
         self.apply_settings()
         self.setWindowFlags(self._flags())
         self._focus_cell(self.cells[0])
+
+    # -- the volume ----------------------------------------------------------
+
+    def _build_volume(self) -> None:
+        """The grid's volume, to the left of the close button: the app's own
+        level, so the slider here and the player's are always one (set_level).
+        The speaker mutes the channel that is heard. Children of the video
+        surface for the close button's reason."""
+        self._mute_btn = QPushButton("", self._close_host)
+        self._mute_btn.setFixedSize(30, 30)
+        self._mute_btn.setIconSize(QSize(18, 18))
+        self._mute_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._mute_btn.setStyleSheet(
+            "QPushButton { background:rgba(20,20,24,200); border:none; border-radius:15px; }"
+            "QPushButton:hover, QPushButton:focus { background:rgba(255,92,92,110); }")
+        self._mute_btn.clicked.connect(self._mute_heard)
+        self._vol = VolumeSlider(lambda n: tr("tv_volume", n=n), self._close_host)
+        self._vol.setAccessibleName(tr("tooltip_volume"))
+        self._vol.setFixedSize(self.VOL_W, 16)
+        self._vol.set_tip_host(self._vol.parentWidget)
+        self._vol.valueChanged.connect(self._volume_moved)
+        self._mute_btn.hide()
+        self._vol.hide()
+        self._muted_shown: bool | None = None
+        self.set_level(self._app_level())
+        for name in ("vol", "fs_vol"):
+            slider = getattr(getattr(self._owner, "player", None), name, None)
+            if slider is not None:
+                slider.valueChanged.connect(self.set_level)
+
+    def _app_level(self) -> int:
+        """The app's volume now, 0 while it is muted, as its slider shows."""
+        slider = getattr(getattr(self._owner, "player", None), "vol", None)
+        try:
+            level = slider.value() if slider is not None else self._owner.settings.value("volume", 100)
+            return max(0, min(100, int(level)))
+        except (TypeError, ValueError):
+            return 100
+
+    def set_level(self, level: int) -> None:
+        for c in self.cells:
+            c.set_level(level)
+        self._vol.blockSignals(True)
+        self._vol.setValue(level)
+        self._vol.blockSignals(False)
+
+    def _volume_moved(self, level: int) -> None:
+        """Set here: the app's volume with it - which tells every cell."""
+        self.set_level(level)
+        cell = self._heard()
+        if level and cell is not None and cell.is_muted():
+            cell.set_muted(False)       # raised, it is heard - as in the player
+        self._show_muted()
+        slider = getattr(getattr(self._owner, "player", None), "vol", None)
+        if slider is not None:
+            slider.setValue(level)
+        else:
+            self._owner.settings.setValue("volume", level)
+
+    def _heard(self) -> "_MultiviewCell | None":
+        cell = self._focused
+        return cell if cell is not None and cell.url is not None else None
+
+    def _mute_heard(self) -> None:
+        cell = self._heard()
+        if cell is not None:
+            cell.set_muted(not cell.is_muted())
+            self._show_muted()
+
+    def _show_muted(self) -> None:
+        cell = self._heard()
+        muted = cell is not None and cell.is_muted()
+        if muted == self._muted_shown:
+            return
+        self._muted_shown = muted
+        self._mute_btn.setIcon(_control_icon("mute" if muted else "volume", "#F5F5FA", 18))
+        words = tr("mv_unmute") if muted else tr("mv_mute")
+        self._mute_btn.setToolTip(words)
+        self._mute_btn.setAccessibleName(words)
+
+    def _keep_awake(self) -> None:
+        """Every cell paused: the screen may sleep, until one goes on."""
+        moving = any(c.moving() for c in self.cells)
+        if moving == self._awake:
+            return
+        self._awake = moving
+        wake = getattr(self._owner, "wake", None)
+        if wake is None:
+            return
+        try:
+            if moving:
+                wake.acquire(f"Multiview: {self.windowTitle()}")
+            elif not getattr(getattr(self._owner, "player", None), "current_url", None) \
+                    and not self._owner.rec.active_count():
+                wake.release()
+        except Exception as e:
+            log.debug("multiview: the screen's wake lock not settled: %s", e)
 
     # -- resizing a frameless grid ------------------------------------------
 
@@ -372,9 +477,15 @@ class _MultiviewWindow(WindowChanges, QWidget):
 
     def _place_close_btn(self) -> None:
         # Top-right corner of the top-right cell = top-right of the window.
-        v = self._close_host
-        self._close_btn.move(v.width() - self._close_btn.width() - 10, 10)
+        v = self._close_btn.parentWidget()     # a surface that was swapped takes them along
+        x = v.width() - self._close_btn.width() - 10
+        self._close_btn.move(x, 10)
         self._close_btn.raise_()
+        x -= self._vol.width() + 12
+        self._vol.move(x, 10 + (self._close_btn.height() - self._vol.height()) // 2)
+        self._vol.raise_()
+        self._mute_btn.move(x - self._mute_btn.width() - 6, 10)
+        self._mute_btn.raise_()
 
     def _show_cursor(self) -> None:
         if self._cursor_hidden:
@@ -389,6 +500,9 @@ class _MultiviewWindow(WindowChanges, QWidget):
             c.show_overlays(True)
         self._place_close_btn()
         self._close_btn.show()
+        heard = self._heard() is not None
+        self._vol.setVisible(heard)
+        self._mute_btn.setVisible(heard)
         self._refresh_states()   # so a hovered cell's seek bar appears at once
         self._overlay_timer.start()
 
@@ -402,12 +516,14 @@ class _MultiviewWindow(WindowChanges, QWidget):
                     or c._pause_btn.underMouse() or c._live_btn.underMouse()):
                 self._overlay_timer.start()
                 return
-        if self._close_btn.underMouse():
+        if (self._close_btn.underMouse() or self._mute_btn.underMouse()
+                or self._vol.underMouse() or self._vol.dragging):
             self._overlay_timer.start()
             return
         for c in self.cells:
             c.show_overlays(False)
-        self._close_btn.hide()
+        for w in (self._close_btn, self._vol, self._mute_btn):
+            w.hide()
         # The pointer rests over the video whatever the window state - hide it
         # along with the overlays (any movement brings both back). Cursor
         # shapes are per-widget, so this only blanks it over multiview. A
@@ -423,6 +539,11 @@ class _MultiviewWindow(WindowChanges, QWidget):
     def _refresh_states(self) -> None:
         for c in self.cells:
             c.refresh_state()
+        self._show_muted()
+        # Changed without a word (muted, a remote): followed here.
+        level = self._app_level()
+        if level != self._vol.value() and not self._vol.dragging:
+            self.set_level(level)
 
     def _maintain_sync(self) -> None:
         if self._automatic_sync is not None:
@@ -434,6 +555,10 @@ class _MultiviewWindow(WindowChanges, QWidget):
             cell.seek(-10)
         elif event.key() == Qt.Key.Key_Right:
             cell.seek(10)
+        elif event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            step = self.VOL_STEP if event.key() == Qt.Key.Key_Up else -self.VOL_STEP
+            self._reveal_overlays()
+            self._vol.setValue(self._vol.value() + step)
 
     def keyPressEvent(self, event) -> None:
         if self._focused and (event.key() == Qt.Key.Key_Menu or (

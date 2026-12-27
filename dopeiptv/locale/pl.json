@@ -894,8 +894,6 @@
   "tools_multiview": "Synchronizuj multiview",
   "tools_sport_hint": "Śledź drużyny i ligi w przewodniku. Wybierz mecze do nagrania.",
   "tools_channels_hint": "Znajdź duplikaty i kanały bez danych przewodnika.",
-  "setting_sub_second": "Przygotuj drugą ścieżkę napisów",
-  "setting_sub_second_hint": "Od następnego filmu lub odcinka odtwarzanego strumieniowo wczytywana będzie też druga wbudowana ścieżka tekstowa, jeśli jest dostępna. Aby ją wyświetlić, wybierz „Pokaż drugi język” w sekcji „Napisy”.",
   "tools_subtitles_hint": "Wyświetlaj napisy w dwóch językach w lokalnych filmach lub przygotuj drugą ścieżkę dla filmów i odcinków w sekcji „Obraz i dźwięk”.",
   "tools_recording_hint": "Znajdź inną emisję, gdy terminy nagrań się pokrywają.",
   "tools_folders_hint": "Grupuj filmy i seriale pasujące do filtrów.",

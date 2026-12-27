@@ -208,11 +208,9 @@ def test_it_starts_by_itself_once_the_player_lets_its_connection_go(app, tmp_pat
 
 
 def test_a_known_limit_with_room_opens_it_and_a_full_one_holds_it(app, tmp_path):
-    from dopeiptv.core import connections as cn
     w, rec, spawned = _setup(tmp_path)
     w.plays(A7, 7)
-    w.client.max_connections = 2
-    w.playlist_store.items["a"]["options"] = {cn.REC_MORE_KEY: "true"}
+    w.client.max_connections = 2                    # nothing chosen: on
     _start_now(rec, _due(rec, "Film", A8, 8))
     assert spawned == ["Film"] and not w.toasts
     # Now the player and that recording hold both.
@@ -256,25 +254,26 @@ def test_the_limit_set_on_the_source_wins_over_the_providers(app, tmp_path):
 
 def test_room_for_more_but_recordings_kept_off_another_connection(app, tmp_path):
     """The account allows two, yet a recording opens no second connection
-    while the player holds one unless its source says its recordings may
-    (core/connections.rec_more, off by default): it waits, the note's
-    question says why, Record anyway opens it; turned on, it starts by
+    while the player holds one where its source says its recordings may not
+    (core/connections.rec_more, on by default): it waits, the note's
+    question says why, Record anyway opens it; turned on again, it starts by
     itself at the next look."""
     from dopeiptv.core import connections as cn
     w, rec, spawned = _setup(tmp_path)
     w.plays(A7, 7)
     w.client.max_connections = 2
+    w.playlist_store.items["a"]["options"] = {cn.REC_MORE_KEY: "false"}
     job = _due(rec, "Film", A8, 8)
     _start_now(rec, job)
     assert not spawned and job["_held"] and len(w.toasts) == 1
     w._rec_go_ahead(job["id"])
     assert tr("rec_held_alone") in w.asked[-1] and not spawned
-    w.playlist_store.items["a"]["options"] = {cn.REC_MORE_KEY: "true"}
+    w.playlist_store.items["a"]["options"] = {}
     rec.tick()
     assert spawned == ["Film"]
     # Nothing of the app's on the account: off or on, the recording takes the first.
     rec.cancel(job["id"])
-    w.playlist_store.items["a"]["options"] = {}
+    w.playlist_store.items["a"]["options"] = {cn.REC_MORE_KEY: "false"}
     w.player.current_url = None
     _start_now(rec, _due(rec, "News", A8, 8))
     assert spawned == ["Film", "News"]
@@ -437,6 +436,7 @@ def test_room_its_source_keeps_its_recordings_off_holds_it_as_before(app, tmp_pa
     w, rec, spawned = _setup(tmp_path)
     w.plays(A7, 7)
     w.client.max_connections = 2
+    w.playlist_store.items["a"]["options"] = {"rec_more": "false"}
     job = _due(rec, "Film", A8, 8)
     _start_now(rec, job)
     assert "_wins_at" not in job and len(w.toasts) == 1 and w.player.stops == 0

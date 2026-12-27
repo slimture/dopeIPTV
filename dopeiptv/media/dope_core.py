@@ -184,6 +184,13 @@ def _number(value: Any, otherwise: float = 0.0) -> float:
         return otherwise
 
 
+def heard(level: float) -> float:
+    """A volume of *level* per cent as the player takes it: it squares what
+    it is given, and the app's numbers have always been cubed (mpv's way), so
+    a level sounds as it did in every version before."""
+    return max(0.0, level / 100) ** 1.5
+
+
 def _known(name: str, value: Any, asked: bool = False) -> None:
     """Raises, as mpv does, for an option the player does not follow -
     where somebody *asked* whether it does, also for what is only let pass."""
@@ -1319,7 +1326,7 @@ class MPV:
             return
         silent = _on(self._wish("mute")) or self._wish("ao") == "null" or self._wish("aid") in ("no", False)
         boost = min(2.0, max(1.0, _number(self._wish("volume-boost"), 1.0)))
-        self._player.volume(0.0 if silent else _number(self._wish("volume"), 100.0) / 100 * boost)
+        self._player.volume(0.0 if silent else heard(_number(self._wish("volume"), 100.0)) * boost)
 
     def _apply_sound(self) -> None:
         """The listener's own, at once; nothing of it touches sound sent as it is."""

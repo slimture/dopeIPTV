@@ -37,11 +37,12 @@ VIDEO_EXTS = (".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts",
 # A file that is music but not on this list is treated as video all the
 # way through: no visualiser, no tags in the panel, and - the reason
 # this list grew - no place in the play queue, so it played once and
-# went quiet. Everything here is something mpv decodes as audio.
+# went quiet. Everything here is something the app's own player plays:
+# Monkey's Audio, WavPack, TTA, Musepack, DSD, Speex, AMR and bare DTS it
+# does not, so they are not listed at all.
 AUDIO_EXTS = (".mp3", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus",
-              ".wav", ".wma", ".aiff", ".aif", ".alac", ".ape", ".wv",
-              ".dsf", ".dff", ".mpc", ".mka", ".m4b", ".mp2", ".ac3",
-              ".dts", ".amr", ".spx", ".tta")
+              ".wav", ".wma", ".aiff", ".aif", ".alac", ".mka", ".m4b",
+              ".mp2", ".ac3")
 MEDIA_EXTS = VIDEO_EXTS + AUDIO_EXTS
 # NAS housekeeping dirs that hold thumbnails/recycled files by the
 # thousand - walking them over SMB is pure cost.

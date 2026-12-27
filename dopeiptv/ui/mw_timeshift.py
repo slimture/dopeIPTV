@@ -607,6 +607,37 @@ class _TimeshiftMixin:
             self._play_timeshift(it, back_min=(time.time() - at) / 60, go_on=True)
         return True
 
+    def _ts_next_programme(self, it) -> bool:
+        """A programme picked in the archive played to its end: on with the
+        next one there, as the channel sent them. The one on the air now, or
+        one the guide does not know, is played on the live timeline. False
+        near live, and for one that gave next to nothing."""
+        start, stop = self._ts_segment_start, self._ts_program_stop
+        if (self._ts_from_portal or not self._ts_catchup_program or not self.player
+                or start is None or not stop):
+            return False
+        played = self.player.playback_position()
+        at = start + played - self._replay_delay_minutes() * 60
+        now = time.time()
+        if played < 10 or at < stop - 60:
+            return False
+        at = max(at, float(stop))       # a minute or two past it was asked for besides
+        if now - at < self.TS_BEHIND_S:
+            return False
+        try:
+            found = self.xmltv.programmes_in(it, at, at + 1)
+        except Exception as e:
+            log.debug("[ts] the next programme not looked up: %s", e)
+            found = []
+        prog = next((p for p in found if p["start_timestamp"] <= at < p["stop_timestamp"] - 60), None)
+        log.info("[ts] the archive programme is over - on with the next one")
+        if prog is not None and prog["stop_timestamp"] <= now:
+            self._play_timeshift(it, prog={**prog, "start_timestamp": at},
+                                 prog_origin=prog["start_timestamp"], go_on=True)
+        else:
+            self._play_timeshift(it, back_min=(now - at) / 60, go_on=True)
+        return True
+
     def _ts_begins(self, url: str) -> None:
         """Where the archive at *url* begins, and the bar with it: most
         addresses say whole minutes, one that says the second begins at it."""

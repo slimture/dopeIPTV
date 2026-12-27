@@ -143,15 +143,13 @@ class _PortalArchiveMixin:
             self.player.set_live_badge(None)
 
     def _portal_archive_next(self, it) -> bool:
-        """The end of a portal archive's link, which is one programme: a
-        go-back carries on with the next programme, as an Xtream archive
-        runs on by itself (or, cut off well before the end, from where it
-        stopped). False for anything else - a programme picked in a guide
-        plays to its end and then live, as on every source."""
+        """The end of a portal archive's link, which is one programme: on
+        with the next programme, as an Xtream archive runs on by itself (or,
+        cut off well before the end, from where it stopped) - after one
+        picked in a guide too, as on every source. False near live."""
         stop = self._ts_portal_stop
         played = time.monotonic() - getattr(self, "_ts_candidate_started", 0.0)
         if (not self._ts_from_portal or not stop
-                or getattr(self, "_ts_catchup_program", False)
                 or played < self.PORTAL_PLAYED_SECS
                 or time.time() - stop < self.PORTAL_LIVE_GAP_SECS):
             return False

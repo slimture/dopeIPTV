@@ -15,7 +15,7 @@ JOB = {"source": "a", "source_kind": "xtream", "stream_key": "5",
 
 
 @pytest.mark.parametrize("key", [
-    "rec_auto_showing", "rec_auto_archive", "rec_auto_source", "_prepare_second_subtitle",
+    "rec_auto_showing", "rec_auto_archive", "rec_auto_source",
 ])
 def test_opt_ins_stay_here_for_one_profile(key):
     assert profiles.is_own(key)

@@ -1765,8 +1765,6 @@ _STRINGS: dict[str, dict[str, str]] = {
     "tools_multiview": {"en": "Sync multiview"},
     "tools_sport_hint": {"en": "Follow teams and leagues in the guide. Choose which matches to record."},
     "tools_channels_hint": {"en": "Find duplicates and channels without guide data."},
-    "setting_sub_second": {"en": "Prepare a second subtitle track"},
-    "setting_sub_second_hint": {"en": "From the next streamed movie or episode, read a second embedded text track when available. Choose Show a second language in Subtitles to display it."},
     "tools_subtitles_hint": {"en": "Show two languages in local videos or prepare a second track for movies and episodes in Picture & sound."},
     "tools_recording_hint": {"en": "Find another airing when recordings overlap."},
     "tools_folders_hint": {"en": "Collect movies and series that match your filters."},

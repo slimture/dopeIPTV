@@ -467,7 +467,7 @@ def test_a_limit_set_higher_elsewhere_is_kept(settings):
 
 
 def test_recordings_may_use_another_connection_only_above_one(settings):
-    """Its switch (core/connections.rec_more): off by default, shown only
+    """Its switch (core/connections.rec_more): on by default, shown only
     while the account allows more than one - the number set here, or what
     the provider said under Automatic - and stored as its option."""
     from dopeiptv.core import connections as cn
@@ -476,7 +476,7 @@ def test_recordings_may_use_another_connection_only_above_one(settings):
                      "username": "u", "password": "p", "options": {}},
                     provider_limit=lambda: said["n"])
     more, box = d.rec_more_box, d.conn_limit
-    assert not more.isChecked() and tab_of(d, more) == "conn"
+    assert more.isChecked() and tab_of(d, more) == "conn"
     assert not shown(d, more)                       # Automatic, nothing known
     said["n"] = 2
     box.setCurrentIndex(box.findData(1))
@@ -486,9 +486,9 @@ def test_recordings_may_use_another_connection_only_above_one(settings):
     box.setCurrentIndex(box.findData(cn.NO_LIMIT))
     assert shown(d, more)
     assert cn.REC_MORE_KEY not in d.values()["options"]
-    more.setChecked(True)
-    assert d.values()["options"][cn.REC_MORE_KEY] == "true"
     more.setChecked(False)
+    assert d.values()["options"][cn.REC_MORE_KEY] == "false"
+    more.setChecked(True)
     assert cn.REC_MORE_KEY not in d.values()["options"]
 
 def test_local_guide_choice_is_device_only_and_clear_restores_url(settings, tmp_path, monkeypatch):

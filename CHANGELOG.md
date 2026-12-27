@@ -26,6 +26,16 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - On a Mac, *On - direct* shows VideoToolbox's picture straight from the graphics
   card, never through the computer's memory. Where that cannot be done the player
   goes back to copying by itself. Every other picture reaches the card faster too.
+- An archive programme that ends goes on with the next one in the archive, not live.
+- A scheduled recording starts by itself while another channel plays where the
+  account's limit is known and leaves room. *Recordings may use another connection*
+  on the source's page turns that off. With one connection, or a limit nobody
+  knows, it asks as before.
+- The screen may sleep while the picture is paused.
+- Local files no longer lists WavPack, TTA, Monkey's Audio, Musepack, DSD, Speex,
+  AMR and bare DTS files: the new player does not play them.
+- *Prepare a second subtitle track* is gone from Settings: a second language is
+  chosen in the Subtitles menu while a film plays, with nothing to prepare.
 - Nerd's network timeout and longest wait between reconnects are locked: the
   player decides both by itself.
 - Hardware decoding on Linux goes through Vulkan Video, or VA-API where the
@@ -35,6 +45,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- Multiview follows the app's volume and has a control of its own for it: a slider
+  and a speaker in the corner, and the Up and Down keys.
 - Settings > Nerd > Player settings and Scripts, in place of mpv.conf and mpv
   scripts. Options from an mpv.conf can be pasted and are translated.
 - AirPlay: subtitles go with the picture to an Apple TV. Choose, change or turn

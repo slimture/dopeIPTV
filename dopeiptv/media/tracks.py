@@ -537,7 +537,7 @@ class TracksMixin:
         if prop != "sid":
             self._set_mpv(prop, tid)
         elif tid == "no":
-            second_subtitles.clear(self, hide=True)
+            second_subtitles.clear(self)
             self._set_mpv("sub-visibility", False)
         else:
             m = self.video.mpv

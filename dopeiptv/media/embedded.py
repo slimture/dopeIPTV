@@ -1967,7 +1967,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # Hidden, not deselected: choosing a track mid-stream is what
             # freezes a film (see _sub_defaults).
             from . import second_subtitles
-            second_subtitles.clear(self, hide=True)
+            second_subtitles.clear(self)
             set_opt("sub-visibility", False)
         else:
             _set_forced_only(m, sub_mode == "forced")
@@ -2743,10 +2743,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # (media/open_guard.py).
         opened = _opened_for(m, source or url)
         _expect(m, opened, web, getattr(self, "_play_outside", False))
-        if (not live and not web and isinstance(buffer_key, str)
-                and buffer_key.startswith(("movie:", "episode:", "vod:"))):
-            from . import second_subtitles
-            second_subtitles.arm(self, m, opened)
         try:
             self._arm_stream_info(m, opened)
         except Exception as e:

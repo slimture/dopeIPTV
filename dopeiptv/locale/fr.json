@@ -894,8 +894,6 @@
   "tools_multiview": "Synchroniser le multivue",
   "tools_sport_hint": "Suivez les équipes et les ligues dans le guide. Choisissez les matchs à enregistrer.",
   "tools_channels_hint": "Repérez les chaînes en double ou sans données dans le guide.",
-  "setting_sub_second": "Préparer une deuxième piste de sous-titres",
-  "setting_sub_second_hint": "Dès le prochain film ou épisode en streaming, une deuxième piste de texte intégrée sera chargée si elle existe. Pour la voir, choisissez « Afficher une deuxième langue » dans « Sous-titres ».",
   "tools_subtitles_hint": "Affichez deux langues dans les vidéos locales ou préparez une deuxième piste pour les films et épisodes dans « Image et son ».",
   "tools_recording_hint": "Cherchez une autre diffusion si des enregistrements se chevauchent.",
   "tools_folders_hint": "Regroupez les films et séries qui correspondent à vos filtres.",
