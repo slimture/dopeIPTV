@@ -1395,7 +1395,7 @@ class CastBridge:
                 origin, let_go = body.read, body.let_go
             proc = cast_player.Conversion(
                 origin, take, "hls" if self.hls else "mp4", sound=self.sound, segment=HLS_SEGMENT,
-                window=HLS_WINDOW if endless else 0,
+                window=HLS_WINDOW if endless else 0, live=endless,
                 start=self.start_at if feed is None and body is None else 0.0,
                 agent=_UA, way=way, picture=self.picture, track=track, let_go=let_go,
                 at_end=lambda code, error, reason: self._ended(code, error, reason, gen))

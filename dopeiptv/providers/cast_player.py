@@ -43,6 +43,7 @@ VIDEO, AUDIO, TEXT = 0, 1, 2
 #: How long a look into a stream may take before the cast goes on without it.
 LOOK_S = 25.0
 _TICK = 0.05
+_PACE_S = 20.0              # when a run says how fast it makes a picture
 
 #: What a source may be: an address, a file, or bytes the app reads itself.
 Source = "str | Callable[[int], bytes]"
@@ -185,7 +186,7 @@ class Conversion:
     *at_end*: told how it went (0 when all of it was made, the player's
     words and its DOPE_REASON) by a run that ended by itself, before
     ``poll`` says so. ``missing``: pieces of an HLS film its server did not
-    have, which were left out."""
+    have, which were left out. *live*: a broadcast (cast_picture.ask)."""
 
     pid = 0
 
@@ -193,7 +194,7 @@ class Conversion:
                  window: int = 0, start: float = 0.0, language: str = "", agent: str = "",
                  way: net_bridge.Handoff | None = None, picture: cast_picture.Picture | None = None,
                  track: int | None = None, let_go: Callable[[], None] | None = None,
-                 at_end: Callable[[int, str, int], None] | None = None) -> None:
+                 at_end: Callable[[int, str, int], None] | None = None, live: bool | None = None) -> None:
         module = _module()
         if module is None:
             raise RuntimeError("no player of the app's own")
@@ -205,6 +206,7 @@ class Conversion:
         self.stopping = threading.Event()
         self._ended = threading.Event()
         self._let_go, self._at_end = let_go, at_end
+        self._began, self._told, self._made = time.monotonic(), 0, picture is not None
         self._player = player = module.Player()
         try:
             for name, value in (("record-format", form), ("record-audio", sound), ("record-segment", segment),
@@ -212,7 +214,7 @@ class Conversion:
                 player.set(name, value)
             if track is not None:
                 player.set("record-audio-track", track)
-            cast_picture.ask(player, picture)
+            cast_picture.ask(player, picture, live)
             opened = source if callable(source) else _reach(player, source, way, agent)
             if not player.convert(opened, self._taking(to), start=start):
                 raise OSError(_no_address(player.record_error or "the player did not begin"))
@@ -242,6 +244,7 @@ class Conversion:
                 self.seconds, self.joined = now.seconds, now.joined
                 self.reason, self.missing = int(getattr(now, "reason", 0)), int(getattr(now, "missing", 0))
                 self.error = _no_address(player.record_error or "")
+                self._say(player)
                 if now.state not in (1, 2):
                     code = 0 if now.state == 3 else 1
                     break
@@ -261,6 +264,17 @@ class Conversion:
                 self._at_end(code, self.error, self.reason)
             self.returncode = code
             self._ended.set()
+
+    def _say(self, player: Any) -> None:
+        """What the player tells of the run, and once how fast a picture is
+        made: less than the film's own pace is a TV that stands still."""
+        for number, words in player.events(self._told) if hasattr(player, "events") else ():
+            self._told = number
+            log.info("cast converter: %s", _no_address(words))
+        ran = time.monotonic() - self._began
+        if self._made and ran >= _PACE_S:
+            self._made = False
+            log.info("cast converter: %.0f s of picture made in %.0f s", self.seconds, ran)
 
     def poll(self) -> int | None:
         return self.returncode if self._ended.is_set() else None

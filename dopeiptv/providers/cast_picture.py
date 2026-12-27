@@ -53,10 +53,12 @@ def ready() -> bool:
     return own_convert.makes_pictures()
 
 
-def ask(player: Any, picture: Picture | None) -> None:
+def ask(player: Any, picture: Picture | None, live: bool | None = None) -> None:
     """Have *player* (dopeplayer.Player) make *picture* of the video in the
     conversion about to start; None: copied, and nothing left of what a run
-    before on the same player was asked for."""
+    before on the same player was asked for. *live*: whether pictures
+    are skipped rather than falling behind - a broadcast's, never a film's,
+    which the TV waits for; None: as the player finds the stream."""
     if picture is None:
         options = own_convert.picture_options()
     else:
@@ -64,7 +66,7 @@ def ask(player: Any, picture: Picture | None) -> None:
         options = own_convert.picture_options(
             own_convert.PICTURE_CODER[1] if picture.always else own_convert.WHERE_NEEDED,
             min(picture.height or MOST_LINES, MOST_LINES), min(picture.fps or MOST_RATE, MOST_RATE),
-            burn=picture.burn)
+            burn=picture.burn, live=live)
     for name, value in options.items():
         player.set(name, value)
 

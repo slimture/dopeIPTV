@@ -78,7 +78,7 @@ def test_the_encoder_goes_in_at_one_place(player, monkeypatch):
     """With an encoder there, every reason above reaches it as a Picture."""
     asked = []
     monkeypatch.setattr(cast_picture, "ready", lambda: True)
-    monkeypatch.setattr(cast_picture, "ask", lambda p, picture: asked.append(picture))
+    monkeypatch.setattr(cast_picture, "ask", lambda p, picture, live=None: asked.append(picture))
     b = CastBridge()
     try:
         _get(b.start("http://p/x.mkv", ["hevc"], quality="oldest", subs={"index": 2, "codec": "dvb_subtitle"}))
@@ -103,6 +103,7 @@ def test_what_the_encoder_is_asked_for(player, codecs, quality, subs, newer, wan
         _get(b.start("http://p/x.mkv", codecs, quality=quality, subs=subs, newer=newer))
         options = player.runs[0].options
         assert tuple(options[f"record-{n}"] for n in ("video", "video-height", "video-rate", "burn-text")) == want
+        assert options["record-live"] == ("" if want[0] == "copy" else "no"), "a film skips no picture"
     finally:
         b.stop()
 
