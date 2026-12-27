@@ -330,6 +330,14 @@ def test_video_playback_is_never_touched_by_the_music_features():
     w._apply_audio_visuals("http://host/live/3.ts")
     assert touched == ["vis"]
 
+    # The equaliser, once it is on, is for a channel's sound too - whatever
+    # was played before it.
+    touched.clear()
+    w.settings = type("S", (), {"value": staticmethod(
+        lambda k, d=None: "true" if k == "eq_on" else d)})
+    w._apply_audio_visuals("http://host/live/4.ts")
+    assert touched == ["eq"]
+
 
 def test_the_preview_takes_a_visualiser_down_before_it_plays():
     """A channel previewed after music or a radio station played with the

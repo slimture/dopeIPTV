@@ -558,7 +558,7 @@ w._play_timeshift(it, prog=prog)
 assert wait(3)
 url = calls[-1][0]
 asked = [r["path"] for r in srv.requests[before:]]
-assert asked[0].startswith("/page/") and url.startswith(live + "?utc=%d" % start), (asked, url)
+assert asked[0].startswith("/page/") and url == srv.base + "/live/timeshift_abs-%d.ts" % start, (asked, url)
 
 # Nerd off: exactly as before - the app's own addresses, the template never asked.
 s.setValue("nerd_enabled", "false")
@@ -568,7 +568,7 @@ before = len(srv.requests)
 w._play_timeshift(it, prog=prog)
 assert wait(4)
 url = calls[-1][0]
-assert url.startswith(live + "?utc=%d&lutc=" % start), url
+assert url == srv.base + "/live/timeshift_abs-%d.ts" % start, url
 assert not [r for r in srv.requests[before:] if r["path"].startswith(("/archive/", "/page/"))]
 assert w._nerd_catchup_url(it, start, start + 1800) is None
 

@@ -323,7 +323,7 @@ def test_what_the_window_keeps(seen, way):
 
 
 def test_what_a_stop_and_play_replays_and_the_episode_queue(seen):
-    assert seen["live"]["last"] == {"icon_url": None, "key": 1, "kind": "live", "own_buffer": True,
+    assert seen["live"]["last"] == {"icon_url": None, "key": 1, "kind": "live", "own_buffer": True, "catchup": False,
                                     "title": "One", "url": "http://192.0.2.1/live/u/p/1.ts"}
     assert seen["by_hand"]["last"]["own_buffer"] is False
     assert seen["episode"]["last"]["ep_index"] == 0           # the series' first of two

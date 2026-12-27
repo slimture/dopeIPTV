@@ -1880,39 +1880,30 @@ class M3UClient(OfflineClient):
         base = ch.get("_url", "")
         if not base:
             return []
+        from ..core import catchup
         start = int(start_dt.timestamp())
         dur = int(duration_min) * 60
-        end = start + dur
         now = int(time.time())
-        offset = max(0, now - start)
         src = ch.get("catchup_source") or ""
 
         def subst(t: str) -> str:
-            rep = {
-                "${start}": str(start), "${end}": str(end),
-                "${timestamp}": str(start), "${utc}": str(start),
-                "${lutc}": str(now), "${now}": str(now),
-                "${duration}": str(dur), "${offset}": str(offset),
-                "{utc}": str(start), "{utcend}": str(end),
-                "{start}": str(start), "{end}": str(end),
-                "{duration}": str(dur), "{offset}": str(offset),
-                "{lutc}": str(now),
-                "{Y}": start_dt.strftime("%Y"), "{m}": start_dt.strftime("%m"),
-                "{d}": start_dt.strftime("%d"), "{H}": start_dt.strftime("%H"),
-                "{M}": start_dt.strftime("%M"), "{S}": start_dt.strftime("%S"),
-            }
-            for k, v in rep.items():
-                t = t.replace(k, v)
-            return t
+            # The date's parts as the provider's clock is read here: local
+            # time. Everything else as Nerd's own template has it.
+            for letter in "YmdHMS":
+                part = start_dt.strftime("%" + letter)
+                t = t.replace("${" + letter + "}", part).replace("{" + letter + "}", part)
+            t = t.replace("${timestamp}", str(start)).replace("{timestamp}", str(start))
+            return catchup.render(t, datetime.fromtimestamp(start, timezone.utc),
+                                  datetime.fromtimestamp(start + dur, timezone.utc),
+                                  catchup_id=str(ch.get("catchup_id") or ""))
 
         cands: list[str] = []
         if src:
             s = subst(src)
             if s.startswith(("?", "&")):
                 if ch.get("catchup") == "append" or s.startswith("&"):
-                    from ..core.catchup import template_for
                     url, sep, fragment = base.partition("#")
-                    joined = template_for(url, s, "append")
+                    joined = catchup.template_for(url, s, "append")
                     if joined:
                         cands.append(joined + sep + fragment)
                 else:
@@ -1921,15 +1912,22 @@ class M3UClient(OfflineClient):
                 cands.append(s)
             else:
                 cands.append(base.rstrip("/") + "/" + s.lstrip("/"))
-        # shift / utc query form (also a generic fallback).
+        # shift / utc query form (also a generic fallback, and then the last:
+        # a server that knows nothing of it answers with the live channel).
         sep = "&" if "?" in base else "?"
-        cands.append(f"{base}{sep}utc={start}&lutc={now}")
+        query = f"{base}{sep}utc={start}&lutc={now}"
+        mode = catchup.normal_mode(ch.get("catchup"))
+        if mode == "shift":
+            cands.append(query)
+        elif mode == "flussonic":
+            cands.append(subst(catchup.flussonic_template(base) or ""))
         # flussonic path forms.
         m = re.match(r"(?P<pre>.*/)[^/]+\.(?P<ext>m3u8|ts)(?P<qs>\?.*)?$", base)
         if m:
             pre, ext, qs = m.group("pre"), m.group("ext"), m.group("qs") or ""
             cands.append(f"{pre}timeshift_abs-{start}.{ext}{qs}")
             cands.append(f"{pre}index-{start}-{dur}.{ext}{qs}")
+        cands.append(query)
         seen: set[str] = set()
         out: list[str] = []
         for u in cands:
@@ -1937,6 +1935,17 @@ class M3UClient(OfflineClient):
                 seen.add(u)
                 out.append(u)
         return out
+
+    def archive_is_guess(self, stream_id: int | str, url: str) -> bool:
+        """Whether *url* is timeshift_urls' last try, the live address with a
+        time the channel's own tags say nothing of: a server that ignores it
+        sends what is live."""
+        from ..core import catchup
+        ch = self._channel(stream_id) or {}
+        base = str(ch.get("_url") or "")
+        return (bool(base) and url.startswith(base + ("&" if "?" in base else "?") + "utc=")
+                and catchup.normal_mode(ch.get("catchup")) != "shift"
+                and "utc=" not in str(ch.get("catchup_source") or ""))
 
 
 def _list_cache_path(playlist: dict) -> str | None:

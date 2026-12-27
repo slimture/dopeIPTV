@@ -382,7 +382,7 @@ class _QueueMixin:
         whatever equaliser the user set.
 
         VIDEO IS NOT TOUCHED - not the filter graph, not the audio chain,
-        nothing. Writing mpv's lavfi-complex here (even to clear it) made
+        nothing but the person's equaliser while it is on. Writing mpv's lavfi-complex here (even to clear it) made
         a clicked TV channel fail to open, so it fell back to an external
         player; the auto-preview, which never came through here, played
         fine and that is what gave the bug away. A stale visualiser graph
@@ -397,10 +397,10 @@ class _QueueMixin:
             return
         self._vis_tracks = False
         if not audio and not str(url or "").lower().endswith(self.AUDIO_EXTS):
-            # Video. The ONLY thing allowed here is taking down a
-            # visualiser we ourselves put up for a previous track - and
-            # only when there is one. An ordinary channel play must reach
-            # mpv untouched.
+            # Video. The ONLY things allowed here are taking down a
+            # visualiser we ourselves put up for a previous track, and the
+            # person's own equaliser - each only when there is one. An
+            # ordinary channel play must reach the player untouched.
             if getattr(self, "_vis_active", False):
                 self._vis_active = False
                 try:
@@ -411,6 +411,10 @@ class _QueueMixin:
             # station put them up - neither touches anything else.
             getattr(self, "_np_follow", _none)(url, False)
             getattr(self, "_np_level", _none)(url, False)
+            # The equaliser is for all sound, once it is on.
+            gains, on = self._eq_settings()
+            if on or getattr(pl, "_eq_now", None):
+                pl.set_equaliser(gains, on)
             return
         # Music keeps its controls with either artwork or a visualiser.
         getattr(self, "_np_follow", _none)(url, audio)

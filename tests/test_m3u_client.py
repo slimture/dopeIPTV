@@ -274,6 +274,45 @@ def test_catchup_append_retains_the_original_query_and_uses_one_separator():
             assert url == f"https://panel.invalid/77.ts?{query}from={int(when.timestamp())}"
 
 
+def _archive(tags: str, live: str):
+    from datetime import datetime, timezone
+    c = M3UClient("https://panel.invalid/list.m3u")
+    c._fetch = lambda: f'#EXTM3U\n#EXTINF:-1 {tags},One\n{live}\n'
+    c.authenticate()
+    return c, c.timeshift_urls(1, datetime.fromtimestamp(1700000000, timezone.utc), 60)
+
+
+def test_every_known_placeholder_of_a_catchup_source_is_filled_in():
+    _c, urls = _archive('catchup="default" catchup-id="77" catchup-source="https://a.invalid/{catchup-id}'
+                        '/${start}-${utcend}-{duration:60}-{duration}.ts"', "https://panel.invalid/1.ts")
+    assert urls[0] == "https://a.invalid/77/1700000000-1700003600-60-3600.ts"
+
+
+def test_the_live_address_with_a_time_is_tried_last_and_is_a_guess():
+    live = "https://panel.invalid/one/mpegts"
+    c, urls = _archive('catchup="flussonic"', live)
+    assert urls[0] == "https://panel.invalid/one/archive-1700000000-3600.ts"
+    assert urls[-1].startswith(live + "?utc=") and c.archive_is_guess(1, urls[-1])
+    assert not c.archive_is_guess(1, urls[0])
+    c, urls = _archive('catchup="shift"', live)         # the channel says so: no guess
+    assert urls[0].startswith(live + "?utc=") and not c.archive_is_guess(1, urls[0])
+
+
+def test_a_guess_without_a_length_is_the_live_channel_and_not_kept():
+    from types import SimpleNamespace as NS
+
+    from dopeiptv.ui.main_window import MainWindow
+    tried = []
+    core = type("Core", (), {"unsure_of_archives": True, "seekable": False})()
+    for guess, want in ((False, []), (True, [1])):
+        h = NS(_catchup_verify_token=1, _playing_catchup=True, _last_playback={"item": {"stream_id": 1}},
+               client=NS(archive_is_guess=lambda sid, url, guess=guess: guess),
+               player=NS(current_url="https://x.invalid/1", video=NS(mpv=core)),
+               _try_next_ts_candidate=lambda: tried.append(1) or True)
+        MainWindow._verify_catchup(h, 1, recheck=True)
+        assert tried == want
+
+
 def test_a_successful_refresh_alone_can_clear_an_old_guide():
     import pytest
     from dopeiptv.i18n import LocalizedError

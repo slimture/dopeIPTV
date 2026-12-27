@@ -4386,11 +4386,16 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return   # genuine archive segment
         if getattr(type(m), "unsure_of_archives", False):
             # Our own player calls a stream without a length not seekable,
-            # an archive too: no reason to throw a playing one away.
-            if recheck:
+            # an archive too: no reason to throw a playing one away - but one
+            # guessed on the live address, which is the live channel then.
+            guess = getattr(self.client, "archive_is_guess", None)
+            item = (getattr(self, "_last_playback", None) or {}).get("item") or {}
+            guessed = guess is not None and guess(item.get("stream_id"), self.player.current_url)
+            if recheck and not guessed:
                 log.info("[ts] candidate %s plays and says no length - kept",
                          getattr(self, "_ts_candidate_idx", 0))
-            return
+            if not guessed:
+                return
         if not recheck:
             QTimer.singleShot(
                 7000, lambda t=token: self._verify_catchup(t, recheck=True))

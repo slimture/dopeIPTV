@@ -85,6 +85,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   played to its end, and an episode could go on to the next one.
 - A programme from the archive: the arrow keys and the wheel seek in it also when
   its stream has no length, several steps with one opening of the archive, and the bar shows the minute that really plays.
+- M3U: a programme from the archive could play the live channel under the
+  programme's title. The channel's own way to its archive is tried first, every
+  usual placeholder in `catchup-source` is filled in, and an archive that turns out
+  to be the live channel is said not to be there.
+- The equaliser, when it is on, is heard on every channel and film. Before, only
+  once music or a radio station had played.
 - Play after Stop keeps an episode in its series, so the next one follows it.
 - Saving a clip from the rewind buffer worked only once something had been recorded.
 - The connection test and the error under a channel say so when the provider sends
