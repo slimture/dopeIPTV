@@ -2609,3 +2609,14 @@ also where the share is written percent-escaped, since the path is decoded. A
 file on a share is opened once more before the player opens it, to read only. The log's
 words changed, and nothing new goes into it. No new host, listening interface or
 dependency.
+
+### Seven changes the maintainer chose, and the player's next round
+
+A scheduled recording may now open a connection of its own beside what plays without
+being asked for (the one exception to the one-connection rule, the maintainer's yes):
+only where the account's limit is known and the app's own count leaves room, never
+where it is full or unknown, and a source's page turns it off. The network reader asks
+once more at the start of a file whose server only promises parts, after the first
+connection is closed. A page a server sends in place of a film is looked at for its
+first 4096 bytes, for a reason to say, and never shown. No new host, listening
+interface or dependency.

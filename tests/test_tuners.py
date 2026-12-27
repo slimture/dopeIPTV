@@ -296,6 +296,7 @@ def window(client, player_url=None, jobs=(), cells=()):
     from dopeiptv.ui.mw_recording import _RecordingMixin
 
     class W(_ConnectionsMixin, _RecordingMixin):
+        _lock_may = lambda self, *_a: True
         def __init__(self):
             self.client = client
             self.player = SimpleNamespace(current_url=player_url, _dvr=None, _dvr_pool=None,
