@@ -170,13 +170,13 @@ def _control_icon(name: str, color: str, px: int = 28) -> QIcon:
         p.drawText(QRectF(0, .04 * S, S, S), Qt.AlignmentFlag.AlignCenter,
                    "10" if name == "back10" else "30")
     elif name == "options":
-        rows = (T, midy, B)
-        knobs = (R - w * 0.18, L + w * 0.22, R - w * 0.34)
-        rad = S * 0.07
-        for y, kx in zip(rows, knobs, strict=True):
-            stroke(S * 0.075)
-            p.drawLine(QPointF(L, y), QPointF(R, y))
-            fill()
+        # Two sliders in a wide box, each knob a ring its line stops at: three
+        # with solid knobs ran together into a blot at the size it is shown.
+        left, right, rad = S * 0.19, S * 0.81, S * 0.088
+        stroke(S * 0.066)
+        for y, kx in ((S * 0.355, S * 0.62), (S * 0.645, S * 0.38)):
+            p.drawLine(QPointF(left, y), QPointF(kx - rad, y))
+            p.drawLine(QPointF(kx + rad, y), QPointF(right, y))
             p.drawEllipse(QPointF(kx, y), rad, rad)
     elif name in ("volume", "mute"):
         # Like "popout", drawn in a WIDER box than the solid glyphs. A speaker

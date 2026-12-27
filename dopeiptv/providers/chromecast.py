@@ -457,6 +457,8 @@ class ChromecastManager:
         self._no_newer: set[str] = set()
         #: Devices that refused AC-3 or E-AC-3: AAC from then on.
         self._no_surround: set[str] = set()
+        #: Receivers that refused the playlist a chosen track is sent in.
+        self._no_playlist: set[str] = set()
         #: The app's words' key for why the last conversion did not work.
         self._why = ""
         # Where the current cast has got to, and how long the title is. The
@@ -976,7 +978,7 @@ class ChromecastManager:
             bridged = self.bridge.start(
                 url, codecs, receiver=_host_of(self.active) if self.active is not None else "",
                 audio=audio, subs=subs, start_at=start, quality=quality, feed=feed,
-                newer=newer, surround=surround)
+                newer=newer, surround=surround, whole=feed is None and device_name in self._no_playlist)
             # The player does the seeking, so the converted stream starts at zero
             # and the offset is added back when the position is read.
             self.position_offset = start
@@ -994,6 +996,16 @@ class ChromecastManager:
             return True
         unfit, self._why = self.bridge.unfit, self.bridge.why()
         kept = self.bridge.sound != "aac"
+        if self.bridge.hls:
+            log.info("cast %s: it had been handed %s", device_name, ", ".join(self.bridge.handed) or "nothing")
+            if feed is None and self.bridge.hls_started and not unfit and not self._why \
+                    and (subs is None or cast_picture.ready()):
+                # Not every receiver plays a playlist of MP4 pieces, though it
+                # plays the same picture and sound as one MP4.
+                log.info("cast: %s refused the playlist - one MP4 instead%s", device_name,
+                         ", the subtitle drawn in" if subs is not None else "")
+                self._no_playlist.add(device_name)
+                return self._bridge_cast(mc, device_name, url, codecs, title, audio, subs, start, quality)
         if not unfit and not self._why:
             # Refused with a sound or a picture only the newer ones decode,
             # left as it was: made over, once each, and known from then on.
@@ -1174,6 +1186,8 @@ class ChromecastManager:
         def look():
             for _ in range(20):
                 time.sleep(1.0)
+                if not self.bridge.hls:
+                    return              # another way by now: nothing beside the picture
                 try:
                     mc.update_status()
                 except Exception:

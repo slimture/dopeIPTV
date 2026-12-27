@@ -107,6 +107,24 @@ def test_what_the_encoder_is_asked_for(player, codecs, quality, subs, newer, wan
         b.stop()
 
 
+@pytest.mark.parametrize("audio, subs, video, burn", [
+    (None, {"index": 1, "codec": "subrip"}, "h264", 1),
+    ({"index": 1, "codec": "aac"}, None, "copy", ""),
+])
+def test_a_receiver_that_refuses_playlists_gets_one_mp4(player, audio, subs, video, burn):
+    """The chosen sound alone in it, the text subtitle drawn into the picture."""
+    b = CastBridge()
+    try:
+        url = b.start("http://p/x.mkv", [], audio=audio, subs=subs, newer=True, whole=True)
+        assert url.endswith("/stream.mp4") and not b.hls
+        _get(url)
+        options = player.runs[0].options
+        assert (options["record-format"], options["record-video"], options["record-burn-text"]) == ("mp4", video, burn)
+        assert options.get("record-audio-track") == (1 if audio else None)
+    finally:
+        b.stop()
+
+
 def test_nothing_is_left_of_the_run_before_on_the_same_player(player):
     p = player.Player()
     cast_picture.ask(p, cast_picture.Picture("hevc", 720, 25, 3))

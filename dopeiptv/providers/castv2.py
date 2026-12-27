@@ -781,6 +781,8 @@ class Media:
             if ours or (told and self.status.media_session_id not in (None, self._before)):
                 self._pending = False
                 self._began.set()
+        elif kind == "ERROR":
+            log.info("cast %s: the receiver's error %s", self.device.name, _int(data.get("detailedErrorCode")) or "without a number")
         elif kind in ("LOAD_FAILED", "LOAD_CANCELLED") or (ours and kind.startswith("INVALID_")):
             if not self._load or (number and not ours):
                 return              # an earlier one's, or another sender's

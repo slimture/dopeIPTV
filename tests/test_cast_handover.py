@@ -902,6 +902,31 @@ def test_the_converter_comes_before_the_panel_url(monkeypatch):
                      "http://panel/live/u/pw/9851.m3u8"], tried
 
 
+def test_a_refused_playlist_is_followed_by_one_mp4_and_remembered(monkeypatch):
+    """A chosen subtitle travels in a playlist, which not every receiver
+    plays: the same film as one MP4 at once, the subtitle drawn in - and
+    straight there the next time."""
+    from dopeiptv.providers import chromecast as cm
+    m = _manager(monkeypatch)
+    monkeypatch.setattr(cm.CastBridge, "available", staticmethod(lambda: True))
+    monkeypatch.setattr(cm.cast_picture, "ready", lambda: True)
+    asked = []
+
+    def start(*_a, whole=False, **k):
+        asked.append((whole, k["start_at"], k["subs"]))
+        m.bridge.hls = m.bridge.hls_started = not whole
+        return "http://me/stream.mp4" if whole else "http://me/master.m3u8"
+
+    def verdict(_mc, url, _ctype, _title, **_k):
+        return url.endswith(".mp4")
+    monkeypatch.setattr(m.bridge, "start", start)
+    monkeypatch.setattr(m, "_play_and_verify", verdict)
+    subs = {"index": 0, "codec": "subrip"}
+    for _ in range(2):
+        m.cast("Alva TV", "http://panel/movie/u/pw/1.mkv", "Film", subs=subs, start=69.0)
+    assert asked == [(False, 69.0, subs), (True, 69.0, subs), (True, 69.0, subs)]
+
+
 def test_silence_is_not_treated_as_a_refusal(monkeypatch):
     """A second load replaces whatever the receiver is doing. A channel that
     is merely slow to start would be killed by the retry meant to save it, so

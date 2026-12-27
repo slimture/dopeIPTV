@@ -55,6 +55,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A film cast with a subtitle, or with another sound, plays on a TV that refuses
+  the form these are sent in: it is sent again by itself as one MP4, the subtitle
+  drawn into the picture.
+- The options icon in the cast window and the player is clear at its small size.
 - A film from a server that answers with a web page for a moment, or whose address
   works once only, plays on; going back in an archive that still grows is instant.
 - A recording saved as MP4 or MKV keeps its sound and picture where the channel

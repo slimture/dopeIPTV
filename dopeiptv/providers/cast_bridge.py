@@ -257,14 +257,15 @@ HLS_WINDOW = 6           # segments a broadcast keeps listed
 LEARNT_MAX = 50
 
 
-def picture_for(codecs: list[str], quality: str, subs: dict | None, newer: bool) -> cast_picture.Picture | None:
+def picture_for(codecs: list[str], quality: str, subs: dict | None, newer: bool,
+                draw: bool = False) -> cast_picture.Picture | None:
     """What the picture has to be made into before the receiver takes
     it, or None: it is copied. Unknown codecs are assumed fine - being wrong
     means the same refusal we already had. *newer*: the receiver decodes
-    HEVC and the like."""
+    HEVC and the like. *draw*: a text subtitle is drawn in as well."""
     height, fps = QUALITY.get(quality, (0, 0))
     burn = None
-    if subs is not None and str(subs.get("codec") or "").lower() in BITMAP_SUBS:
+    if subs is not None and (draw or str(subs.get("codec") or "").lower() in BITMAP_SUBS):
         burn = int(subs.get("index") or 0)
     bad = next((c for c in codecs if c in OLD_VIDEO or c in NEWER_VIDEO and not newer), "")
     if not (height or fps or bad or burn is not None):
@@ -647,6 +648,8 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             return
         if bridge.folder is not None:
             bridge.folder.asked(name)
+        if len(bridge.handed) < 12:
+            bridge.handed.append(name)
         # Once, and then quiet. Whether the receiver fetches the subtitles
         # at all is the one thing the sender cannot otherwise know - a
         # track can be present, switched on, and never read - so it is
@@ -735,6 +738,10 @@ class CastBridge:
         #: The pieces the converter reads (the archive, the rewind buffer), if any.
         self.feed: cast_feed.Feed | None = None
         self.said_subs = False
+        #: The playlist's files the receiver was handed, the first of them.
+        self.handed: list[str] = []
+        #: No playlist, whatever was chosen (start's *whole*).
+        self.whole = False
         #: What the receiver is doing, in its own words ("PAUSED/None"); ""
         #: when nobody says. A run nobody reads is judged by it (_unread).
         self.receiver_state: Callable[[], str] = lambda: ""
@@ -816,14 +823,16 @@ class CastBridge:
               audio: dict | None = None, subs: dict | None = None,
               start_at: float = 0.0, quality: str = "original",
               feed: cast_feed.Feed | None = None, receiver: str = "",
-              newer: bool = False, surround: bool = False) -> str:
+              newer: bool = False, surround: bool = False, whole: bool = False) -> str:
         """Begin serving *source* re-muxed for the receiver; returns the URL
         (_start) - and watch the run while it lasts (_watch). *audio*,
         *subs*: the tracks chosen, as cast_player.look lists them. *newer*:
-        the receiver decodes HEVC and the like; *surround*: AC-3 and E-AC-3."""
+        the receiver decodes HEVC and the like; *surround*: AC-3 and E-AC-3.
+        *whole*: it refuses the playlist a chosen track is sent in - one MP4
+        instead, the chosen sound alone in it and the subtitle drawn in."""
         codecs = [c.lower() for c in (codecs or [])]
         with self._run_lock:
-            picture = picture_for(codecs, quality, subs if feed is None else None, newer)
+            picture = picture_for(codecs, quality, subs if feed is None else None, newer, whole)
             known = self._learnt.get(source, "")
             if known and not (newer and known in NEWER_VIDEO | SAFE_VIDEO) and cast_picture.ready():
                 picture = replace(picture or cast_picture.Picture(), codec=known)
@@ -833,7 +842,7 @@ class CastBridge:
                 if feed is not None:
                     feed.close()
                 raise
-            self.picture, self.newer = picture, newer
+            self.picture, self.newer, self.whole = picture, newer, whole
             self.sound = cast_player.sound_for(surround, audio, codecs)
             url = self._start(source, audio, subs, start_at, quality, feed, receiver)
             gen = self.generation
@@ -956,6 +965,7 @@ class CastBridge:
         self._refused_told = False
         self.fatal = self.unfit = ""    # a new run gets to fail on its own terms
         self.reason, self._anew, self._track_gone = 0, False, False
+        self.handed = []
         self.generation += 1
         self.asked_at = time.monotonic()
         if feed is None:
@@ -978,7 +988,7 @@ class CastBridge:
         # does a sound track that is not the first, the only one a receiver
         # plays of an MP4 - a playlist can hold the chosen one alone.
         beside = self.subs is not None and (self.picture is None or self.picture.burn is None)
-        self.hls = feed is not None or beside or bool((audio or {}).get("index"))
+        self.hls = feed is not None or not self.whole and (beside or bool((audio or {}).get("index")))
         self.prefix = f"/{secrets.token_urlsafe(18)}/"
         if self.hls:
             self.hls_dir = os.path.join(self._tmpdir(), "hls")
