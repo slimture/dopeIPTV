@@ -119,13 +119,14 @@
 {{b:apple_sec}}  <!-- dopeIPTV for Android (render.jq android_section). -->
 {{b:android_sec}}  <!-- Music: the app's own player for the person's own music. -->
   <section id="music" class="music">
-    <div class="wrap split">
-{{b:music_pic}}      <div class="split-text">
+    <!-- Words first: the Android app above has its pictures on the other side. -->
+    <div class="wrap split split-flip">
+      <div class="split-text">
         <h2>{{t:music_h2}}</h2>
         <p class="split-lede">{{h:fl_music_p}}</p>
         <p class="split-more"><a class="textlink" href="/help/#local-music">{{h:music_link}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
       </div>
-    </div>
+{{b:music_pic}}    </div>
   </section>
 
   <!-- What people say: the reviews an admin let the site show, and Write

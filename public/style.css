@@ -359,7 +359,7 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 #server.srv .srv-tag, #server.srv .srv-list .ic, #server.srv .textlink:not(.quiet) { color: var(--srv-accent); }
 #server.srv .textlink .beta { color: var(--srv-accent); background: color-mix(in srgb, var(--srv-accent) 16%, transparent); }
 #server.srv .srv-stage::before { background: linear-gradient(124deg, var(--srv-accent), var(--glow-1)); }
-#music { background: radial-gradient(ellipse at 12% 62%, var(--mus-1) 0%, var(--mus-2) 50%, var(--band-mus) 90%); }
+#music { background: radial-gradient(ellipse at 82% 62%, var(--mus-1) 0%, var(--mus-2) 50%, var(--band-mus) 90%); }
 #music .split-pic::before { background: linear-gradient(120deg, var(--warm-1), var(--warm-2), var(--warm-3)); }
 #music .eyebrow, #music .textlink { color: var(--warm-ink); }
 #music h2 .hl { color: var(--warm-1);

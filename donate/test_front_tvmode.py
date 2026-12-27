@@ -110,3 +110,13 @@ def test_the_big_headings_end_as_sentences():
         stop = srv[-1] if srv[-1] in ".。।۔" else ""
         for k in ("tvm_h", "apple_sec_h", "android_sec_h", "feat_h2", "dl_h2"):
             assert w[k].endswith(stop) if stop else w[k][-1] not in ".。।۔", (code, k, w[k])
+
+
+def test_the_sections_beside_a_picture_change_sides_down_the_page():
+    # The Apple app's words are first, the Android app's second, the music's
+    # first again: two in a row on one side looked like a mistake.
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site", "templates", "index.html")
+    with open(here, encoding="utf-8") as fh:
+        tpl = fh.read()
+    music = tpl.split('id="music"', 1)[1].split("</section>", 1)[0]
+    assert "split-flip" in music and music.index("split-text") < music.index("{{b:music_pic}}")
