@@ -58,6 +58,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - A film cast with a subtitle, or with another sound, no longer tells the TV of a
   size and a range it may refuse for its screen. A TV that refuses all the same is
   sent one MP4 by itself, the subtitle drawn into the picture.
+- A cast with a subtitle begins in about half the time, and a Mac no longer pauses the
+  TV by itself as it begins.
 - The options icon in the cast window and the player is clear at its small size.
 - A film from a server that answers with a web page for a moment, or whose address
   works once only, plays on; going back in an archive that still grows is instant.

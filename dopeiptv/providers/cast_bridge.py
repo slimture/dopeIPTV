@@ -252,8 +252,8 @@ def _timeshift(source: str) -> bool:
     return "/timeshift/" in path or "timeshift.php" in path
 
 
-HLS_SEGMENT = 4          # seconds per segment
-HLS_WINDOW = 6           # segments a broadcast keeps listed
+HLS_SEGMENT = 2          # seconds per segment (longer where the picture has fewer places to cut)
+HLS_WINDOW = 12          # segments a broadcast keeps listed
 #: How many streams' pictures are remembered as ones to make over.
 LEARNT_MAX = 50
 
@@ -1079,7 +1079,8 @@ class CastBridge:
     # for the rest of the film - which on anything expensive to convert it
     # wins, and the picture sits black behind a spinner:
     #   receiver BUFFERING - converter is 1 segments written, 0 MB
-    # Three segments is about twelve seconds of head start, paid once.
+    # Three segments is about six seconds of head start, paid once: a panel
+    # that sends little faster than the film plays makes it wait as long.
     HLS_LEAD = 3
 
     def admits(self, who: str, path: str) -> bool:

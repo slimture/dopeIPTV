@@ -417,6 +417,11 @@ class PolledSession(QObject):
                 return
             arg = value
         log.debug("%s: %s %s", self.NAME, name, "" if arg is None else arg)
+        if name == "pause" and getattr(self.host, "cast_just_began", bool)():
+            # The system's own, as the sound moves from here to the TV: nobody
+            # pressed it, and the TV stood still a second into the film.
+            log.info("%s: a pause as the cast begins - left alone", self.NAME)
+            return
         try:
             self.host.mpris_command(name, arg)
         except Exception as e:

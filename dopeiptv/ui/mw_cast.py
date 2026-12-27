@@ -986,6 +986,17 @@ class _CastMixin(_CastMomentMixin):
             "muted": bool(getattr(self, "_cast_muted", False)) and not airplay,
         }
 
+    #: How long after a cast began a pause from the system is not a person's.
+    CAST_BEGINS_S = 5.0
+
+    def cast_just_began(self) -> bool:
+        """A title is on its way to the TV, or came there a moment ago
+        (services/media_session: the system's own pause)."""
+        if not getattr(self, "_cast_device", None):
+            return False
+        return bool(getattr(self, "_cast_inflight", 0)) or \
+            time.monotonic() - getattr(self, "_cast_shown_at", 0.0) < self.CAST_BEGINS_S
+
     def _cast_command(self, name: str, arg: Any, cast: dict[str, Any]) -> bool:
         """What a media key, the phone remote or the remote API asks of a
         running cast, done as the strip's own buttons do it - never by
@@ -1389,6 +1400,7 @@ class _CastMixin(_CastMomentMixin):
         cast starts, fails or is stopped.
         """
         self._cast_device = device
+        self._cast_shown_at = time.monotonic()
         ctx = getattr(self, "_cast_ctx", None) or {}
         if not device:
             # The cast is over: a channel still on its way is not sent, and

@@ -77,6 +77,24 @@ def test_what_the_tv_plays():
     assert not tv._cast_media()["has_volume"]    # an Apple TV's volume is its own remote's
 
 
+def test_a_pause_from_the_system_as_the_cast_begins_is_nobodys():
+    """macOS sent one a second after the TV had begun, and the film stood."""
+    import time
+
+    from dopeiptv.services.media_session import PolledSession
+    w, calls = _win(live=False)
+    w.mpris_command = lambda name, arg=None: calls.append(name)
+    s = PolledSession.__new__(PolledSession)
+    s.host, s.active, s.snap, s.refresh = w, True, {"can_seek": True}, lambda: None
+    w._cast_shown_at = time.monotonic()
+    s._carry_out("pause", None)
+    assert calls == []
+    s._carry_out("playpause", None)                  # a key: somebody's
+    w._cast_shown_at -= 6
+    s._carry_out("pause", None)
+    assert calls == ["playpause", "pause"]
+
+
 def test_what_the_keys_do_on_the_tv():
     w, calls = _win(live=False)
     assert w._cast_command("play", None, w._cast_media()) and calls == []    # playing already
