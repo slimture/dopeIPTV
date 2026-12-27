@@ -825,6 +825,8 @@ class _Box:
 class _Place:
     """A placement whose window is on screen or not."""
 
+    again = False
+
     def __init__(self, view, seen):
         self.view, self.seen, self.moved = view, seen, False
 
@@ -850,7 +852,7 @@ def test_the_picture_goes_on_in_the_mini_player_until_the_pop_out_is_up(monkeypa
     S = vt.ThreadedVideoSurface
     s = NS(_box=_Box(True), _place=_Place("the mini player", True), isVisible=lambda: True,
            _renderer=NS(set_target=sent.append), _gl=gl, _drawn=True, _sent=None, _mirror=None,
-           _until_mirror=0.0, _vo=True, _blank=False, mpv=object(), _name="test",
+           _until_mirror=0.0, _vo=True, _blank=False, mpv=object(), _name="test", _metal=False,
            _overlays=NS(place_over=lambda _w: None, relook=lambda: None),
            _attach_tries=0, _attach_timer=NS(isActive=lambda: True), _let_go=lambda _w: True)
     for name in ("_window_changed", "_live_mirror", "_say_drawn", "_attach", "_sync_box"):

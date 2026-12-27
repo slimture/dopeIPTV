@@ -235,7 +235,10 @@ it).
 A window macOS reports occluded or minimized is not exposed and gets no
 frames (the player is told they were skipped), so a hidden window never swaps
 into a surface vsync would hold; on macOS that is the top-level window's
-exposure (Qt follows the NSWindow's occlusion there). Only on Wayland does
+exposure and the NSWindow's own occlusion (`PictureView.covered`: Qt 6.12 called
+a covered window exposed, macOS took one Metal picture a second, and those that
+queued up held the picture still for seconds once it was seen again). Covered, it
+is looked at every 50 ms, so the picture is back at once. Only on Wayland does
 a covered window still count as seen (the compositor stops its frame
 callbacks, as under the fullscreen window). The release build's mac smoke test runs
 `--video-check`: a generated test picture drawn on the render thread

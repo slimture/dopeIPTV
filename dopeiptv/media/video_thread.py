@@ -567,6 +567,8 @@ PLACE_CHECK_MS = 1000
 #: screen (about half a second), though the person sees it all the time: the
 #: picture goes on this long after such a word.
 UNSEEN_S = 1.5
+#: Looked at this often while covered, so that the picture is there at once.
+PEEK_MS = 50
 
 
 class _Placement(QObject):
@@ -595,6 +597,10 @@ class _Placement(QObject):
         self._top: QWindow | None = None
         self._top_exposed: bool | None = None
         self._was_seen = False          # the window has been on screen
+        self.again = False              # seen again: to be drawn at once
+        self._peek = QTimer(self)       # while covered: is it seen again?
+        self._peek.setInterval(PEEK_MS)
+        self._peek.timeout.connect(self._look_again)
         self._unseen_since = 0.0        # since when macOS says it is not (0: it is)
         self._unseen_end = QTimer(self)
         self._unseen_end.setSingleShot(True)
@@ -726,11 +732,29 @@ class _Placement(QObject):
             if word in changes:
                 log.info("video: the picture's view %s", word)
 
+    def _uncovered(self, top: QWindow) -> bool:
+        """Qt says a window covered whole is exposed, on some versions of
+        macOS at least: the system itself is asked too. Pictures handed to a
+        covered layer are taken one a second and queue up, so the picture
+        stood still for seconds once the window was seen again."""
+        return bool(top.isExposed()) and self.view.covered() is not True
+
+    def _look_again(self) -> None:
+        top = self._top
+        if self._closed or top is None or not _alive(top):
+            self._peek.stop()
+        elif self._uncovered(top):
+            self._peek.stop()
+            self._sync_and_tell()
+
     def _seen(self, top: QWindow) -> bool:
         """Whether *top* is on screen, or was until a moment ago (UNSEEN_S):
         covered, it draws for nothing that long; on its way into full screen
         the picture would stand still."""
-        if top.isExposed():
+        if self._uncovered(top):
+            if self._unseen_since:
+                self.again = True
+                self._peek.stop()
             self._was_seen, self._unseen_since = True, 0.0
             return True
         if not self._was_seen or not top.isVisible():
@@ -738,6 +762,7 @@ class _Placement(QObject):
         if not self._unseen_since:
             self._unseen_since = time.monotonic()
             self._unseen_end.start()
+            self._peek.start()
         return time.monotonic() - self._unseen_since < UNSEEN_S
 
     def target(self, shown: bool) -> _Target:
@@ -760,7 +785,7 @@ class _Placement(QObject):
         top = self._top
         if not self.view.shown:
             return "its view is hidden"
-        if top is None or not top.isExposed():
+        if top is None or not self._uncovered(top):
             return "its window is covered, hidden or on no screen"
         return "its window is minimized"
 
@@ -771,6 +796,7 @@ class _Placement(QObject):
         self._closed = True
         self._soon.stop()
         self._unseen_end.stop()
+        self._peek.stop()
         self._tick.stop()
         for w in [*self._widgets, self._top]:
             if w is not None and _alive(w):
@@ -2117,6 +2143,11 @@ class ThreadedVideoSurface(QWidget):
         if p is not None:
             # macOS looks again on its own (events, once a second): the same
             # target with the same drawable is no new frame to draw.
+            if p.again and t.exposed:
+                p.again, self._sent = False, None
+                back = getattr(r, "back", None)
+                if back is not None:
+                    back()
             key = (id(t.window), t.w, t.h, t.exposed, getattr(gl, "changes", 0))
             if key == self._sent:
                 return

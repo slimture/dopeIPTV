@@ -670,7 +670,8 @@ def main() -> int:
         log.warning("Embedded playback disabled: %s", _libmpv_error)
 
     if sys.platform == "darwin":
-        from .core.platform_macos import fix_app_name
+        from .core.platform_macos import fix_app_name, no_nap
+        no_nap()
         fix_app_name(APP_NAME)
         if _libmpv is not None:
             from .core.platform_macos import setup_opengl

@@ -860,6 +860,10 @@ def view_class(appkit: Any) -> Any:
     return cls
 
 
+#: NSWindowOcclusionStateVisible.
+OCCLUSION_VISIBLE = 1 << 1
+
+
 class PictureView:
     """macOS: the native view the picture is drawn into, the app's own -
     made the first time it is shown, put into the NSView of its nearest
@@ -893,6 +897,15 @@ class PictureView:
 
     def isExposed(self) -> bool:
         return self.on_screen
+
+    def covered(self) -> bool | None:
+        """Whether the system says that nothing of its window is seen (None:
+        it does not say)."""
+        try:
+            window = self.nsview.window()
+            return None if window is None else not int(window.occlusionState()) & OCCLUSION_VISIBLE
+        except Exception:               # no view yet, or none to ask
+            return None
 
     def place(self, host: int, rect: tuple[int, int, int, int], visible: bool) -> list[str]:
         """Over *rect* (points, in the host view's flipped coordinates) of

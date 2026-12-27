@@ -164,6 +164,34 @@ def fix_app_name(name: str) -> None:
         pass
 
 
+#: NSActivityUserInitiatedAllowingIdleSystemSleep: work the person asked for.
+#: The computer still goes to sleep as it is set to.
+USER_ASKED = 0x00EFFFFF
+_awake: Any = None
+
+
+def no_nap(info: Any = None) -> bool:
+    """macOS slows down an app whose windows cannot be seen (App Nap): its
+    timers run seldom, its network and disk wait. A server for the home, a
+    recording, a phone's remote and the picture in a covered window go on as
+    ever, so it is told, for as long as the app runs. Whether it took."""
+    global _awake
+    if _awake is not None:
+        return True
+    try:
+        if info is None:
+            if sys.platform != "darwin":
+                return False
+            import objc
+            info = objc.lookUpClass("NSProcessInfo").processInfo()
+        _awake = info.beginActivityWithOptions_reason_(USER_ASKED, "TV, recordings and the home server")
+    except Exception as e:
+        from .log import log
+        log.warning("macOS: the app may be slowed down behind other windows: %s", e)
+        return False
+    return _awake is not None
+
+
 #: The file a custom icon of a folder (and so of an app bundle) is kept in,
 #: at the bundle's root beside Contents - written by Finder's Get Info and
 #: by NSWorkspace's setIcon:forFile:options: alike.

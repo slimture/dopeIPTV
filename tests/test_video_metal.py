@@ -10,6 +10,7 @@ from types import SimpleNamespace as NS
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from dopeiptv.core import video_mode
@@ -310,3 +311,78 @@ def test_another_view_is_made_when_the_way_changes():
     assert first.sup is None and pv.nsview is None and not pv.gone
     pv.place(0x10, (0, 0, 640, 360), True)
     assert pv.nsview is not first and pv.shown
+
+
+class _Top:
+    """The window as Qt has it: covered, macOS says it is not exposed."""
+    exposed, states = True, Qt.WindowState.WindowNoState
+
+    def isExposed(self):
+        return self.exposed
+
+    def isVisible(self):
+        return True
+
+    def windowStates(self):
+        return self.states
+
+    def removeEventFilter(self, _f):
+        pass
+
+
+def _covering(s, show, monkeypatch):
+    top, place = _Top(), s._place
+    monkeypatch.setattr(place, "sync", lambda tell=True: s._window_changed() if tell else None)
+    monkeypatch.setattr(vt, "UNSEEN_S", 0.0)
+    monkeypatch.setattr(s._gl, "attach", lambda t: t, raising=False)
+    monkeypatch.setattr(vt, "_owner_target", lambda owner: owner._place.target(True))
+    place._top, place.view.shown = top, True
+    s._window_changed()
+    assert s._drawn
+    return top
+
+
+def test_covered_as_the_system_says_it_it_stops_and_is_back_at_once(mac):
+    # Qt says "exposed" all along: only macOS knows.
+    s, shows, monkeypatch = mac
+    assert s._new_renderer(True) == ""
+    show, place = shows[0], s._place
+    top = _covering(s, show, monkeypatch)
+    says = [vm.OCCLUSION_VISIBLE]
+    place.view.nsview = NS(window=lambda: NS(occlusionState=lambda: says[0]), superview=lambda: None)
+    real = vt._alive
+    monkeypatch.setattr(vt, "_alive", lambda w: w is top or real(w))
+    says[0] = 0
+    s._window_changed()
+    assert not s._drawn and show.told[-1] == ("window", None) and place._peek.isActive()
+    assert "covered" in place.covered()
+    before = len(show.told)
+    place._look_again()                             # still covered
+    assert len(show.told) == before
+    says[0] = vm.OCCLUSION_VISIBLE
+    place._look_again()
+    assert s._drawn and not place._peek.isActive() and s._renderer._back.isActive()
+    names = [each[0] for each in show.told[before:]]
+    assert "window" in names and names[-1] == "redraw" and top.exposed
+
+
+def test_covered_for_a_moment_the_picture_is_asked_for_again(mac):
+    s, shows, monkeypatch = mac
+    assert s._new_renderer(True) == ""
+    show = shows[0]
+    top = _covering(s, show, monkeypatch)
+    monkeypatch.setattr(vt, "UNSEEN_S", 60.0)
+    top.exposed = False
+    s._window_changed()
+    assert s._drawn and ("window", None) not in show.told
+    before = show.names().count("redraw")
+    top.exposed = True
+    s._window_changed()
+    assert show.names().count("redraw") == before + 1
+
+
+def test_a_view_whose_window_does_not_say_is_not_covered():
+    view = vm.PictureView(appkit=object(), objc_mod=object())
+    assert view.covered() is None
+    view.nsview = NS(window=lambda: None)
+    assert view.covered() is None

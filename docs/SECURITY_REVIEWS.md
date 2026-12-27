@@ -2652,3 +2652,9 @@ features that look through it by themselves. No new host or input.
 A Core Animation layer of the system's in the picture's own view, drawn into by the
 app's player alone. The new setting is one of two words, read as Metal when it is
 anything else, and stays on this computer. No new host, input, file or dependency.
+
+### A Mac's window that is covered
+
+The app asks macOS whether its own window is seen, and tells it that the app is at
+work so that it is not slowed down; the computer still goes to sleep as it is set to.
+No new host, input, file or dependency.

@@ -32,6 +32,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   screen at its exact moment. OpenGL is still there: Settings → Picture and
   sound → *Picture on this Mac*. The app goes over to it by itself where Metal
   cannot be used, without the stream starting over.
+- On a Mac the picture is there at once when a window that was covered is seen
+  again; it could stand still for seconds.
+- On a Mac the app is no longer slowed down by the system while its window is
+  hidden: the home server, recordings and the phone remote go on as ever.
 - **Add another computer** (Settings → Sync) asks whether your playlists go along
   with their logins, where they do not sync yet, and makes the code once they are
   in the encrypted copy. Left out, it says that the provider is added on the new

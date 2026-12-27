@@ -37,6 +37,8 @@ FIRST_LOOK_MS, LOOK_MS = 100, 2000
 #: Uneven: a gap this many times the usual, and this many ms, over it. One
 #: longer than STOP_MS is a pause or a jump.
 LATE_TIMES, LATE_MS, STOP_MS = 1.5, 12.0, 2000.0
+#: The first picture in a window seen again is waited for this long, to say so.
+BACK_S = 10.0
 
 
 def wanted() -> bool:
@@ -56,6 +58,7 @@ class ShowRenderer(QObject):
         self._window: Any = None        # what it draws into
         self._on = 0                    # its native handle, as the thread has it
         self._shown = 0
+        self._back: QTimer | None = None
         self._first = self._failed = self._stopping = False
         self._entry: Any = None
         self._show: Any = self._make(gl, fmt)
@@ -207,6 +210,26 @@ class ShowRenderer(QObject):
         if kept is None or n.longest_ms > kept.longest_ms:
             self._worst = n
         return n
+
+    def back(self) -> None:
+        """Its window is seen again after being covered: how long the next
+        picture took, in the log."""
+        if self._show is None:
+            return
+        since, before = time.monotonic(), self._numbers().shown
+
+        def look() -> None:
+            took = time.monotonic() - since
+            if self._show is None or self._back is not timer:
+                timer.stop()
+            elif self._numbers().shown > before or took > BACK_S:
+                timer.stop()
+                log.info("video: its window is seen again - the next picture after %.0f ms%s", took * 1000,
+                         "" if took <= BACK_S else ": none yet")
+        timer = self._back = QTimer(self)
+        timer.setInterval(20)
+        timer.timeout.connect(look)
+        timer.start()
 
     def _look(self) -> None:
         if self._show is None:

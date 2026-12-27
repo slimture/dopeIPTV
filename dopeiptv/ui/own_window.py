@@ -675,7 +675,8 @@ def main() -> int:
     link = window_handoff.Channel() if what.get("wait") else None
     from ..media import players
     if sys.platform == "darwin":
-        from ..core.platform_macos import fix_app_name, setup_opengl
+        from ..core.platform_macos import fix_app_name, no_nap, setup_opengl
+        no_nap()
         fix_app_name(APP_NAME)
         setup_opengl()
     elif sys.platform == "win32":
