@@ -398,12 +398,9 @@ def build_audio(ctx: SettingsContext) -> None:
           search="deinterlace interlaced 1080i 576i combing grainy lines")
     c.row(tr("setting_sharpen"), sharpen_box)
     c.row(tr("setting_tonemapping"), tonemap_box)
-    # How the picture is drawn is Nerd > Player's (a way out when it
-    # misbehaves, not an everyday choice): named in the link, at the
-    # page's foot with the player's other knobs.
     nerd_link(c, "set_link_picture",
               [tr("nerd_spdif"), tr("nerd_sync"), tr("nerd_interpolation"),
-               tr("nerd_adelay"), tr("setting_video_thread")], "player")
+               tr("nerd_adelay")], "player")
 
     for box, key, default in (
             (alang_box, "audio_lang", ""), (sub_box, "sub_mode", "auto"), (slang_box, "sub_lang", ""),

@@ -162,11 +162,11 @@ def can_start() -> str:
     return ""
 
 
-def make_video_surface(parent: QWidget | None = None, settings: Any | None = None) -> QWidget:
+def make_video_surface(parent: QWidget | None = None) -> QWidget:
     """The player's video surface: drawn on a thread of its own unless that
     is switched off or cannot be done here, else the window's own
     (_MpvGLWidget, as it always was). Logged either way."""
-    want, why = video_mode.wanted(settings)
+    want, why = video_mode.wanted()
     if want:
         why = can_start()
         if not why:
@@ -191,7 +191,7 @@ def native_menu(menu: QWidget, platform: str | None = None) -> None:
     (*platform*: sys.platform; tests.)"""
     if (platform or sys.platform) != "darwin":
         return
-    alone = video_mode.wanted(None)[0] and not video_mode.failed()
+    alone = video_mode.wanted()[0] and not video_mode.failed()
     attr = Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings
     was = QCoreApplication.testAttribute(attr)
     if alone and not was:

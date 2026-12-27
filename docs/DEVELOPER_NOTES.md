@@ -221,10 +221,7 @@ move or resize, re-homed when an ancestor is made native, hidden with its
 placeholder, taken out before the window's own view goes; and a menu over
 the video goes native alone while the picture may have its own thread
 (`video_thread.native_menu`, Qt's `AA_DontCreateNativeWidgetSiblings` around
-it). On by default there only in a test build (a nightly, or run from a
-checkout): a release on a Mac draws on the window's thread unless the
-person turns the own thread on (`video_mode.default_on`); Diagnostics says
-so in a neutral grey.
+it).
 
 A window macOS reports occluded or minimized is not exposed and gets no
 frames (the player is told they were skipped), so a hidden window never swaps

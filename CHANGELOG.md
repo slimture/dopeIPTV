@@ -20,6 +20,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   player in a window that lives on when the app is closed, over the same one
   connection.
 - Deinterlacing is Automatic unless you chose otherwise.
+- "Draw the picture on its own thread" is gone from Settings: it always is.
 - The network buffer setting is gone. The player measures how evenly each
   channel arrives, keeps the reserve that channel needs, and remembers it.
 - Hardware decoding on Linux goes through Vulkan Video, or VA-API where the

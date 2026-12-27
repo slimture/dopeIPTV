@@ -707,10 +707,6 @@ while Nerd is on, and so are the link rows that lead to them.
 
 **Player** (`nerd_player`)
 - Picture and sound: `nerd_spdif`, `nerd_video_sync`, `nerd_interpolation`;
-  `video_own_thread` (the picture drawn on a thread of its own - on by
-  default everywhere; off draws on the window's thread, also
-  `DOPEIPTV_VIDEO_THREAD=0`; stored only once chosen, and a choice made
-  holds whether Nerd is on or not; it was on Picture & sound up to 1.7.1),
   `nerd_refresh_match` (the screen's refresh rate follows a video that fills it;
   off; Linux under X11 and Windows - core/refresh_rate.py)
 - Channel start and buffer: `nerd_probe`, `nerd_demux_max_mb`, `nerd_adelay_per_channel`,

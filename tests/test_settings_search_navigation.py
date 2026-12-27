@@ -66,7 +66,7 @@ def check(d):
     assert shell.search.text() == "M3U" and shell.stack.currentWidget() is shell.results
     assert not visits
     for page, query, target in [
-        ("audio", tr("set_link_picture", n=5), "nerd_player"),
+        ("audio", tr("set_link_picture", n=4), "nerd_player"),
         ("appearance", tr("card_popular"), "metadata"),
         ("privacy", tr("sync_title"), "sync"),
     ]:

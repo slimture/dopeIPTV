@@ -45,22 +45,17 @@ def _fresh(monkeypatch):
 
 # -- the switch -----------------------------------------------------------------
 
-def test_on_by_default():
-    assert video_mode.wanted(_Settings()) == (True, "")
+def test_on_whatever_an_older_version_stored():
+    """The setting is gone (2.1.0): nothing is left that could hold it off."""
+    assert video_mode.wanted() == (True, "")
+    assert not hasattr(video_mode, "SETTING")
 
 
-def test_the_setting_switches_it_off_and_a_cell_follows():
-    want, why = video_mode.wanted(_Settings(video_own_thread="false"))
-    assert not want and why == "switched off in Settings"
-    # A multiview cell has no settings of its own: what was read last.
-    assert video_mode.wanted(None) == (False, "switched off in Settings")
-
-
-def test_the_environment_wins_either_way(monkeypatch):
+def test_the_environment_switches_it_off_for_finding_a_fault(monkeypatch):
     monkeypatch.setenv(video_mode.ENV, "0")
-    assert video_mode.wanted(_Settings())[0] is False
+    assert video_mode.wanted() == (False, "switched off (DOPEIPTV_VIDEO_THREAD=0)")
     monkeypatch.setenv(video_mode.ENV, "1")
-    assert video_mode.wanted(_Settings(video_own_thread="false")) == (True, "")
+    assert video_mode.wanted() == (True, "")
 
 
 def test_the_report_line_says_how_and_why():
@@ -83,7 +78,7 @@ def test_nerd_diagnostics_says_it_in_words():
     from dopeiptv.i18n import tr
     video_mode.note(video_mode.THREAD)
     assert video_path_text() == tr("video_path_thread")
-    video_mode.note(video_mode.WINDOW, "switched off in Settings")
+    video_mode.note(video_mode.WINDOW, "switched off (DOPEIPTV_VIDEO_THREAD=0)")
     assert video_path_text() == tr("video_path_off")
     video_mode.note_failed("mpv render context: boom")
     assert video_path_text() == tr("video_path_fallback", reason="mpv render context: boom")
@@ -112,7 +107,7 @@ def test_making_the_threaded_surface_notes_the_choice(monkeypatch):
     monkeypatch.setattr(video_thread, "can_start", lambda: "")
     made = []
     monkeypatch.setattr(video_thread, "ThreadedVideoSurface", lambda parent=None: made.append(1) or QWidget())
-    video_thread.make_video_surface(QWidget(), _Settings())
+    video_thread.make_video_surface(QWidget())
     assert made and video_mode.pending()
 
 
@@ -129,7 +124,7 @@ def test_switched_off_makes_the_window_thread_surface(monkeypatch):
 def test_a_platform_without_threaded_gl_falls_back_and_says_why():
     # CI runs offscreen: no GL on other threads - the old surface, logged.
     host = QWidget()
-    s = video_thread.make_video_surface(host, _Settings())
+    s = video_thread.make_video_surface(host)
     assert type(s) is video_surface._MpvGLWidget
     assert video_mode.line().startswith("Video: window thread (fallback: ")
 
@@ -427,61 +422,6 @@ def test_qts_context_is_driven_on_linux_and_windows_as_it_always_was(monkeypatch
     assert r.frames == 5 and r.error == ""
 
 
-# -- the default: on, but not in a release on a Mac ---------------------------------
-
-def test_a_test_build_is_a_nightly_or_a_checkout():
-    from dopeiptv.core import updates
-    assert video_mode.is_test_build("1.6.2.191", frozen=True, checkout=False)
-    assert not video_mode.is_test_build("1.6.2", frozen=True, checkout=False)
-    assert video_mode.is_test_build("1.6.2", frozen=False, checkout=True)      # from source
-    assert not video_mode.is_test_build("1.6.2", frozen=False, checkout=False)  # pip's release
-    for v in ("1.6.2", "1.6.2.191", "v1.4.0.12", "2.0"):
-        assert video_mode.is_test_build(v, True, False) == updates.is_nightly(v)
-
-
-def test_on_everywhere_a_release_on_macos_too():
-    assert video_mode.default_on("linux", False) and video_mode.default_on("win32", False)
-    assert video_mode.default_on("linux", True) and video_mode.default_on("darwin", True)
-    assert video_mode.default_on("darwin", False)
-
-
-def test_a_mac_release_draws_on_its_own_thread_unless_asked(monkeypatch):
-    monkeypatch.setattr(video_mode, "_here", lambda: ("darwin", False))
-    assert video_mode.wanted(_Settings()) == (True, "")
-    assert video_mode.wanted(None) == (True, "")                             # a multiview cell
-    assert video_mode.default_on_here()
-    # A choice made in Settings counts, either way.
-    assert video_mode.wanted(_Settings(video_own_thread="true")) == (True, "")
-    assert video_mode.wanted(None) == (True, "")
-    assert video_mode.wanted(_Settings(video_own_thread="false")) == (False, "switched off in Settings")
-    # The environment wins over both.
-    monkeypatch.setenv(video_mode.ENV, "1")
-    assert video_mode.wanted(_Settings()) == (True, "")
-    monkeypatch.setenv(video_mode.ENV, "0")
-    assert video_mode.wanted(_Settings(video_own_thread="true"))[0] is False
-    monkeypatch.delenv(video_mode.ENV)
-    # A nightly on a Mac, and Linux and Windows: on.
-    for here in (("darwin", True), ("linux", False), ("win32", False)):
-        monkeypatch.setattr(video_mode, "_here", lambda here=here: here)
-        assert video_mode.wanted(_Settings()) == (True, "")
-        assert video_mode.wanted(_Settings(video_own_thread="false"))[0] is False
-
-
-def test_a_macs_default_is_said_neutrally():
-    from dopeiptv.i18n import tr
-    from dopeiptv.ui.nerd_settings import video_path_chip, video_path_text
-    from dopeiptv.ui.theme import P
-    video_mode.note(video_mode.WINDOW, video_mode.MAC_DEFAULT)
-    assert video_path_text() == tr("video_path_mac_default")
-    assert video_mode.line() == "Video: window thread (the default on macOS)"
-    chip, why = video_path_chip()
-    assert P["muted"] in chip.text() and P["warn"] not in chip.text()
-    assert why is not None and why.text() == tr("video_path_mac_default")
-    video_mode.note_failed("no frame could be shown")                    # a fallback: amber
-    chip, _why = video_path_chip()
-    assert P["warn"] in chip.text()
-
-
 # -- the right-click: a menu made native, never its siblings with it ----------------
 
 def test_a_menu_made_native_on_macos_leaves_its_siblings_alone(monkeypatch):
@@ -496,13 +436,12 @@ def test_a_menu_made_native_on_macos_leaves_its_siblings_alone(monkeypatch):
         central = QWidget(top)
         top.show()
         return top, central
-    video_mode.wanted(_Settings())                     # the own thread: wanted
     top, central = window()
     m = QMenu(top)
     native_menu(m, platform="darwin")
     assert m.testAttribute(native) and not central.testAttribute(native)
     # With the window's thread, as it always was: its siblings native too.
-    video_mode.wanted(_Settings(video_own_thread="false"))
+    monkeypatch.setenv(video_mode.ENV, "0")
     top2, central2 = window()
     m2 = QMenu(top2)
     native_menu(m2, platform="darwin")

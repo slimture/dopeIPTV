@@ -886,16 +886,6 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     sync.currentIndexChanged.connect(pic_line.changed)
     interp.toggled.connect(pic_line.changed)
     c.note(tr("nerd_applies_now"))
-    # How the picture is drawn (media/video_thread.py, core/video_mode.py):
-    # this copy's default until the person chooses, then theirs whether
-    # Nerd is on or not - a way out that stays taken. Read as the player is
-    # made; Diagnostics shows which way it draws now.
-    from ..core import video_mode
-    chose = video_mode.choice(ctx.settings)
-    own_thread = ToggleSwitch(chose == "on" if chose else video_mode.default_on_here())
-    own_thread.setAccessibleName(tr("setting_video_thread"))
-    c.row(tr("setting_video_thread"), own_thread, tr("setting_video_thread_hint"),
-          search="video thread drawing render OpenGL troubleshoot")
     # The screen's refresh rate following the video while it fills the
     # screen (core/refresh_rate.py, ui/mw_refresh.py): off by default.
     from ..core import refresh_rate
@@ -964,9 +954,6 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
         put("nerd_spdif", ",".join(k for (k, _l), chip in zip(SPDIF_LABELS, spdif, strict=True) if chip.isChecked()))
         put("nerd_video_sync", sync.currentData())
         put("nerd_interpolation", "true" if interp.isChecked() else "false")
-        # Stored once chosen (commit writes a key nobody stored only when it
-        # differs from what the page showed).
-        put(video_mode.SETTING, "true" if own_thread.isChecked() else "false")
         put(refresh_rate.SETTING, "true" if refresh_box.isChecked() else "false")
         put("nerd_probe", probe.currentData())
         put("nerd_demux_max_mb", cache.currentData())
@@ -1989,9 +1976,7 @@ def video_path_chip() -> tuple[QLabel, QLabel | None]:
     from .theme import P, tinted
     own = video_mode.mode() == video_mode.THREAD or video_mode.pending()
     short = tr("video_path_thread") if own else tr("video_path_window")
-    # The window's thread as a Mac's default is how it should be: neutral.
-    usual = not own and video_mode.why() == video_mode.MAC_DEFAULT
-    tone = P["ok"] if own else P["muted"] if usual else P["warn"]
+    tone = P["ok"] if own else P["warn"]
     wash, _ink = tinted(tone, P["pane"], 0.16, P["text"])
     chip = QLabel(f"<span style='color:{tone}'>\u25cf</span>&nbsp;&nbsp;{short}")
     chip.setTextFormat(Qt.TextFormat.RichText)
@@ -2022,8 +2007,6 @@ def video_path_text() -> str:
         return tr("video_path_fallback", reason=why[len("fallback: "):])
     if why.startswith("switched off"):
         return tr("video_path_off")
-    if why == video_mode.MAC_DEFAULT:
-        return tr("video_path_mac_default")
     return tr("video_path_window")
 
 
