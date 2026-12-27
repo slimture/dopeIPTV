@@ -356,7 +356,7 @@ def _have_jq() -> bool:
     return shutil.which("jq") is not None
 
 
-def _site(langs=("en", "sv", "ar"), apple=None) -> str:
+def _site(langs=("en", "sv", "ar"), apple=None, app="apple") -> str:
     """A site root as the service sees it: site/ (the checkout's) and the
     Apple page rendered into public/i18n/<lang>/apple/."""
     import test_apple
@@ -367,10 +367,10 @@ def _site(langs=("en", "sv", "ar"), apple=None) -> str:
         json.dump({"version": "1.7.0", "published_at": "2026-11-24T22:34:54Z", "notes": "",
                    "html_url": "https://github.com/slimture/dopeIPTV", "assets": []}, fh)
     for lang in langs:
-        d = os.path.join(root, "public", "i18n", lang, "apple")
+        d = os.path.join(root, "public", "i18n", lang, app)
         os.makedirs(d)
         with open(os.path.join(d, "index.html"), "w", encoding="utf-8") as fh:
-            fh.write(test_apple._render(rel, "apple", lang, apple, root))
+            fh.write(test_apple._render(rel, app, lang, apple, root))
     return root
 
 
@@ -721,9 +721,60 @@ def test_what_waits_for_the_admins_is_counted_in_red_on_every_place_it_shows():
     assert "K.tipsSaid(" in open(os.path.join(admin, "feedback.js"), encoding="utf-8").read()
 
 
+def test_the_android_apps_list_is_its_own_and_works_as_the_apple_ones():
+    if not _have_jq():
+        return
+    root = _site(("en", "sv"), app="android")
+    srv, stats, donate = _service(root)
+    mx.takes_mail = lambda d, *a, **k: True
+    try:
+        def join(email, devs, lang="en"):
+            return _call(srv, "POST", "/android/waitlist", {"lang": lang, "device": list(devs), "email": email,
+                                                            "hp": ""}, {"Origin": ORIGIN})
+        with contextlib.redirect_stderr(io.StringIO()):
+            s, _h, page = join("anna.k@example.org", ("tv", "phone", "iphone"), "sv")
+            assert s == 200 and "Du står på listan" in page and "dopeIPTV för Android" in page
+            link = re.search(r"/android/leave\?c=([A-Za-z0-9_-]{24})&amp;lang=sv", page)
+            assert link and "/apple/leave" not in page
+            # Its own file, its own devices; the Apple app's list untouched.
+            kept = json.load(open(os.path.join(stats, "waitlist-android.json"), encoding="utf-8"))["entries"]
+            assert [e["devices"] for e in kept] == [["phone", "tv"]] and "Google" in kept[0]["agreed"]
+            assert not os.path.exists(os.path.join(stats, waitlist.FILE))
+            # No device: said beside it, the first one in focus.
+            s, _h, page = join("b@example.org", ())
+            assert 'value="phone" autofocus' in _block(page)
+            assert donate._waitlist("android").waiting() == 1 and donate._waitlist().waiting() == 0
+            # Opened, the link asks; confirmed, the address is gone.
+            s, _h, page = _call(srv, "GET", "/android/leave?c=" + link[1] + "&lang=en")
+            assert s == 200 and 'action="/android/leave#waitlist"' in page and "on Android" in _block(page)
+            assert donate._waitlist("android").waiting() == 1
+            s, _h, page = _call(srv, "POST", "/android/leave", {"lang": "en", "c": link[1]}, {"Origin": ORIGIN})
+            assert s == 200 and 'href="/android/#waitlist"' in page
+            assert donate._waitlist("android").waiting() == 0
+            # Another site's form is refused here too.
+            s, _h, _p = _call(srv, "POST", "/android/waitlist", {"email": "c@example.org", "device": "tv"},
+                              {"Origin": "https://evil.example"})
+            assert s == 400 and donate._waitlist("android").waiting() == 0
+    finally:
+        srv.shutdown()
+
+
+def test_each_app_closes_its_own_list():
+    root = tempfile.mkdtemp()
+    os.makedirs(os.path.join(root, "site"))
+    for name, body in (("apple.json", {"app_store": "https://apps.apple.com/app/id1"}),
+                       ("android.json", {"play_store": "https://play.google.com.evil.example/store/apps/details?id=x"})):
+        with open(os.path.join(root, "site", name), "w", encoding="utf-8") as fh:
+            json.dump(body, fh)
+    assert waitlist.in_store(root) and not waitlist.in_store(root, "android")
+    with open(os.path.join(root, "site", "android.json"), "w", encoding="utf-8") as fh:
+        json.dump({"play_store": "https://play.google.com/store/apps/details?id=org.example.app"}, fh)
+    assert waitlist.in_store(root, "android")
+
+
 def test_nothing_of_the_list_is_in_git():
     out = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True).stdout.split()
-    assert not [f for f in out if os.path.basename(f) == waitlist.FILE]
+    assert not [f for f in out if os.path.basename(f) in {a["file"] for a in waitlist.APPS.values()}]
     ignored = open(os.path.join(ROOT, ".gitignore"), encoding="utf-8").read() if os.path.exists(
         os.path.join(ROOT, ".gitignore")) else ""
     assert "stats" in ignored or not os.path.isdir(os.path.join(ROOT, "stats"))

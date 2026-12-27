@@ -295,7 +295,7 @@ MAX_VISIT_DOWNLOADS = 200
 #: tip paid count there as on the front page (SUPPORT_EVENTS).
 PAGES = {p: p for p in ("/", "/help/", "/features/", "/server/", "/support/", "/transparency/", "/apple/",
                         "/apple/support/", "/apple/privacy/", "/apple/source/", "/apple/waitlist",
-                        "/apple/leave", "/privacy/", "/terms/", "/payments/", "/about/", "/404/")}
+                        "/apple/leave", "/android/", "/android/waitlist", "/android/leave", "/privacy/", "/terms/", "/payments/", "/about/", "/404/")}
 BOTS = re.compile(r"bot|crawl|spider|slurp|curl|wget|python|httpclient|go-http|java/|okhttp|"
                   r"facebookexternalhit|embedly|preview|monitor|uptime|headless|scrapy|"
                   r"lighthouse|pingdom|feedfetcher|validator|scanner|semrush|ahrefs|"

@@ -2,7 +2,8 @@
 """The waiting list for testing dopeIPTV on iPhone, iPad and Apple TV: the
 form on /apple/ (render.jq apple_waitlist), what donate.py answers at
 /apple/waitlist and /apple/leave, and the admin page's Waiting list tab
-(/admin/waitlist, waitlist.js).
+(/admin/waitlist, waitlist.js) - and the same for dopeIPTV for Android
+(/android/, a list of its own: APPS).
 
 What is kept, per address, in <STATS_DIR>/waitlist.json - this service's
 alone to read (0600 in its 0700 folder), never in git:
@@ -50,6 +51,16 @@ import time
 
 FILE = "waitlist.json"
 DEVICES = ("iphone", "ipad", "appletv")
+#: Each app's list, the Android app's (/android/) kept as the Apple one's in
+#: every way but in a file of its own: an address may be on both, and each
+#: closes with its own app's release. *config* and *key* name where the
+#: site says the app is in its store, *store* what such an address begins with.
+APPS = {
+    "apple": {"file": FILE, "devices": DEVICES, "config": "apple.json", "key": "app_store",
+              "store": "https://apps.apple.com/"},
+    "android": {"file": "waitlist-android.json", "devices": ("phone", "tablet", "tv"), "config": "android.json",
+                "key": "play_store", "store": "https://play.google.com/store/apps/details?id="},
+}
 #: The site's own contact address (render.jq's $EMAIL): leaving without the link.
 CONTACT = "info@solecraft.se"
 #: After the app is in the App Store, the list is kept this long - then deleted.
@@ -108,11 +119,11 @@ def address(text: object) -> tuple[str, str] | None:
     return local + "@" + domain, ascii_
 
 
-def devices(values: object) -> list[str]:
+def devices(values: object, app: str = "apple") -> list[str]:
     """The devices ticked, each once, in the form's order."""
     got = values if isinstance(values, (list, tuple)) else [values]
     picked = {v for v in got if isinstance(v, str)}
-    return [d for d in DEVICES if d in picked]
+    return [d for d in APPS[app]["devices"] if d in picked]
 
 
 def new_code() -> str:
@@ -144,9 +155,10 @@ class WaitList:
     """The addresses, in one file; every change under one lock and written
     whole (a new file put in its place), so a crash leaves the one before."""
 
-    def __init__(self, folder: str) -> None:
+    def __init__(self, folder: str, app: str = "apple") -> None:
         self.folder = folder
-        self.path = os.path.join(folder, FILE)
+        self.app = app
+        self.path = os.path.join(folder, APPS[app]["file"])
         self._lock = threading.Lock()
 
     def _read(self) -> dict:
@@ -270,7 +282,7 @@ class WaitList:
                 self._write(data)
         rows = []
         for e in data["entries"]:
-            picked = devices(e.get("devices") or [])
+            picked = devices(e.get("devices") or [], self.app)
             invited = e.get("invited") if isinstance(e.get("invited"), str) else None
             rows.append({"id": e["id"], "email": e["email"], "devices": picked,
                          "lang": str(e.get("lang") or ""), "at": str(e.get("at") or ""), "invited": invited})
@@ -278,7 +290,7 @@ class WaitList:
         rows.reverse()
         rows.sort(key=lambda r: r["at"], reverse=True)
         totals = {"all": len(rows), "invited": sum(1 for r in rows if r["invited"])}
-        for d in DEVICES:
+        for d in APPS[self.app]["devices"]:
             totals[d] = sum(1 for r in rows if d in r["devices"])
         released = data.get("released") if isinstance(data.get("released"), str) else None
         start = _day_start(released or "")
@@ -334,15 +346,16 @@ def _ids(ids: object) -> set[str]:
     return {i for i in ids[:MOST] if isinstance(i, str) and _ID_RE.match(i)}
 
 
-def in_store(site: str) -> bool:
-    """site/apple.json names the app's App Store address (render.jq takes
-    only one on Apple's own store)."""
+def in_store(site: str, app: str = "apple") -> bool:
+    """site/apple.json names the app's App Store address, site/android.json
+    its Google Play one (render.jq takes only one on the store itself)."""
+    where = APPS[app]
     try:
-        with open(os.path.join(site, "site", "apple.json"), encoding="utf-8") as fh:
-            url = json.load(fh).get("app_store") or ""
+        with open(os.path.join(site, "site", where["config"]), encoding="utf-8") as fh:
+            url = json.load(fh).get(where["key"]) or ""
     except (OSError, ValueError, AttributeError):
         return False
-    return isinstance(url, str) and url.startswith("https://apps.apple.com/")
+    return isinstance(url, str) and url.startswith(where["store"])
 
 
 # -- the pages -----------------------------------------------------------------
@@ -397,11 +410,15 @@ def pick_lang(site: str, *asked: object) -> str:
     return "en"
 
 
-def words(site: str, lang: str) -> dict:
-    """The page's words in *lang*, English where it has none."""
+def words(site: str, lang: str, app: str = "apple") -> dict:
+    """The page's words in *lang*, English where it has none. The Android
+    app's own (wla_*) stand in the place of the Apple app's (wl_*)."""
     base = _cached(os.path.join(site, "site", "lang", "en.json"), _json_file) or {}
     own = _cached(os.path.join(site, "site", "lang", lang + ".json"), _json_file) or {}
-    return {**base, **{k: v for k, v in own.items() if isinstance(v, str) and v.strip()}}
+    said = {**base, **{k: v for k, v in own.items() if isinstance(v, str) and v.strip()}}
+    if app == "android":
+        said.update({"wl_" + k[4:]: v for k, v in said.items() if k.startswith("wla_")})
+    return said
 
 
 def _h(text: object) -> str:
@@ -419,18 +436,18 @@ _EMAIL_TAIL = 'aria-describedby="wl-err-email" value="">'
 _ERR = '<p class="wl-err" id="wl-err-{0}" hidden></p>'
 
 
-def _page_of(public: str, lang: str) -> str | None:
-    return _cached(os.path.join(public, "i18n", lang, "apple", "index.html"), _text_file)
+def _page_of(public: str, lang: str, app: str) -> str | None:
+    return _cached(os.path.join(public, "i18n", lang, app, "index.html"), _text_file)
 
 
-def page(public: str, lang: str, block: str) -> bytes:
-    """The Apple app's page in *lang* with *block* where the form was -
+def page(public: str, lang: str, block: str, app: str = "apple") -> bytes:
+    """The app's page in *lang* with *block* where the form was -
     marked not to be indexed and to send on as referrer only the site's
     origin, never the address with a removal link's code in it (and not
     "no-referrer": with it a browser sends Origin: null on the form, and
     the service refuses what it cannot tell came from the site)
     is in its address). Without the page on disk, a plain one."""
-    shell = _page_of(public, lang)
+    shell = _page_of(public, lang, app)
     if isinstance(shell, str) and START in shell and END in shell:
         head, _, rest = shell.partition(START)
         _, _, tail = rest.partition(END)
@@ -449,10 +466,10 @@ def page(public: str, lang: str, block: str) -> bytes:
 
 
 def form(public: str, lang: str, w: dict, email: str = "", picked: list[str] | None = None,
-         errors: dict | None = None) -> str:
+         errors: dict | None = None, app: str = "apple") -> str:
     """The form as the page renders it, again - with what was typed and
     ticked kept, and each error beside its field. "" without the page."""
-    shell = _page_of(public, lang)
+    shell = _page_of(public, lang, app)
     if not isinstance(shell, str) or START not in shell or END not in shell:
         return ""
     block = shell.partition(START)[2].partition(END)[0]
@@ -464,7 +481,8 @@ def form(public: str, lang: str, w: dict, email: str = "", picked: list[str] | N
         tail += ' aria-invalid="true" autofocus'
     block = block.replace(_EMAIL_TAIL, tail + ">", 1)
     if "device" in errors and "email" not in errors:
-        block = block.replace('name="device" value="iphone"', 'name="device" value="iphone" autofocus', 1)
+        first = f'name="device" value="{APPS[app]["devices"][0]}"'
+        block = block.replace(first, first + " autofocus", 1)
     for where, key in errors.items():
         slot = "dev" if where == "device" else "email"
         block = block.replace(_ERR.format(slot), f'<p class="wl-err" id="wl-err-{slot}">{_h(w.get(key, key))}</p>', 1)
@@ -488,28 +506,28 @@ def done(w: dict, link: str) -> str:
             + "</div>")
 
 
-def said(w: dict, head_key: str, text_key: str, back: bool = True) -> str:
+def said(w: dict, head_key: str, text_key: str, back: bool = True, app: str = "apple") -> str:
     """A plain answer: a heading, its words, the way back to the form."""
     out = ('<div class="wl wl-said" id="waitlist" tabindex="-1">'
            + f'<h2 class="wl-h">{_h(w.get(head_key, ""))}</h2>'
            + f'<p class="wl-sub">{_with_contact(w.get(text_key, ""))}</p>')
     if back:
-        out += f'<p class="wl-back"><a class="btn ghost" href="/apple/#waitlist">{_h(w.get("wl_back", ""))}</a></p>'
+        out += f'<p class="wl-back"><a class="btn ghost" href="/{app}/#waitlist">{_h(w.get("wl_back", ""))}</a></p>'
     return out + "</div>"
 
 
-def leave_form(w: dict, lang: str, code: str) -> str:
+def leave_form(w: dict, lang: str, code: str, app: str = "apple") -> str:
     """Asked first: a link opened (or looked at by a mail scanner) removes
     nothing by itself."""
     return ('<div class="wl wl-said" id="waitlist" tabindex="-1">'
             + f'<h2 class="wl-h">{_h(w.get("wl_leave_h", ""))}</h2>'
             + f'<p class="wl-sub">{_h(w.get("wl_leave_p", ""))}</p>'
-            + '<form class="wl-leave" method="post" action="/apple/leave#waitlist" accept-charset="utf-8">'
+            + f'<form class="wl-leave" method="post" action="/{app}/leave#waitlist" accept-charset="utf-8">'
             + f'<input type="hidden" name="lang" value="{_h(lang)}">'
             + f'<input type="hidden" name="c" value="{_h(code)}">'
             + f'<button class="btn primary" type="submit">{_h(w.get("wl_leave_btn", ""))}</button>'
             + "</form></div>")
 
 
-def leave_link(origin: str, code: str, lang: str) -> str:
-    return f"{origin}/apple/leave?c={code}" + ("" if lang == "en" else f"&lang={lang}")
+def leave_link(origin: str, code: str, lang: str, app: str = "apple") -> str:
+    return f"{origin}/{app}/leave?c={code}" + ("" if lang == "en" else f"&lang={lang}")

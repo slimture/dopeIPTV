@@ -66,7 +66,9 @@
     "/support/": "Support (tips)", "/transparency/": "Behind the scenes", "/apple/": "Apple apps",
     "/apple/support/": "Apple apps' help", "/apple/privacy/": "Apple apps' privacy",
     "/apple/source/": "Apple apps' FFmpeg source", "/apple/waitlist": "Apple waiting list (sent)",
-    "/apple/leave": "Apple waiting list (left)", "/privacy/": "Privacy", "/terms/": "Terms",
+    "/apple/leave": "Apple waiting list (left)", "/android/": "Android app",
+    "/android/waitlist": "Android waiting list (sent)", "/android/leave": "Android waiting list (left)",
+    "/privacy/": "Privacy", "/terms/": "Terms",
     "/payments/": "Payment terms", "/about/": "About", "/404/": "Page not found" };
 
   let days = 30, data = null, tab = "home";
@@ -90,7 +92,7 @@
     tips: ["Tips", "Tips and monthly support, and the way to them."],
     builds: ["Builds", "The release on the site and the newest test builds, built from testing after each change. " +
                        "Every link goes through dopeiptv.org/dl.php and works for anyone; the site lists no test build."],
-    waitlist: ["Waiting list", "Who asked to test the Apple app."],
+    waitlist: ["Waiting list", "Who asked to test the Apple and Android apps."],
     account: ["Account", "How you sign in, the other admins, and this device."],
   };
   // Statistics opens where it was left, in this browser.

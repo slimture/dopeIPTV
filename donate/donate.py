@@ -51,6 +51,9 @@ device on the admin page (needs Python's cryptography package).
                           what to fix beside its field; the same page
                           whether the address was there or not
     GET/POST /apple/leave the removal link: GET asks, POST removes
+    /android/waitlist, /android/leave
+                          the same for the Android app's test, a list of
+                          its own
 
 /together/, /sync/, /meet/ and /feedback/report answer an app that says it is a
 modified build (X-dopeIPTV-Build: modified) with 403 and the words it shows
@@ -398,7 +401,8 @@ def _forget_loop() -> None:
             _WAITLIST_LOOKED[0] = time.time()
             try:
                 import waitlist
-                _waitlist().closed(time.time(), waitlist.in_store(_site_root()))
+                for app in waitlist.APPS:
+                    _waitlist(app).closed(time.time(), waitlist.in_store(_site_root(), app))
             except Exception as e:  # noqa: BLE001 - the loop keeps its minute
                 _fault(e, "the waiting list's end")
 
@@ -781,14 +785,14 @@ def _site_root() -> str:
 _WAITLISTS: dict = {}
 
 
-def _waitlist():
-    """The waiting list (waitlist.py), beside the statistics: one object,
-    so one lock, for every request."""
+def _waitlist(app: str = "apple"):
+    """An app's waiting list (waitlist.py), beside the statistics: one
+    object, so one lock, for every request."""
     import waitlist
     folder = _stats_dir()
-    if folder not in _WAITLISTS:
-        _WAITLISTS[folder] = waitlist.WaitList(folder)
-    return _WAITLISTS[folder]
+    if (folder, app) not in _WAITLISTS:
+        _WAITLISTS[folder, app] = waitlist.WaitList(folder, app)
+    return _WAITLISTS[folder, app]
 
 
 def _session_key() -> bytes:
@@ -1157,7 +1161,8 @@ def feedback_notice(title: str, body: str) -> bool:
 #: the first at once, those within this many seconds after it as one notice.
 WAITLIST_PUSH_GAP = 600
 _WL_PUSH: dict = {"last": -1e18, "waiting": 0, "lock": threading.Lock()}
-_DEVICE_NAMES = {"iphone": "iPhone", "ipad": "iPad", "appletv": "Apple TV"}
+_DEVICE_NAMES = {"iphone": "iPhone", "ipad": "iPad", "appletv": "Apple TV",
+                 "phone": "Android phone", "tablet": "Android tablet", "tv": "Android TV"}
 
 
 #: A review reaches the admins' devices as reports do: the first at once,
@@ -1184,7 +1189,7 @@ def waitlist_notice(picked: list, total: int | None) -> bool:
     body = names + (f" · {total} on the list" if isinstance(total, int) else "")
     return _paced(_WL_PUSH, WAITLIST_PUSH_GAP, "New on the waiting list", body,
                   "/admin/#waitlist", "waitlist",
-                  lambda n: (f"{n} more on the waiting list", "The Apple app's test"))
+                  lambda n: (f"{n} more on the waiting list", "Who wants to test the apps"))
 
 
 def admin_notice(title: str, body: str) -> None:
@@ -1424,11 +1429,11 @@ TOGETHER = "/together/"
 MEET = "/meet/"
 MEET_WHOAMI = "/meet/whoami"
 MEET_CHECK = "/meet/check"
-# The waiting list for the Apple app's test (waitlist.py): the form on
-# /apple/ posts here, without JavaScript, and is answered with the page.
-WAITLIST_JOIN = "/apple/waitlist"
+# The waiting lists for the apps' tests (waitlist.py): the forms on
+# /apple/ and /android/ post here, without JavaScript, and is answered with the page.
+WAITLIST_JOIN = {"/apple/waitlist": "apple", "/android/waitlist": "android"}
 # Its removal link: GET asks first, POST removes.
-WAITLIST_LEAVE = "/apple/leave"
+WAITLIST_LEAVE = {"/apple/leave": "apple", "/android/leave": "android"}
 ACCOUNT = "/admin/account/"      # + an action: one's own sign-in, the other admins
 # Open to anyone (nginx asks nothing here either): the sign-in page and what
 # it needs, and the files a Home Screen app or the push worker fetch.
@@ -1672,8 +1677,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == ADMIN_WAITLIST:
             import waitlist
             site = _site_root()
+            app = urllib.parse.parse_qs(self.path.partition("?")[2]).get("app", ["apple"])[0]
+            if app not in waitlist.APPS:
+                return self._send(404, {"error": "no such list"})
             try:
-                return self._send(200, _waitlist().view(time.time(), waitlist.in_store(site)))
+                # waiting: on every list, for the one red count.
+                return self._send(200, {**_waitlist(app).view(time.time(), waitlist.in_store(site, app)),
+                                        "app": app, "waiting": sum(_waitlist(a).waiting() for a in waitlist.APPS)})
             except waitlist.Broken as e:
                 return self._send(500, {"error": f"the list's file cannot be read ({e}) - nothing was changed"})
         if path in ADMIN_FEEDBACK:
@@ -1698,7 +1708,7 @@ class Handler(BaseHTTPRequestHandler):
             # the summary says how many wait for an admin's word, how many for
             # an invitation and how many tips are new (the red counts beside
             # Reviews, Waiting list and Tips).
-            wl_rev = _waitlist().revision()
+            wl_rev = "".join(_waitlist(a).revision() for a in waitlist.APPS)
             try:
                 tips_new = tips_waiting()
             except Exception as e:  # noqa: BLE001 - the count is not worth a broken summary
@@ -1711,7 +1721,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"rev": rev, "same": True})
             body = feedback.summary(fb_dir, fb_days)
             try:
-                wl_waiting: int | None = _waitlist().waiting()
+                wl_waiting: int | None = sum(_waitlist(a).waiting() for a in waitlist.APPS)
             except waitlist.Broken:
                 wl_waiting = None
             body.update(rev=rev, reviews_waiting=reviews.waiting(fb_dir), waitlist_waiting=wl_waiting,
@@ -2039,11 +2049,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200 if ok else 502, {"ok": ok})
         if path in ("/admin/waitlist-mark", "/admin/waitlist-remove"):
             import waitlist
+            app = data.get("app", "apple")
+            if not isinstance(app, str) or app not in waitlist.APPS:
+                return self._send(404, {"ok": False, "error": "no such list"})
             try:
                 if path == "/admin/waitlist-mark":
-                    n = _waitlist().mark(data.get("ids"), data.get("invited") is not False, time.time())
+                    n = _waitlist(app).mark(data.get("ids"), data.get("invited") is not False, time.time())
                 else:
-                    n = _waitlist().remove(data.get("ids"))
+                    n = _waitlist(app).remove(data.get("ids"))
             except waitlist.Broken as e:
                 return self._send(500, {"ok": False, "error": f"the list's file cannot be read ({e})"})
             return self._send(200, {"ok": True, "changed": n})
@@ -2467,8 +2480,8 @@ class Handler(BaseHTTPRequestHandler):
             return origin == ORIGIN
         return self.headers.get("Sec-Fetch-Site") == "same-origin"
 
-    def _waitlist_join(self) -> None:
-        """The form on /apple/, sent: the address kept (or not, if it is
+    def _waitlist_join(self, app: str) -> None:
+        """The form on /apple/ or /android/ (*app*), sent: the address kept (or not, if it is
         there already - the page says the same), and the page answered with
         the link that removes it, or with the form and what to fix beside
         its field. Nothing of the request is kept but the address, the
@@ -2481,29 +2494,32 @@ class Handler(BaseHTTPRequestHandler):
         form = self._form(4096)
         got = (lambda k: (form or {}).get(k) or [""])
         lang = waitlist.pick_lang(site, got("lang")[0], self.headers.get("X-Site-Lang"))
-        w = waitlist.words(site, lang)
+        w = waitlist.words(site, lang, app)
         typed = got("email")[0][:300]
-        picked = waitlist.devices((form or {}).get("device") or [])
+        picked = waitlist.devices((form or {}).get("device") or [], app)
+
+        def page(block: str) -> bytes:
+            return waitlist.page(public, lang, block, app)
 
         def again(where: str, key: str, status: int = 200) -> None:
-            block = waitlist.form(public, lang, w, typed, picked, {where: key})
+            block = waitlist.form(public, lang, w, typed, picked, {where: key}, app)
             if not block:
-                block = waitlist.said(w, "wl_h", key)
-            return self._html(status, waitlist.page(public, lang, block))
+                block = waitlist.said(w, "wl_h", key, app=app)
+            return self._html(status, page(block))
 
         if form is None or not self._same_site():
             return again("email", "wl_err_failed", 400)
         if not _allowed("wl:" + self._asker(), WAITLIST_PER_WINDOW):
             return again("email", "wl_err_busy", 429)
         try:
-            if _waitlist().closed(time.time(), waitlist.in_store(site)):
-                return self._html(200, waitlist.page(public, lang, waitlist.said(w, "wl_closed_h", "wl_closed_p")))
+            if _waitlist(app).closed(time.time(), waitlist.in_store(site, app)):
+                return self._html(200, page(waitlist.said(w, "wl_closed_h", "wl_closed_p", app=app)))
         except waitlist.Broken:
             return again("email", "wl_err_failed", 500)
         if got("hp")[0]:
             # A robot filled in the field people never see: thanked, not kept.
-            link = waitlist.leave_link(ORIGIN, waitlist.new_code(), lang)
-            return self._html(200, waitlist.page(public, lang, waitlist.done(w, link)))
+            link = waitlist.leave_link(ORIGIN, waitlist.new_code(), lang, app)
+            return self._html(200, page(waitlist.done(w, link)))
         if not picked:
             return again("device", "wl_err_device")
         addr = waitlist.address(typed)
@@ -2516,21 +2532,21 @@ class Handler(BaseHTTPRequestHandler):
         if not _allowed("wl-net:" + self._network(), WAITLIST_NET_PER_DAY, DAY):
             return again("email", "wl_err_busy", 429)
         try:
-            code, new = _waitlist().add(email, picked, lang, w.get("wl_fine", ""), time.time(),
-                                        waitlist.in_store(site))
+            code, new = _waitlist(app).add(email, picked, lang, w.get("wl_fine", ""), time.time(),
+                                        waitlist.in_store(site, app))
         except (waitlist.Broken, waitlist.Full, OSError) as e:
             _fault(e, "the waiting list could not keep an address")
             return again("email", "wl_err_failed", 500)
         if new:
             try:
-                total = _waitlist().view(time.time(), waitlist.in_store(site))["totals"]["all"]
+                total = _waitlist(app).view(time.time(), waitlist.in_store(site, app))["totals"]["all"]
             except (waitlist.Broken, OSError, KeyError, TypeError):
                 total = None
             waitlist_notice(picked, total)
-        link = waitlist.leave_link(ORIGIN, code, lang)
-        return self._html(200, waitlist.page(public, lang, waitlist.done(w, link)))
+        link = waitlist.leave_link(ORIGIN, code, lang, app)
+        return self._html(200, page(waitlist.done(w, link)))
 
-    def _waitlist_leave(self, asked: bool) -> None:
+    def _waitlist_leave(self, app: str, asked: bool) -> None:
         """The link that removes an address: opened (GET), it asks first -
         a mail scanner that follows it removes nothing; confirmed (POST),
         the address it was made for is gone. The page says the same whether
@@ -2549,21 +2565,25 @@ class Handler(BaseHTTPRequestHandler):
             form = self._form(1024) or {}
             code = (form.get("c") or [""])[0]
             lang = waitlist.pick_lang(site, (form.get("lang") or [""])[0], self.headers.get("X-Site-Lang"))
-        w = waitlist.words(site, lang)
+        w = waitlist.words(site, lang, app)
+
+        def page(block: str) -> bytes:
+            return waitlist.page(public, lang, block, app)
+
         if not waitlist.CODE_RE.match(code):
-            return self._html(200, waitlist.page(public, lang, waitlist.said(w, "wl_leave_bad_h", "wl_leave_bad_p")))
+            return self._html(200, page(waitlist.said(w, "wl_leave_bad_h", "wl_leave_bad_p", app=app)))
         if asked:
-            return self._html(200, waitlist.page(public, lang, waitlist.leave_form(w, lang, code)))
+            return self._html(200, page(waitlist.leave_form(w, lang, code, app)))
         if not self._same_site():
-            return self._html(400, waitlist.page(public, lang, waitlist.said(w, "wl_leave_h", "wl_err_failed", False)))
+            return self._html(400, page(waitlist.said(w, "wl_leave_h", "wl_err_failed", False)))
         if not _allowed("wl:" + self._asker(), WAITLIST_PER_WINDOW):
-            return self._html(429, waitlist.page(public, lang, waitlist.said(w, "wl_leave_h", "wl_err_busy", False)))
+            return self._html(429, page(waitlist.said(w, "wl_leave_h", "wl_err_busy", False)))
         try:
-            _waitlist().leave(code, time.time(), waitlist.in_store(site))
+            _waitlist(app).leave(code, time.time(), waitlist.in_store(site, app))
         except (waitlist.Broken, OSError) as e:
             _fault(e, "the waiting list could not remove an address")
-            return self._html(500, waitlist.page(public, lang, waitlist.said(w, "wl_leave_h", "wl_err_failed", False)))
-        return self._html(200, waitlist.page(public, lang, waitlist.said(w, "wl_gone_h", "wl_gone_p")))
+            return self._html(500, page(waitlist.said(w, "wl_leave_h", "wl_err_failed", False)))
+        return self._html(200, page(waitlist.said(w, "wl_gone_h", "wl_gone_p", app=app)))
 
     def _send_quiet(self, status: int, body: dict) -> None:
         """_send, for an answer whose asker may have gone meanwhile (a long
@@ -2628,8 +2648,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/dl-once":
             return self._dl_once()
-        if path == WAITLIST_LEAVE:
-            return self._waitlist_leave(asked=True)
+        if path in WAITLIST_LEAVE:
+            return self._waitlist_leave(WAITLIST_LEAVE[path], asked=True)
         if path == "/admin/news":
             return self._news()
         if path == FEEDBACK_EXPORT:
@@ -2671,10 +2691,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._feedback_replies()
         if path == REVIEWS_SEND:
             return self._reviews_send()
-        if path == WAITLIST_JOIN:
-            return self._waitlist_join()
-        if path == WAITLIST_LEAVE:
-            return self._waitlist_leave(asked=False)
+        if path in WAITLIST_JOIN:
+            return self._waitlist_join(WAITLIST_JOIN[path])
+        if path in WAITLIST_LEAVE:
+            return self._waitlist_leave(WAITLIST_LEAVE[path], asked=False)
         path = OLD_PATHS.get(path, path)
         if path not in ("/pay/session", "/pay/wallet"):
             return self._send(404, {"error": "not found"})

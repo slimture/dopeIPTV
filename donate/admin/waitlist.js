@@ -1,5 +1,5 @@
 /* The admin page's Waiting list tab: who asked to test the Apple app
- * (iPhone, iPad, Apple TV) - /admin/waitlist in donate.py (waitlist.py).
+ * (iPhone, iPad, Apple TV) or the Android one, a list each - /admin/waitlist in donate.py (waitlist.py).
  * How many in all, per device and invited; the list newest first, filtered
  * by device and by whether invited; the addresses picked marked invited (or
  * not), removed, copied - one per line, for TestFlight's "Add testers" - or
@@ -14,8 +14,10 @@
   const { $, mk, num } = K;
   const when = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const day = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
-  const DEVICES = [["iphone", "iPhone"], ["ipad", "iPad"], ["appletv", "Apple TV"]];
-  const NAME = Object.fromEntries(DEVICES);
+  const APPS = { apple: ["iPhone, iPad & Apple TV", [["iphone", "iPhone"], ["ipad", "iPad"], ["appletv", "Apple TV"]]],
+    android: ["Android", [["phone", "Phone"], ["tablet", "Tablet"], ["tv", "Android TV"]]] };
+  const NAME = Object.fromEntries([...APPS.apple[1], ...APPS.android[1]]);
+  let app = "apple";
   let res = null, loading = null, device = "", state = "", picked = new Set(), said = "";
 
   function post(path, body) {
@@ -61,6 +63,13 @@
       if (/^[=+\-@\t\r]/.test(mail)) { left.push(e.email); return; }
       lines.push([quote(""), quote(""), quote(mail)].join(","));
     });
+    return { text: lines.length ? lines.join("\r\n") + "\r\n" : "", count: lines.length, left: left };
+  }
+  // Google Play's list of testers: one address a line, nothing else. An
+  // address a spreadsheet would read as a formula is left out, as above.
+  function playCsv(list) {
+    const left = [], lines = [];
+    list.forEach((e) => (/^[=+\-@\t\r]/.test(e.email) ? left : lines).push(e.email));
     return { text: lines.length ? lines.join("\r\n") + "\r\n" : "", count: lines.length, left: left };
   }
   function save(name, text) {
@@ -124,14 +133,16 @@
       if (!navigator.clipboard) { window.prompt("The addresses:", text); return; }
       navigator.clipboard.writeText(text).then(done, () => window.prompt("The addresses:", text));
     });
-    const csv = mk("button", "btn btn-small", "Download CSV for TestFlight");
+    const play = app === "android";
+    const csv = mk("button", "btn btn-small", play ? "Download CSV for Google Play" : "Download CSV for TestFlight");
     csv.type = "button";
     csv.disabled = !n;
-    csv.title = "First name, last name, e-mail - for App Store Connect's Import testers";
+    csv.title = play ? "One e-mail a line - for a tester list's Upload CSV file in Play Console"
+      : "First name, last name, e-mail - for App Store Connect's Import testers";
     csv.addEventListener("click", () => {
-      const got = testflightCsv(chosen());
-      if (got.count) { save("testflight-testers-" + new Date().toISOString().slice(0, 10) + ".csv", got.text); }
-      said = "Saved " + num.format(got.count) + (got.count === 1 ? " address" : " addresses") + " for TestFlight." +
+      const got = (play ? playCsv : testflightCsv)(chosen());
+      if (got.count) { save((play ? "google-play-testers-" : "testflight-testers-") + new Date().toISOString().slice(0, 10) + ".csv", got.text); }
+      said = "Saved " + num.format(got.count) + (got.count === 1 ? " address" : " addresses") + (play ? " for Google Play." : " for TestFlight.") +
         (got.left.length ? " Left out, as a spreadsheet would read them as formulas - add them by hand: " +
           got.left.join(", ") + "." : "");
       drawSaid();
@@ -140,7 +151,7 @@
       const b = mk("button", "btn btn-small", invited ? "Mark invited" : "Mark not invited");
       b.type = "button";
       b.disabled = !n;
-      b.addEventListener("click", () => change("/admin/waitlist-mark", { ids: chosen().map((e) => e.id), invited: invited },
+      b.addEventListener("click", () => change("/admin/waitlist-mark", { app: app, ids: chosen().map((e) => e.id), invited: invited },
         (c) => (invited ? "Marked " : "Unmarked ") + num.format(c) + (c === 1 ? " address." : " addresses.")));
       return b;
     };
@@ -151,7 +162,7 @@
       if (!window.confirm("Remove " + num.format(n) + (n === 1 ? " address" : " addresses") +
         " from the waiting list? This cannot be undone.")) { return; }
       const ids = chosen().map((e) => e.id);
-      change("/admin/waitlist-remove", { ids: ids }, (c) => {
+      change("/admin/waitlist-remove", { app: app, ids: ids }, (c) => {
         ids.forEach((i) => picked.delete(i));
         return "Removed " + num.format(c) + (c === 1 ? " address." : " addresses.");
       });
@@ -173,13 +184,18 @@
   function draw() {
     const box = $("waitlist");
     if (!res) { return; }
-    const T = res.totals;
+    const T = res.totals, DEVICES = APPS[app][1];
     const kpis = mk("section", "kpis wl-kpis");
     kpis.setAttribute("aria-label", "The waiting list in numbers");
     kpis.append(tile("On the list", T.all), ...DEVICES.map(([k, n]) => tile(n, T[k] || 0)),
       tile("Invited", T.invited, T.all ? num.format(T.all - T.invited) + " waiting" : ""));
     const filters = mk("div", "wl-filters");
     filters.append(
+      seg("App", Object.entries(APPS).map(([k, v]) => [k, v[0]]), app, (v) => {
+        if (v === app) { return; }
+        app = v; device = ""; picked = new Set(); said = ""; res = null;
+        load(false);
+      }),
       seg("Device", [["", "All devices"], ...DEVICES], device, (v) => { device = v; draw(); }),
       seg("Invited", [["", "Everyone"], ["waiting", "Waiting"], ["invited", "Invited"]], state, (v) => { state = v; draw(); }));
     const bar = mk("div", "wl-bar");
@@ -213,30 +229,35 @@
       wrap.append(table);
       card.append(wrap);
     }
+    const store = app === "android" ? "Google Play" : "the App Store";
     const foot = mk("p", "muted wl-note",
       "Kept per address: the address, the devices, the page's language, when it was sent and the line agreed to - " +
       "no IP address, no name. An address leaves with its own link, or when removed here. Nothing is sent from this page: " +
-      "TestFlight sends the invitation once an address is added there - Copy addresses for App Store Connect's " +
+      (app === "android" ? "add the addresses to the test's list of testers in Play Console, with Copy addresses or Download " +
+      "CSV for Google Play - Google then has them -, send its opt-in link to who is on it, and mark them invited here after."
+      : "TestFlight sends the invitation once an address is added there - Copy addresses for App Store Connect's " +
       "Add testers, or Download CSV for TestFlight for its Import testers (first name, last name, e-mail; no names " +
-      "are kept, so they stay empty) - and Apple then has the address; mark it invited here after." +
-      (res.released ? " The app is in the App Store since " + day.format(new Date(res.released + "T12:00:00")) +
+      "are kept, so they stay empty) - and Apple then has the address; mark it invited here after.") +
+      (res.released ? " The app is in " + store + " since " + day.format(new Date(res.released + "T12:00:00")) +
         ": the whole list is deleted on " + day.format(new Date(res.deleted_on + "T12:00:00")) + "."
-        : " Once the app is in the App Store, the whole list is deleted 183 days later."));
+        : " Once the app is in " + store + ", the whole list is deleted 183 days later."));
     box.replaceChildren(kpis, filters, bar, saidLine, card, foot);
     drawBar();
   }
   function load(quiet) {
     if (loading) { return loading; }
     if (!res && !quiet) { $("waitlist").replaceChildren(mk("p", "muted", "Loading…")); }
-    loading = fetch("/admin/waitlist", { credentials: "same-origin", cache: "no-store" })
+    const asked = app;
+    loading = fetch("/admin/waitlist?app=" + asked, { credentials: "same-origin", cache: "no-store" })
       .then((r) => r.json().then((j) => {
         if (!r.ok) { throw new Error(j.error || ("the service answered " + r.status)); }
         return j;
       }))
       .then((j) => {
+        if (asked !== app) { return; }          // another app picked meanwhile
         res = j;
         // The red count beside Waiting list: who still waits for an invitation.
-        if (K.navCount) { K.navCount(["wl-count", "wl-count-more"], j.entries.filter((e) => !e.invited).length); if (K.homeCount) { K.homeCount("waitlist", j.entries.filter((e) => !e.invited).length); } }
+        if (K.navCount) { K.navCount(["wl-count", "wl-count-more"], j.waiting); if (K.homeCount) { K.homeCount("waitlist", j.waiting); } }
         const ids = new Set(j.entries.map((e) => e.id));
         picked = new Set([...picked].filter((i) => ids.has(i)));
         draw();
@@ -245,7 +266,7 @@
         if (!res) { $("waitlist").replaceChildren(mk("p", "error", "Could not load the waiting list: " + e.message)); }
         else { said = "Could not load the waiting list again: " + e.message; drawSaid(); }
       })
-      .then(() => { loading = null; });
+      .then(() => { loading = null; if (asked !== app) { return load(false); } });
     return loading;
   }
   window.AdminWaitlist = { show: () => load(false) };

@@ -46,14 +46,14 @@ def test_every_page_the_site_renders_is_counted():
     paths = _rendered_paths()
     # The ones this test came with, so a change to how pages are rendered
     # cannot make it look at nothing.
-    assert {"/", "/server/", "/apple/", "/apple/support/", "/apple/source/", "/apple/privacy/",
+    assert {"/", "/server/", "/android/", "/apple/", "/apple/support/", "/apple/source/", "/apple/privacy/",
             "/privacy/", "/transparency/"} <= paths
     missing = sorted(p for p in paths if p not in sc.PAGES)
     assert not missing, f"rendered but never counted: {missing}"
     # The service's own pages: the waiting list's answers, which are the
     # Apple page with the answer where the form was.
     import donate
-    for path in (donate.WAITLIST_JOIN, donate.WAITLIST_LEAVE):
+    for path in (*donate.WAITLIST_JOIN, *donate.WAITLIST_LEAVE):
         assert path in sc.PAGES
 
 

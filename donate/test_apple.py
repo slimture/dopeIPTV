@@ -59,6 +59,7 @@ def _beta(words):
 
 def _render(release, page, lang="en", apple=None, tmp=None, tips=""):
     tpl = {"index": "index.html", "apple": "apple.html", "apple-support": "apple-support.html",
+           "android": "android.html",
            "help": "help.html", "server": "server.html", "features": "features.html",
            "sitemap": None}[page]
     args = ["jq", "-n", "-j", "-f", _f("render.jq"),
