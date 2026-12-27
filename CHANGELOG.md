@@ -40,6 +40,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - Mac: the mini player and the pop-out go straight to full screen. macOS's own
   animation stretched the picture on the way, the mini player's from a small
   window opened first. The picture plays on where it is until the window is up.
+- With the stats shown, frames came late while the picture was made larger or
+  smaller: the text was fitted anew at every step.
 - The cast window: an error when it was reached with the keyboard. On a Mac it
   opens before Apple's AirPlay parts are loaded, not after.
 

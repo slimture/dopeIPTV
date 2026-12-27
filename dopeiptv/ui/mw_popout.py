@@ -521,7 +521,7 @@ class _PopoutMixin:
         if p.ts_timeline.isVisible():
             p._place_ts_timeline()
         if p._stats_overlay.isVisible():
-            p._place_stats()
+            p._stats_resized()
 
     # -- resizing a frameless pop-out ---------------------------------------
 

@@ -17,10 +17,13 @@ Mixed into EmbeddedPlayer; it reads the player's attributes.
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import QLabel
 
+
+#: The picture's size has stood still this long: the fit is searched again.
+SETTLE_MS = 150
 
 _ASPECTS = ((16 / 9, "16:9"), (4 / 3, "4:3"), (21 / 9, "21:9"), (2.39, "2.39:1"),
             (1.85, "1.85:1"), (5 / 4, "5:4"), (1.0, "1:1"), (3 / 2, "3:2"))
@@ -81,6 +84,7 @@ class _StatsLabel(QLabel):
         self._fit_for: tuple | None = None
         self._fitted = False
         self._styled_px: int | None = None
+        self._whole: QSize | None = None
         self.setTextFormat(Qt.TextFormat.RichText)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("Click: fewer or more lines")
@@ -117,7 +121,17 @@ class _StatsLabel(QLabel):
             "background: rgba(0,0,0,185); border-radius: 8px;"
             f"padding: {max(6, px // 2 + 2)}px {max(8, px - 1)}px; font-size: {px}px;")
 
+    def crop(self, max_w: int, max_h: int) -> None:
+        """As it was last laid out, cut off at *max_w* x *max_h*: for each
+        step of a picture being resized."""
+        whole = self._whole or self.size()
+        self.resize(min(whole.width(), max(1, max_w)), min(whole.height(), max(1, max_h)))
+
     def lay_out(self, groups, max_w: int, max_h: int) -> None:
+        self._lay_out(groups, max_w, max_h)
+        self._whole = self.size()
+
+    def _lay_out(self, groups, max_w: int, max_h: int) -> None:
         """The largest type, one column or two, that fits *max_w* x *max_h*.
 
         Searched again only when the room, the view or the lines change:
@@ -173,7 +187,7 @@ class StatsOverlayMixin:
         if ov.isHidden():
             ov.show()
         ov.raise_()
-        self._place_stats()
+        self._stats_resized()
 
     def _update_stats_text(self) -> None:
         m = self.video.mpv
@@ -316,6 +330,24 @@ class StatsOverlayMixin:
             out.append(("VPN", ', '.join(up) if up else 'none'))
         return out
 
+    def _stats_resized(self) -> None:
+        """The picture is another size - one step of many while it is
+        dragged. The search for the largest type that fits holds Python's
+        lock, and the picture's own thread waited for it: every eighth frame
+        came late. Now only cut to the room, laid out once it stands still."""
+        soon = getattr(self, "_stats_soon", None)
+        if soon is None:
+            soon = self._stats_soon = QTimer(self)
+            soon.setSingleShot(True)
+            soon.setInterval(SETTLE_MS)
+            soon.timeout.connect(self._stats_settled)
+        soon.start()
+        self._place_stats()
+
+    def _stats_settled(self) -> None:
+        if self._stats_overlay.isVisible():
+            self._place_stats()
+
     def _place_stats(self) -> None:
         """Lay the stats out for the room the picture has: the type grows
         with it (fullscreen reads from the sofa), a second column when one
@@ -324,7 +356,10 @@ class StatsOverlayMixin:
         pop-out mirror while popped out)."""
         g = self._ov_surface.geometry()
         groups = getattr(self, "_stats_groups", None)
-        if groups:
+        soon = getattr(self, "_stats_soon", None)
+        if groups and soon is not None and soon.isActive():
+            self._stats_overlay.crop(g.width() - 16, g.height() - 16)
+        elif groups:
             self._stats_overlay.lay_out(groups, g.width() - 16, g.height() - 16)
         else:
             self._stats_overlay.adjustSize()

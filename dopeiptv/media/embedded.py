@@ -1850,7 +1850,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._dock_ph.setGeometry(self.rect())   # see _show_dock_placeholder
             self._dock_ph.raise_()
         if self._stats_overlay.isVisible():
-            self._place_stats()
+            self._stats_resized()
         # The origin's pill first: the two beside it are placed against it.
         if not self.origin_btn.isHidden() or not self.origin_wait.isHidden():
             self._origin_sync()

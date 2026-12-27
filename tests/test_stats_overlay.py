@@ -129,3 +129,41 @@ def test_values_as_people_write_them():
 def test_names_and_values_are_escaped(label):
     label.lay_out([[("User agent", "<b>x</b> & y")]], 1000, 600)
     assert "&lt;b&gt;x&lt;/b&gt; &amp; y" in label.text()
+
+
+def test_a_picture_being_dragged_never_waits_for_the_stats(app, monkeypatch):
+    """Each step of a drag searched for the largest type that fits; that
+    holds Python's lock, and the picture's thread waited: late frames."""
+    from PyQt6.QtTest import QTest
+
+    from dopeiptv.media.stats_overlay import SETTLE_MS, StatsOverlayMixin
+
+    class Player(QWidget, StatsOverlayMixin):
+        pass
+
+    p = Player()
+    p.resize(1920, 1080)
+    p._ov_surface = QWidget(p)
+    p._ov_surface.resize(1904, 1064)
+    p._stats_overlay = label = _StatsLabel(p)
+    p._stats_groups = [STREAM, NERD]
+    p.show()
+    p._place_stats()
+    whole = label.size()
+    asked = []
+    real = label.lay_out
+    monkeypatch.setattr(label, "lay_out", lambda *a: asked.append(a) or real(*a))
+    for h in range(1060, 200, -20):
+        p._ov_surface.resize(1904, h)
+        p._stats_resized()
+        assert label.height() <= h - 16              # never over what is below the picture
+    p._place_stats()                                 # the second's new values, still dragging
+    assert not asked
+    p._ov_surface.resize(1904, 1064)
+    p._stats_resized()
+    assert label.size() == whole
+    p._ov_surface.resize(1100, 300)
+    p._stats_resized()
+    QTest.qWait(SETTLE_MS + 100)
+    assert len(asked) == 1 and label.columns == 2    # still: fitted once
+    p.close()
