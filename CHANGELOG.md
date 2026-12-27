@@ -58,6 +58,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - A recording saved as MP4 keeps its .ts when the MP4 came out shorter, and a
   sound the channel lists but never sends no longer stops it.
 - A Chromecast that gets another address from the router is found again.
+- A downloaded film says when parts of it were missing on the server, and a
+  recording of a format that cannot be written says so instead of "stream error".
 - With the stats shown, frames came late while the picture was made larger or
   smaller: the text was fitted anew at every step.
 - TV mode: the mouse over the picture brings up TV mode's own bar, no longer

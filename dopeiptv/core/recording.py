@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 
-from . import agent_fallback, rec_mp4, rec_target
+from . import agent_fallback, own_convert, rec_mp4, rec_target
 from .connections import StreamReader
 from .disk_look import DiskLook
 from .log import log
@@ -3199,6 +3199,8 @@ class RecordingManager(QObject):
             if rec is not None and why not in (self.BUFFER_ENDED, "no data captured") \
                     and not why.startswith("the provider sent "):
                 return False            # its file could not be written: a try changes nothing
+            if why == f"{PLAYER_SAID}{own_convert.FORMAT}":
+                return False            # as impossible the next time
             path = str(j.get("path") or "")
             tries = int(j.get("_tries") or 0)
             if now - float(j.get("_began") or now) >= self.RETRY_GOOD_S:

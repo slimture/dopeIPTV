@@ -111,8 +111,10 @@ def rec_reason(reason: str) -> str:
         return tr("rec_reason_exit_code",
                   code=reason[len("recorder exited early (code "):-1])
     if (reason or "").startswith(PLAYER_SAID):
-        from ..core.own_convert import why_key
+        from ..core.own_convert import FORMAT, why_key
         code = reason[len(PLAYER_SAID):]
+        if code == str(FORMAT):
+            return tr("own_why_format")
         key = why_key(int(code)) if code.isdecimal() else ""
         return tr(key) if key else tr("rec_reason_stream_error")
     return reason or ""

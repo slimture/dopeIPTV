@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import QApplication, QMenu  # noqa: E402
 
 from dopeiptv.core import downloads as dl  # noqa: E402
 from dopeiptv.core import privacy  # noqa: E402
-from dopeiptv.i18n import set_language  # noqa: E402
+from dopeiptv.i18n import set_language, tr  # noqa: E402
 from dopeiptv.ui import mw_downloads  # noqa: E402
 from dopeiptv.ui.media_cards import Card, CardStrip  # noqa: E402
 from dopeiptv.ui.mw_connections import _ConnectionsMixin  # noqa: E402
@@ -157,3 +157,13 @@ def test_alt_up_and_alt_down_on_a_card_move_its_download(tmp_path):
         QApplication.sendEvent(strip, QKeyEvent(QEvent.Type.KeyPress, key, mods))
     assert asked == [("j1", dl.UP, True), ("j1", dl.DOWN, True)]
     assert keys.parent() is strip
+
+
+def test_a_film_with_parts_missing_says_so(tmp_path):
+    w, said = W(tmp_path), []
+    w._show_toast = lambda text, ms=0: said.append(text)
+    w._dl_notice_job, w._dl_jobs_seen = "", lambda _jobs: True
+    for missing in (0, 6):
+        job = dl.Job("1", "movie", "s1", "9", "movie:9", "Film", missing=missing)
+        w._dl_announce("done", job, None)
+    assert said == ["Downloaded: Film", "Downloaded: Film\n" + tr("dl_done_gaps")]

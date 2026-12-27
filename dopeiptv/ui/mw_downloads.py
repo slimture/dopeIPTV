@@ -606,7 +606,10 @@ class _DownloadsMixin:
                 self._dl_done_ids.add(job.id)       # its notice ends as done
             if not self._dl_jobs_seen([job]):
                 return
-            self._show_toast(tr("dl_done", title=job.title), 4000)
+            said = tr("dl_done", title=job.title)
+            if job.missing:
+                said += "\n" + tr("dl_done_gaps")
+            self._show_toast(said, 8000 if job.missing else 4000)
             return
         if not self._dl_jobs_seen([job]):
             return                      # its row in the place says it to who may see it

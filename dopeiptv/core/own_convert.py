@@ -48,7 +48,8 @@ WHY = {1: "own_why_full", 2: "own_why_login", 3: "own_why_blocked", 4: "own_why_
        5: "own_why_down", 7: "own_why_silent", 8: "own_why_unreachable", 9: "own_why_insecure",
        11: "own_why_disk_full", 12: "own_why_disk", 13: "own_why_key", 14: "own_why_denied",
        15: "own_why_file"}
-#: What DOPE_REASON_* a full disk is.
+#: What DOPE_REASON_* a format that cannot be written is, and a full disk.
+FORMAT = 10
 DISK_FULL = 11
 
 #: Files looked into at the same time, and how long one may take.

@@ -580,6 +580,8 @@ class Job:
     # A provider tag is opaque. Persist its fingerprint only, never replay a
     # header from disk, including on a queue restored from another session.
     etag: str = field(default="", compare=False, repr=False)
+    #: Pieces of an HLS film its server did not have (this session only).
+    missing: int = field(default=0, compare=False)
     tag_id: str = ""
 
     @property
@@ -1982,6 +1984,7 @@ class Downloads:
             log.info("downloads: dopeplayer could not (%s)", for_log(recorder.error))
             _drop(part)
             return "", str(recorder.reason or "")
+        job.missing = recorder.missing
         if recorder.missing:
             log.warning("downloads: %s lacks %d piece(s) its server did not have", for_log(job.title), recorder.missing)
         return self._as_mp4(job, part), ""

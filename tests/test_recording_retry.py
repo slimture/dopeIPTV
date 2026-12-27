@@ -147,6 +147,18 @@ def test_a_disk_that_takes_nothing_is_no_reason_to_try_again(rec):
     assert j["status"] == "failed"
 
 
+def test_a_format_that_cannot_be_written_is_said_and_not_tried_again(rec):
+    from dopeiptv.core import own_convert
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui.mw_recording import rec_reason
+    j = _job(rec)
+    j["proc"] = SimpleNamespace(poll=lambda: 1, reason=own_convert.FORMAT)
+    j.pop("_feed")
+    rec.tick()
+    assert j["status"] == "failed" and len(rec.spawned) == 1
+    assert rec_reason(j["error"]) == tr("own_why_format")
+
+
 def test_the_row_says_it_is_tried_again(qapp):
     from dopeiptv.i18n import tr
     from dopeiptv.ui.mw_recording import _RecordingMixin, rec_reason
