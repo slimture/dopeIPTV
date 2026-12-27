@@ -110,6 +110,11 @@ macro_rules! both {
                 Self(unsafe { $mulhrs(self.0, o.0) })
             }
             #[inline(always)]
+            fn round5(self) -> Self {
+                // (v * 1024 + 2^14) >> 15
+                self.scale(Self::all(1 << 10))
+            }
+            #[inline(always)]
             fn least(self, o: Self) -> Self {
                 Self(unsafe { $min(self.0, o.0) })
             }
@@ -438,6 +443,20 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
         }
     }
     #[inline(always)]
+    unsafe fn six_beside(from: *const u8) -> Self {
+        // SAFETY: lovat av den som anropar: byte 0 till 7, och 5 till 12 efter
+        // dem, så att inget läses utanför de tretton.
+        unsafe {
+            let near = _mm_castsi128_pd(_mm_loadl_epi64(from.cast()));
+            let line = _mm_castpd_si128(_mm_loadh_pd(near, from.add(5).cast()));
+            let ends = _mm_shuffle_epi8(line, _mm_setr_epi8(0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 11));
+            let middle = _mm_shuffle_epi8(line, _mm_setr_epi8(2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 11, 11, 12, 12, 13));
+            let after = _mm_shuffle_epi8(line, _mm_setr_epi8(4, 5, 5, 6, 6, 7, 7, 11, 11, 12, 12, 13, 13, 14, 14, 15));
+            let sum = _mm_add_epi16(_mm_maddubs_epi16(ends, Self::byte_factors(1, -5)), _mm_maddubs_epi16(after, Self::byte_factors(-5, 1)));
+            Self(_mm_add_epi16(sum, _mm_maddubs_epi16(middle, Self::byte_factors(20, 20))))
+        }
+    }
+    #[inline(always)]
     unsafe fn read_columns(from: [*const u8; 2], along: usize) -> [Self; 4] {
         // SAFETY: lovat av den som anropar.
         unsafe {
@@ -613,6 +632,26 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
             let both = _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(_mm_loadu_si128(from[0].cast())), _mm_loadu_si128(from[1].cast()));
             let pairs = _mm256_broadcastsi128_si256(_mm_setr_epi8(0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8));
             Self(_mm256_maddubs_epi16(_mm256_shuffle_epi8(both, pairs), by))
+        }
+    }
+    #[inline(always)]
+    unsafe fn six_beside(from: *const u8) -> Self {
+        // SAFETY: lovat av den som anropar: byte 0 till 15 i den ena halvan och
+        // 5 till 20 i den andra, så att inget läses utanför de tjugoen.
+        unsafe {
+            let line = _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(_mm_loadu_si128(from.cast())), _mm_loadu_si128(from.add(5).cast()));
+            // Den andra halvans summor börjar vid byte 8, som ligger på plats 3.
+            let pairs = _mm256_setr_epi8(
+                0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11,
+            );
+            macro_rules! step {
+                ($by:literal) => {
+                    _mm256_shuffle_epi8(line, _mm256_add_epi8(pairs, _mm256_set1_epi8($by)))
+                };
+            }
+            let (ends, middle, after) = (step!(0), step!(2), step!(4));
+            let sum = _mm256_add_epi16(_mm256_maddubs_epi16(ends, Self::byte_factors(1, -5)), _mm256_maddubs_epi16(after, Self::byte_factors(-5, 1)));
+            Self(_mm256_add_epi16(sum, _mm256_maddubs_epi16(middle, Self::byte_factors(20, 20))))
         }
     }
     #[inline(always)]

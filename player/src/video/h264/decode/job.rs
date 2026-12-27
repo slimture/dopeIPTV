@@ -9,6 +9,8 @@ use super::picture::{Frame, SliceCtx};
 use super::pixel::Pixel;
 use super::scribe::{Dice, Scribe};
 use super::surface::{self, Layout, MbInfo, Writer};
+#[cfg(target_arch = "x86_64")]
+use super::cabac::Bmi;
 use super::syntax::{CabacSource, CavlcSource, Source};
 use crate::video::h264::bits::Fault;
 
@@ -38,6 +40,8 @@ pub struct Outcome {
 
 enum Reader<'a> {
     Cabac(CabacSource<'a>),
+    #[cfg(target_arch = "x86_64")]
+    Quick(CabacSource<'a, Bmi>),
     Cavlc(CavlcSource<'a>),
     /// För proven: makroblocken hittas på i stället för att läsas, och
     /// skrivs med CAVLC eller CABAC.
@@ -104,6 +108,14 @@ impl<P: Pixel> Work<'_, P> {
     }
 }
 
+fn cabac(data: &[u8], start: usize, table: usize, qp: i32) -> Reader<'_> {
+    #[cfg(target_arch = "x86_64")]
+    if let Some(source) = CabacSource::quick(data, start, table, qp) {
+        return Reader::Quick(source);
+    }
+    Reader::Cabac(CabacSource::new(data, start, table, qp))
+}
+
 /// Avkodar en bild, en helbild eller ett fält, till ytan. `rewrite` är
 /// för proven, med bildens nummer.
 pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, rewrite: Option<(&Rewrite, u64)>) -> Outcome {
@@ -149,6 +161,8 @@ pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, 
             while addr < end {
                 if let Some((source, slice)) = &mut reader {
                     let (result, finished) = match source {
+                        #[cfg(target_arch = "x86_64")]
+                        Reader::Quick(source) => (work.run(source, slice, &mut canvas), source.finished()),
                         Reader::Cabac(source) => (work.run(source, slice, &mut canvas), source.finished()),
                         Reader::Cavlc(source) => (work.run(source, slice, &mut canvas), source.finished()),
                         Reader::Scribe(source) => (work.run(&mut **source, slice, &mut canvas), source.finished()),
@@ -215,7 +229,7 @@ pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, 
                             Reader::Scribe(Box::new(Scribe::new(seed, rewrite.wary, frame, &ctx, bytes, at)))
                         }
                     } else if frame.cabac {
-                        Reader::Cabac(CabacSource::new(bytes, at.div_ceil(8), ctx.cabac_table, ctx.qp))
+                        cabac(bytes, at.div_ceil(8), ctx.cabac_table, ctx.qp)
                     } else {
                         Reader::Cavlc(CavlcSource::new(bytes, at))
                     };

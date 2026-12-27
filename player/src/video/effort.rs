@@ -60,9 +60,47 @@ fn clock() -> u64 {
     time[0] as u64 * 1_000_000_000 + time[1] as u64
 }
 
-/// Windows räknar i steg om upp till 16 ms, men det jämnar ut sig på några sekunder.
+/// Windows egen tid för en tråd går i steg om upp till 16 ms, och avkodarens korta arbeten hamnar
+/// mellan dem. Så här räknas processorns cykler i stället. Wine kan inte det, och får stegen.
 #[cfg(windows)]
 fn clock() -> u64 {
+    static RATE: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    match RATE.get_or_init(|| cycles().and_then(|_| rate(|| cycles().unwrap_or(0)))) {
+        Some(rate) => (cycles().unwrap_or(0) as f64 / rate) as u64,
+        None => steps(),
+    }
+}
+
+/// Så många gånger räknar `count` upp på en nanosekund, när tråden arbetar hela tiden. Det tar 2 ms.
+/// Blir tråden avbruten räknar den för lite, så det högsta av några försök gäller.
+#[cfg(any(windows, test))]
+fn rate(count: impl Fn() -> u64) -> Option<f64> {
+    let once = || {
+        let (begun, first) = (std::time::Instant::now(), count());
+        while begun.elapsed().as_micros() < 400 {
+            std::hint::spin_loop();
+        }
+        count().saturating_sub(first) as f64 / begun.elapsed().as_nanos() as f64
+    };
+    Some((0..5).map(|_| once()).fold(0.0, f64::max)).filter(|&rate| rate > 0.0)
+}
+
+/// Processorns cykler i den här tråden, om systemet räknar dem.
+#[cfg(windows)]
+fn cycles() -> Option<u64> {
+    use std::ffi::c_void;
+    #[link(name = "kernel32", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn GetCurrentThread() -> *mut c_void;
+        fn QueryThreadCycleTime(thread: *mut c_void, cycles: *mut u64) -> i32;
+    }
+    let mut cycles = 0;
+    // SAFETY: ett tal att skriva till.
+    (unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) } != 0).then_some(cycles)
+}
+
+#[cfg(windows)]
+fn steps() -> u64 {
     use std::ffi::c_void;
     #[link(name = "kernel32", kind = "raw-dylib")]
     unsafe extern "system" {
@@ -112,6 +150,18 @@ pub fn give_way() {
     }
 }
 
+/// Gör arbetet i en egen tråd som låter allt annat gå före, och väntar på det. I Linux får en
+/// tråd inte tillbaka sin plats, så den som senare ska mäta något får inte ha lämnat den.
+pub fn behind<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        let work = scope.spawn(|| {
+            give_way();
+            work()
+        });
+        work.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,10 +195,23 @@ mod tests {
         .unwrap();
         join(None);
         let ms = effort.take() as f64 / 1e6;
-        assert!((35.0..60.0).contains(&ms) || cfg!(windows), "{ms}");
+        #[cfg(windows)]
+        let coarse = cycles().is_none();
+        #[cfg(not(windows))]
+        let coarse = false;
+        assert!((35.0..60.0).contains(&ms) || coarse, "{ms}");
         assert_eq!(effort.take(), 0);
         let begun = Instant::now();
         (0..100_000).for_each(|_| { clock(); });
-        println!("MÄTT: en titt på trådens klocka tar {:.0} ns", begun.elapsed().as_nanos() as f64 / 1e5);
+        println!("MÄTT: en titt på trådens klocka tar {:.0} ns, grov: {coarse}", begun.elapsed().as_nanos() as f64 / 1e5);
+    }
+
+    /// Omräkningen för Windows, med en räknare som går 3,7 gånger så fort som trådens egen tid.
+    #[test]
+    #[cfg(unix)]
+    fn cykler_blir_till_tid() {
+        let found = rate(|| (clock() as f64 * 3.7) as u64).unwrap();
+        assert!((3.5..3.75).contains(&found), "{found}");
+        assert_eq!(rate(|| 7), None);
     }
 }

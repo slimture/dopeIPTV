@@ -135,6 +135,13 @@ impl Path {
         best
     }
 
+    /// Är vägen AVX2? Då finns också BMI1, BMI2 och LZCNT.
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    pub fn avx2(self) -> bool {
+        self.0 == Kind::Avx2
+    }
+
     /// Är vägen NEON? Då får kärnor som bara finns där användas.
     #[cfg(target_arch = "aarch64")]
     #[inline(always)]
@@ -469,6 +476,25 @@ pub trait Lanes: Copy {
     /// # Safety
     /// Sexton byte ska gå att läsa på de ställen som används.
     unsafe fn beside_two(from: [*const u8; 2], by: Self::Factors) -> Self;
+    /// Filtret 1, -5, 20, 20, -5, 1 längs raden: `N` summor ur `N` + 5 byte.
+    ///
+    /// # Safety
+    /// `N` + 5 byte ska gå att läsa.
+    #[inline(always)]
+    unsafe fn six_beside(from: *const u8) -> Self {
+        // SAFETY: lovat av den som anropar.
+        let [a, b, c, d, e, f] = unsafe {
+            [
+                Self::read_dots(from),
+                Self::read_dots(from.add(1)),
+                Self::read_dots(from.add(2)),
+                Self::read_dots(from.add(3)),
+                Self::read_dots(from.add(4)),
+                Self::read_dots(from.add(5)),
+            ]
+        };
+        a.plus(f).plus(c.plus(d).times(Self::all(20))).minus(b.plus(e).times(Self::all(5)))
+    }
     /// Fyra byte ur var och en av åtta rader, `along` isär, på de ställen som
     /// `read_two` läser. Svaret är de fyra kolumnerna.
     ///
@@ -486,6 +512,11 @@ pub trait Lanes: Copy {
     /// 2 * `N` byte ska gå att skriva.
     unsafe fn write_bytes(rows: [Self; 2], to: *mut u8);
 
+    /// ( self + 16 ) >> 5, för tal som inte slår runt.
+    #[inline(always)]
+    fn round5(self) -> Self {
+        self.plus(Self::all(16)).down::<5>()
+    }
     #[inline(always)]
     fn abs(self) -> Self {
         self.most(Self::all(0).minus(self))
@@ -661,6 +692,10 @@ mod tests {
                 let at = if i < 8 { i } else { 15 + i };
                 i16::from(bytes[at]) * 5 + i16::from(bytes[at + 1]) * 3
             });
+            same("round5", x.minus_full(V::all(16)).round5(), &|i| (a[i].saturating_sub(16) + 16) >> 5);
+            // Precis så lång som det får läsas.
+            let line = bytes[7..12 + n].to_vec();
+            same("six_beside", V::six_beside(line.as_ptr()), &|i| [1, -5, 20, 20, -5, 1].iter().zip(&line[i..]).map(|(&t, &v)| t * i16::from(v)).sum());
             for (c, column) in V::read_columns(two, 5).into_iter().enumerate() {
                 same("read_columns", column, &|i| i16::from(bytes[if i < 8 { 5 * i } else { 23 + 5 * (i - 8) } + c]));
             }

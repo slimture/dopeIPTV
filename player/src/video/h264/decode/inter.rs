@@ -306,23 +306,25 @@ fn six_lanes<L: Lanes>(r: [L; 6]) -> L {
     r[0].plus(r[5]).plus(r[2].plus(r[3]).times(L::all(20))).minus(r[1].plus(r[4]).times(L::all(5)))
 }
 
-/// b1 eller h1: filtret över sex ställen med `step` prov emellan, där det
-/// tredje är `at`.
+/// b1: filtret längs raden, där det tredje av de sex proven är `at`.
 ///
 /// # Safety
-/// `L::N` prov ska gå att läsa på alla sex.
+/// `L::N` + 5 prov ska gå att läsa, från två före `at`.
 #[inline(always)]
-unsafe fn six_at<P: Pixel, L: Lanes>(at: *const P, step: usize) -> L {
+unsafe fn six_at<P: Pixel, L: Lanes>(at: *const P) -> L {
     // SAFETY: lovat av den som anropar.
     unsafe {
-        let from = at.sub(2 * step);
+        let from = at.sub(2);
+        if P::NARROW {
+            return L::six_beside(from.cast());
+        }
         six_lanes([
             L::read_dots(from),
-            L::read_dots(from.add(step)),
-            L::read_dots(from.add(2 * step)),
-            L::read_dots(from.add(3 * step)),
-            L::read_dots(from.add(4 * step)),
-            L::read_dots(from.add(5 * step)),
+            L::read_dots(from.add(1)),
+            L::read_dots(from.add(2)),
+            L::read_dots(from.add(3)),
+            L::read_dots(from.add(4)),
+            L::read_dots(from.add(5)),
         ])
     }
 }
@@ -342,8 +344,11 @@ const fn lift<P: Pixel>() -> i16 {
 /// Clip1((v + 16) >> 5). Byte kapas först när de skrivs.
 #[inline(always)]
 fn round_lanes<P: Pixel, L: Lanes>(v: L, max: i32) -> L {
+    if P::NARROW {
+        return v.round5();
+    }
     let v = v.plus(L::all(16i16.wrapping_sub(lift::<P>()))).down::<5>();
-    if P::NARROW { v } else { clip_lanes(v.plus(L::all(lift::<P>() >> 5)), max) }
+    clip_lanes(v.plus(L::all(lift::<P>() >> 5)), max)
 }
 
 /// Medel av två förutsägelser som ännu inte är kapade till byte.
@@ -436,14 +441,14 @@ unsafe fn luma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const MEAN: bool>(
         match (fx, fy) {
             (2, 0) => {
                 for y in 0..h {
-                    put!(y, round_lanes::<P, L>(six_at(src.add(y * sstride), 1), max));
+                    put!(y, round_lanes::<P, L>(six_at(src.add(y * sstride)), max));
                 }
             }
             (_, 0) => {
                 // a och c: medel med G eller H.
                 for y in 0..h {
                     let row = src.add(y * sstride);
-                    put_mean!(y, round_lanes::<P, L>(six_at(row, 1), max), row.add(fx / 2));
+                    put_mean!(y, round_lanes::<P, L>(six_at(row), max), row.add(fx / 2));
                 }
             }
             (0, 2) => {
@@ -464,7 +469,7 @@ unsafe fn luma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const MEAN: bool>(
                 let column = src.add(fx / 2);
                 let mut rows: [L; 6] = above!(column);
                 for y in 0..h {
-                    let b = round_lanes::<P, L>(six_at(src.add((y + fy / 2) * sstride), 1), max);
+                    let b = round_lanes::<P, L>(six_at(src.add((y + fy / 2) * sstride)), max);
                     put!(y, both_lanes::<P, L>(b, next!(rows, column, y), max));
                 }
             }
@@ -473,7 +478,7 @@ unsafe fn luma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const MEAN: bool>(
                 let lifted = L::all(lift::<P>());
                 let mut middle = [L::all(0); 21];
                 for (i, out) in middle.iter_mut().enumerate().take(h + 5) {
-                    *out = six_at::<P, L>(src.add(i * sstride).sub(2 * sstride), 1).minus(lifted);
+                    *out = six_at::<P, L>(src.add(i * sstride).sub(2 * sstride)).minus(lifted);
                 }
                 let rows_at = middle.as_ptr();
                 // SAFETY: `y` är under `h`, så de sex raderna är räknade ovan.

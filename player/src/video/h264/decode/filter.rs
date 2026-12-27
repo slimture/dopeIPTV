@@ -598,67 +598,75 @@ impl<P: Pixel> Work<'_, P> {
         // Raden av par, och den ovanför om det finns en: allt som läses nedan.
         let row = 2 * py * mbw;
         let above = if py > 0 { 2 * mbw } else { 0 };
-        for addr in from..to {
-            let Canvas { planes: [luma, cb, cr], info } = &mut *canvas;
-            let (mbs, first) = (info.data.as_ptr(), info.start);
-            assert!(row - above >= first && row + 2 * mbw - first <= info.data.len());
-            // SAFETY: prövat på raden ovan, och platserna nedan ligger i de två
-            // raderna av par.
-            let mb = |n: usize| unsafe { &*mbs.add(n - first) };
-            let (bottom, x) = (addr % 2 == 1, (addr - from) / 2);
-            let pair = row + x;
-            let cur = mb(pair + if bottom { mbw } else { 0 });
-            if cur.slice == 0 || cur.flags & CONCEALED != 0 {
-                continue;
-            }
-            let Some(s) = self.slices.get(usize::from(cur.slice) - 1) else { continue };
-            let s: &SliceCtx = s;
-            let idc = s.filter.0;
-            if idc == 1 {
-                continue;
-            }
-            let field = cur.flags & FIELD != 0;
-            let alike = |n: usize| (mb(n).flags & FIELD != 0) == field;
-            // Den nedre helbilden i ett par ligger mot den övre.
-            let inner = bottom && !field;
-            if (x > 0 && !alike(pair - 1)) || (!inner && above > 0 && !alike(pair - above)) {
-                // SAFETY: lovat av den som anropar.
-                unsafe { self.filter_as::<Y>(canvas, addr) };
-                continue;
-            }
-            // Ett par är i samma skiva, så det räcker att pröva det ena.
-            let usable = |n: usize| Some(mb(n)).filter(|n| n.flags & CONCEALED == 0 && n.slice != 0 && (idc != 2 || n.slice == cur.slice));
-            let half = if bottom { mbw } else { 0 };
-            let left = if x > 0 { usable(pair - 1).map(|_| mb(pair - 1 + half)) } else { None };
-            let top = if inner {
-                usable(pair)
-            } else if above > 0 {
-                usable(pair - above + if field { half } else { mbw })
-            } else {
-                None
-            };
-            // Som `place`, utan att dela.
-            let step = 1 + usize::from(field);
-            let down = |high: usize| if !bottom { 0 } else if field { 1 } else { high };
-            let at_luma = (32 * py + down(16)) * g.stride(0) + 16 * x;
-            let at_chroma = (16 * py + down(8)) * g.stride(1) + 8 * x;
-            let (stride, cstride) = (g.stride(0) * step, g.stride(1) * step);
-            // Allt som filtret når: makroblocket, och fyra prov ut åt de håll
-            // som har en granne.
-            let up = usize::from(top.is_some());
-            let start = at_luma - luma.start;
-            assert!(start >= up * 4 * stride + usize::from(x > 0) * 4 && start + 15 * stride + 16 <= luma.data.len());
-            let cstart = if colour { at_chroma - cb.start } else { 0 };
-            if colour {
-                assert!(cb.start == cr.start && cstart >= up * 2 * cstride + usize::from(x > 0) * 2 && cstart + 7 * cstride + 8 <= cb.data.len().min(cr.data.len()));
-            }
-            // SAFETY: processorn är lovad av den som anropar, och gränserna är
-            // prövade ovan.
-            unsafe {
-                let luma = luma.data.as_mut_ptr().add(start);
-                let chroma = [cb.data.as_mut_ptr().add(cstart), cr.data.as_mut_ptr().add(cstart)];
-                let limit = if field { 2 } else { 4 };
-                self.filter_one::<Y>(One { s, cur, left, top, limit, strong: !field, luma, chroma, stride, cstride, colour, single, max });
+        let (stride, cstride) = (g.stride(0), g.stride(1));
+        let mut slice: Option<&SliceCtx> = None;
+        for x in 0..mbw {
+            for bottom in [false, true] {
+                let Canvas { planes: [luma, cb, cr], info } = &mut *canvas;
+                let (mbs, first) = (info.data.as_ptr(), info.start);
+                assert!(row - above >= first && row + 2 * mbw - first <= info.data.len());
+                // SAFETY: prövat på raden ovan, och platserna nedan ligger i de två
+                // raderna av par.
+                let mb = |n: usize| unsafe { &*mbs.add(n - first) };
+                let pair = row + x;
+                let half = if bottom { mbw } else { 0 };
+                let cur = mb(pair + half);
+                if cur.slice == 0 || cur.flags & CONCEALED != 0 {
+                    continue;
+                }
+                let s = match slice.filter(|s| s.id == cur.slice) {
+                    Some(s) => s,
+                    None => match self.slices.get(usize::from(cur.slice) - 1) {
+                        Some(s) => s,
+                        None => continue,
+                    },
+                };
+                slice = Some(s);
+                let idc = s.filter.0;
+                if idc == 1 {
+                    continue;
+                }
+                let field = cur.flags & FIELD != 0;
+                let alike = |n: usize| (mb(n).flags & FIELD != 0) == field;
+                // Den nedre helbilden i ett par ligger mot den övre.
+                let inner = bottom && !field;
+                if (x > 0 && !alike(pair - 1)) || (!inner && above > 0 && !alike(pair - above)) {
+                    // SAFETY: lovat av den som anropar.
+                    unsafe { self.filter_as::<Y>(canvas, from + 2 * x + usize::from(bottom)) };
+                    continue;
+                }
+                // Ett par är i samma skiva, så det räcker att pröva det ena.
+                let usable = |n: usize| Some(mb(n)).filter(|n| n.flags & CONCEALED == 0 && n.slice != 0 && (idc != 2 || n.slice == cur.slice));
+                let left = if x > 0 { usable(pair - 1).map(|_| mb(pair - 1 + half)) } else { None };
+                let top = if inner {
+                    usable(pair)
+                } else if above > 0 {
+                    usable(pair - above + if field { half } else { mbw })
+                } else {
+                    None
+                };
+                // Allt som filtret når: raden av par, och fyra prov ovanför den i
+                // vart fält om det finns en rad där.
+                let up = usize::from(above > 0);
+                let start = 32 * py * stride - luma.start;
+                assert!(start >= up * 8 * stride && start + 32 * stride <= luma.data.len());
+                let cstart = if colour { 16 * py * cstride - cb.start } else { 0 };
+                if colour {
+                    assert!(cb.start == cr.start && cstart >= up * 4 * cstride && cstart + 16 * cstride <= cb.data.len().min(cr.data.len()));
+                }
+                // Som `place`, utan att räkna om det som är lika för hela raden.
+                let step = 1 + usize::from(field);
+                let (down, cdown) = if !bottom { (0, 0) } else if field { (stride, cstride) } else { (16 * stride, 8 * cstride) };
+                // SAFETY: processorn är lovad av den som anropar, och gränserna är
+                // prövade ovan.
+                unsafe {
+                    let luma = luma.data.as_mut_ptr().add(start + down + 16 * x);
+                    let at = if colour { cstart + cdown + 8 * x } else { 0 };
+                    let chroma = [cb.data.as_mut_ptr().add(at), cr.data.as_mut_ptr().add(at)];
+                    let limit = if field { 2 } else { 4 };
+                    let (stride, cstride) = (stride * step, cstride * step);
+                    self.filter_one::<Y>(One { s, cur, left, top, limit, strong: !field, luma, chroma, stride, cstride, colour, single, max });
+                }
             }
         }
     }

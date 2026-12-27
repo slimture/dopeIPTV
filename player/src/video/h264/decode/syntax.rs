@@ -1,7 +1,9 @@
 //! Syntaxelementen i ett makroblock (ITU-T H.264, 7.3.5), lästa med
 //! CABAC eller CAVLC. Den som tolkar makroblocket ser ingen skillnad.
 use super::bits::Reader;
-use super::cabac::{CODED, Cabac};
+#[cfg(target_arch = "x86_64")]
+use super::cabac::Bmi;
+use super::cabac::{CODED, Cabac, Native, Shift};
 use super::cavlc::{self, Context, TABLES, Tables};
 use super::pixel::Coef;
 use super::tables::{CBP_CHROMA, CBP_LUMA};
@@ -111,8 +113,8 @@ pub trait Source {
     fn finished(&self) -> bool;
 }
 
-pub struct CabacSource<'a> {
-    pub cabac: Cabac<'a>,
+pub struct CabacSource<'a, S = Native> {
+    pub cabac: Cabac<'a, S>,
     data: &'a [u8],
     /// Platsen för den avslutande ettan.
     stop: usize,
@@ -125,7 +127,16 @@ impl<'a> CabacSource<'a> {
     }
 }
 
-impl Source for CabacSource<'_> {
+#[cfg(target_arch = "x86_64")]
+impl<'a> CabacSource<'a, Bmi> {
+    /// Som `new`, om processorn har det som krävs.
+    pub fn quick(data: &'a [u8], start: usize, table: usize, slice_qp: i32) -> Option<Self> {
+        let cabac = Cabac::quick(data, start, table, slice_qp)?;
+        Some(Self { cabac, data, stop: super::bits::stop_bit(data).unwrap_or(0) })
+    }
+}
+
+impl<S: Shift> Source for CabacSource<'_, S> {
     const CABAC: bool = true;
 
     #[inline]

@@ -645,8 +645,9 @@ void dope_get_load(dope_player *player, dope_load *load, size_t size);
  *
  * Anropas när en bild spelas, från vilken tråd som helst, och väntar aldrig på kortet. Fråga
  * sedan dope_get_try då och då, till exempel varannan sekund. Svaret brukar ta 3 till 15 s: provet
- * väntar på en bild att börja från. Det görs med lägsta prioritet och avbryts när en bild kommer
- * för sent. dope_open, dope_stop och dope_free avbryter det också, och de två sista
+ * väntar på en bild att börja från. Det görs med låg prioritet, och bara när kortet då ser
+ * långsamt ut mäts ett trettiotal bilder till med vanlig. Det avbryts när en bild kommer för
+ * sent. dope_open, dope_stop och dope_free avbryter det också, och de två sista
  * väntar då högst en kvarts sekund på det.
  *
  * 0 när provet har börjat eller redan pågår, annars -1, och då står svaret i dope_get_try.
@@ -669,7 +670,9 @@ int32_t dope_try_card(dope_player *player);
 typedef struct dope_try {
     int32_t state;      /* ett DOPE_TRY. 0 igen efter dope_open och dope_stop */
     int32_t compared;   /* så många bilder jämfördes */
-    double card_ms;     /* så lång tid tog en bild på kortet, tills den låg i datorns minne */
+    /* Så lång tid gick det mellan bilderna från kortet när de också hämtades till datorns minne.
+     * När kortet klarar det är det en övre gräns: det kan gå fortare när det spelas på riktigt. */
+    double card_ms;
     double software_ms; /* processortid för en bild i programvara, som picture_ms i dope_load */
     double interval_ms; /* tiden mellan två bilder i vanlig fart. Tiderna är 0 när de är okända */
     /* Kortet och drivrutinen med version, för att minnas svaret tills någon av dem byts. Tomma när

@@ -3,6 +3,9 @@
 //! Några sekunder av strömmen avkodas på kortet, i egen takt och med hämtningen till datorns
 //! minne inräknad, och varje bild jämförs med programvarans. Kortet öppnas för sig: det delar
 //! varken lås eller trådar med det som spelas. Bara ett prov i taget i hela programmet.
+//!
+//! Det låter allt annat gå före, och då mäts också väntan på en ledig kärna. Räcker farten ändå
+//! är det bra. Annars mäts den en gång till på några bilder, med trådar som uppspelningens.
 use super::{Choice, Codec, Fault, Maker, SILENT, TIRED};
 use crate::demux::{self, Packet};
 use crate::video::{Decoder, Picture, Samples, effort};
@@ -17,6 +20,8 @@ use std::time::{Duration, Instant};
 pub const ENOUGH: f64 = 0.6;
 /// Färre jämförda bilder än så säger inget.
 pub const LEAST: usize = 16;
+/// Så många bilder får mätas utan att allt annat går före.
+const BRIEF: usize = 2 * LEAST + 1;
 /// Så länge får en drivrutin vara tyst. Den som väntar på en bild ger upp själv före det.
 const PATIENCE: Duration = Duration::from_secs(6);
 
@@ -197,9 +202,41 @@ impl Mix {
 /// En bild ur provet: tiden, summan och om den är skadad.
 type Seen = (u64, u64, bool);
 
+/// Matar avkodaren, och ger bilderna till `take` tills den säger falskt.
+fn feed(sample: &Sample, decoder: &mut Decoder, watch: &Watch, mut take: impl FnMut(Arc<Picture>) -> bool) {
+    let mut packets = sample.packets.iter();
+    loop {
+        let packet = packets.next();
+        match packet {
+            Some(packet) => decoder.push(packet),
+            None => decoder.finish(),
+        }
+        watch.beat();
+        while let Some(picture) = decoder.next_picture(packet.is_none()) {
+            let more = take(picture);
+            watch.beat();
+            if watch.is_stopped() || !more {
+                return;
+            }
+        }
+        if packet.is_none() || watch.is_stopped() || decoder.lost().is_some() {
+            return;
+        }
+    }
+}
+
+/// Hämtar bilden från kortet, om den inte redan är det.
+fn fetch(picture: &Picture) {
+    (0..3).for_each(|plane| _ = picture.plane(plane));
+}
+
+/// Millisekunder för en bild, när den första och den sista av `count` kom då.
+fn each(first: Option<Instant>, last: Instant, count: usize) -> f64 {
+    first.map_or(0.0, |first| (last - first).as_secs_f64() * 1000.0 / count.saturating_sub(1).max(1) as f64)
+}
+
 /// Avkodar allt, eller tills `most` har gått sedan första bilden. Ger bilderna, och hur många
-/// millisekunder var och en tog tills den låg i minnet. Summorna räknas i en egen tråd, så att
-/// den tiden inte läggs på kortet.
+/// millisekunder var och en tog som mest: en långsam summa håller också upp.
 fn decode(sample: &Sample, decoder: &mut Decoder, watch: &Watch, most: Duration) -> (Vec<Seen>, f64) {
     std::thread::scope(|scope| {
         let (sender, pictures) = sync_channel::<Arc<Picture>>(1);
@@ -207,34 +244,42 @@ fn decode(sample: &Sample, decoder: &mut Decoder, watch: &Watch, most: Duration)
             effort::give_way();
             pictures.iter().filter_map(|p| Some((p.pts?, sum(&p), p.damaged))).collect()
         });
-        let mut count = 0u32;
+        let mut count = 0;
         let (mut first, mut last) = (None, Instant::now());
-        let mut packets = sample.packets.iter();
-        'all: loop {
-            let packet = packets.next();
-            match packet {
-                Some(packet) => decoder.push(packet),
-                None => decoder.finish(),
-            }
-            watch.beat();
-            while let Some(picture) = decoder.next_picture(packet.is_none()) {
-                // Hämtar bilden från kortet, om den inte redan är det.
-                (0..3).for_each(|plane| _ = picture.plane(plane));
-                let _ = sender.send(picture);
+        feed(sample, decoder, watch, |picture| {
+            fetch(&picture);
+            let _ = sender.send(picture);
+            count += 1;
+            last = Instant::now();
+            last - *first.get_or_insert(last) <= most || count <= LEAST
+        });
+        drop(sender);
+        (sums.join().unwrap_or_default(), each(first, last, count))
+    })
+}
+
+/// Millisekunder för en bild så som uppspelningen får dem: kortet i en tråd, hämtningen i en
+/// annan, och inget mer. Den långsammaste av dem bestämmer. `None` när bilderna var för få.
+fn pace(sample: &Sample, decoder: &mut Decoder, watch: &Watch, most: Duration) -> Option<f64> {
+    std::thread::scope(|scope| {
+        let (sender, pictures) = sync_channel::<Arc<Picture>>(2);
+        let fetched = scope.spawn(move || {
+            let (mut count, mut first, mut last) = (0, None, Instant::now());
+            for picture in pictures {
+                fetch(&picture);
                 count += 1;
                 last = Instant::now();
-                watch.beat();
-                if watch.is_stopped() || last - *first.get_or_insert(last) > most && count as usize > LEAST {
-                    break 'all;
-                }
+                first.get_or_insert(last);
             }
-            if packet.is_none() || watch.is_stopped() || decoder.lost().is_some() {
-                break;
-            }
-        }
+            (count > LEAST).then(|| each(first, last, count))
+        });
+        let (mut count, begun) = (0, Instant::now());
+        feed(sample, decoder, watch, |picture| {
+            count += 1;
+            sender.send(picture).is_ok() && count < BRIEF && (begun.elapsed() <= most || count <= LEAST)
+        });
         drop(sender);
-        let time = first.map_or(0.0, |first| (last - first).as_secs_f64() * 1000.0 / f64::from(count.saturating_sub(1).max(1)));
-        (sums.join().unwrap_or_default(), time)
+        fetched.join().ok().flatten()
     })
 }
 
@@ -275,7 +320,7 @@ fn judge(sample: &Sample, maker: Maker, watch: &Watch) -> Outcome {
         watch.beat();
         Some((seen, time, lost))
     };
-    let Some((mut seen, mut time, lost)) = on_card() else { return Outcome::new(Verdict::Unsupported, "formatet avkodas aldrig på grafikkortet") };
+    let Some((mut seen, mut time, lost)) = effort::behind(on_card) else { return Outcome::new(Verdict::Unsupported, "formatet avkodas aldrig på grafikkortet") };
     if watch.is_stopped() {
         return stopped();
     }
@@ -293,8 +338,8 @@ fn judge(sample: &Sample, maker: Maker, watch: &Watch) -> Outcome {
         // Bilderna som visades avkodades från en tidigare punkt, och strömmen kan ha lovat för
         // mycket om var det går att börja. Så innan kortet får skulden avkodas samma bitar en
         // gång till i programvara, från samma ställe.
-        let Some(mut software) = made(2) else { return stopped() };
-        let (right, _) = decode(sample, &mut software, watch, film * 5);
+        let software = || Some(decode(sample, &mut made(2)?, watch, film * 5).0);
+        let Some(right) = effort::behind(software) else { return stopped() };
         if watch.is_stopped() {
             return stopped();
         }
@@ -306,8 +351,15 @@ fn judge(sample: &Sample, maker: Maker, watch: &Watch) -> Outcome {
     }
     let most = sample.interval * ENOUGH;
     if !wrong && compared >= LEAST && time > most {
-        // Något annat kan ha tagit datorn just då, så ett långsamt kort får en chans till.
-        time = on_card().filter(|again| again.2.is_none()).map_or(time, |again| again.1.min(time));
+        // Det kan vara vår egen tråd som fick vänta, eller summorna. Så fort som uppspelningen
+        // får bilderna syns bara när trådarna är som där.
+        let Some(mut decoder) = made(1) else { return stopped() };
+        decoder.use_card(&choice);
+        watch.beat();
+        let again = pace(sample, &mut decoder, watch, film);
+        time = again.filter(|_| decoder.lost().is_none()).map_or(time, |again| again.min(time));
+        drop(decoder);
+        watch.beat();
         if watch.is_stopped() {
             return stopped();
         }

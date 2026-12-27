@@ -335,10 +335,9 @@ impl<P: Pixel> Work<'_, P> {
                 let double = usize::from(way > 0);
                 for index in 0..(s.lists[list].len() << double).min(LIST) {
                     let entry = s.target(list, index, way > 0, way == 2);
-                    let weighted = s.explicit.as_ref().is_some_and(|e| e.lists[list].get(index >> double).is_none_or(|w| w.set != [false; 2]));
                     let Some(reference) = frame.references.get(usize::from(entry.frame)) else { continue };
                     let Some(surface) = reference.surface.as_ref().filter(|s| s.geometry == frame.geometry) else { continue };
-                    if entry.missing || reference.own || weighted {
+                    if entry.missing || reference.own {
                         continue;
                     }
                     let (fields, lower) = (u32::from(entry.part != 0), usize::from(entry.part == 2));
@@ -480,9 +479,8 @@ impl<P: Pixel> Work<'_, P> {
         Some(Near { luma: from, chroma: both, stride, cstride, frac, small })
     }
 
-    /// `compensate` för det vanliga: 4:2:0 ur en annan bild, och inga
-    /// uttalade vikter. Svaret är falskt när något av det inte gäller, och då
-    /// är delen inte klar. Utan `BEYOND` ska det som läses också ligga
+    /// `compensate` för det vanliga: 4:2:0 ur en annan bild. Svaret är falskt
+    /// när det inte gäller, och då är delen inte klar. Utan `BEYOND` ska det som läses också ligga
     /// inne i bilden: det är för sig, för att det vanligaste ska bli kort.
     ///
     /// # Safety
@@ -496,13 +494,16 @@ impl<P: Pixel> Work<'_, P> {
         if BEYOND && g.chroma != 1 {
             return false;
         }
-        if BEYOND && let Some(explicit) = &s.explicit {
-            let set = |list: usize| {
+        // Uttalade vikter (8.4.2.3), om någon av delens bilder har det.
+        let mut weights = None;
+        if let Some(explicit) = &s.explicit {
+            let pick = |list: usize| {
                 let index = if at.field { rf[list] >> 1 } else { rf[list] };
-                rf[list] >= 0 && explicit.lists[list].get(index as usize).is_some_and(|w| w.set != [false; 2])
+                explicit.lists[list].get(index.max(0) as usize).filter(|_| rf[list] >= 0)
             };
-            if set(0) || set(1) {
-                return false;
+            let (w0, w1) = (pick(0), pick(1));
+            if w0.is_some_and(|w| w.set != [false; 2]) || w1.is_some_and(|w| w.set != [false; 2]) {
+                weights = Some((explicit.log_wd, w0.copied().unwrap_or_default(), w1.copied().unwrap_or_default()));
             }
         }
         let size = (4 * w, 4 * h);
@@ -536,7 +537,21 @@ impl<P: Pixel> Work<'_, P> {
         // prov per plan.
         unsafe {
             first.lay::<Y, false>((out, dstride), (small, cdstride), size, max);
+            let (long, short) = ((size.1 - 1) * dstride + size.0, (size.1 / 2 - 1) * cdstride + size.0 / 2);
+            let half = (size.0 / 2, size.1 / 2);
             if one == 1 || rf[1] < 0 {
+                if let Some((log_wd, w0, w1)) = weights {
+                    let w = if one == 0 { w0 } else { w1 };
+                    if w.set[0] {
+                        inter::weigh::<Y, P>(std::slice::from_raw_parts_mut(out, long), dstride, size, log_wd[0], w.weight[0], w.offset[0], max);
+                    }
+                    if w.set[1] {
+                        for (plane, out) in (1..).zip(small) {
+                            inter::weigh::<Y, P>(std::slice::from_raw_parts_mut(out, short), cdstride, half, log_wd[1], w.weight[plane], w.offset[plane], max);
+                        }
+                    }
+                    self.seen.counts[seen::EXPLICIT] += 1;
+                }
                 return true;
             }
             // Går den andra inte att hämta så görs allt om av den som
@@ -549,17 +564,24 @@ impl<P: Pixel> Work<'_, P> {
                 implicit = i32::from(s.implicit_weights[way].get(rf[0] as usize * length + rf[1] as usize).copied().unwrap_or(32));
                 self.seen.counts[seen::IMPLICIT] += 1;
             }
-            if implicit == 32 {
+            if implicit == 32 && weights.is_none() {
                 second.lay::<Y, true>((out, dstride), (small, cdstride), size, max);
                 return true;
             }
             let [a, b, c] = self.second.as_chunks_mut::<256>().0 else { unreachable!() };
             second.lay::<Y, false>((a.as_mut_ptr(), 16), ([b.as_mut_ptr(), c.as_mut_ptr()], 16), size, max);
-            let by = (64 - implicit, implicit);
-            let (long, short) = ((size.1 - 1) * dstride + size.0, (size.1 / 2 - 1) * cdstride + size.0 / 2);
-            inter::weigh_two::<Y, P>(std::slice::from_raw_parts_mut(out, long), dstride, a, 16, size, 5, by, 0, max);
-            for (out, other) in small.into_iter().zip([b, c]) {
-                inter::weigh_two::<Y, P>(std::slice::from_raw_parts_mut(out, short), cdstride, other, 16, (size.0 / 2, size.1 / 2), 5, by, 0, max);
+            self.seen.counts[seen::EXPLICIT] += u64::from(weights.is_some());
+            let by = |plane: usize| match weights {
+                Some((log_wd, w0, w1)) => {
+                    (log_wd[usize::from(plane != 0)], (w0.weight[plane], w1.weight[plane]), (w0.offset[plane] + w1.offset[plane] + 1) >> 1)
+                }
+                None => (5, (64 - implicit, implicit), 0),
+            };
+            let (log_wd, pair, offset) = by(0);
+            inter::weigh_two::<Y, P>(std::slice::from_raw_parts_mut(out, long), dstride, a, 16, size, log_wd, pair, offset, max);
+            for (plane, (out, other)) in (1..).zip(small.into_iter().zip([b, c])) {
+                let (log_wd, pair, offset) = by(plane);
+                inter::weigh_two::<Y, P>(std::slice::from_raw_parts_mut(out, short), cdstride, other, 16, half, log_wd, pair, offset, max);
             }
         }
         true

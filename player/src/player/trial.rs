@@ -1,8 +1,8 @@
 //! Provar grafikkortet på det som spelas, medan programvaran fortsätter att avkoda.
 //!
 //! Paketen till provet kopieras när avkodaren får dem, så det blir ingen ny förbindelse, och
-//! bilderna att jämföra med är de som ändå visas. Allt annat görs i en egen tråd som låter
-//! resten gå före, och som bara håller en svag länk till spelaren.
+//! bilderna att jämföra med är de som ändå visas. Allt annat görs i en egen tråd som bara
+//! håller en svag länk till spelaren, och det tunga i trådar som låter resten gå före.
 use super::{Format, HIDDEN, Player, SECOND, Shared, State, pulse::Event};
 use crate::demux::{Codec, Lock, Packet};
 use crate::video::card::trial::{self, LEAST, Outcome, Running, Sample, Verdict, Watch};
@@ -327,8 +327,8 @@ fn collect(attempt: &Attempt) -> Result<Sample, Outcome> {
         }
         if let Some(picture) = inbox.picture.take() {
             drop(inbox);
-            right.extend(picture.pts.map(|time| (time, trial::sum(&picture))));
-            drop(picture);
+            // Bilden släpps också där: det tar tid när den är stor.
+            right.extend(effort::behind(move || picture.pts.map(|time| (time, trial::sum(&picture)))));
             inbox = lock(&attempt.inbox);
             continue;
         }
@@ -351,7 +351,6 @@ fn collect(attempt: &Attempt) -> Result<Sample, Outcome> {
 }
 
 fn work(attempt: &Attempt, shared: &Weak<Shared>, maker: &Maker, system: bool, running: Running) {
-    effort::give_way();
     let mut interval = 0.0;
     let tried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let sample = match collect(attempt) {

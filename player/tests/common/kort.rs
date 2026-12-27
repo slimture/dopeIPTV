@@ -4,12 +4,12 @@
 #![allow(dead_code)]
 use dopeplayer::demux::{Codec, Packet};
 use dopeplayer::video::card::{self, Choice, Engine, Fault, Reply, Route};
-use dopeplayer::video::{Decoder, Picture, Pixels, Plane, Samples, h264, hevc};
+use dopeplayer::video::{Decoder, Memory, Picture, Pixels, Plane, Samples, View, h264, hevc};
 use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 /// Hur kortet går sönder.
@@ -31,6 +31,22 @@ pub enum Break {
     Flip,
     /// Bilden och de efter den blir rätt, men tar 50 ms var.
     Slow,
+    /// Bilden och de efter den tar 15 ms på kortet, och 15 till att hämta därifrån.
+    Fetch,
+}
+
+/// Tar tid på sig första gången någon läser den.
+struct Far {
+    pixels: Pixels,
+    here: OnceLock<()>,
+}
+
+impl Memory for Far {
+    fn plane(&self, index: usize) -> View<'_> {
+        self.here.get_or_init(|| std::thread::sleep(Duration::from_millis(15)));
+        let Pixels::Memory { owner, .. } = &self.pixels else { unreachable!() };
+        owner.plane(index)
+    }
 }
 
 pub const BREAKS: [Break; 6] = [Break::Refuse, Break::Never, Break::Answer, Break::Drop, Break::Hang, Break::Panic];
@@ -63,6 +79,7 @@ struct Fake {
     kept: Vec<Reply>,
     /// Nästa bild ska få en punkt fel.
     flip: bool,
+    far: bool,
     log: Arc<Log>,
 }
 
@@ -107,6 +124,11 @@ impl Fake {
                 std::thread::sleep(Duration::from_millis(50));
                 return Ok(reply);
             }
+            Break::Fetch => {
+                std::thread::sleep(Duration::from_millis(15));
+                self.far = true;
+                return Ok(reply);
+            }
             Break::Flip => {
                 self.flip = self.count == at + 1;
                 return Ok(reply);
@@ -126,7 +148,7 @@ impl Fake {
             }
             Break::Answer => Answer::Fail(Fault::Gone("låtsasfel".into())),
             Break::Drop => Answer::Drop,
-            Break::Flip | Break::Slow => unreachable!(),
+            Break::Flip | Break::Slow | Break::Fetch => unreachable!(),
         };
         self.send(reply, answer);
         Err(Ok(()))
@@ -135,6 +157,10 @@ impl Fake {
     fn send(&mut self, reply: Reply, mut answer: Answer) {
         if let (Answer::Done(pixels, _), true) = (&mut answer, std::mem::take(&mut self.flip)) {
             *pixels = flipped(pixels);
+        }
+        if let (Answer::Done(pixels, _), true) = (&mut answer, self.far) {
+            let Pixels::Memory { at, .. } = *pixels else { panic!("bilden är inte i minnet") };
+            *pixels = Pixels::Memory { owner: Arc::new(Far { pixels: pixels.clone(), here: OnceLock::new() }), at };
         }
         self.answers.as_ref().unwrap().send((reply, answer)).unwrap();
     }
@@ -270,6 +296,7 @@ pub fn choice(log: &Arc<Log>, retry: Duration, fails: impl Fn(u32) -> Option<(us
             answers: Some(answers),
             kept: Vec::new(),
             flip: false,
+            far: false,
             log: log.clone(),
         }) as Box<dyn Engine>)
     };

@@ -11,11 +11,14 @@ mod verktyg;
 use common::{Break, Log, choice};
 use dopeplayer::audio::silent::Silent;
 use dopeplayer::player::{Load, Player, Poll, Source, Trial};
-use dopeplayer::video::card::trial::{LEAST, Outcome, Verdict};
-use dopeplayer::video::card::{Choice, Fault, Maker};
+use dopeplayer::demux::{Demuxer, auto::Auto, keys::Keys};
+use dopeplayer::video::card::trial::{LEAST, Outcome, Verdict, sum};
+use dopeplayer::video::card::{self, Choice, Fault, Maker};
+use dopeplayer::video::{Decoder, Picture, effort};
 use gpu::drivrutin::{Fail, Setup};
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -40,6 +43,9 @@ fn film(seconds: u32, size: &str, format: &str, extra: &[&str]) -> Vec<u8> {
     }
     verktyg::ffmpeg(&args, &[])
 }
+
+/// Där processortiden ska synas. Wine räknar den i steg om 10 ms, och når inte ett enda med en liten film.
+const HEAVY: &str = if cfg!(windows) { "1280x720" } else { "320x240" };
 
 static H264: LazyLock<Vec<u8>> = LazyLock::new(|| film(45, "320x240", "yuv420p", &X264));
 
@@ -121,7 +127,7 @@ fn varje_format_klarar_det_en_gang() {
         ("AV1", "yuv420p", [&av1[..], &mkv].concat()),
         ("AV1, tio bitar", "yuv420p10le", [&av1[..], &mkv].concat()),
     ] {
-        let film = film(30, "320x240", format, &extra);
+        let film = film(30, HEAVY, format, &extra);
         let player = player(&film);
         begin(&player);
         let (maker, cards) = vulkan(Setup::default());
@@ -177,6 +183,8 @@ fn varje_svar_en_gang() {
         ("rätt", None, Verdict::Good),
         ("en punkt fel", Some((20, Break::Flip)), Verdict::Wrong),
         ("långsamt", Some((0, Break::Slow)), Verdict::Slow),
+        // Över gränsen på 24 ms tillsammans, men de görs samtidigt när det spelas.
+        ("långt till minnet", Some((0, Break::Fetch)), Verdict::Good),
         ("klarar inte strömmen", Some((0, Break::Never)), Verdict::Unsupported),
         ("tappas", Some((5, Break::Answer)), Verdict::NotNow),
         ("vår kod går sönder", Some((5, Break::Panic)), Verdict::NotNow),
@@ -187,6 +195,9 @@ fn varje_svar_en_gang() {
         if matches!(verdict, Verdict::Good | Verdict::Wrong | Verdict::Slow) {
             assert!(outcome.compared >= LEAST && outcome.name == "låtsaskort");
         }
+        if fails.is_some_and(|f| f.1 == Break::Fetch) {
+            assert!((14.0..24.0).contains(&outcome.time), "{what}: {outcome:?}");
+        }
         untouched(&player, what);
         common::sound(&log);
     }
@@ -194,7 +205,7 @@ fn varje_svar_en_gang() {
     assert_eq!(tried(&player, missing, "inget kort").verdict, Verdict::NoCard);
     untouched(&player, "inget kort");
     let told = events(&player).iter().filter(|e| e.contains("provet av grafikkortet")).count();
-    assert_eq!(told, 7, "{:?}", events(&player));
+    assert_eq!(told, 8, "{:?}", events(&player));
 }
 
 /// Kortet svarar aldrig på en bild. Vår egen kod märker det efter ett par sekunder.
@@ -358,6 +369,12 @@ fn en_bild_for_sent_avbryter_en_gang() {
     assert_eq!(outcome.verdict, Verdict::NotNow, "{outcome:?}");
     assert!(outcome.why.contains("för sent"), "{outcome:?}");
     // Bilder har tappats nyss, så nu avbryter bara det som är värre än förut.
+    // Tråden från det avbrutna provet är borta strax efter svaret, och först då går det att börja om.
+    let begun = Instant::now();
+    while !player.try_card_on(fake(&log, None)) {
+        assert!(begun.elapsed() < Duration::from_millis(200), "{:?}", player.trial());
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let before = player.stats().dropped;
     assert_eq!(tried(&player, fake(&log, None), "efter tappade bilder").verdict, Verdict::Good);
     assert_eq!(player.stats().dropped, before);
@@ -400,7 +417,7 @@ fn belastningen_ar_rimlig() {
 }
 
 fn belastningen_ar_rimlig_en_gang() {
-    let player = player(&H264);
+    let player = player(&film(45, HEAVY, "yuv420p", &X264));
     assert_eq!(player.load().share, None);
     begin(&player);
     play(&player, 10.0, |p| p.load().share.is_some());
@@ -467,5 +484,115 @@ fn mat_kostnaden() {
             begun.elapsed().as_secs() >= 8 && p.trial() != Trial::Working
         });
         println!("{what}: {:.0} ms processortid på {:.1} s, minnet {} MB och som mest {} MB, {:?}, {:?}", ticks() - cpu, begun.elapsed().as_secs_f64(), start / 1024, most / 1024, player.trial(), player.stats().dropped);
+    }
+}
+
+/// Datorns eget kort. Svaret beror på datorn, så det skrivs ut. Ett kort som säger att det klarar
+/// strömmen ska ha gjort varje bild rätt, och det som spelas får aldrig störas.
+#[test]
+#[ignore = "kräver ett riktigt grafikkort"]
+fn datorns_eget_kort() {
+    alone(datorns_eget_kort_en_gang);
+}
+
+fn datorns_eget_kort_en_gang() {
+    let mkv = ["-c:a", "aac", "-f", "matroska"];
+    let vp9 = ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "3M", "-g", "25"];
+    let av1 = ["-c:v", "libsvtav1", "-preset", "12", "-crf", "40", "-g", "25"];
+    for (what, size, format, extra) in [
+        ("H.264 720p", "1280x720", "yuv420p", X264.to_vec()),
+        ("H.264 1080p", "1920x1080", "yuv420p", X264.to_vec()),
+        ("H.264, tio bitar", "1280x720", "yuv420p10le", X264.to_vec()),
+        ("HEVC 1080p", "1920x1080", "yuv420p", X265.to_vec()),
+        ("HEVC 4K, tio bitar", "3840x2160", "yuv420p10le", X265.to_vec()),
+        ("VP9 720p", "1280x720", "yuv420p", [&vp9[..], &mkv].concat()),
+        ("AV1 720p", "1280x720", "yuv420p", [&av1[..], &mkv].concat()),
+    ] {
+        let film = film(20, size, format, &extra);
+        let player = player(&film);
+        begin(&player);
+        if player.try_card() {
+            play(&player, 25.0, |p| answer(p).is_some());
+        }
+        let outcome = answer(&player).unwrap();
+        println!("MÄTT {what}: {outcome:?}, {:?}", player.load());
+        assert!(!matches!(outcome.verdict, Verdict::Wrong | Verdict::Silent), "{what}: {outcome:?}");
+        untouched(&player, what);
+    }
+}
+
+/// Vart tiden för en bild på datorns eget kort tar vägen, i HEVC 4K tio bitar eller DOPE_MATFILM,
+/// med vanliga trådar och med trådar som låter allt annat gå före. Inget spelas under tiden.
+#[test]
+#[ignore = "kräver ett riktigt grafikkort"]
+fn mat_delarna() {
+    let film = std::env::var("DOPE_MATFILM").map_or_else(|_| film(4, "3840x2160", "yuv420p10le", &X265), |f| std::fs::read(f).unwrap());
+    let mut demuxer = Auto::new(None, Keys::default());
+    demuxer.push(&film);
+    demuxer.finish();
+    let track = demuxer.tracks().iter().find(|t| Decoder::can_play(t.codec)).expect("ingen bild").clone();
+    let packets: Vec<_> = std::iter::from_fn(|| demuxer.next_packet()).filter(|p| p.track == track.id).take(200).collect();
+    let fetch = |picture: &Picture| (0..3).for_each(|plane| _ = picture.plane(plane));
+    // Hur bilderna tas om hand: inte alls, hämtas i samma tråd som väntar på kortet, hämtas och
+    // räknas i en tråd som går sist, eller hämtas i en egen tråd som när det spelas.
+    let run = |how: usize| {
+        let mut decoder = Decoder::with_threads(track.codec, &track.private, 1).unwrap();
+        decoder.use_card(&Choice::Only(card::fresh()));
+        let (mut waits, mut fetches, mut ends) = (Vec::new(), Vec::new(), Vec::new());
+        let ms = |from: Instant| from.elapsed().as_secs_f64() * 1000.0;
+        let others = std::thread::scope(|scope| {
+            let (sender, pictures) = sync_channel::<Arc<Picture>>(if how == 3 { 2 } else { 1 });
+            let other = scope.spawn(move || {
+                if how == 2 {
+                    effort::give_way();
+                }
+                let one = |picture: Arc<Picture>| {
+                    let begun = Instant::now();
+                    if how == 2 { _ = sum(&picture) } else { fetch(&picture) }
+                    (ms(begun), Instant::now())
+                };
+                pictures.into_iter().map(one).collect::<Vec<_>>()
+            });
+            let mut wait = 0.0;
+            for packet in packets.iter().map(Some).chain([None]) {
+                let mut begun = Instant::now();
+                match packet {
+                    Some(packet) => decoder.push(packet),
+                    None => decoder.finish(),
+                }
+                while let Some(picture) = decoder.next_picture(packet.is_none()) {
+                    waits.push(std::mem::take(&mut wait) + ms(begun));
+                    if how == 1 || how == 2 {
+                        let begun = Instant::now();
+                        fetch(&picture);
+                        fetches.push(ms(begun));
+                    }
+                    if how >= 2 {
+                        sender.send(picture).unwrap();
+                    }
+                    ends.push(Instant::now());
+                    begun = Instant::now();
+                }
+                wait += ms(begun);
+            }
+            drop(sender);
+            other.join().unwrap()
+        });
+        let news: Vec<_> = std::iter::from_fn(|| decoder.news()).collect();
+        assert!(ends.len() + 8 > packets.len(), "{news:?}, {} bilder av {}", ends.len(), packets.len());
+        let last = if how == 3 { others.iter().map(|o| o.1).collect() } else { ends };
+        let each = (last[last.len() - 1] - last[0]).as_secs_f64() * 1000.0 / (last.len() - 1) as f64;
+        let mean = |all: &[f64]| all.iter().sum::<f64>() / all.len().max(1) as f64;
+        let other: Vec<f64> = others.iter().map(|o| o.0).collect();
+        (each, mean(&waits[1..]), mean(&fetches), mean(&other), last.len())
+    };
+    for round in 1..=2 {
+        for low in [false, true] {
+            for (how, what) in ["bara kortet", "kortet och hämtning i samma tråd", "som första delen av provet, med summor", "som uppspelningen, hämtning i egen tråd"].iter().enumerate() {
+                let (each, wait, fetch, other, count) = if low { effort::behind(|| run(how)) } else { run(how) };
+                println!("MÄTT varv {round}, {} prioritet, {what}: {each:.1} ms per bild ({count} bilder). Väntan på kortet {wait:.1}, hämtning i samma tråd {fetch:.1}, i den andra tråden {other:.1}",
+                    if low { "låg" } else { "vanlig" });
+            }
+        }
     }
 }
