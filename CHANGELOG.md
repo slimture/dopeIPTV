@@ -66,6 +66,14 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   opened anew every few seconds.
 - At the end of a film the picture is paused for real: going back shows it there,
   and the time shown stands still.
+- Play at the end of a film starts it over. It looked as if it played, and
+  nothing did.
+- Leaving full screen keeps the list at the channel changed to there. It went back
+  to the one before, and with previews on it played that one.
+- "Last channel" after a change of source goes back to the channel of the source it
+  was watched from, not to another with the same number.
+- Going from a channel played without the rewind buffer to one with it closes the
+  first connection before the next opens. They overlapped by a few milliseconds.
 - A `file://` address in a playlist opens also with spaces in its name, and on
   Windows.
 - Multiview: a cell whose channel stops coming shows its spinner while the player

@@ -231,3 +231,21 @@ def test_a_profile_switch_leaves_nothing_of_the_last_playback_to_come_back():
     out = subprocess.run([sys.executable, "-c", _CHILD], cwd=_REPO_ROOT, env=env,
                          capture_output=True, text=True, timeout=240)
     assert "LEFT_BEHIND_OK" in out.stdout, out.stdout[-3000:] + out.stderr[-4000:]
+
+
+def test_last_channel_asks_the_source_it_was_watched_from():
+    one, two = {"stream_id": 1, "name": "One"}, {"stream_id": 2, "name": "Two"}
+    now, calls = {"id": "A"}, []
+    h = SimpleNamespace(
+        _typing=lambda: False, _active_source=lambda: now,
+        playlist_store={"A": {"id": "A"}, "B": {"id": "B"}},
+        play_live_channel=lambda it: calls.append(("here", it)),
+        _play_other_source=lambda *a: calls.append(a))
+    h._prev_live_item, h._prev_live_from = one, (one, "A", "http://a/1", "One")
+    MainWindow._last_channel(h)
+    now["id"] = "B"
+    MainWindow._last_channel(h)
+    assert calls == [("here", one), ({"id": "A"}, one, "http://a/1", "One")]
+    h._prev_live_item = two                          # left by a cast: no source noted
+    MainWindow._last_channel(h)
+    assert calls[-1] == ("here", two)

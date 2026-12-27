@@ -122,7 +122,8 @@ class _SourceLabelMixin:
                 self._playing_src = (str(fo.get("id") or ""), source_name(fo))
                 return
             last = getattr(self, "_last_playback", None) or {}
-            if self._playing_src is not None and url and last.get("url") == url:
+            if (self._playing_src is not None and url and last.get("url") == url
+                    and last.get("key") == key):
                 return
             pl = self._active_source()
             self._playing_src = (str(pl.get("id") or ""), source_name(pl)) if pl else None

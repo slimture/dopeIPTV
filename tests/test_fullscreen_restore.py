@@ -129,3 +129,27 @@ def test_elsewhere_the_geometry_is_set_at_once_as_before(monkeypatch):
         w._restore_normal_geometry(want)
         assert w.set_to == [want], platform
         w._settle_cancel()
+
+
+def test_the_list_stays_at_the_channel_zapped_to():
+    from types import SimpleNamespace
+
+    from PyQt6.QtCore import QPersistentModelIndex, QStringListModel
+    from PyQt6.QtWidgets import QListView
+
+    from dopeiptv.ui.main_window import MainWindow
+    _app()
+    view, model = QListView(), QStringListModel(["one", "two", "three"])
+    view.setModel(model)
+    view.setCurrentIndex(model.index(0, 0))
+    w = SimpleNamespace(listw=view, _fs_return_scroll=0,
+                        _fs_return_index=QPersistentModelIndex(view.currentIndex()))
+    view.setCurrentIndex(model.index(2, 0))          # zapped in full screen
+    MainWindow._fs_list_back(w)
+    assert view.currentIndex().row() == 2
+    view.selectionModel().clear()                    # lost: the row it was left at
+    MainWindow._fs_list_back(w)
+    assert view.currentIndex().row() == 0
+    model.setStringList(["other"])                   # another list: no old row put in it
+    MainWindow._fs_list_back(w)
+    assert view.currentIndex().row() == -1

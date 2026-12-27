@@ -54,7 +54,27 @@ p.local_buffer_seek.set_time_provider(lambda f: "21:15")
 assert p.fs_seek._time_for_frac(0.5) == "21:15"
 p.local_buffer_seek.set_time_provider(None)
 assert p.fs_seek._time_for_frac(0.5) is None
-print("OK")
+
+# Play where a title ended: from its beginning; a channel is opened again.
+class Ended:
+    pause = eof_reached = True
+    did = []
+    def command(self, *a):
+        self.did.append(a)
+
+m, again = Ended(), []
+p.video.mpv, p.current_url = m, "/film.mkv"
+p._at_drop = False
+p.resume_requested.connect(lambda: again.append(1))
+p._seekable, p._seek_mode = True, "vod"
+p.toggle_pause()
+assert m.did == [("seek", 0, "absolute")] and m.pause is False and not again
+m.pause, p._seek_mode = True, "live"
+p.toggle_pause()
+assert again == [1] and m.pause is True and len(m.did) == 1
+p.video.mpv = p.current_url = None
+print("OK", flush=True)
+os._exit(0)
 """
 
 

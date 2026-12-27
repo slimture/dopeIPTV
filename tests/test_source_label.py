@@ -194,7 +194,7 @@ url = "http://pirat.invalid/live/1.ts"
 switch_to(pirat)
 w._note_playing_source(url, "k1", "live")
 w._playing_key = "k1"
-w._last_playback = {"url": url, "title": "SVT1 HD", "kind": "live"}
+w._last_playback = {"url": url, "title": "SVT1 HD", "kind": "live", "key": "k1"}
 assert w._status_playing("SVT1 HD") == tr("status_playing", title="SVT1 HD")
 w._set_status(w._status_playing("SVT1 HD"))
 switch_to(jelly)
@@ -204,6 +204,11 @@ assert w.count_lbl.text() == want, w.count_lbl.text()
 # Play after Stop: the same address is still Pirat's.
 w._note_playing_source(url, "k1", "live")
 assert w._playing_elsewhere() == "Pirat"
+# The same account added twice: the address is the same, the channel is the other's.
+kept = w._playing_src
+w._note_playing_source(url, "k2", "live")
+assert w._playing_src[1] == "Jellyfin test"
+w._playing_src = kept
 # Failover's title names its source already.
 w._failover_key = "k1"
 assert w._status_playing("SVT1 HD · Pirat") == tr("status_playing", title="SVT1 HD · Pirat")

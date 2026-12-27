@@ -70,7 +70,7 @@ def test_reconnecting_the_playing_source_does_not_resolve_on_the_browsed_source(
 @pytest.mark.parametrize("private", [True, False])
 def test_retry_across_catalogues_keeps_the_same_viewing_and_health_attempt(window, private):
     w = window
-    _bind(w, MainWindow, "_play_other_source", "_failover_leave", "_failover_row_for",
+    _bind(w, MainWindow, "_play_other_source", "_failover_leave", "_failover_row_for", "_last_channel",
           "_start_playback", "_play_note", "_note_playing_source", "_play_open",
           "_health_retry", "_health_begin", "_health_key", "_health_source_id",
           "_stats_begin", "_stats_what", "_stats_source", "_conn_player_source")
@@ -145,6 +145,14 @@ def test_retry_across_catalogues_keeps_the_same_viewing_and_health_attempt(windo
         w._start_playback("https://b.invalid/42", "Beta", "", 42, "live", item={"stream_id": 42})
         assert not privacy.playing_private() and w._stats_now["name"] == "Beta"
         assert w.history.items()[0]["name"] == "Beta" and w.health.current == "B:42"
+        # Last channel goes back to A's, and from there to B's.
+        assert w._prev_live_from[1:3] == ("A", "https://a.invalid/42")
+        w._typing = lambda: False
+        w._failover_named = True
+        w._last_channel()
+        assert w._playing_key == "failover:A:42" and w._prev_live_from[1] == "B"
+        w._last_channel()
+        w.play_live_channel.assert_called_once_with({"stream_id": 42})
     finally:
         privacy.set_private(False)
         privacy.playback_stopped()

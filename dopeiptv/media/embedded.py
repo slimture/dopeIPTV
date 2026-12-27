@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import threading
 import time
 import weakref
 
@@ -2561,7 +2562,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         from ..core.dvr_ingest import Leaving
 
         leaving = Leaving(path)
-        relay.let_go = [*relay.let_go, leaving.gone]
+        # The bridge closes its end to the provider a moment after the player's.
+        relay.let_go = [*relay.let_go, lambda: threading.Timer(0.02, leaving.gone).start()]
         # Never for good, whatever becomes of the load.
         QTimer.singleShot(3000, leaving.gone)
         return leaving.gone
@@ -3055,6 +3057,13 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if m is None:
             return
         try:
+            if m.pause and m.eof_reached:
+                # Play where it ended: from its beginning - what cannot be
+                # wound back is opened again.
+                if not self._seekable or self._seek_mode == "live":
+                    self.resume_requested.emit()
+                    return
+                m.command("seek", 0, "absolute")
             m.pause = not m.pause
             # Remember a DELIBERATE pause, so the post-load unpause watchdog
             # never yanks playback back out of it.

@@ -146,6 +146,56 @@ def test_the_buffer_waits_for_a_file_on_its_way_out(monkeypatch):
     assert not di._LEAVING
 
 
+def test_the_provider_is_let_go_before_the_buffer_hears_it():
+    import socket
+
+    from tests.own_player import CLIP, playing_core, plays, until
+    core = playing_core()
+    closed: list = []
+
+    def serve(told):
+        listener = socket.create_server(("127.0.0.1", 0))
+
+        def one(c):
+            with c, open(CLIP, "rb") as f:
+                c.recv(4096)
+                c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n" + f.read())
+                while True:
+                    try:
+                        if not c.recv(1024):
+                            break
+                    except OSError:
+                        break
+                told.append(time.monotonic())
+
+        def go():
+            while True:
+                try:
+                    threading.Thread(target=one, args=(listener.accept()[0],), daemon=True).start()
+                except OSError:
+                    return
+        threading.Thread(target=go, daemon=True).start()
+        return listener
+
+    far, near = serve(closed), serve([])
+    ended: list = []
+
+    @core.event_callback("end-file")
+    def _ended(_evt):
+        time.sleep(0.05)            # the server's own thread notes the close meanwhile
+        ended.append(bool(closed))
+    try:
+        core.loadfile(f"http://localhost:{far.getsockname()[1]}/a.ts")
+        assert plays(core)
+        closed.clear()
+        core.loadfile(f"http://127.0.0.1:{near.getsockname()[1]}/b.ts")
+        assert until(lambda: ended) and ended[0]
+    finally:
+        core.terminate()
+        far.close()
+        near.close()
+
+
 def test_the_archive_goes_on_where_it_dropped(tmp_path_factory):
     assert _child(_PRE + r"""
 w._hs_paired = lambda: None

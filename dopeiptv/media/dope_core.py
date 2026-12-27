@@ -1051,6 +1051,11 @@ class MPV:
             return                      # a newer one is already asked for
         self._learnt()
         self._decodes, self._untouched, self._soundless = "no", "", None
+        if (self._player is not None and self._path is not None
+                and _here(url) and not _here(self._path)):
+            # The app's own buffer reads the provider next, and begins once this
+            # is told as ended: closed before it is said.
+            self._player.stop()
         self._end(MpvEventEndFile.ABORTED)
         self._path, self._file = url, options
         self._playing, self._coming, self._title = entry, None, ""
@@ -1664,6 +1669,11 @@ class MPV:
                 "dw": round(m.height * m.aspect_w / m.aspect_h) if m.aspect_h else m.width, "dh": m.height,
                 "aspect": m.aspect_w / m.aspect_h if m.aspect_h else m.width / m.height,
                 "colormatrix": f"bt.{matrix}"}
+
+
+def _here(url: str) -> bool:
+    """Whether *url* is the app's own server: its rewind buffer, not a provider."""
+    return url.startswith("http://127.0.0.1:")
 
 
 class _Refused(Exception):

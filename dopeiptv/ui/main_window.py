@@ -12,8 +12,8 @@ from collections.abc import Callable
 from functools import partial
 
 from PyQt6.QtCore import (
-    QAbstractEventDispatcher, QEvent, QPoint, QPointF, QSettings, QSize, Qt,
-    QThreadPool, QTimer, pyqtSignal,
+    QAbstractEventDispatcher, QEvent, QModelIndex, QPersistentModelIndex, QPoint, QPointF,
+    QSettings, QSize, Qt, QThreadPool, QTimer, pyqtSignal,
 )
 from PyQt6.QtGui import (
     QColor, QGuiApplication, QIcon, QPainter, QPixmap,
@@ -1093,7 +1093,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         mode (mw_tv) comes here straight: its window already fills the
         screen, so macOS needs no pop-out for it."""
         self._player_fs = True
-        self._fs_return_index = self.listw.currentIndex()
+        self._fs_return_index = QPersistentModelIndex(self.listw.currentIndex())
         self._fs_return_scroll = self.listw.verticalScrollBar().value()
         # Remember the panel widths: hiding the side/middle panes lets the
         # detail pane take the whole window, and without this the splitter
@@ -1253,17 +1253,22 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # geometry WITHOUT acting on it, so the user's rail/expanded choice
         # survives fullscreen and the next genuine resize still auto-adapts.
         QTimer.singleShot(0, self._end_fs_exit)
-        idx = getattr(self, "_fs_return_index", None)
-        scroll = getattr(self, "_fs_return_scroll", None)
-        if idx is not None and idx.isValid():
-            QTimer.singleShot(0, lambda: (
-                self.listw.setCurrentIndex(idx),
-                self.listw.scrollTo(
-                    idx, QAbstractItemView.ScrollHint.PositionAtCenter)))
-        elif scroll is not None:
-            QTimer.singleShot(0, lambda: (
-                self.listw.verticalScrollBar().setValue(scroll)))
+        QTimer.singleShot(0, self._fs_list_back)
         self._update_provider_hint()   # bring the hint back if in explore mode
+
+    def _fs_list_back(self) -> None:
+        """The list after full screen: at the channel zapped to meanwhile, else
+        at the row it was left at."""
+        view = self.listw
+        idx = view.currentIndex()
+        if not idx.isValid():
+            idx = QModelIndex(getattr(self, "_fs_return_index", None) or QPersistentModelIndex())
+            if idx.isValid():
+                view.setCurrentIndex(idx)
+        if idx.isValid():
+            view.scrollTo(idx, QAbstractItemView.ScrollHint.PositionAtCenter)
+        else:
+            view.verticalScrollBar().setValue(getattr(self, "_fs_return_scroll", 0))
 
     def _restore_normal_geometry(self, geo, then=None) -> None:
         """showNormal() was asked: *geo* (the window's own rectangle) put
@@ -3271,11 +3276,18 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.stream_error.hide()
         # Remember the channel we're leaving so the "last channel" key can
         # bounce back to it.
-        if (kind == "live" and self._playing_group == "live"
-                and self._playing_item
-                and self._item_key(self._playing_item) != key):
-            self._prev_live_item = self._playing_item
+        left = getattr(self, "_last_playback", None) or {}
+        row = getattr(self, "_playing_item", None) or getattr(self, "_playing_other_row", None)
+        if (kind == "live" and self._playing_group == "live" and row
+                and (left.get("key") or self._item_key(row)) != key):
+            self._prev_live_item = row
+            # Where it came from: with another source in use, its number there
+            # is another channel's.
+            self._prev_live_from = (row, (getattr(self, "_playing_src", None) or ("",))[0],
+                                    left.get("url"), left.get("title"))
         self._playing_item = item if kind == "live" else None
+        other = kind == "live" and item is None and not self._failover_named
+        self._playing_other_row = self._failover_row_for(key) if other else None
         # Remember the full context so a Stop -> Play round-trip can replay
         # exactly this title (and resume where it left off) instead of falling
         # back to the first channel in the list.
@@ -4478,6 +4490,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return
         prev = getattr(self, "_prev_live_item", None)
         if prev:
+            row, src, url, title = getattr(self, "_prev_live_from", None) or (None, "", None, "")
+            if row is prev and src and src != str((self._active_source() or {}).get("id") or ""):
+                origin = self.playlist_store.get(src) if self.playlist_store else None
+                if origin and url:
+                    self._play_other_source(origin, prev, url, title or "")
+                return
             # play_live_channel -> _start_playback records the channel we're
             # leaving as the new 'previous', so pressing it again bounces back.
             self.play_live_channel(prev)
