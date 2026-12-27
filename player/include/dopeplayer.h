@@ -805,7 +805,7 @@ dope_show *dope_show_mac(const void *context, char *error, size_t size);
  * - Får vyn ett nytt lager: dope_show_window(show, (uint64_t)lagret, ...). Före det släpps det
  *   gamla med 0, eller så byts det direkt. 0 också om det inte är ett CAMetalLayer.
  * - Är fönstret dolt eller sover skärmen står bilden still, och filmen går vidare. Anropa
- *   dope_show_redraw när fönstret syns igen, annars kan det ta upp till fem sekunder.
+ *   dope_show_redraw när fönstret syns igen, annars kan det ta en sekund till.
  * - dope_show_lock behövs inte: tråden rör aldrig vyn eller fönstret. Att hålla låset gör inget.
  *   Efter dope_show_pause kan en bild som redan är lämnad synas några hundradelar till.
  * - Ett dolt fönster får aldrig dope_show_free, dope_show_player eller dope_show_pause att vänta. Men

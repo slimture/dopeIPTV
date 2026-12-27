@@ -68,11 +68,24 @@ struct Undrawn {
     waiting: bool,
     missed: u64,
     last: Option<Instant>,
+    /// Skärmen tog inte emot bilden.
+    refused: Option<Instant>,
 }
 
 impl Undrawn {
     /// Så länge mellan två ritningar är det en paus.
     const HIDDEN: Duration = Duration::from_secs(1);
+    /// Tar skärmen inte emot något på så länge syns fönstret inte. Den som inte hinner rita får
+    /// alltid en yta fortare än så.
+    const REFUSED: Duration = Duration::from_millis(200);
+
+    /// Skärmen tog inte emot bilden som skulle ritas. `gone`: den har sagt att den inte tar emot någon.
+    fn refused(&mut self, gone: bool, now: Instant) {
+        self.refused = Some(now);
+        if gone {
+            self.last = None;
+        }
+    }
 
     fn replaced(&mut self) {
         self.missed += u64::from(std::mem::replace(&mut self.waiting, true));
@@ -83,6 +96,7 @@ impl Undrawn {
         self.waiting = false;
         let missed = std::mem::take(&mut self.missed);
         let last = self.last.replace(now);
+        let last = last.filter(|_| self.refused.take().is_none_or(|at| now.saturating_duration_since(at) < Self::REFUSED));
         if last.is_some_and(|last| now.saturating_duration_since(last) < Self::HIDDEN) { missed } else { 0 }
     }
 }
@@ -1590,6 +1604,15 @@ pub(crate) unsafe fn handed(handle: *const Handle) {
     unsafe { with(handle, (), |p| p.drawn = Some(Instant::now())) };
 }
 
+/// Bilden från `showing` gick inte att lämna, för skärmen hade ingen yta.
+///
+/// # Safety
+/// Som `with`.
+pub(crate) unsafe fn refused(handle: *const Handle, gone: bool) {
+    // SAFETY: enligt ovan.
+    unsafe { with(handle, (), |p| p.undrawn.refused(gone, Instant::now())) };
+}
+
 /// Låset hålls inte medan det ritas.
 ///
 /// # Safety
@@ -1689,6 +1712,19 @@ mod tests {
         assert_eq!(u.drawing(at(4080)), 0);
         (0..2).for_each(|_| u.replaced());
         assert_eq!(u.drawing(at(4120)), 1);
+        // En yta som dröjer lite ändrar inget.
+        u.refused(false, at(4150));
+        (0..3).for_each(|_| u.replaced());
+        assert_eq!(u.drawing(at(4180)), 2);
+        // Frågan hängde länge, och sedan fanns det ingen yta. Så är det när fönstret är täckt.
+        u.refused(false, at(4200));
+        (0..40).for_each(|_| u.replaced());
+        assert_eq!(u.drawing(at(5000)), 0);
+        u.refused(true, at(5000));
+        (0..3).for_each(|_| u.replaced());
+        assert_eq!(u.drawing(at(5050)), 0);
+        (0..3).for_each(|_| u.replaced());
+        assert_eq!(u.drawing(at(5110)), 2, "nu syns det igen");
     }
 
     /// En mapp på nätet som inte svarar: allt annat ska gå att göra, och det som öppnades

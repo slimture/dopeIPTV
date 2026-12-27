@@ -96,6 +96,7 @@ mod mac {
         fn dope_show_size(show: Raw, framebuffer: u32, w: i32, h: i32, turned: i32);
         fn dope_show_free(show: Raw);
         fn dope_show_redraw(show: Raw);
+        fn dope_show_window(show: Raw, window: u64, timeout: i32) -> i32;
         fn dope_show_get(show: Raw, out: *mut Numbers, size: usize);
     }
     macro_rules! send {
@@ -371,6 +372,114 @@ mod mac {
         }
     }
 
+    /// Vad programmet gör med lagret medan ett annat fönster ligger över.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Kept {
+        /// Lagret sitter kvar, och programmet säger inget.
+        Whole,
+        /// Lagret sitter kvar, och programmet ber om en bild när fönstret syns igen.
+        Asked,
+        /// Släpps efter 1,5 s och ges tillbaka när fönstret syns igen.
+        Same,
+        /// Ett nytt lager tar över när fönstret syns igen.
+        New,
+    }
+
+    /// Ett fönster täcks av ett annat så länge, och syns sedan igen: när kommer bilden? Med `edge`
+    /// täcks bara bilden, och en kant av fönstret syns hela tiden.
+    fn covered(address: &CStr, kept: Kept, edge: bool, time: f64) -> String {
+        // SAFETY: huvudtråden, och typerna är metodernas.
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let made = |at: Rect| {
+                let window = send!(send!(class(c"NSWindow"), c"alloc"), c"initWithContentRect:styleMask:backing:defer:", at => Rect, 1 => usize, 2 => usize, 0 => i8);
+                send!(window, c"setReleasedWhenClosed:", 0 => i8);
+                window
+            };
+            let (window, over) = (made(Rect(80.0, 80.0, 700.0, 420.0)), made(if edge { Rect(100.0, 100.0, 660.0, 380.0) } else { Rect(40.0, 40.0, 780.0, 500.0) }));
+            // Bilden har en egen vy med en kant runt om, som i appen.
+            let view = send!(send!(class(c"NSView"), c"alloc"), c"initWithFrame:", Rect(30.0, 30.0, 640.0, 360.0) => Rect);
+            send!(send!(window, c"contentView"), c"addSubview:", view => Raw);
+            let scale = send!(f64; window, c"backingScaleFactor");
+            let layer = || {
+                let layer = send!(send!(class(c"CAMetalLayer"), c"alloc"), c"init");
+                send!(layer, c"setContentsScale:", scale => f64);
+                send!(view, c"setLayer:", layer => Raw);
+                send!(view, c"setWantsLayer:", 1 => i8);
+                layer
+            };
+            let mut layers = vec![layer()];
+            let mut error = [0 as c_char; 300];
+            let show = dope_show_metal(layers[0], error.as_mut_ptr(), error.len());
+            assert!(!show.is_null(), "{}", CStr::from_ptr(error.as_ptr()).to_string_lossy());
+            dope_show_size(show, 0, (640.0 * scale) as i32, (360.0 * scale) as i32, 0);
+            send!(window, c"orderFrontRegardless");
+            let player = dope_new(null());
+            dope_volume(player, 0.0);
+            dope_show_player(show, player);
+            assert_eq!(dope_open(player, address.as_ptr()), 0);
+            pump(2.0);
+            let hidden = || send!(usize; window, c"occlusionState") & 2 == 0;
+            let get = || {
+                let mut out = Numbers::default();
+                dope_show_get(show, &mut out, size_of::<Numbers>());
+                out
+            };
+            let before = hidden();
+            send!(over, c"orderFrontRegardless");
+            pump(1.5);
+            if kept == Kept::Same {
+                dope_show_window(show, 0, 1000);
+            }
+            let from = get();
+            pump(time - 1.5);
+            let (after, dark) = (send!(usize; window, c"occlusionState"), get());
+            let rate = (dark.shown - from.shown) as f64 / (time - 1.5);
+            *MARKS.lock().unwrap() = Some(Vec::new());
+            SEEN.lock().unwrap().clear();
+            let begun = Instant::now();
+            send!(over, c"orderOut:", null_mut() => Raw);
+            while hidden() && begun.elapsed() < Duration::from_secs(3) {
+                pump(0.01);
+            }
+            let told = begun.elapsed();
+            if kept == Kept::New {
+                layers.push(layer());
+            }
+            if matches!(kept, Kept::Same | Kept::New) {
+                dope_show_window(show, layers[layers.len() - 1] as u64, 1000);
+            }
+            if kept != Kept::Whole {
+                dope_show_redraw(show);
+            }
+            pump(6.5);
+            let marks = MARKS.lock().unwrap().take().unwrap_or_default();
+            let mut seen: Vec<f64> = marks.iter().filter_map(|m| m.seen).map(|t| t.saturating_duration_since(begun).as_secs_f64() * 1e3).filter(|&t| t > 0.0).collect();
+            seen.sort_by(f64::total_cmp);
+            let left = std::mem::take(&mut *SEEN.lock().unwrap());
+            let never = left.iter().filter(|s| s.1.is_none()).count();
+            let one = |n: usize| seen.get(n).map_or("aldrig".into(), |t| format!("{t:.0} ms"));
+            // Jämn takt: från och med den bilden kommer en halv sekund utan något uppehåll.
+            let even = seen.windows(26).position(|w| w.windows(2).all(|p| p[1] - p[0] < 45.0));
+            let sight = Sight::of(window);
+            let bad = before || sight.asleep || matches!(sight.session, Some([true, _]) | Some([_, false]));
+            let told = format!(
+                "MÄTT {}TÄCKT {}{time:.0} s, {kept:?}: occlusionState {after:#x}, {rate:.1} bilder/s medan det var täckt. Synligt enligt systemet efter {:.0} ms, första bilden {}, femte {}, jämn takt från {}, lämnade {} varav aldrig synliga {never}",
+                if bad { "OGILTIG: " } else { "" }, if edge { "med synlig kant " } else { "helt " }, told.as_secs_f64() * 1e3, one(0), one(4), even.map_or("aldrig".into(), one), left.len()
+            );
+            println!("{told}");
+            dope_show_free(show);
+            dope_free(player);
+            for window in [over, window] {
+                send!(window, c"close");
+                send!(window, c"release");
+            }
+            layers.into_iter().chain([view]).for_each(|object| _ = send!(object, c"release"));
+            objc_autoreleasePoolPop(pool);
+            told
+        }
+    }
+
     pub fn run() {
         if asleep() {
             println!("MÄTT OGILTIGT: skärmen sover, så inget mäts. Den väcks inte härifrån.");
@@ -398,6 +507,23 @@ mod mac {
             CVDisplayLinkSetOutputCallback(link, tick, null_mut());
             println!("MÄTT skärmens klocka startade: {}", CVDisplayLinkStart(link));
             println!("MÄTT före: skärmen sover {}, sessionen [låst, på skärmen] {:?}", asleep(), session());
+            // Med `tackt` som filter mäts bara hur fort bilden kommer när ett täckt fönster syns igen.
+            if std::env::args().any(|a| a == "tackt") {
+                AHEAD.store(25, Relaxed);
+                let source = format!("testsrc2=s={SMALL}:r=50,format=yuv420p");
+                let film = Temp::with("fonster-tackt.ts", &ffmpeg(&["-f", "lavfi", "-i", &source, "-t", "90", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "2M", "-f", "mpegts"], &[]));
+                let address = CString::new(film.0.clone()).unwrap();
+                let turns = [
+                    (Kept::Whole, true, 6.0), (Kept::Asked, true, 6.0), (Kept::New, true, 6.0), (Kept::Whole, false, 6.0), (Kept::Asked, false, 6.0), (Kept::Same, false, 6.0),
+                    (Kept::Whole, true, 20.0), (Kept::New, true, 20.0),
+                ];
+                let all = turns.map(|(kept, edge, time)| covered(&address, kept, edge, time));
+                CVDisplayLinkStop(link);
+                CVDisplayLinkRelease(link);
+                objc_autoreleasePoolPop(outer);
+                all.iter().for_each(|told| println!("{told}"));
+                return println!("MÄTT klart.");
+            }
             // De nio först, innan någon har hunnit lägga ett annat fönster över.
             AHEAD.store(25, Relaxed);
             let small = [50, 60].map(|fps| (fps, made(fps, SMALL)));

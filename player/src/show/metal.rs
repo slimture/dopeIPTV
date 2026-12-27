@@ -193,10 +193,11 @@ impl Screen for Metal {
                 Painted::Done
             }
             Ok(Ok(false)) => {
-                if !late {
-                    open(flight).none();
+                if late {
+                    return Painted::Later;
                 }
-                Painted::Later
+                open(flight).none();
+                Painted::Gone
             }
             _ => Painted::Failed,
         }

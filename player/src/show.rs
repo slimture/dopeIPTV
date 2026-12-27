@@ -79,8 +79,10 @@ pub trait Screen: Send {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Painted {
     Done,
-    /// Det finns ingen yta just nu, som när fönstret är dolt. Det är inget fel.
+    /// Ytan är inte här än. Det är inget fel.
     Later,
+    /// Det finns ingen yta, som när fönstret är dolt eller täckt. Inte heller det är ett fel.
+    Gone,
     Failed,
 }
 
@@ -535,8 +537,12 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, mut renderer: Option<&mut 
                 // SAFETY: spelaren lever, för den är `held`.
                 unsafe { c::handed(player.0) };
             }
+            if painted != Painted::Done {
+                // SAFETY: som ovan.
+                unsafe { c::refused(player.0, painted == Painted::Gone) };
+            }
             let mut state = shared.state();
-            if painted == Painted::Later {
+            if painted != Painted::Done {
                 state.redraw = true;
                 if state.since.is_some() {
                     aim = Some(wanted_at); // Den ska fortfarande synas då.
@@ -783,10 +789,10 @@ mod tests {
                     self.painted.fetch_add(1, SeqCst);
                     return Painted::Done;
                 }
-                flight::Got::Late => {}
+                flight::Got::Late => return Painted::Later,
                 flight::Got::Nothing => self.flight.none(),
             }
-            Painted::Later
+            Painted::Gone
         }
     }
 

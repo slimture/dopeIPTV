@@ -598,6 +598,10 @@ class _Placement(QObject):
         self._top_exposed: bool | None = None
         self._was_seen = False          # the window has been on screen
         self.again = False              # seen again: to be drawn at once
+        #: Metal: the picture stays in a covered window. Nothing of the player's
+        #: waits for a screen that takes no picture, and it is back in some 4 ms,
+        #: let go of and handed over anew in some 80 (measured on a Mac).
+        self.through = False
         self._peek = QTimer(self)       # while covered: is it seen again?
         self._peek.setInterval(PEEK_MS)
         self._peek.timeout.connect(self._look_again)
@@ -734,9 +738,7 @@ class _Placement(QObject):
 
     def _uncovered(self, top: QWindow) -> bool:
         """Qt says a window covered whole is exposed, on some versions of
-        macOS at least: the system itself is asked too. Pictures handed to a
-        covered layer are taken one a second and queue up, so the picture
-        stood still for seconds once the window was seen again."""
+        macOS at least: the system itself is asked too."""
         return bool(top.isExposed()) and self.view.covered() is not True
 
     def _look_again(self) -> None:
@@ -763,7 +765,7 @@ class _Placement(QObject):
             self._unseen_since = time.monotonic()
             self._unseen_end.start()
             self._peek.start()
-        return time.monotonic() - self._unseen_since < UNSEEN_S
+        return self.through or time.monotonic() - self._unseen_since < UNSEEN_S
 
     def target(self, shown: bool) -> _Target:
         v = self.view
@@ -2119,6 +2121,12 @@ class ThreadedVideoSurface(QWidget):
         try:
             m = self._live_mirror()
             owner = m if m is not None else self
+            # Not before a first picture: until then one that waits long means
+            # that Metal cannot (_check_stuck), and covered they all may.
+            through = self._metal and r.frames > 0
+            for place in (self._place, getattr(m, "_place", None)):
+                if place is not None:
+                    place.through = through
             t = _owner_target(owner)
             if self._until_mirror and not t.exposed:
                 # The pop-out is on its way: the picture goes on where it is.

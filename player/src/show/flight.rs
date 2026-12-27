@@ -3,13 +3,13 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Har systemet inte sagt något om en bild på så länge väntar inte ett nytt försök på den.
+/// Har systemet inte sagt något om en bild på så länge väntar inte ett nytt försök på den. Lagret får
+/// frågan i stället, och den hänger i en egen tråd tills det finns en yta. Med ett täckt fönster hör
+/// ingen av sig, och då kan den som väntar längre stå still sedan fönstret syns igen.
 const SOON: Duration = Duration::from_millis(100);
-/// Har ingen av dem synts på så länge tror vi inte att vi får veta det.
-const LOST: Duration = Duration::from_secs(5);
 /// Fanns ingen yta frågar vi igen efter så lång tid, om inte programmet ber om det. Frågan hänger i
 /// en egen tråd, så det är bara till för att inte snurra om svaret kommer genast.
-const REST: Duration = Duration::from_millis(250);
+const REST: Duration = Duration::from_millis(50);
 
 pub(super) struct Flight {
     most: usize,
@@ -48,13 +48,10 @@ impl Flight {
             return Err(until - now);
         }
         let quiet = now.saturating_duration_since(self.last);
-        let enough = if self.asked { SOON } else { LOST };
-        if self.out >= self.most && quiet >= enough || self.asked && quiet >= SOON {
+        if (self.out >= self.most || self.asked) && quiet >= SOON {
             self.forget();
         }
-        let left = if self.out >= self.most {
-            enough.saturating_sub(quiet)
-        } else if !fresh && self.timed > 0 {
+        let left = if self.out >= self.most || !fresh && self.timed > 0 {
             SOON.saturating_sub(quiet)
         } else {
             Duration::ZERO
@@ -225,17 +222,17 @@ mod tests {
         let mut flight = Flight::new(3);
         let round = (0..3).map(|_| flight.left(true)).last().unwrap();
         let now = Instant::now();
-        assert!(flight.allows(false, true, now).is_err_and(|wait| wait > SOON && wait <= LOST));
+        assert!(flight.allows(false, true, now).is_err_and(|wait| wait <= SOON));
         assert!(flight.back(round, true));
         assert!(flight.allows(false, true, now).is_ok());
         flight.left(true);
-        // Systemet säger inget. Då räcker det att programmet ber om en bild, eller en lång stund.
-        assert!(flight.allows(false, true, now + 2 * SOON).is_err());
-        assert!(flight.allows(true, true, now + 2 * SOON).is_ok());
+        assert!(flight.allows(false, true, Instant::now()).is_err(), "alla är ute");
+        // Systemet säger inget, som när fönstret är täckt. Då frågas lagret, fast ingen har bett om det.
+        assert!(flight.allows(false, true, Instant::now() + SOON).is_ok());
         flight.left(true);
         assert!(!flight.back(round, true), "hör till ett gammalt varv");
         (0..3).for_each(|_| _ = flight.left(true));
-        assert!(flight.allows(false, true, Instant::now() + LOST).is_ok());
+        assert!(flight.allows(false, true, Instant::now() + SOON).is_ok());
         // Lagret hade ingen.
         flight.none();
         assert!(flight.allows(false, true, Instant::now()).is_err_and(|wait| wait > REST / 2));

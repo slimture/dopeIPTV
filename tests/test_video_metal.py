@@ -342,10 +342,11 @@ def _covering(s, show, monkeypatch):
     return top
 
 
-def test_covered_as_the_system_says_it_it_stops_and_is_back_at_once(mac):
+def test_covered_with_opengl_as_the_system_says_it_it_stops_and_is_back_at_once(mac):
     # Qt says "exposed" all along: only macOS knows.
     s, shows, monkeypatch = mac
-    assert s._new_renderer(True) == ""
+    video_mode.choose_mac_way("opengl")
+    assert s._new_renderer(True) == "" and not s._metal
     show, place = shows[0], s._place
     top = _covering(s, show, monkeypatch)
     says = [vm.OCCLUSION_VISIBLE]
@@ -364,6 +365,34 @@ def test_covered_as_the_system_says_it_it_stops_and_is_back_at_once(mac):
     assert s._drawn and not place._peek.isActive() and s._renderer._back.isActive()
     names = [each[0] for each in show.told[before:]]
     assert "window" in names and names[-1] == "redraw" and top.exposed
+
+
+def test_a_covered_window_keeps_its_picture_with_metal_and_stops_minimized(mac):
+    s, shows, monkeypatch = mac
+    assert s._new_renderer(True) == ""
+    show = shows[0]
+    top = _covering(s, show, monkeypatch)
+    show.count = 5
+    top.exposed = False
+    s._window_changed()
+    assert s._drawn and ("window", None) not in show.told
+    before = show.names().count("redraw")
+    top.exposed = True
+    s._window_changed()
+    assert show.names().count("redraw") == before + 1
+    top.exposed, top.states = False, Qt.WindowState.WindowMinimized
+    s._window_changed()
+    assert not s._drawn and show.told[-1] == ("window", None)
+
+
+def test_covered_before_its_first_picture_metal_is_not_taken_for_broken(mac):
+    s, shows, monkeypatch = mac
+    assert s._new_renderer(True) == ""
+    top = _covering(s, shows[0], monkeypatch)
+    top.exposed, shows[0].waits = False, 60_000.0
+    s._window_changed()
+    s._check_stuck()
+    assert not s._drawn and s._metal and len(shows) == 1
 
 
 def test_covered_for_a_moment_the_picture_is_asked_for_again(mac):
@@ -386,22 +415,3 @@ def test_a_view_whose_window_does_not_say_is_not_covered():
     assert view.covered() is None
     view.nsview = NS(window=lambda: None)
     assert view.covered() is None
-
-
-def test_a_picture_that_waits_is_asked_for_again_with_metal_alone(mac):
-    s, shows, monkeypatch = mac
-    assert s._new_renderer(True) == ""
-    show = shows[0]
-    _covering(s, show, monkeypatch)
-    before = show.names().count("redraw")
-    show.waits = 15.0                               # as it plays
-    s._renderer._push_on()
-    assert show.names().count("redraw") == before
-    show.waits = 900.0
-    s._renderer._push_on()
-    assert show.names().count("redraw") == before + 1
-    push = s._renderer._push
-    assert push.isActive()
-    video_mode.choose_mac_way("opengl")
-    vt.mac_way_chosen()
-    assert (not vt._alive(push) or not push.isActive()) and s._renderer._push is None

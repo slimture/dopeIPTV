@@ -39,8 +39,6 @@ FIRST_LOOK_MS, LOOK_MS = 100, 2000
 LATE_TIMES, LATE_MS, STOP_MS = 1.5, 12.0, 2000.0
 #: The first picture in a window seen again is waited for this long, to say so.
 BACK_S = 10.0
-#: Metal: how long a picture may wait before the player is asked to try again.
-PUSH_MS = 100
 
 
 def wanted() -> bool:
@@ -72,12 +70,6 @@ class ShowRenderer(QObject):
         self._timer.setInterval(FIRST_LOOK_MS)
         self._timer.timeout.connect(self._look)
         self._timer.start()
-        self._push: QTimer | None = None
-        if getattr(gl, "metal", False):
-            self._push = QTimer(self)
-            self._push.setInterval(PUSH_MS)
-            self._push.timeout.connect(self._push_on)
-            self._push.start()
         self.ready.set()
 
     @staticmethod
@@ -203,8 +195,6 @@ class ShowRenderer(QObject):
             return False
         self._shown = show.numbers.shown
         self._timer.stop()
-        if self._push is not None:
-            self._push.stop()
         self._show, self._window, self._on = None, None, 0
         self._core.picture_to(None)
         if self._gl is not None:
@@ -221,14 +211,6 @@ class ShowRenderer(QObject):
         if kept is None or n.longest_ms > kept.longest_ms:
             self._worst = n
         return n
-
-    def _push_on(self) -> None:
-        """Metal: a picture that has waited this long is one macOS takes no
-        surface for, as under another window. The player waits up to 5 s then,
-        unless asked for a picture: asked, it tries again at once. Until the
-        player does so by itself."""
-        if self._show is not None and self._on and self._numbers().waiting_ms > PUSH_MS:
-            self._show.redraw()
 
     def back(self) -> None:
         """Its window is seen again after being covered: how long the next
