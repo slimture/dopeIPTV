@@ -600,7 +600,7 @@ class CastCard(QWidget):
         self.tracks = RoundButton("tracks", tr("cast_audio") + " / " + tr("cast_subtitles"),
                                   SQUARE, square=True, quiet=True)
         self.ts = RoundButton("rewind", tr("tooltip_timeshift"), SQUARE, square=True, quiet=True)
-        self.airplay = RoundButton("airplay", tr("airplay_show_window"), SQUARE, square=True,
+        self.airplay = RoundButton("airplay", tr("airplay_button"), SQUARE, square=True,
                                    quiet=True)
         self.airplay.hide()
         # The cast window on this cast: another TV, the picture setting.
@@ -660,7 +660,7 @@ class CastCard(QWidget):
         self.note.setText(note or "")
         self.note.setVisible(bool(note))
         self.action_kind = action
-        words = {"retry": tr("cast_try_again"), "airplay": tr("airplay_show_window")}
+        words = {"retry": tr("cast_try_again"), "airplay": tr("airplay_button")}
         self.action.setText(words.get(action, ""))
         self.action.setObjectName("Primary" if action == "retry" else "CastAction")
         self.action.style().unpolish(self.action)

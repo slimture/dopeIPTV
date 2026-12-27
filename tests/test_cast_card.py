@@ -251,7 +251,7 @@ def test_each_state_says_itself_and_offers_what_it_needs():
     card.action.click()
     assert got == ["retry"]
     card.set_state(cc.WAITING, note=tr("airplay_pick_window"), action="airplay")
-    assert card.action.text() == tr("airplay_show_window")
+    assert card.action.text() == tr("airplay_button")
     card.set_state(cc.PLAYING)
     assert card.action.isHidden() and card.note.isHidden()
     # The spinner turns only while it waits.

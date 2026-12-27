@@ -493,8 +493,10 @@ its own (an `NSPanel`): an `AVPlayerLayer`, the player's video output, and
 AVKit's `AVRoutePickerView` with `player` set (macOS 10.15+), which is
 Apple's documented control for routing one AVPlayer's video. The user
 picks the Apple TV in Apple's menu, which the app opens by itself the way
-VoiceOver presses the button (`_Panel.open_menu`, NSAccessibility); where
-that is not taken, the button is there to click. `AVPlayerView` was not used: its own play button and timeline
+VoiceOver presses the button (`_Panel.open_menu`, NSAccessibility). The
+panel itself is not seen (`veil`: all but transparent, clicks go through
+it, under the pointer); where the menu has not opened after `OPENED_MS` it
+is shown, its button there to click. `AVPlayerView` was not used: its own play button and timeline
 would sit beside the cast card's, and its play plays on the Mac. The panel
 is made once per cast (a fallback or a seek keeps it), floats over the
 cast dialog and works while it is modal (`worksWhenModal`; Qt runs a modal
@@ -503,7 +505,7 @@ widget: the first version put the picker into the dialog's row, and on a
 real Mac choosing the device flickered back and forth - Qt and AppKit
 painting over each other, each list refresh making the button again, and
 the app opening Apple's menu by clicking the button inside it. The
-dialog's row is plain Qt: what to do next, and "Show the AirPlay window".
+dialog's row is plain Qt: what to do next, and a button that opens Apple's list again.
 Closing the panel before an Apple TV is picked ends the cast; after, it
 goes on.
 
@@ -574,7 +576,7 @@ loads the new item does not end the cast (`SWAP_GRACE_S`, until the item
 is ready). The cast card has no volume for AirPlay - AVPlayer's has no
 effect while the Apple TV plays the video, its remote sets it (the phone
 remote hides its volume too: `vol_off`) - and its square AirPlay button
-brings the AirPlay window back.
+opens Apple's list again.
 
 A live channel plays live on an Apple TV: going back in it - the rewind
 buffer, the archive, the steps and the timeline, from the card, the phone

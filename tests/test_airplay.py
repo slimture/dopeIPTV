@@ -988,12 +988,13 @@ def test_a_zap_to_an_unknown_stream_looks_into_it_once_the_tv_let_go(
     from dopeiptv.core import privacy
     am, _ = macos
     stream(4, "live")
-    monkeypatch.setattr(am, "SETTLE_S", 0.001)
+    monkeypatch.setattr(am, "SETTLE_S", 0.002)
+    monkeypatch.setattr(am, "ZAP_SETTLE_S", 0.001)
     order, probed = [], []
     real_sleep = time.sleep
 
     def sleep(s):
-        if s == am.SETTLE_S:
+        if s == am.ZAP_SETTLE_S:
             order.append(("wait",))
         real_sleep(s)
 
@@ -1204,12 +1205,12 @@ def test_apple_s_button_opens_under_the_pointer_and_takes_the_keyboard(qapp, mac
     assert panel.visible and calls == ["key", ("first", picker)]
     assert panel.settings["setFrameTopLeftPoint_"] == (400.0, 700.0)
     assert picker.videos_first is True
-    # Shown again from the card: in front as it always was.
+    # Asked for again: there with the keyboard, for Apple's list to open from.
     calls.clear()
     panel.visible = False
     rx.show_window()
     _pump(qapp)
-    assert panel.visible and calls == []
+    assert panel.visible and calls[0] == "key"
     rx.stop()
 
 
@@ -1231,9 +1232,11 @@ def test_where_the_pointer_is_decides_where_apple_s_button_opens(monkeypatch):
     assert am._in_anchor(None, 180, 160) is None
     assert am._in_anchor((0, 0, 100, 400), 180, 160) is None   # too narrow
     monkeypatch.setattr(am, "_in_anchor", lambda a, w, h: ("card", a) if a else None)
-    assert am._Panel.place((1, 2, 700, 400)) == ("card", (1, 2, 700, 400))
-    # Nothing known of the pointer: beside the window in front, as before.
+    monkeypatch.setattr(am, "_at_pointer", lambda *_a: "pointer")
+    assert am._Panel.place((1, 2, 700, 400)) == "pointer"
+    # Nothing known of the pointer: the cast card, or beside the window in front.
     monkeypatch.setattr(am, "_at_pointer", lambda *_a: None)
+    assert am._Panel.place((1, 2, 700, 400)) == ("card", (1, 2, 700, 400))
     monkeypatch.setattr(am, "_beside_front_window", lambda w: ("beside", w))
     assert am._Panel.place() == ("beside", am._Panel.W)
 
@@ -1242,14 +1245,24 @@ def test_apple_s_menu_opens_by_itself_and_never_once_the_tv_has_it(qapp, macos):
     am, _center = macos
     rx = am.AirPlayReceiver()
     rx.cast(am.NAME, "http://p/live/u/pw/1.m3u8", "SVT1", ["h264", "aac"])
-    assert rx._open_timer.isActive()
-    rx._open_menu()                     # a button that takes no press: by hand
+    panel = _NSPanel.made[-1]
+    seen = lambda: (panel.settings["setAlphaValue_"] == 1.0, not panel.settings["setIgnoresMouseEvents_"])  # noqa: E731
+    assert rx._open_timer.isActive() and panel.visible and seen() == (False, False)
+    rx._open_menu()                     # a button that takes no press: shown, by hand
+    assert seen() == (True, True) and not rx._unveil_timer.isActive()
+    rx._panel.veil(True)
     pressed = []
     _Picker.made[-1].parts = [types.SimpleNamespace(
         isAccessibilityElement=lambda: True, accessibilityChildren=lambda: None,
         accessibilityPerformPress=lambda: pressed.append(1) or True)]
     rx._open_menu()
-    assert pressed == [1]
+    assert pressed == [1] and rx._unveil_timer.isActive()
+    rx._on_kick("menu_open")            # Apple's list is there: nothing else is shown
+    assert not rx._unveil_timer.isActive() and seen() == (False, False)
+    rx._ask_menu()
+    rx._unveil()                        # pressed, and it never came
+    assert pressed == [1, 1] and seen() == (True, True)
+    pressed.pop()
     _Player.made[-1].route(True)
     _pump(qapp)
     _settle(am, rx)
@@ -1335,14 +1348,45 @@ def test_a_stream_that_never_gets_ready_on_the_tv_is_handed_over_anew(qapp, maco
         assert p.item is item                       # it has its time first
         rx._loading_since = rx._external_since = rx._loading_since - 2 * am.LOADS_S
         rx._sync()
-        assert p.item is not item and p.item.url == item.url and rx._loaded_again == again
+        assert p.item is not item and p.item.url == f"{rx.bridge.url}?{again}" and rx._loaded_again == again
     rx._sync()                                      # ready: it plays
     assert not ended
     p.item._status = 0
     rx._loading_since = rx._external_since = rx._loading_since - 2 * am.LOADS_S
+    rx.bridge.asked_at = time.monotonic()
+    rx._sync()                                      # slow, but reading: left alone
+    assert not ended
+    rx.bridge.asked_at = 0.0
     rx._sync()
     assert ended == ["airplay_failed_play"]
     rx.stop()
+
+
+def test_a_channel_with_long_pieces_begins_at_once(tmp_path):
+    """SVT2 hung: pieces of 3.2 s in a list that promised 4 had the Apple TV
+    wait for twelve seconds of it. The promise is what the pieces are, and
+    a channel is handed over only with three times that in the list."""
+    import threading
+    from dopeiptv.providers import airplay_bridge as ab
+    folder, stop = ab._Folder(str(tmp_path)), threading.Event()
+    folder.live, folder._lists = True, {"main.m3u8"}
+    (tmp_path / ab.PLAYLIST).write_text("#EXTM3U\n")
+
+    def made(target, *long):
+        folder.put("main.m3u8", (f"#EXTM3U\n#EXT-X-TARGETDURATION:{target}\n" + "".join(
+            f"#EXTINF:{x:.5f},\nmain-0.m4s\n" for x in long)).encode(), stop)
+        text = (tmp_path / "main.m3u8").read_text()
+        return int(text.split("TARGETDURATION:")[1].split()[0]), folder.begins()
+
+    assert made(4, 3.2, 3.2) == (3, False)
+    assert made(4, 3.2, 3.2, 3.2) == (3, True)
+    assert made(4, 3.2, 3.2, 3.2, 3.84) == (4, True)
+    assert made(4, 3.2, 3.2, 3.2) == (4, False)         # never less than was said before
+    folder.target = ab.LIVE_SEGMENT_S
+    assert made(2, 1.92, 1.92, 1.92) == (2, False) and made(2, *[1.92] * 4) == (2, True)
+    assert made(2, 2.0, 2.0, 2.0) == (2, True)
+    folder.live = False                                 # a film's list is left as it is
+    assert made(10, 6.0)[0] == 10
 
 
 def test_the_log_names_what_the_receiver_asked_for():

@@ -1739,7 +1739,7 @@ class _CastMixin(_CastMomentMixin):
             # from here - the cast dialog closes as AirPlay starts.
             show = getattr(self, "_airplay_show_window", None)
             if callable(show):
-                menu.addAction(tr("airplay_show_window"), show)
+                menu.addAction(tr("airplay_button"), show)
         elif self._cast_plays_as_is(self._cast_device):
             # A TV or a Kodi plays the stream as it is. Tracks and the
             # picture setting are the converter's.

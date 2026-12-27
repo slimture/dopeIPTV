@@ -5,10 +5,13 @@ The cast plays in an AVPlayer that allows external playback. Apple's own
 AirPlay button - AVKit's AVRoutePickerView with that player set - sits in a
 small dark native panel of its own (an NSPanel in Apple's HUD style),
 under a small AVPlayerLayer, the player's video output - which has to stay
-on a real layer, or AirPlay sends sound only. Nothing else is in it: what
-the cast is doing is said in the cast strip, as for any receiver. Once the
-Apple TV has held the stream for PANEL_HIDE_S, the panel steps aside
-(orderOut); the cast strip's AirPlay button brings it back. The user clicks the button and picks the Apple TV;
+on a real layer, or AirPlay sends sound only. The person never sees it: it
+stands under the pointer all but transparent and lets clicks through
+(``_Panel.veil``), and Apple's own list of Apple TVs opens from it by itself.
+Only where the list does not open is the panel shown, its button to be
+clicked. What the cast is doing is said in the cast strip, as for any
+receiver; its AirPlay button opens the list again. The person picks the
+Apple TV in it;
 the Apple TV then fetches the stream itself: HLS or MP4 as it is, or what
 providers/airplay_bridge.py makes of anything else.
 
@@ -20,16 +23,12 @@ bring its own play button and timeline beside the cast strip, and its play
 would play on this Mac. The panel is a window of its own, never an NSView
 inside a Qt widget (there the two toolkits painted over each other, and
 each refresh of the cast dialog's list made the button again); it is made
-once per cast and nothing in the dialog touches it. The app never clicks
-Apple's button for the user - AppKit offers no way to open its menu - but
-puts it within one click: the panel opens at the top right of the cast card
-in the window (``_Panel.place``, the receiver's *anchor*; else with the
-button under the pointer, else beside the window in front), as the key
-window with the button focused, Apple TVs first in Apple's menu
-(prioritizesVideoDevices) - each step only where AppKit takes it, logged,
-the panel shown as before where it does not. It floats over the app's own
-windows only while the app is in front: it hides with the app
-(hidesOnDeactivate), never over other programs.
+once per cast and nothing in the dialog touches it. The app opens Apple's
+menu the way VoiceOver presses the button (``_Panel.open_menu``,
+NSAccessibility), with the panel the key window and Apple TVs first
+(prioritizesVideoDevices) - each step only where AppKit takes it, logged. It
+floats over the app's own windows only while the app is in front: it hides
+with the app (hidesOnDeactivate), never over other programs.
 
 The player never plays on this Mac: it is paused and muted until
 externalPlaybackActive has stayed on for ROUTE_SETTLE_S, muted the moment
@@ -97,8 +96,11 @@ DETECT_AFTER_MS = 250   # the cast window is on screen before Apple's parts are 
 DETECT_SETTLE_S = 3.0   # AVRouteDetector's first answer once it is on
 MENU_HINT_S = 8.0       # Apple's menu closed this long, and still no route
 OPEN_MENU_MS = 500      # the panel is on screen and the cast dialog gone before its menu opens
+OPENED_MS = 1500        # Apple's menu is open by then, or the panel is shown for a click
+ZAP_SETTLE_S = 0.3      # ... before a zap's first try; the rest of SETTLE_S if it is refused
 BEGINS_S = 8.0          # on the TV this long, a pause nobody asked for is undone
-LOADS_S = 5.0           # on the TV this long and not ready: a stream here is ready in one
+LOADS_S = 6.0           # this long since the TV asked for something new, and not ready: it stands still
+LOADS_MOST_S = 20.0     # ... or this long in all, whatever it asks for
 LOADS_AGAIN = 2         # ... so many times it is handed over anew, before that is said
 BEGINS_AGAIN = 3        # ... so many times: the TV's own remote may pause it
 PANEL_HIDE_S = 4.0      # on the Apple TV this long: the panel steps aside
@@ -432,17 +434,17 @@ class _Panel:
     @classmethod
     def place(cls, anchor: tuple[int, int, int, int] | None = None
               ) -> tuple[float, float] | None:
-        """Where the panel opens: at the top right of the cast card in the
-        window (*anchor*), else with Apple's button under the pointer, else
-        beside the window in front, else (None) centred."""
-        at = _in_anchor(anchor, cls.W, cls.H + cls.TITLE)
-        if at is not None:
-            log.info("airplay: the AirPlay window opens at the top right of the cast card")
-            return at
+        """Where the panel stands, and Apple's list opens: with its button
+        under the pointer, else at the top right of the cast card in the
+        window (*anchor*), else beside the window in front, else (None)
+        centred."""
         at = _at_pointer(cls.W, cls.H + cls.TITLE,
                          (cls.W / 2, cls.TITLE + cls.H - cls.PAD - cls.BUTTON / 2))
         if at is not None:
-            log.info("airplay: the AirPlay window opens with Apple's button under the pointer")
+            return at
+        at = _in_anchor(anchor, cls.W, cls.H + cls.TITLE)
+        if at is not None:
+            log.info("airplay: the AirPlay window opens at the top right of the cast card")
             return at
         return _beside_front_window(cls.W)
 
@@ -532,6 +534,13 @@ class _Panel:
                 log.info("airplay: the AirPlay window did not take the focus (%s: %s) - "
                          "shown as before", type(e).__name__, e)
         self.panel.orderFront_(None)
+
+    def veil(self, on: bool) -> None:
+        """Not to be seen nor clicked (*on*), though it is there: Apple's
+        menu needs a button in a window to open from. Off, it is an ordinary
+        panel with a button to click."""
+        self.panel.setIgnoresMouseEvents_(on)
+        self.panel.setAlphaValue_(0.01 if on else 1.0)
 
     def open_menu(self) -> bool:
         """Apple's menu of Apple TVs opened, as VoiceOver's press on the
@@ -663,6 +672,7 @@ class AirPlayReceiver(QObject):
         self._settle = self._one_shot(int(ROUTE_SETTLE_S * 1000) + 50,
                                       self._sync)
         self._open_timer = self._one_shot(OPEN_MENU_MS, self._open_menu)
+        self._unveil_timer = self._one_shot(OPENED_MS, self._unveil)
         self._menu_timer = self._one_shot(int(MENU_HINT_S * 1000),
                                           self._menu_hint)
         self._detect_timer = self._one_shot(int(DETECT_SETTLE_S * 1000),
@@ -750,9 +760,8 @@ class AirPlayReceiver(QObject):
         self._gui("detect", False)
 
     def show_window(self, *_args: Any) -> None:
-        """Bring the AirPlay window to the front (the cast dialog's
-        button, the cast strip's AirPlay button). Shown again on a route
-        that holds, it stays until it is closed."""
+        """Apple's list of Apple TVs, opened again (the cast dialog's
+        button, the cast strip's AirPlay button)."""
         self._gui("show")
 
     def waiting_for_route(self) -> bool:
@@ -883,7 +892,7 @@ class AirPlayReceiver(QObject):
                 # one asks (the old item failing meanwhile is _busy).
                 if self.bridge.running():
                     self.bridge.stop()
-                time.sleep(SETTLE_S)
+                time.sleep(ZAP_SETTLE_S)
             elif not force_bridge and (req.get("again") or subs is not None and self._tv_fetches()):
                 self._tv_lets_go(req)
             last = self.plan
@@ -911,10 +920,17 @@ class AirPlayReceiver(QObject):
             gen = req["generation"]
             self.preparing = True
             try:
-                target = self.bridge.start(
-                    p, req["start"], agent, feed=feed, headers=self._headers(),
-                    audio=req.get("audio"), subs=subs)
-                ready = self.bridge.wait_ready(stopping=lambda: self._generation != gen)
+                tries = 2 if req.get("settle") and feed is None else 1
+                for left in range(tries - 1, -1, -1):
+                    self.bridge.start(p, req["start"], agent, feed=feed, headers=self._headers(),
+                                      audio=req.get("audio"), subs=subs)
+                    ready = self.bridge.wait_ready(stopping=lambda: self._generation != gen)
+                    if ready or not left or self._generation != gen or self.bridge.unfit:
+                        break
+                    log.info("airplay: the channel did not come (%s) - once more, when the provider has let go "
+                             "of the last one", self.bridge.error or "?")
+                    self.bridge.stop()
+                    time.sleep(SETTLE_S - ZAP_SETTLE_S)
             finally:
                 self.preparing = False
             if not ready:
@@ -1013,18 +1029,25 @@ class AirPlayReceiver(QObject):
         if known:
             log.info("airplay: the stream is %s, as cast before", ",".join(known))
             return list(known), None
+        zapped = False
         if req.get("settle"):
             if self.bridge.running():
                 # It held the provider's connection: it goes first, and
                 # the provider has its moment, as a zap through the bridge.
                 self.bridge.stop()
-                time.sleep(SETTLE_S)
+                time.sleep(ZAP_SETTLE_S)
                 req["settle"] = False       # let go once: not again before the bridge
+                zapped = True
             done = threading.Event()
             self._gui("let_go", done)
             done.wait(OPEN_WAIT_S)
         found = ab.probe(target, agent, timeout=8.0, headers=self._headers())
         codecs = _codecs_of(found)
+        if not codecs and zapped:
+            # Refused: the provider still counted the last one's connection.
+            time.sleep(SETTLE_S - ZAP_SETTLE_S)
+            found = ab.probe(target, agent, timeout=8.0, headers=self._headers())
+            codecs = _codecs_of(found)
         self._remember(address, codecs, found.get("tracks"))
         return codecs, found
 
@@ -1097,8 +1120,11 @@ class AirPlayReceiver(QObject):
             if name == "show":
                 if self._panel is not None:
                     self._hide_timer.stop()
-                    self._panel.show()
-                    log.debug("airplay: the AirPlay window is shown again")
+                    at = _Panel.place(self._anchor_rect())
+                    if at is not None:
+                        self._panel.panel.setFrameTopLeftPoint_(at)
+                    self._panel.show(focus=True)
+                    self._ask_menu()
                 return
             p = self._player
             if p is None:
@@ -1211,10 +1237,10 @@ class AirPlayReceiver(QObject):
                     _note_block(self, "window_closed")))
         except Exception as e:
             log.debug("airplay: not told when the window closes (%s)", e)
+        panel.veil(True)
         panel.show(focus=True)
         self._open_timer.start()
-        log.info("airplay: the AirPlay window is open - waiting for an Apple "
-                 "TV to be picked with its AirPlay button")
+        log.info("airplay: waiting for an Apple TV to be picked in Apple's list")
 
     # -- what Apple tells (KVO, notifications, the picker's delegate) -------------
 
@@ -1317,6 +1343,7 @@ class AirPlayReceiver(QObject):
             if st != _FAILED:           # a failure is told by _failed, with why
                 log.info("airplay: the stream is %s", _ITEM_STATUS.get(st, st))
         elif what == "menu_open":
+            self._unveil_timer.stop()
             log.info("airplay: Apple's AirPlay menu opened")
         elif what == "menu_closed":
             log.info("airplay: Apple's AirPlay menu closed (external playback "
@@ -1347,10 +1374,27 @@ class AirPlayReceiver(QObject):
 
     def _open_menu(self) -> None:
         """The list of Apple TVs, without a click on Apple's button first."""
+        if self._panel is not None and not self._external:
+            self._ask_menu()
+
+    def _ask_menu(self) -> None:
         panel = self._panel
-        if panel is None or self._external or not panel.open_menu():
+        if panel is None:
+            return
+        if not panel.open_menu():
+            self._unveil()
             return
         log.info("airplay: Apple's menu asked to open by itself")
+        self._unveil_timer.start()
+
+    def _unveil(self) -> None:
+        """Apple's menu did not open by itself: the panel is shown, its
+        button to be clicked by hand."""
+        self._unveil_timer.stop()
+        if self._panel is not None:
+            log.info("airplay: Apple's menu did not open - the AirPlay window is shown for its button")
+            self._panel.veil(False)
+            self._panel.show()
 
     def _menu_hint(self) -> None:
         p = self._player
@@ -1506,6 +1550,7 @@ class AirPlayReceiver(QObject):
         self._settle.stop()
         self._menu_timer.stop()
         self._open_timer.stop()
+        self._unveil_timer.stop()
         self._hide_timer.stop()
         self._closing = True
         try:
@@ -1607,8 +1652,9 @@ class AirPlayReceiver(QObject):
         if item is None or int(item.status()) == _READY or self._busy or not self.bridged() \
                 or not (self._external and self._raw_ext) or self._opened_url != self.bridge.url:
             return False
-        if now - max(self._loading_since, self._external_since) < LOADS_S:
-            return False
+        since = max(self._loading_since, self._external_since)
+        if now - max(since, self.bridge.asked_at) < LOADS_S and now - since < LOADS_MOST_S:
+            return False                # reading: taken from it now, it would begin all over
         log.info("airplay: the stream is not ready after %d s on the Apple TV - it has asked for %s",
                  LOADS_S, self.bridge.asked_for())
         if self._loaded_again >= LOADS_AGAIN:
@@ -1620,7 +1666,8 @@ class AirPlayReceiver(QObject):
         log.info("airplay: handing it over anew (%d of %d)%s", again, LOADS_AGAIN,
                  ", the picture's own playlist alone" if other else "")
         self._beside = self._beside and not other
-        self._open(self.bridge.url if other else self._opened_url, self._offset, 0.0)
+        self._open(self.bridge.offered_anew(), self._offset, 0.0)
+        self._opened_url = self.bridge.url
         self._loaded_again = again
         return True
 
@@ -1760,7 +1807,7 @@ class AirPlayReceiver(QObject):
         label = QLabel(holder)
         label.setWordWrap(True)
         label.setObjectName("DetailMeta")
-        button = QPushButton(tr("airplay_show_window"), holder)
+        button = QPushButton(tr("airplay_button"), holder)
         button.clicked.connect(self.show_window)
         button.hide()
         lay.addWidget(label, 1)

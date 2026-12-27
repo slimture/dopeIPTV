@@ -360,10 +360,31 @@ def main_tier(master: bytes) -> bytes:
     return _HIGH_TIER.sub(rb"\1L", master)
 
 
+_LONG = re.compile(rb"^#EXTINF:(\d+(?:\.\d+)?)", re.M)
+_TARGET = re.compile(rb"^#EXT-X-TARGETDURATION:\d+", re.M)
+
+
 class _Folder(cast_player.Folder):
-    """A run's files, the subtitle named for Apple."""
+    """A run's files, the subtitle named for Apple. A channel's (*live*)
+    playlists promise no longer pieces than they hold, rounded as HLS rounds
+    them: an Apple TV begins only with LEAD times that promise in the list,
+    and pieces of 3.2 s that were called 4 had it wait for one more - or
+    never begin."""
 
     high_tier = False
+    live = False
+    target = LIVE_SEGMENT_S
+
+    def put(self, name: str | None, data: bytes | None, stopping: threading.Event) -> bool:
+        if self.live and data is not None and name is not None and name.endswith(".m3u8") and name != PLAYLIST:
+            longest = max((float(x) for x in _LONG.findall(data)), default=0.0)
+            self.target = max(self.target, int(longest + 0.5))
+            data = _TARGET.sub(b"#EXT-X-TARGETDURATION:%d" % self.target, data)
+        return super().put(name, data, stopping)
+
+    def begins(self) -> bool:
+        """Whether an Apple TV begins a channel on what is made."""
+        return self.ready(LEAD) and (self.ended or self.seconds >= LEAD * self.target - 0.05)
 
     def _chosen(self, data: bytes) -> bytes:
         data = super()._chosen(data)
@@ -454,7 +475,7 @@ class AirPlayBridge:
         self.prefix: str | None = None
         self.folder: str | None = None
         self._first_at = 0.0        # when the run's first segment was seen
-        self.made: cast_player.Folder | None = None     # the files in it
+        self.made: _Folder | None = None     # the files in it
         #: What it converts is private: its segments in memory alone.
         self.private = False
         self.url: str = ""
@@ -484,6 +505,7 @@ class AirPlayBridge:
         self._peer: str | None = None
         self._refused_told = self._subs_told = False
         self._asked: dict[str, int] = {}    # what the receiver was given, by its name
+        self.asked_at, self._offers = 0.0, 0    # when it last asked for something new
         self._private_cap = 0
         #: A run on the disk stopped because private viewing began.
         self.private_stopped = False
@@ -573,7 +595,7 @@ class AirPlayBridge:
         self.plan, self.error, self.unfit, self.remote_seen = p, "", "", False
         self.reason, self._anew = 0, None
         self._peer, self._refused_told, self.private_stopped = None, False, False
-        self._subs_told, self._asked = False, {}
+        self._subs_told, self._asked, self.asked_at, self._offers = False, {}, 0.0, 0
         self._private_cap = private_cap(private_dir, PRIVATE_CAP) if private_dir else 0
         self._run += 1
         if private_dir:
@@ -616,6 +638,7 @@ class AirPlayBridge:
         self._first_at = 0.0
         self.made = _Folder(self.folder or "", None, subs, from_start=not rolling,
                             cap=0 if self.private else self.cap)
+        self.made.live = p.live
         origin: Any = p.url if way is None or way.bridge is not None else way.address
         body: cast_feed.Body | None = None
         let_go = None
@@ -688,7 +711,7 @@ class AirPlayBridge:
         if made is None:
             return False
         if self.plan is not None and self.plan.live:
-            return made.ready(LEAD)
+            return made.begins()
         if not made.ready(1):
             self._first_at = 0.0
             return False
@@ -816,8 +839,18 @@ class AirPlayBridge:
         with self._lock:
             times = self._asked[name] = self._asked.pop(name, 0) + 1
             count = len(self._asked)
+            if times == 1:
+                self.asked_at = time.monotonic()
         if times == 1 and (count <= ASKED_SAID or not there):
             log.debug("airplay bridge: the receiver asked for %s%s", name, "" if there else " - not there")
+
+    def offered_anew(self) -> str:
+        """The address for a receiver that never began, as one it has not
+        met; what it asks for is counted from here."""
+        with self._lock:
+            self._asked, self.asked_at = {}, 0.0
+            self._offers += 1
+            return f"{self.url}?{self._offers}"
 
     def asked_for(self) -> str:
         """The receiver's files so far: how many, and the last one."""

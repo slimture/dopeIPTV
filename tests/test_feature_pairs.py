@@ -812,12 +812,12 @@ w._toggle_cast_mute()
 assert not spin(lambda: ap.volumes, 0.5), ap.volumes
 # The AirPlay window, closed, is one click from the strip's own menu.
 acts = strip_menu()
-assert tr("airplay_show_window") in acts, acts
-acts[tr("airplay_show_window")]()
+assert tr("airplay_button") in acts, acts
+acts[tr("airplay_button")]()
 assert getattr(ap, "shown", 0) == 1
 # ...and so is the strip's own AirPlay button, shown for AirPlay alone.
 assert not w.cast_bar_airplay.isHidden()
-assert w.cast_bar_airplay.toolTip() == tr("airplay_show_window")
+assert w.cast_bar_airplay.toolTip() == tr("airplay_button")
 w.cast_bar_airplay.click()
 assert ap.shown == 2
 
@@ -835,7 +835,7 @@ w._open_cast_dialog(dict(a, _kind="live"))
 assert not w.cast_bar_vol.isHidden() and not w.cast_bar_mute.isHidden()
 w._cast_volume(0.3)
 assert spin(lambda: cc.volumes), "a Chromecast's volume is still set"
-assert tr("airplay_show_window") not in strip_menu()
+assert tr("airplay_button") not in strip_menu()
 assert w.cast_bar_airplay.isHidden()
 print("CAST_ZAP_OK")
 """
@@ -971,7 +971,7 @@ def add_action(self, label, slot=None):
     return act
 Menu.addAction = add_action
 acts = strip_menu()
-assert tr("airplay_show_window") in acts and tr("cast_older_device", name="AirPlay (Apple TV)") not in acts, acts
+assert tr("airplay_button") in acts and tr("cast_older_device", name="AirPlay (Apple TV)") not in acts, acts
 subs = dict(subs_added[-1].acts)
 assert list(subs) == [tr("cast_subs_off"), "swe · subrip", "eng · ass"], subs
 assert "eng · ass" in checked, checked
