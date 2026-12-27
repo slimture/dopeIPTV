@@ -18,6 +18,8 @@ pub mod limits;
 mod gpu;
 mod kort;
 mod live;
+#[cfg(not(target_vendor = "apple"))]
+mod omkodning;
 mod pixels;
 mod probe;
 mod random;

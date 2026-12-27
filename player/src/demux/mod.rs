@@ -10,6 +10,7 @@ mod colour;
 pub mod flv;
 pub mod inflate;
 pub mod keys;
+mod leaps;
 pub mod mkv;
 pub mod mp4;
 pub mod music;
@@ -310,6 +311,11 @@ pub trait Demuxer {
     /// Det finns inget mer att läsa just nu. Sant när det går att fortsätta här om filen
     /// växer, och falskt när slutet behövs för något annat.
     fn rests(&mut self) -> bool {
+        false
+    }
+    /// Ingen väntar på data just nu. Sant medan något behöver läsas på en annan plats
+    /// för att längden ska bli rätt.
+    fn look_around(&mut self) -> bool {
         false
     }
     /// Filen är större nu, och slutar så här. Sant när det räckte för att veta hur lång den är.

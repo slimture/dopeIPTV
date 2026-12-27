@@ -117,20 +117,70 @@ mod x11 {
     }
 }
 
-/// Skärmen som en yta i Wayland hör till, i de versioner som kan svara på det (från 1.23, 2024).
+/// Skärmen som en yta i Wayland hör till. Från 1.23 (2024) svarar biblioteket på det.
 mod client {
     use std::ffi::c_void;
 
-    crate::library::library! { "Wayland 1.23" in &[c"libwayland-client.so.0"];
-        fn wl_proxy_get_display(proxy: *mut c_void) -> *mut c_void;
+    /// Så börjar allt i libwayland-client från 1.18 till 1.22: ett `wl_object` och sedan skärmen.
+    #[repr(C)]
+    struct Proxy {
+        interface: *const c_void,
+        implementation: *const c_void,
+        id: u32,
+        display: *mut c_void,
     }
 
     /// # Safety
     /// `surface` är en levande wl_surface.
     pub unsafe fn display(surface: *mut c_void) -> Result<*mut c_void, String> {
-        load()?;
-        // SAFETY: enligt ovan.
-        Ok(unsafe { wl_proxy_get_display(surface) })
+        let library = crate::library::open(&[c"libwayland-client.so.0"]).ok_or("Wayland finns inte på datorn")?;
+        // SAFETY: biblioteket är öppet, och funktionen ser ut så enligt dess huvudfil.
+        unsafe {
+            if let Ok(get) = crate::library::find(library, c"wl_proxy_get_display") {
+                return Ok(std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void) -> *mut c_void>(get)(surface));
+            }
+            before(surface, crate::library::find(library, c"wl_display_interface").map_err(|e| format!("Wayland: {e}"))?)
+        }
+    }
+
+    /// Funktionen kom i 1.23. Ubuntu 24.04 och Debian 12 har äldre, och där läses skärmen
+    /// ur ytan. Den tas bara om den själv säger att den är en skärm.
+    ///
+    /// # Safety
+    /// `surface` är en levande wl_surface från 1.18 till 1.22.
+    unsafe fn before(surface: *mut c_void, interface: *const c_void) -> Result<*mut c_void, String> {
+        // SAFETY: enligt ovan. Skärmen börjar likadant som ytan.
+        unsafe {
+            let display = (*surface.cast::<Proxy>()).display;
+            if display.is_null() || !display.cast::<Proxy>().is_aligned() || (*display.cast::<Proxy>()).interface != interface {
+                return Err("Wayland: skärmen hittas inte från fönstret".into());
+            }
+            Ok(display)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{Proxy, before};
+        use std::{ffi::c_void, ptr::{from_mut, from_ref, null, null_mut}};
+
+        #[test]
+        fn skarmen_lases_ur_ytan_i_aldre_wayland() {
+            let (kind, other) = (1u64, 2u64);
+            let kind: *const c_void = from_ref(&kind).cast();
+            let mut screen = Proxy { interface: kind, implementation: null(), id: 1, display: null_mut() };
+            let screen: *mut c_void = from_mut(&mut screen).cast();
+            let ask = |display| {
+                let mut surface = Proxy { interface: null(), implementation: null(), id: 7, display };
+                // SAFETY: ytan och skärmen lever.
+                unsafe { before(from_mut(&mut surface).cast(), kind) }
+            };
+            assert_eq!(ask(screen), Ok(screen));
+            assert!(ask(null_mut()).is_err());
+            assert!(ask(screen.wrapping_byte_add(1)).is_err(), "sned adress");
+            let mut wrong = Proxy { interface: from_ref(&other).cast(), implementation: null(), id: 1, display: null_mut() };
+            assert!(ask(from_mut(&mut wrong).cast()).is_err(), "inte en skärm");
+        }
     }
 }
 

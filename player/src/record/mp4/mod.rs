@@ -78,6 +78,8 @@ struct Line {
     bytes: u64,
     sizes: Vec<u32>,
     lengths: Runs<u32>,
+    /// Bilder i sekunden i det första som blev klart, för listan i HLS.
+    rate: Option<(u32, u32)>,
     shifts: Runs<i32>,
     keys: Vec<u32>,
     /// Var varje rad av prov ligger, hur många de är och vilken beskrivning de har.
@@ -102,7 +104,7 @@ impl Line {
     fn new(track: &Track, ahead: Option<i64>) -> Self {
         Self {
             media: Media::new(track), video: track.codec.is_video(), scale: SECOND, listed: false, ahead, now: 0, base: None, held: None, ready: Vec::new(),
-            data: Vec::new(), begins: 0, end: 0, until: 0, bytes: 0, sizes: Vec::new(), lengths: Vec::new(), shifts: Vec::new(), keys: Vec::new(), chunks: Vec::new(),
+            data: Vec::new(), begins: 0, end: 0, until: 0, bytes: 0, sizes: Vec::new(), lengths: Vec::new(), rate: None, shifts: Vec::new(), keys: Vec::new(), chunks: Vec::new(),
         }
     }
 

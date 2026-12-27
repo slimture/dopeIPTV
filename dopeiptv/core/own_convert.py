@@ -119,12 +119,15 @@ def picture_options(way: str = "copy", height: int = 0, rate: int = 0, bitrate: 
     """The player's settings for a picture made *way* ("copy", "h264",
     ``WHERE_NEEDED``): at most *height* lines, *rate* frames and *bitrate*
     bits a second, subtitle number *burn* drawn in, on *threads* threads,
-    *live* rather skipping frames than falling behind. All of them, what is
+    *live* rather skipping frames than falling behind. One that is made anew
+    is read by the graphics card where it can (the player falls back by
+    itself, and H.264 is always written in software). All of them, what is
     not asked for as the player has it. None at all for a copy on a library
     without the encoder, which knows none of them."""
     if way == "copy" and burn is None and not makes_pictures():
         return {}
-    return {"record-video": way, "record-video-height": height or "", "record-video-rate": rate or "",
+    return {"record-video": way, "record-video-hwdec": "" if way == "copy" else "auto",
+            "record-video-height": height or "", "record-video-rate": rate or "",
             "record-video-bitrate": bitrate or "", "record-burn-text": "" if burn is None else burn,
             "record-video-threads": threads or "", "record-live": {None: "", True: "yes", False: "no"}[live]}
 

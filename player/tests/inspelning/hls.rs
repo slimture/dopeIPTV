@@ -264,3 +264,15 @@ fn hls_med_dolby() {
         assert_eq!((&told[0]["codec_name"][..], &told[0]["channels"][..]), (name, "6"));
     }
 }
+
+/// Matroska räknar i hela millisekunder, så i 23,976 är bilderna 41 och 42 långa.
+#[test]
+fn takten_i_listan_ar_filmens() {
+    for (rate, right) in [("24000/1001", "23.976"), ("30000/1001", "29.970"), ("50", "50.000"), ("60000/1001", "59.940")] {
+        let picture = format!("testsrc2=size=160x90:rate={rate}:duration=5");
+        let data = ffmpeg(&["-f", "lavfi", "-i", &picture, "-c:v", "libx264", "-preset", "veryfast", "-g", "24", "-bf", "2", "-f", "matroska"], &[]);
+        let (files, _) = hls(rate, vec![whole(&data)], Options { segment: 2.0, ..Options::default() });
+        let master = text(&files, "master.m3u8");
+        assert!(master.contains(&format!("FRAME-RATE={right}")), "{rate}: {master}");
+    }
+}

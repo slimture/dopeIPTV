@@ -282,3 +282,114 @@ fn en_fardig_ts_slutar_genast() {
         });
     });
 }
+
+/// Två delar i en fil, där bara klockan visar att det är två.
+fn joined(first: Vec<u8>, second: Vec<u8>) -> Vec<u8> {
+    let mut out = [first, second].concat();
+    super::byten::count(&mut out);
+    out
+}
+
+/// Klockan börjar om eller hoppar mitt i filen. Det ska inte märkas, och det ska gå att spola
+/// förbi och tillbaka.
+#[test]
+fn klockan_hoppar_mitt_i() {
+    fair(|| {
+        let part = |clock: &str| film(8, &["-g", "25", "-muxrate", "2M", "-output_ts_offset", clock]);
+        let films = [
+            ("till noll", joined(part("9000"), part("0"))),
+            ("samma tid", joined(part("0"), part("0"))),
+            ("fram 110 s", joined(part("0"), part("118"))),
+            ("bakåt 5 s", joined(part("100"), part("103"))),
+        ];
+        std::thread::scope(|scope| {
+            for (name, data) in &films {
+                for through_net in [false, true] {
+                    scope.spawn(move || {
+                        let copy = data.clone();
+                        let server = Server::single(move |r, s| file(r, s, &copy));
+                        let input = || if through_net { net(&server.url("/film.ts")) } else { whole(data) };
+                        // Rakt igenom: platsen går i takt med verkligheten.
+                        let mut places: Vec<(f64, f64)> = Vec::new();
+                        let seen = watch(input(), 1.0, |player, time| places.extend(player.position().map(|p| (time.as_secs_f64(), p))));
+                        check(&format!("{name}, genom nätet: {through_net}"), &seen, 16, 35.0);
+                        assert_eq!((seen.stats.shown, seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (400, 0, 0, 0), "{name}");
+                        let still = seen.shown.windows(2).map(|w| (w[1] - w[0]).as_secs_f64()).fold(0.0, f64::max);
+                        let step = places.windows(2).map(|w| (w[1].1 - w[0].1) - (w[1].0 - w[0].0)).fold(0.0, |a: f64, b| a.max(b.abs()));
+                        let asked = server.requests().len();
+                        println!("{name}, genom nätet: {through_net}: som mest {still:.3} s mellan två bilder, platsen hoppar {step:.3} s, {asked} frågor");
+                        assert!(still < 0.12 && step < 0.1 && asked <= 4, "{name}");
+                        // Förbi hoppet, tillbaka före det, och strax före så att det spelas igenom.
+                        let mut step = 0;
+                        let seen = watch(input(), 1.0, |player, _| {
+                            let at = player.position().unwrap_or(0.0);
+                            let (from, to) = [(1.6, 11.5), (13.6, 2.5), (4.6, 6.5), (f64::MAX, 0.0)][step];
+                            if at > from {
+                                assert_eq!(player.duration().map(f64::round), Some(16.0), "{name}");
+                                assert!(player.seek(to), "{name}");
+                                step += 1;
+                            }
+                        });
+                        // 0, 1 | 12, 13 | 3, 4 | 7 till 15
+                        check(&format!("{name}, spolat, genom nätet: {through_net}"), &seen, 15, 35.0);
+                        assert_eq!((seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (0, 0, 0), "{name}");
+                        if through_net {
+                            alone(&server);
+                        }
+                    });
+                }
+            }
+        });
+    });
+}
+
+/// En inspelning som pågår, där klockan börjar om medan den spelas.
+#[test]
+fn en_inspelning_som_pagar_dar_klockan_borjar_om() {
+    fair(|| {
+        let data = joined(film(10, &["-g", "25"]), film(10, &["-g", "25", "-output_ts_offset", "3"]));
+        let mut lengths = Vec::new();
+        let seen = recorded(&data, 20.0, 8.0, Duration::from_secs(30), |player, time| {
+            if lengths.last().is_none_or(|l: &(f64, f64)| time.as_secs_f64() - l.0 > 2.0) {
+                lengths.extend(player.duration().map(|d| (time.as_secs_f64(), d)));
+            }
+        });
+        println!("längden {lengths:.1?}");
+        check("inspelning där klockan börjar om", &seen, 20, 35.0);
+        assert_eq!((seen.stats.shown, seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (500, 0, 0, 0));
+        assert!(lengths.iter().all(|(time, length)| (length - (8.0 + time).min(20.0)).abs() < 4.0), "{lengths:.1?}");
+    });
+}
+
+/// En film som är längre än det som läses i förväg. Hoppet hittas ändå, när ingen väntar.
+/// Går klockan rätt blir det inga frågor till.
+#[test]
+fn hoppet_hittas_innan_det_har_lasts() {
+    fair(|| {
+        let part = |clock: &str| film(120, &["-g", "25", "-muxrate", "1M", "-output_ts_offset", clock]);
+        let films = [("samma tid", joined(part("0"), part("0")), 14), ("utan hopp", film(240, &["-g", "25", "-muxrate", "1M"]), 3)];
+        std::thread::scope(|scope| {
+            for (name, data, most) in &films {
+                scope.spawn(move || {
+                    let copy = data.clone();
+                    let server = Server::single(move |r, s| file(r, s, &copy));
+                    let mut step = 0;
+                    let mut asked = 0;
+                    let seen = watch_until(net(&server.url("/film.ts")), 1.0, Duration::from_secs(9), |player, time| {
+                        if step == 0 && time.as_secs_f64() > 4.0 {
+                            asked = server.requests().len();
+                            println!("{name}: {:?} s efter {asked} frågor", player.duration());
+                            assert!(player.duration().is_some_and(|d| (d - 240.0).abs() < 0.2) && asked <= *most, "{name}");
+                            assert!(player.seek(200.5));
+                            step = 1;
+                        }
+                    });
+                    // 0 till 3 eller 4, och 201 till 204 eller 205.
+                    assert!((8..=10).contains(&seen.flashes.len()) && seen.stats.dropped == 0 && seen.stats.damaged == 0 && seen.stats.stalls == 0, "{name}: {} {:?}", seen.flashes.len(), seen.stats);
+                    assert!(super::errors(&seen).iter().skip(1).all(|e| e.abs() < 35.0), "{name}: {:?}", super::errors(&seen));
+                    alone(&server);
+                });
+            }
+        });
+    });
+}

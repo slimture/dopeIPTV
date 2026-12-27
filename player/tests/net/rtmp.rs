@@ -146,7 +146,12 @@ fn serve(mut s: TcpStream, tags: &[(u8, u32, Vec<u8>)], how: &How, begun: Instan
     let asked = wait(&mut s, "play")?;
     let status = |code: &str| message(20, 0, &[text("onStatus"), number(0.0), vec![5], fields(&[("level", if how.refuse.is_some() { "error" } else { "status" }), ("code", code)])].concat());
     if let Some(code) = how.refuse {
-        return s.write_all(&status(code));
+        s.write_all(&status(code))?;
+        // Stängs den med något oläst kvar kastar Windows svaret, och klienten får bara ett avbrott.
+        s.shutdown(std::net::Shutdown::Write)?;
+        let _ = s.set_read_timeout(Some(Duration::from_secs(1)));
+        let _ = std::io::copy(&mut s, &mut std::io::sink());
+        return Ok(());
     }
     s.write_all(&[message(4, 0, &[0, 6, 1, 2, 3, 4]), status("NetStream.Play.Start")].concat())?;
     // Platsen är det sista talet i kommandot.

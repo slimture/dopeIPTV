@@ -12,8 +12,10 @@ use super::timeline::SECOND;
 use crate::demux::annexb::units;
 use crate::demux::{Codec, Track};
 use crate::video::h264::sps::Sps;
+use crate::video::card::Choice;
 use crate::video::{Decoder, VideoFormat};
 use pipe::Pipe;
+pub use pipe::rate;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -46,6 +48,8 @@ pub struct Pictures {
     /// Undertexten som ska brännas in, räknad från noll bland alla.
     pub burn: Option<usize>,
     pub threads: Option<usize>,
+    /// Får grafikkortet avkoda? Bilderna går alltid genom datorns minne.
+    pub card: Choice,
     /// Är det viktigast att hinna med? Annars avgör det som läses.
     pub live: Option<bool>,
 }
@@ -126,6 +130,7 @@ struct Wishes {
     height: Option<usize>,
     rate: Option<u32>,
     threads: usize,
+    card: Choice,
     /// Hellre hoppa över bilder än komma efter.
     live: bool,
     /// Så långt är det mellan nyckelbilderna, i 90 kHz.
@@ -194,6 +199,7 @@ impl Remake {
             height: self.wanted.height,
             rate: self.wanted.rate,
             threads: self.wanted.threads.unwrap_or_else(usual_threads),
+            card: self.wanted.card.clone(),
             live: self.wanted.live.unwrap_or(self.live),
             segment: (piece / (piece / 2.0).ceil() * SECOND as f64).round() as u64,
         }

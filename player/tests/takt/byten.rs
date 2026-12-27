@@ -18,18 +18,24 @@ const HEVC: &[&str] = &["-c:v", "libx265", "-preset", "veryfast", "-x265-params"
 /// Fyra sekunder i taget, som en enda sändning: klockan och räknarna går vidare, men
 /// tabellen säger något nytt.
 fn sent(parts: &[&[&[&str]]]) -> Vec<u8> {
-    let (mut out, mut counters) = (Vec::new(), HashMap::new());
+    let mut out = Vec::new();
     for (n, args) in parts.iter().enumerate() {
         let offset = (100 + 4 * n).to_string();
         out.extend(film(4, &[&args.concat()[..], &["-output_ts_offset", &offset]].concat()));
     }
-    for p in out.chunks_mut(188) {
+    count(&mut out);
+    out
+}
+
+/// Låter räknarna gå vidare, som om det var en enda sändning.
+pub fn count(data: &mut [u8]) {
+    let mut counters = HashMap::new();
+    for p in data.chunks_mut(188) {
         let pid = u16::from(p[1] & 31) << 8 | u16::from(p[2]);
         let counter: &mut u8 = counters.entry(pid).or_insert(15);
         *counter = (*counter + (p[3] >> 4 & 1)) & 15;
         p[3] = p[3] & 0xf0 | *counter;
     }
-    out
 }
 
 fn save(name: &str, input: Source, goal: Goal, options: Options) -> Status {

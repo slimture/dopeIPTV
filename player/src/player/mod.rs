@@ -1705,6 +1705,9 @@ fn read(shared: &Shared, input: Source, number: u64) {
             }
         }
         while !end && !state.quit && state.epoch == epoch && state.full() && !state.must_record() {
+            if demuxer.as_mut().is_some_and(|d| d.look_around()) {
+                break; // Nu när ingen väntar går det att leta efter hopp i klockan.
+            }
             if matches!(input, Source::File(_)) && growth.is_due() && let Some(demuxer) = demuxer.as_mut() {
                 // Längden följer med också när det inte får plats mer.
                 drop(state);

@@ -1,6 +1,7 @@
 //! Inspelning genom gränssnittet: av det som spelas, eller med en egen förbindelse.
 use super::{Handle, Inner, between, local, string, with, write_text};
 use crate::player::Source;
+use crate::video::card::Choice;
 use crate::record::{Fail, Format, Goal, Options, Phase, Recording, Sound, Status, Way, start_with};
 use std::ffi::{CString, c_char, c_void};
 use std::io::ErrorKind;
@@ -39,6 +40,7 @@ impl Record {
                 "video-height" => pictures.height = None,
                 "video-rate" => pictures.rate = None,
                 "video-threads" => pictures.threads = None,
+                "video-hwdec" => pictures.card = Choice::No,
                 "burn-text" => pictures.burn = None,
                 "live" => pictures.live = None,
                 _ => return Err(()),
@@ -74,6 +76,8 @@ impl Record {
             "video-height" => pictures.height = Some(between(value, 64.0, 2304.0)? as usize),
             "video-rate" => pictures.rate = Some(between(value, 1.0, 240.0)?.ceil() as u32),
             "video-threads" => pictures.threads = Some(between(value, 1.0, 64.0)? as usize),
+            // Bilden ska till kodaren, så "direct" finns inte här.
+            "video-hwdec" => pictures.card = Choice::parse(value).filter(|c| *c != Choice::Direct).ok_or(())?,
             "burn-text" => pictures.burn = Some(whole(1000)?),
             "live" => {
                 pictures.live = Some(match value {

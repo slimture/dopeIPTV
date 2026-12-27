@@ -13,6 +13,7 @@ import time
 
 import pytest
 
+from dopeiptv.core import own_convert
 from dopeiptv.services import server_transcode as st
 from tests.test_server_api import Client, _Conn, _pair
 from tests.test_server_library import _share, _walked
@@ -121,6 +122,8 @@ def test_a_picture_is_made_over_for_what_the_device_asks_and_only_then():
     assert p == st.Plan(st.CONVERT, "h264", "copy", height=720)
     assert st.options_of(p)["record-video-height"] == 720 and st.options_of(p)["record-live"] == "no"
     assert st.options_of(p, live=True)["record-live"] == "yes"
+    assert st.options_of(p)["record-video-hwdec"] == "auto"
+    assert own_convert.picture_options()["record-video-hwdec"] == "", "a copy decodes nothing"
     assert st.plan(_media(), can, st.Wish(bitrate=4_000_000), 3e6).how == st.FILE
     p = st.plan(_media(), can, st.Wish(bitrate=3_000_000), 9e6)
     assert (p.how, p.height, p.bitrate) == (st.CONVERT, 720, 3_000_000 - st.SOUND_BITS)

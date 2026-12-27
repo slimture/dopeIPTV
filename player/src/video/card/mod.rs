@@ -204,6 +204,29 @@ fn open(_codec: Codec, _any: bool) -> Result<Box<dyn Engine>, Fault> {
     Err(Fault::Never("avkodning på grafikkortet finns inte för det här systemet än".into()))
 }
 
+impl std::fmt::Debug for Choice {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::No => "No",
+            Self::Auto => "Auto",
+            Self::Direct => "Direct",
+            Self::Yes => "Yes",
+            Self::Engine(..) => "Engine",
+        })
+    }
+}
+
+impl PartialEq for Choice {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Engine(a, _), Self::Engine(b, _)) => Arc::ptr_eq(a, b),
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
+    }
+}
+
+impl Eq for Choice {}
+
 impl Choice {
     /// Ur "auto", "direct", "yes" eller "no".
     pub fn parse(value: &str) -> Option<Self> {

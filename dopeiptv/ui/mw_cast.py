@@ -54,9 +54,8 @@ from ..core.privacy import for_log
 from ..core.workers import run_async
 from ..i18n import LocalizedError, tr
 from ..media.tracks import shown_title
-from ..providers import cast_choice, cast_feed
+from ..providers import cast_feed
 from .cast_dialog import CastDialog, last_device, last_first
-from .cast_quick import CastList
 from .mw_cast_moment import _CastMomentMixin
 from .mw_privacy import note_titles
 from .cast_add_dialogs import _AddressDialog, _KodiAddDialog
@@ -120,6 +119,7 @@ class _CastMixin(_CastMomentMixin):
         plays there, with the sound and subtitle the cast window would have
         opened on; that window is its last row's, and the way for the title a
         TV shows already."""
+        from .cast_quick import CastList
         ctx = self._cast_ctx or {}
         kind = it.get("_kind")
         if (getattr(self.cast, "active", None) is not None and ctx.get("key") is not None
@@ -2322,12 +2322,14 @@ class _CastMixin(_CastMomentMixin):
     def _cast_remember_subs(self, ctx: dict, track) -> None:
         if ctx.get("kind") in ("movie", "episode") and not privacy.playback_private(
                 ctx.get("kind"), ctx.get("key")):
+            from ..providers import cast_choice
             cast_choice.remember(self.settings, track)
 
     def _cast_begins_with(self, ctx: dict | None, found: dict) -> tuple:
         """The sound and the subtitle a film goes to the TV with when none
         was picked in the cast window: those remembered for the title, else
         the person's languages (providers/cast_choice.py)."""
+        from ..providers import cast_choice
         ctx = ctx or {}
         if ctx.get("kind") not in ("movie", "episode"):
             return None, None

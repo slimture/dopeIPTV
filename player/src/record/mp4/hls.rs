@@ -19,6 +19,7 @@ use crate::record::container::{Container, Leaf};
 use crate::record::disk::Patch;
 use crate::record::media::Piece;
 use crate::record::options::Options;
+use crate::record::remake;
 use crate::record::timeline::SECOND;
 use crate::record::vtt::{Cues, pages};
 use std::collections::VecDeque;
@@ -458,9 +459,8 @@ impl Hls {
             if let Some(video) = setup.video {
                 let _ = write!(shape, ",RESOLUTION={}x{}", video.width, video.height);
             }
-            // Den vanligaste längden på en bild.
-            if let Some(&(_, long)) = media.line.lengths.first() {
-                let _ = write!(shape, ",FRAME-RATE={:.3}", SECOND as f64 / f64::from(long.max(1)));
+            if let Some((count, per)) = media.line.rate {
+                let _ = write!(shape, ",FRAME-RATE={:.3}", f64::from(count) / f64::from(per.max(1)));
             }
             let range = match setup.colour.map_or(2, |c| c.transfer) {
                 16 => "PQ",
@@ -546,6 +546,14 @@ impl Line {
 
     /// Det som är skrivet behövs inte mer. Bara den vanligaste längden sparas.
     fn forget(&mut self) {
+        if self.video && self.rate.is_none() {
+            // Längderna är ofta avrundade var för sig, men inte sammanlagt.
+            let scale = self.scale.max(1);
+            self.rate = remake::rate(self.ready.iter().scan(0, |at, e| {
+                *at += i64::from(e.length);
+                Some(*at * SECOND / scale)
+            }));
+        }
         let mut all: Vec<u32> = self.ready.drain(..).map(|e| e.length).collect();
         all.sort_unstable();
         if let Some(&usual) = all.get(all.len() / 2) {

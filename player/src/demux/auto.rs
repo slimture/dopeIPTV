@@ -601,6 +601,10 @@ impl Demuxer for Auto {
         self.may_grow() && self.lanes.get_mut(&0).and_then(Lane::demuxer).is_some_and(|d| d.rests())
     }
 
+    fn look_around(&mut self) -> bool {
+        self.lanes.get_mut(&0).and_then(Lane::demuxer).is_some_and(|d| d.look_around())
+    }
+
     fn grown(&mut self, length: u64, tail: &[u8]) -> bool {
         if !self.may_grow() || self.main().length >= Some(length) {
             return false;

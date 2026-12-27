@@ -1172,7 +1172,7 @@ def _two_source_caster(monkeypatch, pin_a: bool, pin_b: bool):
         def choose(self):
             return self.MORE
 
-    monkeypatch.setattr(mw_cast, "CastList", List)
+    monkeypatch.setattr("dopeiptv.ui.cast_quick.CastList", List)
 
     def options(host, pinned, ua):
         base = cert_pin.pin_options(host, 443, "ab" * 32) if pinned else {}
@@ -1569,7 +1569,7 @@ def test_a_cast_is_counted_against_the_source_it_is_from(monkeypatch):
         def choose(self):
             return self.MORE
 
-    monkeypatch.setattr(mw_cast, "CastList", List)
+    monkeypatch.setattr("dopeiptv.ui.cast_quick.CastList", List)
 
     class W(_CastMixin, _ConnectionsMixin, _SourceLabelMixin):
         mode, _fav_section, series_ctx = "live", None, None

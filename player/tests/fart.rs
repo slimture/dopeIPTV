@@ -124,3 +124,97 @@ fn letandet_efter_textning() {
         assert!(track.is_some() && look < decode / 50.0, "{name}");
     }
 }
+
+/// Var tiden går när en tung film i 4K görs om till H.264 i 1080p: varje steg för sig, och
+/// avkodningen både i programvara och på grafikkortet. Steg två och tre får färdiga bilder.
+#[test]
+#[ignore = "mätning"]
+fn omkodningens_delar() {
+    use dopeplayer::video::card::Choice;
+    use dopeplayer::video::h264::encode::{Encoder, Rate, Settings};
+    use dopeplayer::video::prepare::{Preparer, Wish};
+    const FRAMES: usize = 72;
+    let hdr = "log-level=none:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:vbv-maxrate=80000:vbv-bufsize=80000";
+    for (name, colour) in [("HDR10", hdr), ("10 bitar SDR", "log-level=none")] {
+        let to = Temp::new("delar.mkv");
+        let source = format!("testsrc2=size=3840x2160:rate=24:duration=3,noise=alls=14:allf=t");
+        ffmpeg(&["-f", "lavfi", "-i", &source, "-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-preset", "ultrafast", "-b:v", "60M", "-x265-params", colour, "-y", &to.0, "-map", "0:v", "-t", "0.1", "-f", "null"], &[]);
+        let data = to.read();
+        println!("MÄTT {name}: 2160p24 HEVC, {:.0} Mbit/s", data.len() as f64 * 8.0 / 3e6);
+        let mut demuxer = Auto::new(None, Keys::default());
+        demuxer.push(&data);
+        demuxer.finish();
+        let track = demuxer.tracks()[0].clone();
+        let packets: Vec<_> = std::iter::from_fn(|| demuxer.next_packet()).collect();
+        let speed = |count: usize, took: f64| format!("{:.0} bilder/s, {:.2} gånger takten", count as f64 / took, count as f64 / took / 24.0);
+        for threads in [6, 8] {
+            for (way, choice) in [("programvara", Choice::No), ("grafikkort", Choice::Auto)] {
+                let start = Instant::now();
+                let mut decoder = Decoder::with_threads(track.codec, &track.private, threads).unwrap();
+                decoder.use_card(&choice);
+                let (mut count, mut some) = (0, Vec::new());
+                let mut keep = |picture| {
+                    count += 1;
+                    if some.len() < 12 {
+                        some.push(picture);
+                    }
+                };
+                for packet in &packets {
+                    decoder.push(packet);
+                    std::iter::from_fn(|| decoder.next_picture(false)).for_each(&mut keep);
+                }
+                decoder.finish();
+                std::iter::from_fn(|| decoder.next_picture(true)).for_each(&mut keep);
+                println!("MÄTT   {threads} trådar, avkodning i {way}: {}, {:?}", speed(count, start.elapsed().as_secs_f64()), decoder.news().map(|r| (r.card, r.why)));
+                assert_eq!(count, FRAMES);
+                let mut preparer = Preparer::new(&some[0].format, Wish { width: 1920, height: 1080, threads, ..Wish::default() });
+                let start = Instant::now();
+                let ready: Vec<_> = some.iter().cycle().take(FRAMES).enumerate().map(|(n, picture)| {
+                    let mut picture = dopeplayer::video::Picture::clone(picture);
+                    picture.pts = Some(n as u64 * 3750);
+                    preparer.push(&picture.into());
+                    preparer.next_picture(None).unwrap()
+                }).collect();
+                println!("MÄTT   {threads} trådar, förminskning och färger: {}", speed(FRAMES, start.elapsed().as_secs_f64()));
+                let mut encoder = Encoder::new(Settings {
+                    rate_control: Rate::Target { average: 6_000_000, most: 7_500_000, buffer: 7_500_000 }, threads, b_pictures: 2, ..Settings::new(preparer.format())
+                });
+                let start = Instant::now();
+                ready.iter().for_each(|picture| encoder.push(picture, false));
+                encoder.finish();
+                println!("MÄTT   {threads} trådar, kodning: {}", speed(FRAMES, start.elapsed().as_secs_f64()));
+            }
+        }
+    }
+}
+
+/// Hela vägen från en tung film i 4K till MP4 i 1080p, med och utan grafikkortet.
+#[test]
+#[ignore = "mätning"]
+fn omkodning_av_4k() {
+    use dopeplayer::player::Source;
+    use dopeplayer::record::{Goal, Options, Phase, Pictures, Way, start_as};
+    use dopeplayer::video::card::Choice;
+    const SECONDS: f64 = 10.0;
+    let from = Temp::new("tung.mkv");
+    let source = format!("testsrc2=size=3840x2160:rate=24:duration={SECONDS},noise=alls=14:allf=t");
+    let hdr = "log-level=none:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:vbv-maxrate=80000:vbv-bufsize=80000";
+    ffmpeg(&["-f", "lavfi", "-i", &source, "-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-preset", "ultrafast", "-b:v", "60M", "-x265-params", hdr, "-y", &from.0, "-map", "0:v", "-t", "0.1", "-f", "null"], &[]);
+    let data = from.read();
+    println!("MÄTT 2160p24 HEVC HDR10, {:.0} Mbit/s", data.len() as f64 * 8.0 / SECONDS / 1e6);
+    for round in 0..2 {
+        for card in [Choice::No, Choice::Auto] {
+            let to = Temp::new("tung-ut.mp4");
+            let pictures = Pictures { way: Some(Way::H264), height: Some(1080), card: card.clone(), ..Pictures::default() };
+            let start = Instant::now();
+            let recording = start_as(vec![Source::File(Box::new(std::io::Cursor::new(data.clone())))], Goal::File(to.0.clone().into()), Keys::default(), Options { pictures, ..Options::default() }).unwrap();
+            while !recording.is_over() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            let status = recording.finish();
+            let took = start.elapsed().as_secs_f64();
+            assert_eq!(status.phase, Phase::Done, "{status:?}");
+            println!("MÄTT varv {round}, {card:?}: {:.2} gånger filmens takt, {:?}", SECONDS / took, status.notes.iter().map(|n| &n.2).collect::<Vec<_>>());
+        }
+    }
+}

@@ -5,17 +5,21 @@ from __future__ import annotations
 
 import threading
 import time
+from typing import TYPE_CHECKING
 
 from ..core.log import log
 from ..core.privacy import url_for_log
 from ..i18n import LocalizedError
-from . import cast_beside, cast_picture, cast_player
+from . import cast_picture, cast_player
 from .cast_bridge import (
     NEWER_VIDEO, QUALITY, SAFE_AUDIO, SAFE_VIDEO, CastBridge,
     normalise_quality,
 )
 from .cast_feed import is_loopback as _is_loopback
 from .cast_turn import CastStopped, CastTurn
+
+if TYPE_CHECKING:
+    from . import cast_beside       # brought in by the first cast that needs it
 
 # castv2 brings ssl and mdns, and this module sits on the main window's import
 # chain - so it is imported when casting is actually used.
@@ -1096,6 +1100,7 @@ class ChromecastManager:
         texts = self.bridge.texts
         if texts is None:
             return {}
+        from . import cast_beside
         lang = texts.chosen.lang if texts.chosen is not None else ""
         tracks = [{"trackId": n, "type": "TEXT", "subtype": "SUBTITLES", "trackContentId": self.bridge.slot_url(n),
                    "trackContentType": "text/vtt", "language": lang[:3] or "en"}

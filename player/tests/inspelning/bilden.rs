@@ -575,3 +575,48 @@ fn hur_fort_det_gar() {
         }
     }
 }
+
+#[test]
+#[ignore = "mätning: hur fort en film görs om, med och utan inbränd bildtext"]
+fn omkodningens_fart() {
+    let sup = Temp::with("fart.sup", &(0..10).flat_map(|n| [pgs(true, 2 * n), pgs(false, 2 * n + 1)]).flatten().collect::<Vec<u8>>());
+    let film = |name: &str, size: &str, codec: &[&str]| {
+        let to = Temp::new(&format!("fart-{name}.mkv"));
+        let picture = format!("testsrc2=size={size}:rate=24:duration=20,noise=alls=12:allf=t");
+        let inputs = ["-f", "lavfi", "-i", &picture, "-f", "lavfi", "-i", "sine=d=20", "-i", &sup.0, "-map", "0:v", "-map", "1:a", "-map", "2:s"];
+        ffmpeg(&[&inputs[..], codec, &["-c:a", "aac", "-c:s", "copy", "-y", &to.0, "-map", "0:v", "-t", "0.1", "-f", "null"]].concat(), &[]);
+        to.read()
+    };
+    let h264 = ["-c:v", "libx264", "-preset", "veryfast", "-b:v", "12M", "-bf", "2"];
+    let hdr = ["-c:v", "libx265", "-preset", "ultrafast", "-b:v", "15M", "-pix_fmt", "yuv420p10le", "-x265-params", HDR];
+    for (name, size, codec, burn, live) in [
+        ("h264-1080p", "1920x1080", &h264[..], None, false),
+        ("h264-1080p", "1920x1080", &h264, Some(0), false),
+        ("h264-1080p", "1920x1080", &h264, Some(0), true),
+        ("hdr-1080p", "1920x1080", &hdr, Some(0), false),
+        ("hdr-2160p", "3840x2160", &hdr, Some(0), false),
+    ] {
+        let data = film(name, size, codec);
+        for threads in [None, Some(4)] {
+            let options = Options { pictures: Pictures { burn, height: Some(1080), live: Some(live), threads, ..pictures(Way::H264) }, ..Options::default() };
+            let to = Temp::new(&format!("fart-{name}.mp4"));
+            let begun = Instant::now();
+            let status = keep(name, vec![whole(&data)], &to.0, Keys::default(), options);
+            let took = begun.elapsed().as_secs_f64();
+            println!("MÄTT {name} text {burn:?} live {live} trådar {threads:?}: 20 s film på {took:.2} s, {:.2} gånger filmens takt", 20.0 / took);
+            println!("     {:?}", status.omitted);
+        }
+    }
+}
+
+/// Nyckelbilderna ska komma varannan sekund, men i 23,976 hamnar gränsen mitt emellan två
+/// bilder efter 22 sekunder. Där får det inte läggas in en bild till.
+#[test]
+fn en_jamn_film_far_inga_extra_bilder() {
+    for (rate, frames) in [("24000/1001", 24000.0 / 1001.0), ("30000/1001", 30000.0 / 1001.0)] {
+        let data = blinking(44, "160x90", rate, "", PLAIN);
+        let to = Temp::new("jamn.mp4");
+        keep(rate, vec![whole(&data)], &to.0, Keys::default(), Options { pictures: pictures(Way::H264), ..Options::default() });
+        steady(rate, picture(&lines(&to.0)), frames, 0);
+    }
+}

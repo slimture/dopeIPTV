@@ -69,6 +69,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - AirPlay: after a long jump in a film the Apple TV shows the film's own time, and a
   short one is made on the TV at once.
 - AirPlay: a 4K film in HDR plays with its subtitle.
+- A film that has to be made over for the TV is read by the graphics card where it can.
 - AirPlay: a jump in a film no longer looks the whole film over first, so it is on the
   Apple TV sooner.
 - The cast card's button for sound and subtitles has a clearer icon.

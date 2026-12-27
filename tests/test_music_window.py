@@ -239,7 +239,8 @@ assert np.following == ("Tredje",)
 assert w._info_scroll.isHidden() and w._player_resize.isHidden()
 assert not w.play_mpv.isVisible()
 from unittest.mock import patch
-with patch("dopeiptv.ui.mw_cast.CastDialog") as dialog, patch.object(w, "_ask_resume") as ask:
+with patch("dopeiptv.ui.mw_cast.CastDialog") as dialog, \
+        patch("dopeiptv.ui.cast_quick.CastList.choose", lambda self: self.MORE), patch.object(w, "_ask_resume") as ask:
     with patch.object(w, "_playing_position", return_value=86.0):
         QTest.mouseClick(w.player.cast_btn, Qt.MouseButton.LeftButton)
     assert dialog.call_count == 1, dialog.call_args

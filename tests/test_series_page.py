@@ -1124,7 +1124,8 @@ class FakeDialog:
 
 
 mw_cast.CastDialog = FakeDialog
-mw_cast.CastList.choose = lambda self: self.MORE        # the list, then the window
+from dopeiptv.ui import cast_quick
+cast_quick.CastList.choose = lambda self: self.MORE        # the list, then the window
 w = MainWindow(DemoClient(), settings)
 w.cover.resolver = None
 w._choice_dialog = lambda *a, **k: 0

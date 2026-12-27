@@ -393,6 +393,11 @@ int32_t dope_record_open(dope_player *player, const char *address, const char *p
  *   "record-video-threads"  så många trådar får avkodaren och kodaren var, 1 till 64. Tomt:
  *                           tre fjärdedelar av datorns, högst 8. De går efter allt annat
  *                           som programmet gör (inte i Windows)
+ *   "record-video-hwdec"    "auto" avkodar filmen på grafikkortet när det går, "yes" också när
+ *                           drivrutinen räknar på processorn, "no" är det vanliga. Bara
+ *                           avkodningen: bilden kodas alltid i programvara. Programvaran tar
+ *                           över när kortet inte klarar något, och dope_event säger vem det
+ *                           blev. Påverkas inte av "hwdec"
  *   "record-burn-text"      undertexten som ska synas i bilden, räknad från 0 bland alla
  *                           DOPE_TEXT från dope_look, också de som är bilder (DVB, PGS, VobSub).
  *                           Den ligger då inte i filen för sig

@@ -10,6 +10,7 @@ use crate::record::Unit;
 use crate::record::timeline::SECOND;
 use crate::text::Event;
 use crate::video::h264::encode::{Coded, Encoder, Rate, Settings};
+use crate::video::card::Choice;
 use crate::video::prepare::{Preparer, Wish};
 use crate::video::spare::{Spare, Use};
 use crate::video::{Decoder, Picture, VideoFormat};
@@ -119,11 +120,11 @@ impl Pipe {
         let shared = Arc::new(Shared::default());
         shared.lock().alive = 2;
         let alive = [0, 1].map(|_| Alive(shared.clone(), link.clone()));
-        let (threads, live) = (wishes.threads, wishes.live);
+        let (threads, card, live) = (wishes.threads, wishes.card.clone(), wishes.live);
         let [first, second] = alive;
         std::thread::spawn(move || {
             yield_to_others();
-            let _ = decode(&first.0, &first.1, threads, live);
+            let _ = decode(&first.0, &first.1, threads, &card, live);
         });
         std::thread::spawn(move || {
             yield_to_others();
@@ -239,7 +240,7 @@ struct Decoding {
     stale: bool,
 }
 
-fn decode(shared: &Shared, link: &Link, threads: usize, live: bool) -> Result<(), Stopped> {
+fn decode(shared: &Shared, link: &Link, threads: usize, card: &Choice, live: bool) -> Result<(), Stopped> {
     let mut now: Option<Decoding> = None;
     while let (Some(unit), level) = shared.wait(link, |s| match s.coming.pop_front() {
         None => s.ends[0].then_some((None, 0)),
@@ -254,16 +255,22 @@ fn decode(shared: &Shared, link: &Link, threads: usize, live: bool) -> Result<()
             let private = if matches!(track.codec, Codec::H264 | Codec::Hevc | Codec::Mpeg2Video) { &[][..] } else { &track.private };
             now = Decoder::with_threads(track.codec, private, threads).map(|mut decoder| {
                 decoder.describe(track.colour);
+                // Utan valet är det programvaran, och det behöver inte sägas.
+                if *card != Choice::No && let Some(route) = decoder.use_card(card) {
+                    shared.lock().notes.push(route.to_string());
+                }
                 Decoding { decoder, track, spare: Spare::default(), arrived: BTreeMap::new(), last: i64::MIN, fields: Fields::default(), lost: false, stale: false }
             });
         }
         if let Some(now) = &mut now {
             now.hurry(&unit, live, shared);
             now.push(unit, level, shared, link, threads)?;
+            now.tell(card, shared);
         }
     }
     if let Some(now) = &mut now {
         now.finish(shared, link)?;
+        now.tell(card, shared);
     }
     shared.lock().ends[1] = true;
     shared.changed.notify_all();
@@ -271,6 +278,13 @@ fn decode(shared: &Shared, link: &Link, threads: usize, live: bool) -> Result<()
 }
 
 impl Decoding {
+    /// Berättar vem som avkodar, varje gång det ändras.
+    fn tell(&mut self, card: &Choice, shared: &Shared) {
+        if *card != Choice::No && let Some(route) = self.decoder.news() {
+            shared.lock().notes.push(route.to_string());
+        }
+    }
+
     /// Är det för sent? Då är det bättre att hoppa fram än att visa allt.
     fn hurry(&mut self, unit: &Unit, live: bool, shared: &Shared) {
         let Some(waited) = unit.arrived.filter(|_| live).map(|a| a.elapsed()) else { return };
@@ -423,7 +437,7 @@ fn encode(shared: &Shared, link: &Link, wishes: &Wishes) -> Result<(), Stopped> 
 
 /// Bilder i sekunden, efter det vanligaste avståndet mellan tiderna. Inget när det
 /// inte går att säga.
-fn rate(times: impl Iterator<Item = i64>) -> Option<(u32, u32)> {
+pub fn rate(times: impl Iterator<Item = i64>) -> Option<(u32, u32)> {
     const RATES: [(u32, u32); 11] =
         [(24_000, 1001), (24, 1), (25, 1), (30_000, 1001), (30, 1), (48, 1), (50, 1), (60_000, 1001), (60, 1), (100, 1), (120, 1)];
     let times: Vec<i64> = times.collect();
@@ -500,7 +514,9 @@ impl Maker {
     fn fill(&mut self, time: i64) {
         let Some(last) = &mut self.last else { return };
         let long = SECOND * i64::from(last.format.rate.1.max(1)) / i64::from(last.format.rate.0.max(1));
-        if time - last.pts.unwrap_or(0) as i64 > HOLE {
+        let gap = time - last.pts.unwrap_or(0) as i64;
+        // I 23,976 hamnar gränsen ofta mellan två bilder utan att någon fattas.
+        if gap > HOLE || gap < long * 3 / 2 {
             return;
         }
         while let Some(due) = self.encoder.due().filter(|&due| due > last.pts.unwrap_or(0) as i64 && due < time - long / 2) {

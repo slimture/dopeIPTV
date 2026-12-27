@@ -49,13 +49,16 @@ from collections.abc import Callable
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from ..core import net_bridge, own_convert
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
 from ..core.log import log
-from . import cast_beside, cast_feed, cast_picture, cast_player
+from . import cast_feed, cast_picture, cast_player
 from .cast_picture import BITMAP_SUBS
+
+if TYPE_CHECKING:
+    from . import cast_beside       # brought in by the first cast that needs it
 
 # What a Cast receiver decodes. Anything outside these has to be made into
 # something else; anything inside is copied through untouched.
@@ -678,6 +681,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         """A slot's text, as far as it is known (cast_beside.Texts)."""
         bridge = self.server.bridge  # type: ignore[attr-defined]
         name = self.path[len(bridge.prefix or ""):] if _under(self.path, bridge.prefix) else ""
+        from . import cast_beside
         slot = next((n for n in range(1, cast_beside.SLOTS + 1) if name == slot_name(n)), 0)
         if not slot:
             self.send_error(404)
@@ -706,6 +710,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         if not bridge.hls_ready(cast_player.MASTER):
             self.send_error(503)
             return
+        from . import cast_beside
         made, began, sent = bridge.folder, time.monotonic(), 0
         try:
             init = Path(made.path, "main-init.mp4").read_bytes()
@@ -1070,6 +1075,7 @@ class CastBridge:
         beside = self.subs is not None and (self.picture is None or self.picture.burn is None)
         self.texts = None
         if self.beside:
+            from . import cast_beside
             self.texts, beside = cast_beside.Texts(self.subs if beside else None), False
         self.hls = feed is not None or not self.whole and self.texts is None and (beside or bool((audio or {}).get("index")))
         self.prefix = f"/{secrets.token_urlsafe(18)}/"
@@ -1454,6 +1460,7 @@ class CastBridge:
             wanted.insert(-1, 0)        # one sound alone is in the picture's own segments
         track = wanted[min(self._track_gone, len(wanted) - 1)]
         if self.texts is not None:
+            from . import cast_beside
             made = cast_beside.Joined(self.hls_dir or "", self.texts, cap)
             put: Callable[..., bool] = made.put
         elif self.hls:

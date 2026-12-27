@@ -3,6 +3,8 @@ use dopeplayer::demux::{Codec, Demuxer, Packet, auto::Auto, keys::Keys, ts::TsDe
 use std::time::Instant;
 
 mod common;
+#[path = "ts_spolning/klockan.rs"]
+mod klockan;
 use common::ffmpeg;
 
 const SECOND: u64 = 90_000;

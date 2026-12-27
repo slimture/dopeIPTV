@@ -292,8 +292,8 @@ int main(int argc, char **argv) {
     assert(dope_set(p, "timeshift", "100") == 0 && dope_open(p, argv[12]) == 0);
     play(p, 3);
     assert(dope_record(p, argv[4]) == -1 && dope_record(p, argv[13]) == 0 && dope_record(p, argv[13]) == -1);
-    for (int n = 0; n < 500 && dope_recorded(p) < 100000; n++) { dope_next_frame(p, &f, &wait); usleep(10000); }
-    assert(dope_recorded(p) >= 100000 && dope_record(p, NULL) == 0 && dope_recorded(p) == -1);
+    for (int n = 0; n < 500 && dope_recorded(p) < 300000; n++) { dope_next_frame(p, &f, &wait); usleep(10000); }
+    assert(dope_recorded(p) >= 300000 && dope_record(p, NULL) == 0 && dope_recorded(p) == -1);
     dope_recording made;
     for (int n = 0; dope_get_recording(p, &made, sizeof made), made.state < 3; n++) { assert(n < 2000); usleep(5000); } /* Disken kan ha mycket att göra. */
     assert(made.state == 3);
@@ -403,7 +403,7 @@ fn ett_program_i_c() {
     let text = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
     assert!(output.status.success() && text.contains("klart"), "{text}");
     let recorded = recording.read();
-    assert!(recorded.len() >= 100_000);
+    assert!(recorded.len() >= 300_000);
     // Filen är ompackad, men varje paket är orört och inget saknas emellan.
     let original = Temp::with("sant.ts", &sent);
     let packets = |path: &str, kind: &str| -> Vec<String> {
