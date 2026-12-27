@@ -311,6 +311,54 @@ base = snap()
 assert base["player"][3] > 0 and not base["tv"]
 
 
+# -- a picture already playing: never hidden on the way in, and the mouse brings up TV
+# mode's own bar, never the player's controls on top of it -------------------------------
+class Hidden(QObject):
+    seen = 0
+
+    def eventFilter(self, obj, ev):
+        self.seen += ev.type() == QEvent.Type.Hide
+        return False
+
+
+hid, p = Hidden(), w.player
+p.video.installEventFilter(hid)
+w.enter_tv_mode()
+assert w._tv_watching and p.video.isVisible() and not hid.seen, hid.seen
+p.video.removeEventFilter(hid)
+spin(0.2)
+assert w.isFullScreen() and p.fs_controls.isHidden() and p.overlay.isHidden()
+bar = w._tv_info
+assert bar.isVisible()
+w._tv_hide_info()
+p._pointer_over_picture()
+assert bar.isVisible() and p.fs_controls.isHidden() and p.overlay.isHidden()
+for row, place in ((p.ts_timeline, p._place_ts_timeline), (p.local_buffer_bar, p._place_local_buffer)):
+    row.show()
+    place()
+    assert not row.geometry().intersects(bar.geometry()), (row.geometry(), bar.geometry())
+    if os.environ.get("TV_SHOT"):
+        w.grab().save(os.environ["TV_SHOT"])
+    row.hide()
+key(Qt.Key.Key_Escape)                                             # the bar
+key(Qt.Key.Key_Escape)                                             # the page: Home
+assert until(lambda: w._center_stack.currentWidget() is w._tv_page)
+assert w._tv_page.current == "home" and w._tv_page.screen("home").isVisible()
+w.exit_tv_mode()
+settle()
+same("a look at TV mode", base)
+w._fs_toggled_at = 0
+w._toggle_player_fullscreen()                                      # full screen has its controls again
+spin(0.2)
+p._pointer_over_picture()
+assert p.fs_controls.isVisible()
+w._fs_toggled_at = 0
+w._toggle_player_fullscreen()
+settle()
+spin(0.3)
+same("full screen after TV mode", base)
+
+
 def watch_in_tv():
     w.enter_tv_mode()
     spin(0.2)

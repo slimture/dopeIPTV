@@ -379,8 +379,7 @@ class RewindBarMixin:
             # Fullscreen: the control bar floats at the bottom, so sit above the
             # zone it reserves (bottom margin 24 + bar height) with a gap, even
             # while the bar is auto-hidden - otherwise the two overlap.
-            ctrl_h = self.fs_controls.sizeHint().height()
-            y = self.height() - 24 - ctrl_h - 12 - self.ts_timeline.height()
+            y = self._fs_floor() - self.ts_timeline.height()
         else:
             y = vg.y() + vg.height() - self.ts_timeline.height() - margin
         self.ts_timeline.move(vg.x() + margin, max(margin, y))
@@ -427,7 +426,7 @@ class RewindBarMixin:
         if self._fs_ui:
             # Over full screen's one bar, in the zone it keeps even while
             # it is hidden - as the timeline goes (_place_ts_timeline).
-            y = self.height() - 24 - self.fs_controls.sizeHint().height() - 12 - bar.height()
+            y = self._fs_floor() - bar.height()
         if self.ts_timeline.isVisible():
             # A catch-up channel's timeline sits at the bottom too: go above.
             y = min(y, self.ts_timeline.y() - bar.height() - 6)

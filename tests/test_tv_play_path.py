@@ -32,6 +32,9 @@ class _Player(_Shown):
         super().__init__(log, "player")
         self.video = _Shown()
 
+    def tv_over(self, *_how):
+        pass
+
 
 class _Stack:
     def __init__(self, index, log=None):

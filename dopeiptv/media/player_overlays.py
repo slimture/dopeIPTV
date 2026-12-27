@@ -12,6 +12,8 @@ Mixed into EmbeddedPlayer; it reads the player's attributes.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PyQt6.QtCore import QPoint, QSize, Qt, QTimer
 from PyQt6.QtWidgets import QApplication
 
@@ -86,6 +88,15 @@ class PlayerOverlaysMixin:
         controls, the docked scrubber, the rewind row, a catch-up channel's
         timeline, the pop-out's bar and the sleep timer's pill. Keep the
         picture clear while playing. A click can still reveal the disc."""
+        if self.tv_pointer is not None:
+            self._show_overlay()                # the pointer alone
+            self.tv_pointer()
+            if getattr(self, "_paused", False):
+                self._reveal_center()
+            self._reveal_sleep_badge()
+            self._reveal_skip()
+            self._origin_reveal()
+            return
         if self._fs_ui:
             if self.fs_controls.isVisible():
                 self._overlay_timer.start()     # up already: only its fade
@@ -328,7 +339,9 @@ class PlayerOverlaysMixin:
         # rather than its height, because it auto-hides after a few idle
         # seconds and the card must not hop down when it goes.
         gap = self.NEXTUP_INSET
-        if self._fs_ui:
+        if getattr(self, "tv_floor", None) is not None:
+            gap = self.height() - self._fs_floor()          # above TV mode's info bar
+        elif self._fs_ui:
             gap += self.fs_controls.sizeHint().height() + 12
         elif getattr(self, "_seek_mode", "") in ("vod", "program"):
             # Docked and popped out the hover scrubber comes up over the
@@ -402,9 +415,29 @@ class PlayerOverlaysMixin:
             for w in self._cursor_surfaces():
                 w.setCursor(Qt.CursorShape.BlankCursor)
 
+    def tv_over(self, pointer: Callable[[], None] | None = None,
+                floor: Callable[[], int] | None = None) -> None:
+        """TV mode's picture has an info bar of its own where full screen's
+        controls would be: they stay away, *pointer* is told of each move
+        instead, and the rewind rows go above *floor*. None: as usual."""
+        self.tv_pointer, self.tv_floor = pointer, floor
+        if pointer is not None:
+            self.overlay.hide()
+            self.fs_controls.hide()
+
+    def _fs_floor(self) -> int:
+        """Full screen: where what floats at the bottom begins, kept even
+        while it is hidden - the rewind rows go above it."""
+        if self.tv_floor is not None:
+            return self.tv_floor() - 12
+        return self.height() - 24 - self.fs_controls.sizeHint().height() - 12
+
     def _show_overlay(self) -> None:
         for w in self._cursor_surfaces():
             w.unsetCursor()
+        if self.tv_pointer is not None:
+            self._overlay_timer.start()         # the pointer goes again
+            return
         if self._overlay_text:
             self.overlay.setText(self._overlay_text)
             self.overlay.show()

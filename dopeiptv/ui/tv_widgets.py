@@ -835,11 +835,14 @@ class TvInfoBar(QWidget):
         self.update()
 
     def place(self, area: QRect) -> None:
+        self.setGeometry(self.rect_in(area))
+
+    @staticmethod
+    def rect_in(area: QRect) -> QRect:
         """Along the bottom of *area*, inside the screen's safe margins."""
         mx, my = int(area.width() * 0.05), int(area.height() * 0.05)
         h = px(300)
-        self.setGeometry(area.x() + mx, area.bottom() - my - h,
-                         max(px(400), area.width() - 2 * mx), h)
+        return QRect(area.x() + mx, area.bottom() - my - h, max(px(400), area.width() - 2 * mx), h)
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)

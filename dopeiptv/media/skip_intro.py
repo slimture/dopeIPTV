@@ -205,7 +205,9 @@ class SkipIntroMixin:
         except (RuntimeError, TypeError):
             tl = surf.geometry().topLeft()
         gap = self.NEXTUP_INSET
-        if self._fs_ui:
+        if getattr(self, "tv_floor", None) is not None:
+            gap = self.height() - self._fs_floor()          # above TV mode's info bar
+        elif self._fs_ui:
             gap += self.fs_controls.sizeHint().height() + 12
         else:
             scrub = getattr(self, "seek_overlay", None)

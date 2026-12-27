@@ -308,7 +308,10 @@ class _TvMixin:
         page.picture_back = False
         page.prepare(self._tv_screen_rect().size())
         if picture:
-            self._center_stack.setCurrentWidget(page)
+            # Straight to what plays: its page shown in between hid the
+            # picture for a tenth of a second or two. Back shows Home.
+            page.current = "home"
+            self._tv_picture()
         else:
             # Its page is drawn once, complete, at the size of the screen.
             self._tv_hold_paint()
@@ -320,9 +323,8 @@ class _TvMixin:
             self._tv_filter = _TvKeys(self)
         app.installEventFilter(self._tv_filter)
         self._tv_inputs_start()
-        page.show_screen("home")
-        if picture:
-            self._tv_picture()
+        if not picture:
+            page.show_screen("home")
         self._tv_reveal_tick()
         self._events_tv_mode()
         if getattr(self, "_profile_picker", None) is not None \
@@ -344,6 +346,8 @@ class _TvMixin:
         self._tv_inputs_stop()
         self._tv_hide_info()
         self._tv_rec_mark_sync()
+        if self.player is not None:
+            self.player.tv_over(None)
         if getattr(self, "_tv_digit_timer", None) is not None:
             self._tv_digit_timer.stop()
         self._tv_digits = ""
@@ -964,6 +968,7 @@ class _TvMixin:
         # screen hid none of what sits under the picture, and the first
         # stream played in a strip at the top. Nothing is drawn between the
         # two (no event loop turn before processEvents below).
+        p.tv_over(self._tv_pointer, self._tv_info_top)
         if self._center_stack.currentIndex() != 0:
             self._center_stack.setCurrentIndex(0)
         if not self._player_fs:
@@ -998,6 +1003,7 @@ class _TvMixin:
         page = self._tv_page
         if page is not None:
             page.picture_back = False
+        self.player.tv_over(self._tv_pointer, self._tv_info_top)
         if self._center_stack.currentIndex() != 0:
             self._center_stack.setCurrentIndex(0)
         if not self._player_fs:
@@ -1040,6 +1046,8 @@ class _TvMixin:
         self._tv_watching = False
         self._tv_hide_info()
         self._tv_rec_mark_sync()
+        if self.player is not None:
+            self.player.tv_over(None)
         if self._player_fs:
             self._was_fullscreen = True
             self._exit_player_fullscreen()
@@ -1114,6 +1122,19 @@ class _TvMixin:
         tell(self, "refresh")           # the account's message above it
         self._tv_info_timer.start(INFO_MS)
         self._tv_info_tick.start()
+
+    def _tv_pointer(self) -> None:
+        """The mouse moved over the picture: the info bar, as for a key."""
+        bar = self._tv_info
+        if bar is not None and not sip.isdeleted(bar) and bar.isVisible():
+            self._tv_info_timer.start(INFO_MS)
+        else:
+            self._tv_show_info()
+
+    def _tv_info_top(self) -> int:
+        """Where the info bar begins, shown or not."""
+        from .tv_widgets import TvInfoBar
+        return TvInfoBar.rect_in(self.player.rect()).top()
 
     def _tv_hide_info(self) -> None:
         if getattr(self, "_tv_info_tick", None) is not None:

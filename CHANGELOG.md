@@ -42,6 +42,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   window opened first. The picture plays on where it is until the window is up.
 - With the stats shown, frames came late while the picture was made larger or
   smaller: the text was fitted anew at every step.
+- TV mode: the mouse over the picture brings up TV mode's own bar, no longer
+  the player's controls on top of it, and the rewind rows go above it. Turned
+  on while something plays, it no longer hides the picture on the way.
 - The cast window: an error when it was reached with the keyboard. On a Mac it
   opens before Apple's AirPlay parts are loaded, not after.
 

@@ -1203,6 +1203,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # The general level, and the sound output (media/sound_output.py).
         self._sound_init(vol)
         self._overlay_text = ""
+        self.tv_pointer = self.tv_floor = None      # TV mode (player_overlays.tv_over)
         self._overlay_timer = QTimer(self)
         self._overlay_timer.setSingleShot(True)
         self._overlay_timer.setInterval(self.OVERLAY_HIDE_MS)

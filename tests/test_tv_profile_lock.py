@@ -47,6 +47,9 @@ class _Player:
     def __init__(self):
         self.done = []
 
+    def tv_over(self, *_how):
+        pass
+
     def toggle_mute(self):
         self.done.append("mute")
 
