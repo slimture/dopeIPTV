@@ -1133,7 +1133,7 @@ class _SeriesPageMixin:
                         self._sp_with_series, self._mark_episode_watched, ep, True))
         m.addSeparator()
         m.addAction(tr("ctx_cast_to_chromecast"),
-                    partial(self._sp_with_series, self._open_cast_dialog, ep))
+                    partial(self._sp_with_series, self._cast_pick, ep))
         m.addAction(tr("own_window_open"), partial(self._sp_play_external, ep))
         m.addSeparator()
         m.addAction(tr("ctx_copy_stream_url"), partial(self._sp_copy_url, ep))

@@ -433,12 +433,23 @@ def _said_in(url: str) -> str:
                        parts.query, parts.fragment))
 
 
+def _what(url: str) -> str:
+    """Which of the site's services *url* is, for the log: its fixed part
+    alone - never the slot, the room or the query after it."""
+    try:
+        path = urlsplit(url).path
+    except ValueError:
+        path = ""
+    return max((p for p in OWN_PATHS if path.startswith(p)), key=len, default="a page")
+
+
 def refusal(url: str, headers: Mapping[str, Any] | None = None,
             body: bytes | str | None = None) -> str | None:
     """Why the request to *url* may not be sent - the part of it that holds
     a login (never the login) - or None. Anything not for dopeiptv.org: None."""
     if not _service(url):
         return None
+    log.debug("dopeiptv.org: asked for %s", _what(url))
     if not _fresh():
         return UNCHECKED
     with _lock:

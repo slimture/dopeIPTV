@@ -230,7 +230,7 @@ def _dialog(window, ctx, live=True, as_is=False):
         _set_status=said.append, _banner=lambda device, title: said.append(("banner", device)),
         _cast_done=lambda n: said.append(("done", n)),
         _cast_failed=lambda msg: said.append(("failed", msg)),
-        ctx=ctx, _gen=-1, _sent=None, _ctx=lambda: ctx, _wanted=lambda gen: None)
+        ctx=ctx, _gen=-1, _sent=None, _quick="", _trouble=said.append, _ctx=lambda: ctx, _wanted=lambda gen: None)
     d._take = lambda: CastDialog._take(d)
     d._send = lambda work, back: CastDialog._send(d, work, back)
 

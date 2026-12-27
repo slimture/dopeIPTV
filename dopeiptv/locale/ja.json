@@ -514,6 +514,7 @@
   "cast_title": "テレビにキャスト",
   "cast_scanning": "テレビとChromecastを探しています…",
   "cast_rescan": "再スキャン",
+  "cast_more_choices": "その他のデバイスとオプション…",
   "cast_cast": "キャスト",
   "cast_stop": "キャストを停止",
   "cast_devices_found": "{n}台のデバイスが見つかりました。",

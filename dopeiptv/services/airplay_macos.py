@@ -696,6 +696,9 @@ class AirPlayReceiver(QObject):
 
     # -- what CastHub asks -------------------------------------------------------
 
+    #: Offered in the short list before anything is searched for.
+    OFFERED = NAME
+
     def knows(self, name: str | None) -> bool:
         return name == NAME
 
@@ -781,7 +784,9 @@ class AirPlayReceiver(QObject):
         first segments take seconds. The picture tiers are Chromecast's; a
         chosen sound track or subtitle goes through the bridge. *subs*: as
         the menu lists it, or its index alone (one remembered), which is
-        then looked up in the stream; none rides along a *feed*. *feed*:
+        then looked up in the stream; none rides along a *feed*. With a
+        "choose" in it, that is asked what goes along once the stream has
+        been looked into: its tracks in, a (sound, subtitle) out. *feed*:
         the archive or the rewind buffer in pieces (cast_feed.Feed), read
         by the bridge into one playlist - never handed to the TV."""
         if not supported():
@@ -793,6 +798,9 @@ class AirPlayReceiver(QObject):
             kind == "live" if kind else
             bool(dvr) or ab.endless(src) or
             (duration <= 0 and not nerd.is_own_file(src)))
+        choose = subs.get("choose") if isinstance(subs, dict) and feed is None else None
+        if choose is not None:
+            audio = subs = None
         track = 0
         if isinstance(audio, dict):
             try:
@@ -811,7 +819,7 @@ class AirPlayReceiver(QObject):
         self._prepare({"url": url, "source": src, "codecs": list(codecs or []),
                        "track": track, "audio": audio if track else None, "live": live, "start": float(start or 0),
                        "duration": float(duration or 0), "settle": settle,
-                       "generation": gen, "feed": feed, "subs": subs, "again": again})
+                       "generation": gen, "feed": feed, "subs": subs, "again": again, "choose": choose})
         if self._generation != gen:
             raise LocalizedError("cast_stopped")
         self.active = device_name
@@ -855,7 +863,19 @@ class AirPlayReceiver(QObject):
         subs = req.get("subs")
         found: dict[str, Any] | None = None
         remembered = subs is not None and not subs.get("codec")
-        if remembered:
+        choose = req.pop("choose", None)
+        if choose is not None:
+            # The next film or episode: its sound and subtitle in the
+            # person's languages, from what is in it.
+            self._tv_lets_go(req)
+            found = ab.probe(src, agent, timeout=8.0, headers=self._headers())
+            sound, subs = choose(found.get("tracks") or {})
+            if subs is not None:
+                subs = self._kept_subtitle(found, subs)
+            if _index(sound):
+                req.update(track=_index(sound), audio=sound)
+            codecs, remembered = codecs or _codecs_of(found), True
+        elif remembered:
             # Its number alone is known: what kind it is, the stream says.
             self._tv_lets_go(req)
             found = ab.probe(src, agent, timeout=8.0, headers=self._headers())
@@ -962,8 +982,9 @@ class AirPlayReceiver(QObject):
     def carried(self) -> dict[str, Any]:
         """What the cast going now was found to hold, for its menu:
         "tracks" (as cast_player.look lists them, None when nobody looked)
-        and "subs", the subtitle that goes with it."""
-        return {"tracks": self._tracks, "subs": self._req.get("subs")}
+        and "subs" and "audio", the subtitle and the chosen sound that go
+        with it."""
+        return {"tracks": self._tracks, "subs": self._req.get("subs"), "audio": self._req.get("audio")}
 
     @staticmethod
     def _kept_subtitle(found: dict[str, Any], subs: dict[str, Any] | None) -> dict[str, Any] | None:

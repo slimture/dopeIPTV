@@ -514,6 +514,7 @@
   "cast_title": "投放到电视",
   "cast_scanning": "正在查找电视和 Chromecast…",
   "cast_rescan": "重新扫描",
+  "cast_more_choices": "更多设备和选项…",
   "cast_cast": "投放",
   "cast_stop": "停止投放",
   "cast_devices_found": "找到 {n} 个设备。",

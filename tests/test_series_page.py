@@ -1159,7 +1159,7 @@ def episode(eid):
 #    receiver says it plays after the dialog closed (and on every strip
 #    refresh after) -----------------------------------------------------------------
 ep = episode("1002")
-w._sp_with_series(w._open_cast_dialog, ep)
+w._sp_with_series(w._cast_pick, ep)
 assert w.series_ctx is None
 w.show_cast_strip("Living room TV", ep["name"])
 w.show_cast_strip("Living room TV", ep["name"])

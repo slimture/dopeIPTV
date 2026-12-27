@@ -2176,7 +2176,7 @@ class _MittMixin:
         m.addSeparator()
         m.addAction(tr("cat_show_in_guide"), partial(self._show_channel_in_guide, row))
         self._menu_multiview(m, row)
-        m.addAction(tr("ctx_cast_to_chromecast"), partial(self._open_cast_dialog, row))
+        m.addAction(tr("ctx_cast_to_chromecast"), partial(self._cast_pick, row))
         self._mitt_external_menu(m, e)
         m.addSeparator()
         self._box_channel_menu(m, row)
@@ -2303,7 +2303,7 @@ class _MittMixin:
         # -- where else it can go
         if e.kind == mitt.FILM:
             m.addSeparator()
-            m.addAction(tr("ctx_cast_to_chromecast"), partial(self._open_cast_dialog, row))
+            m.addAction(tr("ctx_cast_to_chromecast"), partial(self._cast_pick, row))
             self._mitt_external_menu(m, e)
         # -- Edit ▸ (what is changed by hand) and the address
         if self.tmdb:
@@ -2320,7 +2320,7 @@ class _MittMixin:
         saved = self.series_ctx
         self.series_ctx = e.row.get("_series_ctx") or saved
         try:
-            self._open_cast_dialog(e.row)
+            self._cast_pick(e.row)
         finally:
             self.series_ctx = saved
 

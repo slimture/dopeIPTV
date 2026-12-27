@@ -455,12 +455,12 @@ assert w.series_favs.is_favorite(31) and md.favorite.isChecked()
 md.later.click()
 assert w.is_on_watchlist(series, "series") and md.later.isChecked()
 cast_to = []
-_real_cast = w._open_cast_dialog
-w._open_cast_dialog = lambda it, *a: cast_to.append((dict(it), w.series_ctx))
+_real_cast = w._cast_pick
+w._cast_pick = lambda it, *a: cast_to.append((dict(it), w.series_ctx))
 md.cast.click()
 assert cast_to and cast_to[0][0]["id"] == "4401" and cast_to[0][1] is series, cast_to
 assert "_series_ctx" not in cast_to[0][0]
-w._open_cast_dialog = _real_cast
+w._cast_pick = _real_cast
 md.favorite.click()
 md.later.click()
 assert not w.series_favs.is_favorite(31) and not w.is_on_watchlist(series, "series")

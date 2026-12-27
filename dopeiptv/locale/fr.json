@@ -514,6 +514,7 @@
   "cast_title": "Diffuser vers la TV",
   "cast_scanning": "Recherche de téléviseurs et de Chromecast…",
   "cast_rescan": "Rechercher à nouveau",
+  "cast_more_choices": "Autres appareils et options…",
   "cast_cast": "Diffuser",
   "cast_stop": "Arrêter la diffusion",
   "cast_devices_found": "{n} appareil(s) trouvé(s).",

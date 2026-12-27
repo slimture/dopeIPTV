@@ -315,7 +315,7 @@ def test_a_channel_is_paused_not_taken_out(tv):
 def test_a_remembered_subtitle_is_looked_up_in_the_stream(tv):
     rx = tv.cast(FILM, codecs=(), subs={"index": 1})
     assert tv.order.count("probe") == 1 and rx.bridged() and rx.plan.burn is None
-    assert rx.carried() == {"tracks": tv.found["tracks"], "subs": TEXT}
+    assert rx.carried() == {"tracks": tv.found["tracks"], "subs": TEXT, "audio": None}
     # One the film does not have: the film goes as it would without.
     other = FILM.replace("7", "8")
     rx = tv.cast(other, codecs=(), subs={"index": 5})
@@ -324,6 +324,24 @@ def test_a_remembered_subtitle_is_looked_up_in_the_stream(tv):
     # What a seek sends again keeps the subtitle.
     tv.cast(FILM, codecs=(), subs={"index": 1}, start=600.0)
     assert rx._req["subs"] == TEXT
+
+
+def test_the_next_film_begins_in_the_person_s_language(tv):
+    """A film or an episode started while the Apple TV plays another: its
+    subtitle is chosen from what is in it, in one look."""
+    rx, asked = tv.cast(FILM.replace("7", "6")), []
+
+    def choose(found):
+        asked.append([t["lang"] for t in found.get("subtitle") or []])
+        return {"index": 1, "codec": "aac"}, TEXT
+
+    tv.cast(FILM, codecs=(), subs={"index": None, "choose": choose}, settle=True)
+    assert asked == [["swe", "eng"]] and tv.order.count("probe") == 1 and rx.bridged()
+    assert tv.order.index("wait") < tv.order.index("probe") < tv.order.index("bridge")
+    assert rx.carried()["subs"] == TEXT and rx.carried()["audio"]["index"] == 1 and rx._req["track"] == 1
+    # None in the language: the film as it is.
+    tv.cast(FILM.replace("7", "8"), codecs=(), subs={"index": None, "choose": lambda f: (None, None)})
+    assert not rx.bridged() and rx.carried()["subs"] is None and tv.order.count("probe") == 1
 
 
 def test_a_picture_nothing_can_draw_in(tv, player):

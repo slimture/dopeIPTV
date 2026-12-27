@@ -514,6 +514,7 @@
   "cast_title": "الإرسال إلى التلفاز",
   "cast_scanning": "جارٍ البحث عن أجهزة التلفاز وChromecast…",
   "cast_rescan": "إعادة الفحص",
+  "cast_more_choices": "المزيد من الأجهزة والخيارات…",
   "cast_cast": "إرسال",
   "cast_stop": "إيقاف الإرسال",
   "cast_devices_found": "تم العثور على {n} جهاز.",

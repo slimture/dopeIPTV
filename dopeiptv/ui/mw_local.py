@@ -1297,7 +1297,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
             m.addAction(tr("own_window_open"),
                         lambda: self.play_item(it, external=True))
             m.addAction(tr("ctx_cast_to_chromecast"),
-                        lambda: self._open_cast_dialog(it))
+                        lambda: self._cast_pick(it))
             # A video's subtitles made from its own sound (mw_whisper).
             path = str(it.get("_path") or "")
             self._whisper_menu(m, path, "local", self._item_key(it) or path,

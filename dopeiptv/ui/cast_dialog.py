@@ -129,9 +129,13 @@ class CastDialog(QDialog):
                  tracks: dict | None = None, probe: bool = True,
                  source: str | None = None, managing: bool = False,
                  chosen: tuple | None = None, live: bool = False,
-                 ctx: dict | None = None) -> None:
+                 ctx: dict | None = None, quick: str = "") -> None:
         super().__init__(window)
         self.window = window
+        # The device picked in the short list (mw_cast._cast_pick): cast to
+        # without the window, which comes up only where it has something to
+        # say or ask (_trouble).
+        self._quick = quick
         # What the window's cast becomes once this is sent (mw_cast's
         # _cast_take); None: the cast that runs is changed (*managing*).
         self.ctx = ctx
@@ -352,7 +356,7 @@ class CastDialog(QDialog):
             self._show_remembered()
             self._set_status(tr("cast_casting_to",
                                 name=getattr(window, "_cast_device", "")))
-        else:
+        elif not (quick and self._at_hand(quick)):
             self._scan()
         self._load_tracks()
 
@@ -367,6 +371,48 @@ class CastDialog(QDialog):
         try:
             return super().exec()
         finally:
+            self._closed = True
+            self._let_go()
+
+    def go(self) -> None:
+        """Cast to the device picked in the short list, the window unseen."""
+        name = self._quick
+        if self._at_hand(name):
+            self._show_remembered()
+            self._quick_cast(name)
+        toast = getattr(self.window, "_show_toast", None)
+        if self._quick and callable(toast) and not self._is_airplay(name):
+            toast(tr("cast_starting", name=name), 4000)
+
+    def _at_hand(self, name: str) -> bool:
+        """A device that can be cast to with no search first."""
+        known = getattr(self.window.cast, "at_hand", None)
+        return bool(callable(known) and known(name))
+
+    def _quick_cast(self, name: str) -> None:
+        if self._is_stranger(name):
+            self._strangers.add(name)
+        rows = [i for i in range(self.list.count()) if self.list.item(i).text() == name]
+        if not rows:
+            self.list.insertItem(0, name)
+        self.list.setCurrentRow(rows[0] if rows else 0)
+        if name in self._strangers:
+            self._trouble(tr("cast_other_device", name=name, address=self._hub_says("where", name)))
+            return
+        self._cast()
+
+    def _trouble(self, text: str) -> None:
+        """*text* said in the window - which comes up for it, when the cast
+        was picked in the short list."""
+        self._set_status(text)
+        if self._quick:
+            self._quick = ""
+            QTimer.singleShot(0, self.exec)
+
+    def done(self, result: int) -> None:
+        super().done(result)
+        if self._quick:                 # never shown: exec does this for one that was
+            self._quick = ""
             self._closed = True
             self._let_go()
 
@@ -661,6 +707,10 @@ class CastDialog(QDialog):
                               if self.list.item(i).text() not in self._strangers), -1)
                 if first >= 0 and last not in self._strangers:
                     self.list.setCurrentRow(first)
+                if self._quick and self._quick in names:
+                    self._quick_cast(self._quick)
+                elif self._quick:
+                    self._trouble(status)
             except RuntimeError:
                 pass
 
@@ -669,7 +719,7 @@ class CastDialog(QDialog):
                 self.rescan_btn.setEnabled(True)
             except RuntimeError:
                 return
-            self._set_status(tr("cast_scan_failed", msg=msg))
+            self._trouble(tr("cast_scan_failed", msg=msg))
 
         self._later(self.window.cast.scan, done, fail)
 
@@ -684,7 +734,7 @@ class CastDialog(QDialog):
             # it is about to play would be taken from it.
             log.info("cast: the same cast is on its way - not begun anew")
             return
-        if self._reading and not self.live and not self._is_dlna(name):
+        if self._reading and (self._quick or not self.live) and not self._is_dlna(name):
             # Its subtitle is chosen by what the look finds, and the account
             # has one connection, which the look holds.
             self._cast_after_reading = True
@@ -695,7 +745,7 @@ class CastDialog(QDialog):
         ask = getattr(self.window, "_kodi_plain_ask", None)
         kodi = ask(name) if self._is_kodi(name) and callable(ask) else "send"
         if not kodi:
-            self._set_status(tr("cast_err_kodi_plain", name=name))
+            self._trouble(tr("cast_err_kodi_plain", name=name))
             return
         self._set_status(tr("cast_starting", name=name))
         ctx = self._ctx()
@@ -800,22 +850,28 @@ class CastDialog(QDialog):
             if callable(went) and not went(gen):
                 if gen == self._gen:
                     self._set_status(tr("cast_stopped"))
+                if self._quick:
+                    self.reject()
                 return
             self._cast_done(n)
             took = getattr(win, "_cast_took", None)
             if self.ctx is not None and callable(took):
                 took(self.ctx, self.start)
+            if self._quick:
+                self.accept()
 
         def failed(msg) -> None:
             if gen != getattr(win, "_cast_zap_gen", gen):
                 if gen == self._gen:
                     self._set_status(msg)
+                if self._quick:
+                    self.reject()
                 return              # stopped, or another cast took its place
             if (back and getattr(win, "_cast_device", None) and touched is not None
                     and touched == win.cast.touched):
                 # Nothing reached the TV: what it showed, it shows.
                 win._cast_give_back(back)
-                self._set_status(tr("cast_failed", msg=msg))
+                self._trouble(tr("cast_failed", msg=msg))
                 return
             self._cast_failed(msg)
 
@@ -836,10 +892,11 @@ class CastDialog(QDialog):
             # click to Apple's AirPlay menu and shows that menu behind
             # it. The AirPlay window carries on alone; the cast strip
             # controls the cast from here.
-            QTimer.singleShot(0, self.accept)
+            if not self._quick:
+                QTimer.singleShot(0, self.accept)
 
     def _cast_failed(self, msg) -> None:
-        self._set_status(tr("cast_failed", msg=msg))
+        self._trouble(tr("cast_failed", msg=msg))
         self._banner(None, "")
 
     def _tracks_for(self, name: str) -> tuple:
@@ -916,7 +973,7 @@ class CastDialog(QDialog):
 
         def refused(msg) -> None:
             # Nothing changed anywhere: what the TV showed, it shows.
-            self._set_status(tr("cast_failed", msg=msg))
+            self._trouble(tr("cast_failed", msg=msg))
             if not getattr(self.window, "_cast_device", None):
                 self._banner(None, "")
 

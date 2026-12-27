@@ -152,7 +152,7 @@ class _ContextMenuMixin:
             self._menu_multiview(m, it)
         if not series_list:
             m.addAction(tr("ctx_cast_to_chromecast"),
-                        lambda: self._open_cast_dialog(orig))
+                        lambda: self._cast_pick(orig))
         m.addAction(tr("own_window_open"),
                     lambda: self.play_item(orig, external=True))
 

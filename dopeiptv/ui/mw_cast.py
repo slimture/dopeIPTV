@@ -45,7 +45,8 @@ from datetime import datetime
 from functools import partial
 from typing import Any
 
-from PyQt6.QtCore import QEventLoop, QTimer
+from PyQt6.QtCore import QEventLoop, QPoint, QTimer
+from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QDialog, QMenu, QPushButton
 
 from ..core import connections, privacy, stream_address
@@ -55,7 +56,7 @@ from ..core.workers import run_async
 from ..i18n import LocalizedError, tr
 from ..media.tracks import shown_title
 from ..providers import cast_choice, cast_feed
-from .cast_dialog import CastDialog
+from .cast_dialog import CastDialog, last_device, last_first
 from .mw_cast_moment import _CastMomentMixin
 from .mw_privacy import note_titles
 from .cast_add_dialogs import _AddressDialog, _KodiAddDialog
@@ -79,6 +80,9 @@ def _live_hls(win, sid) -> str:
     return win.client.live_url(sid, "m3u8")
 
 
+#: The devices the short list of "Cast to TV..." shows at most.
+QUICK_MAX = 8
+
 class _CastMixin(_CastMomentMixin):
     """MainWindow mixin: casting to a Chromecast or a DLNA TV."""
 
@@ -91,7 +95,47 @@ class _CastMixin(_CastMomentMixin):
         active = getattr(self, "_conn_source", None)
         return str(active() or "") if callable(active) else ""
 
-    def _open_cast_dialog(self, it, source_id: str | None = None) -> None:
+    def _cast_names(self, live: bool) -> list[str]:
+        """The devices the short list offers: those the last search found
+        and an Apple TV on a Mac, the one cast to last on top."""
+        names = [n for n in str(self.settings.value("cast_devices", "") or "").split("\n") if n]
+        for rx in getattr(self.cast, "added", None) or ():
+            own = str(getattr(rx, "OFFERED", "") or "")
+            if own and own not in names:
+                names.append(own)
+        return last_first(names, last_device(self.settings, live))[:QUICK_MAX]
+
+    def _cast_pick(self, it, source_id: str | None = None) -> None:
+        """"Cast to TV..." - a short list of the devices, one click and it
+        plays there, with the sound and subtitle the cast window would have
+        opened on; its last row opens that window. Straight to the window
+        where no device is known yet, and for the title a TV shows already."""
+        ctx = self._cast_ctx or {}
+        kind = it.get("_kind")
+        names = self._cast_names(kind == "live" if kind else self._content_kind() in ("live", "fav"))
+        if not names or (getattr(self.cast, "active", None) is not None and ctx.get("key") is not None
+                         and ctx.get("key") == self._item_key(it)):
+            self._open_cast_dialog(it, source_id)
+            return
+        menu = QMenu(self)
+        rows = {menu.addAction(name.replace("&", "&&")): name for name in names}
+        menu.addSeparator()
+        more = menu.addAction(tr("cast_more_choices"))
+        menu.setActiveAction(next(iter(rows)))
+        got = menu.exec(self._cast_menu_at())
+        menu.deleteLater()
+        if got is more:
+            self._open_cast_dialog(it, source_id)
+        elif got in rows:
+            self._open_cast_dialog(it, source_id, quick=rows[got])
+
+    def _cast_menu_at(self) -> QPoint:
+        """Where the short list opens: at the pointer - or, for a key or the
+        command palette with the pointer elsewhere, in the window's middle."""
+        at = QCursor.pos()
+        return at if self.frameGeometry().contains(at) else self.mapToGlobal(self.rect().center())
+
+    def _open_cast_dialog(self, it, source_id: str | None = None, quick: str = "") -> None:
         # source_id: the source *it* is from when not the one in use (what
         # plays, cast_playing) - the account the cast is counted on.
         # Already casting this very title? Then this is not a new cast - it is
@@ -139,7 +183,7 @@ class _CastMixin(_CastMomentMixin):
         later = getattr(self, "_links_later", None)
         if live and sid is not None and later is not None and later(
                 partial(_live_cast_address, self, sid),
-                partial(self._open_cast_dialog, it, source_id), key="cast"):
+                partial(self._open_cast_dialog, it, source_id, quick), key="cast"):
             return
         src = self._cast_source_of(source_id)
         url, title = self._stream_for(it)
@@ -320,7 +364,11 @@ class _CastMixin(_CastMomentMixin):
                    self._local_tracks(it),
                    probe=(not clearkey and server is None
                           and not self._busy_elsewhere(it)), source=source,
-                   live=play_kind == "live", ctx=ctx)
+                   live=play_kind == "live", ctx=ctx, **({"quick": quick} if quick else {}))
+        if quick:
+            window.finished.connect(lambda _r: self._cast_window_closed(ctx, old))
+            window.go()
+            return
         QTimer.singleShot(0, lambda made=time.monotonic(): log.debug(
             "cast window: shown - %d ms to ready the stream, %d to make it, %d to show it",
             (readied - began) * 1000, (made - readied) * 1000, (time.monotonic() - made) * 1000))
@@ -670,9 +718,9 @@ class _CastMixin(_CastMomentMixin):
             path = p.current_url
             if os.path.isabs(path) and os.path.isfile(path):
                 row = last.get("item") or {}
-                self._open_cast_dialog(dict(row, _kind="local", _key=path,
-                                            _url=path, _cast_url=path, _outside=True,
-                                            name=last.get("title") or os.path.basename(path)))
+                self._cast_pick(dict(row, _kind="local", _key=path,
+                                     _url=path, _cast_url=path, _outside=True,
+                                     name=last.get("title") or os.path.basename(path)))
                 return
         # An episode's address is built with its series, which a series'
         # page sets only for the moment it starts the episode: the series
@@ -716,11 +764,11 @@ class _CastMixin(_CastMomentMixin):
             saved = self.series_ctx
             self.series_ctx = series
             try:
-                self._open_cast_dialog(it, src or None)
+                self._cast_pick(it, src or None)
             finally:
                 self.series_ctx = saved
             return
-        self._open_cast_dialog(it, src or None)
+        self._cast_pick(it, src or None)
 
     def can_cast_playing(self) -> bool:
         p = getattr(self, "player", None)
@@ -1330,6 +1378,10 @@ class _CastMixin(_CastMomentMixin):
                 first = self._cast_begins_with(ctx, found)
                 audio, subs = audio or first[0], subs or first[1]
                 ctx.update(audio=audio, subs=subs)
+        elif self._cast_on_airplay() and ctx.get("kind") in ("movie", "episode"):
+            # Chosen by its receiver's own look into the title: the account
+            # has one connection, and the film's kind is needed there too.
+            subs = {"index": None, "choose": lambda found: self._cast_begins_with(ctx, found)}
         if gen != self._cast_zap_gen:
             raise LocalizedError("cast_stopped")
         self.cast.cast(device, ctx["url"], ctx.get("title") or "dopeIPTV",
@@ -1343,6 +1395,7 @@ class _CastMixin(_CastMomentMixin):
             got = carried()
             if got:
                 ctx["subs"] = got.get("subs")
+                ctx["audio"] = got.get("audio") or ctx.get("audio")
                 ctx["tracks"] = got.get("tracks") or ctx.get("tracks") or {}
         return gen
 

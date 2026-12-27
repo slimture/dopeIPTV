@@ -524,6 +524,7 @@
   "cast_title": "Casta till tv",
   "cast_scanning": "Söker efter tv-apparater och Chromecast…",
   "cast_rescan": "Sök igen",
+  "cast_more_choices": "Fler enheter och val…",
   "cast_cast": "Casta",
   "cast_stop": "Sluta casta",
   "cast_devices_found": "{n} enhet(er) hittades.",

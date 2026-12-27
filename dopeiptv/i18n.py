@@ -1498,6 +1498,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "cast_title": {"en": "Cast to TV"},
     "cast_scanning": {"en": "Looking for TVs and Chromecasts…"},
     "cast_rescan": {"en": "Rescan"},
+    "cast_more_choices": {"en": "More devices and choices…"},
     "cast_cast": {"en": "Cast"},
     "cast_stop": {"en": "Stop casting"},
     "cast_devices_found": {"en": "{n} device(s) found."},

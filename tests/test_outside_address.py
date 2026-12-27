@@ -41,7 +41,7 @@ def test_a_cast_of_an_outside_address_takes_no_source_s_settings():
             _last_playback={"url": "https://attacker.example/a.ts", "own_buffer": False},
             _conn_player_source=lambda: "p1", _cast_source_of=lambda *_a: "p1",
             _from_outside=lambda url: not nerd.same_server(url, pl["server"]),
-            _open_cast_dialog=lambda it, src: opened.append((it, src)))
+            _cast_pick=lambda it, src: opened.append((it, src)))
         _CastMixin.cast_playing(stub)
         (it, src), = opened
         assert it["_outside"] is True and src == "p1"

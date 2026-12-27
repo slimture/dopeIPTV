@@ -391,14 +391,14 @@ class _DetailMediaMixin:
         if not isinstance(it, dict):
             return
         if self._md_kind != "episode":
-            self._open_cast_dialog(it)
+            self._cast_pick(it)
             return
         # An episode as its menu casts it: its series the context.
         ep = {k: v for k, v in it.items() if k not in ("_series_ctx", "_info_later")}
         saved = self.series_ctx
         self.series_ctx = self._md_series
         try:
-            self._open_cast_dialog(ep)
+            self._cast_pick(ep)
         finally:
             self.series_ctx = saved
 
@@ -513,7 +513,7 @@ class _DetailMediaMixin:
         m = QMenu(self)
         if kind == "vod":
             m.addAction(tr("btn_play"), lambda: self._film_play(it, None))
-            m.addAction(tr("ctx_cast_to_chromecast"), lambda: self._open_cast_dialog(it))
+            m.addAction(tr("ctx_cast_to_chromecast"), lambda: self._cast_pick(it))
         elif kind == "series":
             m.addAction(tr("sp_episodes"), lambda: self._open_series_page(it))
         self._md_menu_extras(m)

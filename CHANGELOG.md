@@ -64,6 +64,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - AirPlay: Apple's list of Apple TVs opens by itself, and a film no longer stands still
   as the Apple TV takes it, nor stutters in its first seconds. One that does not get
   going there is handed over anew, and Cast pressed twice no longer takes it away.
+- AirPlay: the next film or episode begins with the subtitle and sound in your
+  language too, not only the one the cast began with.
+- Casting in one click: the cast button lists your TVs, the last one used on top. "More
+  devices and choices…" opens the cast window as before.
 - AirPlay: no window of the app's any more, Apple's list of Apple TVs alone, at the player.
 - AirPlay: a channel whose picture comes in long pieces (some HEVC channels) no longer
   hangs when you change to it, and changing channels takes about two seconds less.

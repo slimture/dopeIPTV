@@ -285,6 +285,11 @@ class CastHub:
             return "chromecast", str(getattr(cc, "uuid", "") or ""), _host_of(cc)
         return "", "", ""
 
+    def at_hand(self, name: str | None) -> bool:
+        """Whether *name* can be cast to with no search first: met in this
+        run, or one the system finds itself (an Apple TV)."""
+        return bool(name) and (any(m.knows(name) for m in self.added) or bool(self._found(name)[0]))
+
     def where(self, name: str | None) -> str:
         """The address of the device *name* is ("192.168.1.20"), for the
         person to see which device a name stands for; "" when not known."""

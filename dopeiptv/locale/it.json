@@ -514,6 +514,7 @@
   "cast_title": "Trasmetti alla TV",
   "cast_scanning": "Ricerca di TV e Chromecast…",
   "cast_rescan": "Cerca di nuovo",
+  "cast_more_choices": "Altri dispositivi e opzioni…",
   "cast_cast": "Trasmetti",
   "cast_stop": "Ferma trasmissione",
   "cast_devices_found": "{n} dispositivo/i trovato/i.",

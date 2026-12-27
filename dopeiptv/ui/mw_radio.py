@@ -460,7 +460,7 @@ class _RadioMixin:
         mw_webstreams) a web stream: the menu wherever such a row is."""
         m.addAction(tr("btn_play"), partial(self.play_item, it))
         if it.get("_kind") == "radio":
-            m.addAction(tr("ctx_cast_to_chromecast"), partial(self._open_cast_dialog, it))
+            m.addAction(tr("ctx_cast_to_chromecast"), partial(self._cast_pick, it))
         m.addAction(tr("own_window_open"), partial(self.play_item, it, external=True))
         m.addSeparator()
         if it.get("_kind") == "web":

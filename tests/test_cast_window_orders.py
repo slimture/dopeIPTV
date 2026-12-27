@@ -134,7 +134,92 @@ def settled():
     return not calls and not getattr(w, "_cast_inflight", 0) and not w._cast_zap_busy
 """
 
+_LIST = r"""
+seen, windows = [], []
+
+
+def pick(what):
+    def menu(self, at=None):
+        seen.append([a.text() for a in self.actions() if a.text()])
+        return next((a for a in self.actions() if a.text() == what), None)
+    mw_cast.QMenu.exec = menu
+
+
+_shown = cast_dialog.CastDialog.exec
+def shown(self):
+    windows.append(self.status.text())
+    QTimer.singleShot(0, self.reject)
+    return _shown(self)
+cast_dialog.CastDialog.exec = shown
+from dopeiptv.i18n import tr
+MORE = tr("cast_more_choices")
+
+
+def none_left():
+    # A window never shown goes too, as one that was.
+    from PyQt6.QtCore import QEvent
+    until(lambda: app.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+          or not w.findChildren(cast_dialog.CastDialog))
+"""
+
 _CASES = {
+    "one_click_and_it_plays_there": _LIST + r"""
+s.setValue("cast_devices", "Kitchen\nLiving room")
+cast_dialog.remember_device(s, False, "Living room")
+pick("Kitchen")
+w._cast_pick(film(1))
+until(lambda: world.on.get("Kitchen") and settled())
+assert seen == [["Living room", "Kitchen", MORE]] and not windows, (seen, windows)
+assert w._cast_device == "Kitchen" and w._cast_ctx["key"] == w._item_key(film(1))
+none_left()
+# Used last, so first now; another title on another TV.
+pick("Living room")
+w._cast_pick(channel(2))
+until(lambda: world.on.get("Living room") and settled())
+assert seen[-1][0] == "Kitchen" and not windows and w._cast_device == "Living room"
+none_left()
+# Esc: nothing happens. The last row: the window, as before the list.
+on = dict(world.on)
+pick("nothing")
+w._cast_pick(film(3))
+assert not windows and world.on == on
+pick(MORE)
+w._cast_pick(film(3))
+assert len(windows) == 1 and world.on == on and w._cast_device == "Living room"
+none_left()
+""",
+    "the_list_says_what_went_wrong_in_the_window": _LIST + r"""
+s.setValue("cast_devices", "Kitchen\nGone")
+asked = []
+scan = hub.scan
+hub.scan = lambda: asked.append(1) or scan()
+# Not met in this run: looked for first. Not there: the window says what is.
+pick("Gone")
+w._cast_pick(film(1))
+until(lambda: windows)
+assert asked == [1] and "2" in windows[0] and not world.on, windows
+none_left()
+# Refused by the TV: the window with why, and nothing left behind.
+def refuse(*a, **k):
+    raise RuntimeError("the TV said no")
+hub.cast = refuse
+pick("Kitchen")
+w._cast_pick(film(1))
+until(lambda: len(windows) == 2)
+assert "the TV said no" in windows[1] and asked == [1] and not w._cast_device, windows
+none_left()
+assert w._cast_ctx is None or not hub.active
+""",
+    "the_window_where_there_is_no_list": _LIST + r"""
+pick("Kitchen")
+w._cast_pick(film(1))               # no TV known yet: the window searches
+assert not seen and len(windows) == 1
+s.setValue("cast_devices", "")
+hub.added = [NS(OFFERED="AirPlay (Apple TV)", KIND="airplay")]
+assert w._cast_names(True) == ["AirPlay (Apple TV)"]
+s.setValue("cast_devices", "Kitchen")
+assert w._cast_names(True) == ["Kitchen", "AirPlay (Apple TV)"]
+""",
     "tv_modes_stop_and_pause_are_the_casts": r"""
 # Nothing plays here and a cast runs: a remote's Pause and Stop in TV mode
 # drive the TV, as the media keys do outside it.

@@ -437,3 +437,12 @@ def test_a_source_s_other_addresses_under_dopeiptv_org_count_too():
                               options={"backup_servers": "spare.dopeiptv.org:8443"})])
     for host in ("lists.dopeiptv.org", "spare.dopeiptv.org:8443"):
         assert site_out.refusal(f"https://{host}/a.m3u?token=Abcdef123") is None, host
+
+
+def test_the_log_says_which_service_was_asked_never_the_slot():
+    from dopeiptv.core import site_out
+    slot = "ab" * 32
+    assert site_out._what(f"https://dopeiptv.org/sync/{slot}?x=1") == "/sync/"
+    assert site_out._what("https://dopeiptv.org/sync/pair/abc") == "/sync/pair/"
+    assert site_out._what("https://dopeiptv.org/nightly.json") == "/nightly.json"
+    assert site_out._what("https://dopeiptv.org/secret-thing") == "a page"
