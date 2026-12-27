@@ -326,6 +326,22 @@ def test_a_remembered_subtitle_is_looked_up_in_the_stream(tv):
     assert rx._req["subs"] == TEXT
 
 
+def test_a_jump_in_the_film_on_the_tv_asks_the_provider_for_the_film_alone(tv, player):
+    """Every jump looked the whole film over anew, beside the converter still
+    reading it, and gave the provider two seconds it did not need."""
+    rx = tv.cast(FILM, codecs=(), subs={"index": 1})
+    for at, subs in ((600.0, dict(TEXT)), (900.0, dict(PICTURE)), (1200.0, {"index": 1})):
+        last = rx.bridge._proc
+        tv.cast(FILM, codecs=(), subs=subs, start=at)
+        assert last.poll() is not None and "probe" not in tv.order and "wait" not in tv.order
+        assert rx.bridged() and player.runs[-1].start == at
+        assert rx.plan.video == ("copy" if subs != PICTURE else rx.plan.video)
+        assert rx.carried()["tracks"] == tv.found["tracks"]
+    # Another film is looked into.
+    tv.cast(FILM.replace("7", "8"), codecs=(), subs={"index": 1})
+    assert tv.order.count("probe") == 1
+
+
 def test_the_next_film_begins_in_the_person_s_language(tv):
     """A film or an episode started while the Apple TV plays another: its
     subtitle is chosen from what is in it, in one look."""

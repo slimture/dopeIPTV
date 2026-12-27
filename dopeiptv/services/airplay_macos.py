@@ -617,6 +617,8 @@ class AirPlayReceiver(QObject):
         self._seen: dict[str, list[str]] = {}
         self._seen_tracks: dict[str, dict[str, Any]] = {}
         self._tracks: dict[str, Any] | None = None
+        #: What ab.probe found in the stream on the TV, for a jump in it.
+        self._found: dict[str, Any] | None = None
         #: The next item has a subtitle beside its picture; the one in the
         #: player still has to have it picked (_show_subtitle).
         self._beside = self._to_show = False
@@ -875,6 +877,13 @@ class AirPlayReceiver(QObject):
         found: dict[str, Any] | None = None
         remembered = subs is not None and not subs.get("codec")
         choose = req.pop("choose", None)
+        if (choose is None and feed is None and not req["live"] and not req.get("settle") and self._found is not None
+                and self._player is not None and self.bridge.running()
+                and self.plan is not None and not self.plan.direct and self._req.get("source") == src):
+            # A jump or another track in the film on the TV: what is in it is
+            # known, so nothing is asked of the provider but the film itself.
+            found, req["quick"] = self._found, True
+            log.info("airplay: the same film - what is in it is known")
         if choose is not None:
             # The next film or episode: its sound and subtitle in the
             # person's languages, from what is in it.
@@ -888,8 +897,9 @@ class AirPlayReceiver(QObject):
             codecs, remembered = codecs or _codecs_of(found), True
         elif remembered:
             # Its number alone is known: what kind it is, the stream says.
-            self._tv_lets_go(req)
-            found = ab.probe(src, agent, timeout=8.0, headers=self._headers())
+            if found is None:
+                self._tv_lets_go(req)
+                found = ab.probe(src, agent, timeout=8.0, headers=self._headers())
             subs = self._kept_subtitle(found, subs)
             codecs = codecs or _codecs_of(found)
         p = ab.plan(url, src, codecs, req["live"], req["track"],
@@ -925,6 +935,9 @@ class AirPlayReceiver(QObject):
                 if self.bridge.running():
                     self.bridge.stop()
                 time.sleep(ZAP_SETTLE_S)
+            elif req.get("quick"):
+                self.bridge.stop()
+                time.sleep(ZAP_SETTLE_S)
             elif not force_bridge and (req.get("again") or subs is not None and self._tv_fetches()):
                 self._tv_lets_go(req)
             last = self.plan
@@ -952,14 +965,14 @@ class AirPlayReceiver(QObject):
             gen = req["generation"]
             self.preparing = True
             try:
-                tries = 2 if req.get("settle") and feed is None else 1
+                tries = 2 if (req.get("settle") or req.get("quick")) and feed is None else 1
                 for left in range(tries - 1, -1, -1):
                     self.bridge.start(p, req["start"], agent, feed=feed, headers=self._headers(),
                                       audio=req.get("audio"), subs=subs)
                     ready = self.bridge.wait_ready(stopping=lambda: self._generation != gen)
                     if ready or not left or self._generation != gen or self.bridge.unfit:
                         break
-                    log.info("airplay: the channel did not come (%s) - once more, when the provider has let go "
+                    log.info("airplay: the stream did not come (%s) - once more, when the provider has let go "
                              "of the last one", self.bridge.error or "?")
                     self.bridge.stop()
                     time.sleep(SETTLE_S - ZAP_SETTLE_S)
@@ -984,7 +997,8 @@ class AirPlayReceiver(QObject):
         self._open_blocking(target, offset, seek_to)
         # Only once the player has it: until then the strip asks about the
         # stream still playing.
-        self._req = dict(req, codecs=codecs, settle=False, again=False, freed=False, subs=subs)
+        self._req = dict(req, codecs=codecs, settle=False, again=False, freed=False, quick=False, subs=subs)
+        self._found = found if found and found.get("video") else None
         self._tracks = (found or {}).get("tracks") or self._seen_tracks.get(self._key(url or src))
         self.plan = p
         self.duration = 0.0 if p.live else duration

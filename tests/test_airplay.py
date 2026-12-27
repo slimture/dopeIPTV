@@ -1323,6 +1323,11 @@ def test_a_film_is_handed_over_with_more_than_its_first_segment(tmp_path, monkey
     b.made._read(b"#EXTM3U\n#EXTINF:10.0,\na.m4s\n")
     assert not b.ready()
     b._first_at -= ab.FILM_LEAD_WAIT_S
+    assert not b.ready()        # one alone: the Apple TV stood still on it
+    b.made._read(b"#EXTM3U\n" + b"#EXTINF:10.0,\na.m4s\n" * 2)
+    assert b.ready()
+    b.made._read(b"#EXTM3U\n#EXTINF:10.0,\na.m4s\n")
+    b._first_at -= ab.FILM_ONE_WAIT_S - ab.FILM_LEAD_WAIT_S
     assert b.ready()
     b._first_at, b._proc = 0.0, types.SimpleNamespace(poll=lambda: 0)
     assert b.ready()

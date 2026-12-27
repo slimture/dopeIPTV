@@ -91,7 +91,8 @@ PEAK_MIN = 20_000_000
 ASKED_SAID = 12         # the receiver's first files, each named in the log
 BEFORE_LEAST_S = 30.0   # a film begun later than this is told where it is (told_from)
 FILM_LEAD_S = 24.0      # a film is handed over with this much of it made
-FILM_LEAD_WAIT_S = 3.0  # ... or with what there is this long after its first segment
+FILM_LEAD_WAIT_S = 3.0  # ... or with two segments this long after its first
+FILM_ONE_WAIT_S = 9.0   # ... or with the one there is after this long
 #: A channel's, and a seek's pieces' (cast_feed): the Apple TV wants LEAD of
 #: them before it takes a stream, so a channel is on the TV after 6 s of it
 #: rather than 18. The player never makes one longer than the playlist says,
@@ -745,7 +746,8 @@ class AirPlayBridge:
         a film - or all there is of something shorter. A film's playlist is
         read again only after as long as its longest segment: handed one of
         ten seconds alone, the Apple TV had played it before it knew of the
-        next. A server that is slow about it is waited for FILM_LEAD_WAIT_S."""
+        next. A server that is slow about it is waited for FILM_LEAD_WAIT_S, and
+        for the second segment FILM_ONE_WAIT_S."""
         made = self.made
         if made is None:
             return False
@@ -756,8 +758,9 @@ class AirPlayBridge:
             return False
         self._first_at = self._first_at or time.monotonic()
         proc = self._proc
+        waited = time.monotonic() - self._first_at
         return made.ended or made.seconds >= FILM_LEAD_S or proc is None or proc.poll() is not None \
-            or time.monotonic() - self._first_at >= FILM_LEAD_WAIT_S
+            or waited >= (FILM_LEAD_WAIT_S if made.ready(2) else FILM_ONE_WAIT_S)
 
     def wait_ready(self, timeout: float = READY_WAIT_S,
                    stopping: Callable[[], bool] | None = None) -> bool:
