@@ -198,6 +198,13 @@ once (version 1) and never read back is deleted after 7 days. A read moves a
 slot's time on (the first read at once, later ones at most once a day). The
 web server does not log `/sync/` requests.
 
+The web server before the service has limits of its own, and its refusals
+have an HTML body instead of the JSON above: `429` for more than 120
+requests a minute from one address (with room for a short burst) or more
+than 8 `PUT`s from it at once, `413` for a body over 3 MB. Judge a refusal
+by its status code alone, and read the body only of an answer whose body
+you need. It holds for `/sync/pair/` too.
+
 ### 5.5 How the desktop reads the answers
 
 `401`/`403` → refused (the slot is another code's, or the app is too old);
