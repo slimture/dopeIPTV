@@ -1290,6 +1290,31 @@ def test_a_pause_as_the_apple_tv_takes_it_is_undone_a_person_s_is_not(qapp, maco
     rx.stop()
 
 
+def test_a_film_is_handed_over_with_more_than_its_first_segment(tmp_path, monkeypatch):
+    """The Apple TV reads a film's playlist again only after a segment's
+    length: with one segment in it the picture stood still a while later."""
+    from dopeiptv.providers import airplay_bridge as ab
+    from dopeiptv.providers import cast_player
+    b, plan = ab.AirPlayBridge(), types.SimpleNamespace(live=False)
+    b.plan, b.made = plan, cast_player.Folder(str(tmp_path))
+    b._proc = types.SimpleNamespace(poll=lambda: None)
+    b.made._lists = {"main.m3u8"}
+    (tmp_path / cast_player.MASTER).write_text("#EXTM3U\n")
+    assert not b.ready()
+    b.made._read(b"#EXTM3U\n#EXTINF:10.0,\na.m4s\n")
+    assert not b.ready()
+    b.made._read(b"#EXTM3U\n" + b"#EXTINF:10.0,\na.m4s\n" * 4)
+    assert b.ready()
+    # A slow server, a run that ended, a film shorter than that: what there is.
+    b.made._read(b"#EXTM3U\n#EXTINF:10.0,\na.m4s\n")
+    assert not b.ready()
+    b._first_at -= ab.FILM_LEAD_WAIT_S
+    assert b.ready()
+    b._first_at, b._proc = 0.0, types.SimpleNamespace(poll=lambda: 0)
+    assert b.ready()
+    b.made = None
+
+
 def test_the_playlist_says_a_peak_the_film_stays_under():
     from dopeiptv.providers import airplay_bridge as ab
     line = b'#EXT-X-STREAM-INF:BANDWIDTH=9000000,AVERAGE-BANDWIDTH=8000000,CODECS="hvc1"\n'

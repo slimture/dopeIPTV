@@ -918,7 +918,7 @@ class AirPlayReceiver(QObject):
                     raise LocalizedError(key)
                 raise LocalizedError("airplay_bridge_failed", msg=why or "?")
             target, offset, seek_to = self.bridge.url, req["start"], 0.0
-            log.info("airplay: the bridge has its first segments")
+            log.info("airplay: the bridge has its first segments (%.0f s)", self.bridge.written())
         self._beside = subs is not None and p.burn is None and not p.direct
         self._open_blocking(target, offset, seek_to)
         # Only once the player has it: until then the strip asks about the

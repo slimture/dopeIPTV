@@ -90,6 +90,8 @@ MP4_PATHS = (".mp4", ".m4v", ".mov")
 SEGMENT_S = 6
 #: The least a playlist says its picture may peak at, in bits a second.
 PEAK_MIN = 20_000_000
+FILM_LEAD_S = 36.0      # a film is handed over with this much of it made
+FILM_LEAD_WAIT_S = 5.0  # ... or with what there is this long after its first segment
 #: A seek's pieces (cast_feed) in shorter segments: the Apple TV wants
 #: LEAD of them before it takes a stream, so a moment gone back to is on
 #: the TV after 6 s of it converted rather than 18.
@@ -436,6 +438,7 @@ class AirPlayBridge:
     def __init__(self) -> None:
         self.prefix: str | None = None
         self.folder: str | None = None
+        self._first_at = 0.0        # when the run's first segment was seen
         self.made: cast_player.Folder | None = None     # the files in it
         #: What it converts is private: its segments in memory alone.
         self.private = False
@@ -594,6 +597,7 @@ class AirPlayBridge:
                  subs: dict[str, Any] | None) -> None:
         way, rolling, run = self._way, p.live and feed is None, self._run
         # The chosen sound alone is taken, by its number in the stream.
+        self._first_at = 0.0
         self.made = _Folder(self.folder or "", None, subs, from_start=not rolling,
                             cap=0 if self.private else self.cap)
         origin: Any = p.url if way is None or way.bridge is not None else way.address
@@ -659,10 +663,23 @@ class AirPlayBridge:
     def ready(self) -> bool:
         """The playlist has enough to start: LEAD segments of a channel (an
         Apple TV starts three segments from the live edge - pieces read here
-        too: handed one, the Apple TV played on where it was), one of a film
-        - or all there is of something shorter."""
-        return self.made is not None and self.made.ready(
-            LEAD if self.plan is not None and self.plan.live else 1)
+        too: handed one, the Apple TV played on where it was), FILM_LEAD_S of
+        a film - or all there is of something shorter. A film's playlist is
+        read again only after as long as its longest segment: handed one of
+        ten seconds alone, the Apple TV had played it before it knew of the
+        next. A server that is slow about it is waited for FILM_LEAD_WAIT_S."""
+        made = self.made
+        if made is None:
+            return False
+        if self.plan is not None and self.plan.live:
+            return made.ready(LEAD)
+        if not made.ready(1):
+            self._first_at = 0.0
+            return False
+        self._first_at = self._first_at or time.monotonic()
+        proc = self._proc
+        return made.ended or made.seconds >= FILM_LEAD_S or proc is None or proc.poll() is not None \
+            or time.monotonic() - self._first_at >= FILM_LEAD_WAIT_S
 
     def wait_ready(self, timeout: float = READY_WAIT_S,
                    stopping: Callable[[], bool] | None = None) -> bool:
