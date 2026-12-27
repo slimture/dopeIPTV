@@ -6,7 +6,7 @@ use super::inter::PATCH;
 use super::intra::{self, Avail};
 use super::picture::{Frame, SliceCtx};
 use super::pixel::{Coef, Pixel};
-use super::recon::{Edges, Origin};
+use super::recon::{Edges, Origin, per_line};
 use super::surface::{self, Live, MbInfo, Surface};
 use super::syntax::{CHROMA_AC, CHROMA_DC, CbpCtx, Hint, LARGE, LUMA_4X4, LUMA_AC, LUMA_DC, PLANES, Source, UNFLAGGED};
 use super::transform::{self, SCAN4, SCAN8, Scaler, Spread};
@@ -799,23 +799,24 @@ impl<'a, P: Pixel> Work<'a, P> {
     }
 
     /// Hämtar det av bilden som makroblocken längre fram på raden ska skriva i,
-    /// så att det inte blir kö dit. En cacherad räcker till fyra makroblock i
-    /// luman och åtta i kromat, så vart och ett tar sin del av raderna. I en bild
-    /// med par gäller det hela paret.
+    /// så att det inte blir kö dit. En cacherad räcker till flera makroblock, så
+    /// vart och ett tar sin del av raderna. I en bild med par gäller det hela
+    /// paret.
     #[inline(always)]
     fn soon<const ROWS: usize>(&self, canvas: &Canvas<P>, x: usize, luma_at: usize, chroma_at: usize, step: usize) {
         const LINE: usize = 64;
+        let share = per_line::<P>();
         let g = &self.frame.geometry;
         let (stride, cstride) = (g.stride(0) * step, g.stride(1) * step);
         let [luma, cb, cr] = &canvas.planes;
-        let from = luma.data.as_ptr().wrapping_add(luma_at.wrapping_sub(luma.start) + x % 4 * ROWS / 4 * stride).wrapping_byte_add(LINE);
-        for row in 0..ROWS / 4 {
+        let from = luma.data.as_ptr().wrapping_add(luma_at.wrapping_sub(luma.start) + x % share * (ROWS / share) * stride).wrapping_byte_add(LINE * size_of::<P>());
+        for row in 0..ROWS / share {
             lanes::fetch_to_write(from.wrapping_add(row * stride));
         }
         if g.chroma != 0 {
             for out in [cb, cr] {
-                let from = out.data.as_ptr().wrapping_add(chroma_at.wrapping_sub(out.start) + x % 8 * ROWS / 16 * cstride).wrapping_byte_add(2 * LINE);
-                for row in 0..ROWS / 16 {
+                let from = out.data.as_ptr().wrapping_add(chroma_at.wrapping_sub(out.start) + x % (2 * share) * (ROWS / 4 / share) * cstride).wrapping_byte_add(2 * LINE);
+                for row in 0..ROWS / 4 / share {
                     lanes::fetch_to_write(from.wrapping_add(row * cstride));
                 }
             }

@@ -204,10 +204,11 @@ fn kind(tx: u8, inside: bool, sub: usize, wide: u8, at: usize, total: usize) -> 
 }
 
 /// Upp till fyra rutor längs en skarv, med sexton bitar per punkt: två i
-/// taget med AVX2 (`double`) när de har samma sorts skarv, annars en.
+/// taget med AVX2 (`double`), annars en.
 ///
 /// # Safety
-/// Som `edge`, för de rutor som har en skarv, och AVX2 finns om `double`.
+/// Som `edge`, för de rutor som har en skarv eller ligger bredvid en som har
+/// det, och AVX2 finns om `double`.
 #[inline(always)]
 pub unsafe fn seam_words<P: Pixel, V: Eight>(at: *mut P, stride: usize, upright: bool, s: Seams, depth: u8, double: bool) {
     let next = if upright { 8 * stride } else { 8 };
@@ -228,15 +229,15 @@ pub unsafe fn seam_words<P: Pixel, V: Eight>(at: *mut P, stride: usize, upright:
             #[cfg(not(target_arch = "x86_64"))]
             let _ = double;
             #[cfg(target_arch = "x86_64")]
-            if double && first == second {
-                edge_avx2::<P>([at, at.add(next)], stride, upright, first - 1, [&a, &b], depth);
+            if double {
+                edge_avx2::<P>([at, at.add(next)], stride, upright, [first, second], [&a, &b], depth);
                 continue;
             }
             if first != 0 {
-                edge::<P, V>([at; 2], stride, upright, first - 1, [&a; 2], depth);
+                edge::<P, V>([at; 2], stride, upright, [first; 2], [&a; 2], depth);
             }
             if second != 0 {
-                edge::<P, V>([at.add(next); 2], stride, upright, second - 1, [&b; 2], depth);
+                edge::<P, V>([at.add(next); 2], stride, upright, [second; 2], [&b; 2], depth);
             }
         }
     }
@@ -245,13 +246,13 @@ pub unsafe fn seam_words<P: Pixel, V: Eight>(at: *mut P, stride: usize, upright:
 /// Räkningen i `edge`, med tal av sorten `$V`. Ett makro, för att AVX2 bara
 /// kan läggas in på plats i en funktion som är byggd för det.
 macro_rules! edge_steps {
-    ($P:ident, $V:ty, $at:ident, $stride:ident, $upright:ident, $kind:ident, $l:ident, $depth:ident) => {{
+    ($P:ident, $V:ty, $at:ident, $stride:ident, $upright:ident, $kinds:ident, $l:ident, $depth:ident) => {{
         let up = $depth - 8;
         let all = |v: i32| <$V>::all((v << up) as i16);
         let two = |of: fn(&Limits) -> i32| <$V>::two($l.map(|l| (of(l) << up) as i16));
-        let far = $kind == TX_16X16;
-        // Punkterna före skarven och efter den, i ordning tvärs över.
-        let mut line = [<$V>::all(0); 16];
+        // Satt för den ruta där det gäller.
+        let which = |of: fn(u8) -> bool| <$V>::two($kinds.map(|kind| -i16::from(of(kind))));
+        let far = $kinds.contains(&WHOLE);
         let row = |i: usize| {
             // SAFETY: lovat av den som anropar.
             unsafe { <$V>::load_two($at.map(|at| at.offset((i as isize - 8) * $stride as isize).cast_const())) }
@@ -260,20 +261,14 @@ macro_rules! edge_steps {
             // SAFETY: lovat av den som anropar.
             <$V>::turn(std::array::from_fn(|y| unsafe { <$V>::load_two($at.map(|at| at.add(y * $stride).offset(x).cast_const())) }))
         };
-        if $upright {
-            line[4..12].copy_from_slice(&columns(-4));
-        } else {
-            for i in 4..12 {
-                line[i] = row(i);
-            }
-        }
-        let [p3, p2, p1, p0, q0, q1, q2, q3] = std::array::from_fn(|i| line[i + 4]);
+        let near: [$V; 8] = if $upright { columns(-4) } else { std::array::from_fn(|i| row(i + 4)) };
+        let [p3, p2, p1, p0, q0, q1, q2, q3] = near;
         let (inner_p, inner_q) = (p1.apart(p0), q1.apart(q0));
         let steps = p3.apart(p2).most(p2.apart(p1)).most(inner_p).most(inner_q).most(q2.apart(q1)).most(q3.apart(q2));
         let across = p0.apart(q0);
         let across = across.plus(across).plus(p1.apart(q1).down::<1>());
         // Satt där inget ska göras.
-        let still = steps.above(two(|l| l.limit)).or(across.above(two(|l| l.edge)));
+        let still = steps.above(two(|l| l.limit)).or(across.above(two(|l| l.edge))).or(which(|kind| kind == 0));
         let one = all(1);
         let moving = <$V>::all(-1).without(still);
         if !moving.any() {
@@ -283,9 +278,9 @@ macro_rules! edge_steps {
             values.iter().fold(<$V>::all(0), |most, v| most.most(v.apart(middle)))
         };
         let mut flat3 = <$V>::all(0);
-        if $kind != TX_4X4 {
+        if $kinds[0].max($kinds[1]) > FOUR {
             let most = flat([p1, p2, p3, p3], p0).most(flat([q1, q2, q3, q3], q0));
-            flat3 = moving.without(most.above(one));
+            flat3 = moving.without(most.above(one)).and(which(|kind| kind > FOUR));
         }
         // 8.8.5.2
         let high = inner_p.most(inner_q).above(two(|l| l.thresh));
@@ -298,49 +293,63 @@ macro_rules! edge_steps {
         let filter = clamp(filter.plus(apart).plus(apart).plus(apart)).without(still);
         let (a, b) = (clamp(filter.plus(<$V>::all(4))).down::<3>(), clamp(filter.plus(<$V>::all(3))).down::<3>());
         let c = a.plus(<$V>::all(1)).down::<1>().without(high);
-        let narrow = [ps1.plus(c), ps0.plus(b), qs0.minus(a), qs1.minus(c)].map(|v| clamp(v).plus(half));
-        let mut old = line;
-        line[6..10].copy_from_slice(&narrow);
-        let mut reach = 2;
-        if flat3.any() {
-            reach = 3;
-            wide::<$V, 3>(&old, &mut line, flat3);
-            if far {
-                // De yttersta punkterna behövs sällan, och hämtas först nu.
+        let [n1, n0, m0, m1] = [ps1.plus(c), ps0.plus(b), qs0.minus(a), qs1.minus(c)].map(|v| clamp(v).plus(half));
+        let mut out = [p3, p2, n1, n0, m0, m1, q2, q3];
+        let store = |i: isize, v: $V| {
+            // SAFETY: lovat av den som anropar.
+            unsafe { v.store_two($at.map(|at| at.offset(i * $stride as isize))) }
+        };
+        let save = |x: isize, block: [$V; 8]| {
+            for (y, v) in <$V>::turn(block).into_iter().enumerate() {
+                // SAFETY: lovat av den som anropar.
+                unsafe { v.store_two($at.map(|at| at.add(y * $stride).offset(x))) };
+            }
+        };
+        if !flat3.any() {
+            if $upright {
+                // SAFETY: lovat av den som anropar.
+                unsafe { <$V>::put_four(out, $at.map(|at| at.sub(4)), $stride) };
+            } else {
+                store(-2, n1);
+                store(-1, n0);
+                store(0, m0);
+                store(1, m1);
+            }
+            return;
+        }
+        wide::<$V, 8, 3>(&near, &mut out, flat3);
+        if far {
+            // De yttersta punkterna behövs sällan, och hämtas först nu.
+            let (far_p, far_q): ([$V; 4], [$V; 4]) = if $upright {
+                let ([a, b, c, d, ..], [.., e, f, g, h]) = (columns(-8), columns(0));
+                ([a, b, c, d], [e, f, g, h])
+            } else {
+                (std::array::from_fn(row), std::array::from_fn(|i| row(i + 12)))
+            };
+            let most = flat(far_p, p0).most(flat(far_q, q0));
+            let flat7 = flat3.without(most.above(one)).and(which(|kind| kind == WHOLE));
+            if flat7.any() {
+                let ([a, b, c, d], [e, f, g, h]) = (far_p, far_q);
+                let old = [a, b, c, d, p3, p2, p1, p0, q0, q1, q2, q3, e, f, g, h];
+                let [r3, r2, r1, r0, s0, s1, s2, s3] = out;
+                let mut new = [a, b, c, d, r3, r2, r1, r0, s0, s1, s2, s3, e, f, g, h];
+                wide::<$V, 16, 7>(&old, &mut new, flat7);
                 if $upright {
-                    old[..4].copy_from_slice(&columns(-8)[..4]);
-                    old[12..].copy_from_slice(&columns(0)[4..]);
+                    save(-8, std::array::from_fn(|i| new[i]));
+                    save(0, std::array::from_fn(|i| new[8 + i]));
                 } else {
-                    for i in [0, 1, 2, 3, 12, 13, 14, 15] {
-                        old[i] = row(i);
+                    for i in 1..15 {
+                        store(i as isize - 8, new[i]);
                     }
                 }
-                let most = flat(std::array::from_fn(|i| old[i]), p0).most(flat(std::array::from_fn(|i| old[12 + i]), q0));
-                let flat7 = flat3.without(most.above(one));
-                if flat7.any() {
-                    reach = 7;
-                    line[..4].copy_from_slice(&old[..4]);
-                    line[12..].copy_from_slice(&old[12..]);
-                    wide::<$V, 7>(&old, &mut line, flat7);
-                }
+                return;
             }
         }
-        // SAFETY: lovat av den som anropar.
-        unsafe {
-            let save = |x: isize, block: [$V; 8]| {
-                for (y, v) in <$V>::turn(block).into_iter().enumerate() {
-                    v.store_two($at.map(|at| at.add(y * $stride).offset(x)));
-                }
-            };
-            if !$upright {
-                for i in 8 - reach..8 + reach {
-                    line[i].store_two($at.map(|at| at.offset((i as isize - 8) * $stride as isize)));
-                }
-            } else if reach == 7 {
-                save(-8, std::array::from_fn(|i| line[i]));
-                save(0, std::array::from_fn(|i| line[8 + i]));
-            } else {
-                save(-4, std::array::from_fn(|i| line[4 + i]));
+        if $upright {
+            save(-4, out);
+        } else {
+            for i in 1..7 {
+                store(i as isize - 4, out[i]);
             }
         }
     }};
@@ -351,10 +360,10 @@ macro_rules! edge_steps {
 /// annars bara från den första.
 ///
 /// # Safety
-/// Åtta punkter på var sida ska finnas, fyra när `kind` är mindre än 16.
+/// Åtta punkter på var sida ska finnas, fyra när ingen av `kinds` är `WHOLE`.
 #[inline(always)]
-unsafe fn edge<P: Pixel, V: Eight>(at: [*mut P; 2], stride: usize, upright: bool, kind: u8, l: [&Limits; 2], depth: u8) {
-    edge_steps!(P, V, at, stride, upright, kind, l, depth)
+unsafe fn edge<P: Pixel, V: Eight>(at: [*mut P; 2], stride: usize, upright: bool, kinds: [u8; 2], l: [&Limits; 2], depth: u8) {
+    edge_steps!(P, V, at, stride, upright, kinds, l, depth)
 }
 
 /// `edge` med två gånger åtta tal.
@@ -363,27 +372,35 @@ unsafe fn edge<P: Pixel, V: Eight>(at: [*mut P; 2], stride: usize, upright: bool
 /// Som `edge`, och AVX2 finns.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-unsafe fn edge_avx2<P: Pixel>(at: [*mut P; 2], stride: usize, upright: bool, kind: u8, l: [&Limits; 2], depth: u8) {
-    edge_steps!(P, super::x86::Sixteen, at, stride, upright, kind, l, depth)
+unsafe fn edge_avx2<P: Pixel>(at: [*mut P; 2], stride: usize, upright: bool, kinds: [u8; 2], l: [&Limits; 2], depth: u8) {
+    edge_steps!(P, super::x86::Sixteen, at, stride, upright, kinds, l, depth)
 }
 
-/// 8.8.5.3: medelvärdet av punkterna runt varje punkt, där masken är satt.
-/// Skarven är mitt i `from`.
+/// 8.8.5.3: medelvärdet av de `2 * REACH + 1` punkterna runt varje punkt och
+/// punkten själv, där masken är satt. Skarven är mitt i `from`, och `TWICE` är
+/// `2 * REACH + 2`. Med `while`, så att kompilatorn vecklar ut allt.
 #[inline(always)]
-fn wide<V: Eight, const N: usize>(from: &[V; 16], to: &mut [V; 16], mask: V) {
-    let value = |i: isize| from[(i.clamp(-(N as isize) - 1, N as isize) + 8) as usize];
-    let n = N as isize;
-    // Fönstret flyttas en punkt i taget. Med tolv bitar behövs alla sexton
-    // bitarna i summan, utan tecken.
-    let mut sum = V::all(N as i16 + 1);
-    for j in -n..=n {
-        sum = sum.plus(value(j - n));
+fn wide<V: Eight, const TWICE: usize, const REACH: usize>(from: &[V; TWICE], to: &mut [V; TWICE], mask: V) {
+    // Fönstret flyttas en punkt i taget, och utanför är det sista punkten. Med
+    // tolv bitar behövs alla sexton bitarna i summan, utan tecken.
+    let mut sum = V::all(REACH as i16 + 1);
+    let mut j = 0;
+    while j < REACH {
+        sum = sum.plus(from[0]);
+        j += 1;
     }
-    for i in -n..n {
-        let total = sum.plus(value(i));
-        let mean = if N == 3 { total.down_plain::<3>() } else { total.down_plain::<4>() };
-        let place = &mut to[(i + 8) as usize];
-        *place = place.choose(mean, mask);
-        sum = sum.plus(value(i + n + 1)).minus(value(i - n));
+    j = 1;
+    while j <= REACH + 1 {
+        sum = sum.plus(from[j]);
+        j += 1;
+    }
+    let mut i = 1;
+    while i < TWICE - 1 {
+        let total = sum.plus(from[i]);
+        let mean = if REACH == 3 { total.down_plain::<3>() } else { total.down_plain::<4>() };
+        to[i] = to[i].choose(mean, mask);
+        let (new, old) = (i + REACH + 1, i.saturating_sub(REACH));
+        sum = sum.plus(from[if new < TWICE { new } else { TWICE - 1 }]).minus(from[old]);
+        i += 1;
     }
 }

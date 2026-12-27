@@ -111,10 +111,8 @@ impl TileParser<'_> {
             self.assign_mv(b, false)
         } else {
             b.is_inter = false;
-            let above = if b.avail_u { self.mi.at(b.mi_row - 1, b.mi_col).y_mode } else { DC_PRED };
-            let left = if b.avail_l { self.mi.at(b.mi_row, b.mi_col - 1).y_mode } else { DC_PRED };
-            let above = usize::from(INTRA_MODE_CONTEXT[usize::from(above).min(INTRA_MODES - 1)]);
-            let left = usize::from(INTRA_MODE_CONTEXT[usize::from(left).min(INTRA_MODES - 1)]);
+            let above = usize::from(INTRA_MODE_CONTEXT[usize::from(b.above.y_mode).min(INTRA_MODES - 1)]);
+            let left = usize::from(INTRA_MODE_CONTEXT[usize::from(b.left.y_mode).min(INTRA_MODES - 1)]);
             b.y_mode = self.sym.symbol(&mut self.cdfs.intra_frame_y_mode[above][left]) as u8;
             self.intra_modes_after_y(b);
             Ok(())
@@ -310,13 +308,7 @@ impl TileParser<'_> {
             b.skip_mode = false;
             return;
         }
-        let mut ctx = 0;
-        if b.avail_u {
-            ctx += usize::from(self.mi.at(b.mi_row - 1, b.mi_col).skip_mode());
-        }
-        if b.avail_l {
-            ctx += usize::from(self.mi.at(b.mi_row, b.mi_col - 1).skip_mode());
-        }
+        let ctx = usize::from(b.above.skip_mode()) + usize::from(b.left.skip_mode());
         b.skip_mode = self.sym.symbol(&mut self.cdfs.skip_mode[ctx]) != 0;
     }
 
@@ -326,13 +318,7 @@ impl TileParser<'_> {
             b.skip = true;
             return;
         }
-        let mut ctx = 0;
-        if b.avail_u {
-            ctx += usize::from(self.mi.at(b.mi_row - 1, b.mi_col).skip());
-        }
-        if b.avail_l {
-            ctx += usize::from(self.mi.at(b.mi_row, b.mi_col - 1).skip());
-        }
+        let ctx = usize::from(b.above.skip()) + usize::from(b.left.skip());
         b.skip = self.sym.symbol(&mut self.cdfs.skip[ctx]) != 0;
     }
 
@@ -420,17 +406,15 @@ impl TileParser<'_> {
             // 8.3.2: tx_depth
             let max_tx_width = usize::from(TX_WIDTH[txs(max_rect_tx_size)]);
             let max_tx_height = usize::from(TX_HEIGHT[txs(max_rect_tx_size)]);
-            let above_w = if b.avail_u {
-                let above = self.mi.at(b.mi_row - 1, b.mi_col);
-                if above.is_inter() { block_width(above.mi_size) } else { self.get_above_tx_width(b, b.mi_row, b.mi_col) }
-            } else {
-                0
+            let above_w = match b.avail_u {
+                true if b.above.is_inter() => block_width(b.above.mi_size),
+                true => usize::from(TX_WIDTH[txs(b.above.inter_tx_size)]),
+                false => 0,
             };
-            let left_h = if b.avail_l {
-                let left = self.mi.at(b.mi_row, b.mi_col - 1);
-                if left.is_inter() { block_height(left.mi_size) } else { self.get_left_tx_height(b, b.mi_row, b.mi_col) }
-            } else {
-                0
+            let left_h = match b.avail_l {
+                true if b.left.is_inter() => block_height(b.left.mi_size),
+                true => usize::from(TX_HEIGHT[txs(b.left.inter_tx_size)]),
+                false => 0,
             };
             let ctx = usize::from(above_w >= max_tx_width) + usize::from(left_h >= max_tx_height);
             let tx_depth = match max_tx_depth {
@@ -485,8 +469,8 @@ impl TileParser<'_> {
     pub(super) fn inter_frame_mode_info(&mut self, b: &mut Block) -> Result<(), Error> {
         let hdr = self.hdr;
         b.use_intrabc = false;
-        b.left_ref = if b.avail_l { self.mi.at(b.mi_row, b.mi_col - 1).ref_frame } else { [INTRA_FRAME, NONE] };
-        b.above_ref = if b.avail_u { self.mi.at(b.mi_row - 1, b.mi_col).ref_frame } else { [INTRA_FRAME, NONE] };
+        b.left_ref = b.left.ref_frame;
+        b.above_ref = b.above.ref_frame;
         b.left_intra = b.left_ref[0] <= INTRA_FRAME;
         b.above_intra = b.above_ref[0] <= INTRA_FRAME;
         b.left_single = b.left_ref[1] <= INTRA_FRAME;
@@ -586,7 +570,7 @@ impl TileParser<'_> {
         if let Some(first) = first {
             for idx in first..first + 2 {
                 if num_mv_found > idx + 1 {
-                    let ctx = self.stack.drl_ctx_stack[idx].min(DRL_MODE_CONTEXTS - 1);
+                    let ctx = self.stack.drl_ctx(idx).min(DRL_MODE_CONTEXTS - 1);
                     if self.sym.symbol(&mut self.cdfs.drl_mode[ctx]) == 0 {
                         ref_mv_idx = idx;
                         break;
@@ -605,17 +589,15 @@ impl TileParser<'_> {
                 b.interp_filter[dir] = if self.needs_interp_filter(b) {
                     // 8.3.2: interp_filter
                     let mut ctx = ((dir & 1) * 2 + usize::from(b.ref_frame[1] > INTRA_FRAME)) * 4;
-                    let kind = |avail: bool, row: usize, col: usize| {
-                        if avail {
-                            let m = self.mi.at(row, col);
-                            if m.ref_frame[0] == b.ref_frame[0] || m.ref_frame[1] == b.ref_frame[0] {
-                                return usize::from(m.interp_filter()[dir]).min(3);
-                            }
+                    // En ruta som inte finns har aldrig blockets referensbild.
+                    let kind = |m: &Mi| {
+                        if m.ref_frame[0] == b.ref_frame[0] || m.ref_frame[1] == b.ref_frame[0] {
+                            usize::from(m.interp_filter()[dir]).min(3)
+                        } else {
+                            3
                         }
-                        3
                     };
-                    let left_type = kind(b.avail_l, b.mi_row, b.mi_col.wrapping_sub(1));
-                    let above_type = kind(b.avail_u, b.mi_row.wrapping_sub(1), b.mi_col);
+                    let (left_type, above_type) = (kind(&b.left), kind(&b.above));
                     ctx += if left_type == above_type {
                         left_type
                     } else if left_type == 3 {
@@ -1005,21 +987,17 @@ impl TileParser<'_> {
         }
         let n = WEDGE_BITS[bsz(b.mi_size)];
         // Grannarnas bidrag till kontexterna för comp_group_idx och compound_idx (8.3.2).
-        let neighbor = |avail: bool, single: bool, ref0: i8, row: usize, col: usize, flag: u8, alt: usize| {
-            if !avail {
-                0
-            } else if !single {
-                usize::from(self.mi.at(row, col).flags & flag != 0)
-            } else if ref0 == ALTREF_FRAME {
+        let neighbor = |m: &Mi, flag: u8, alt: usize| {
+            if m.ref_frame[1] > INTRA_FRAME {
+                usize::from(m.flags & flag != 0)
+            } else if m.ref_frame[0] == ALTREF_FRAME {
                 alt
             } else {
                 0
             }
         };
-        let (r, c) = (b.mi_row, b.mi_col);
         if hdr.seq.enable_masked_compound {
-            let ctx = neighbor(b.avail_u, b.above_single, b.above_ref[0], r.wrapping_sub(1), c, MI_COMP_GROUP_IDX, 3)
-                + neighbor(b.avail_l, b.left_single, b.left_ref[0], r, c.wrapping_sub(1), MI_COMP_GROUP_IDX, 3);
+            let ctx = neighbor(&b.above, MI_COMP_GROUP_IDX, 3) + neighbor(&b.left, MI_COMP_GROUP_IDX, 3);
             b.comp_group_idx = self.sym.symbol(&mut self.cdfs.comp_group_idx[ctx.min(5)]) != 0;
         }
         if !b.comp_group_idx {
@@ -1028,8 +1006,8 @@ impl TileParser<'_> {
                     hdr.seq.get_relative_dist(hdr.order_hints[usize::from(ref_frame.clamp(0, 7) as u8)], hdr.order_hint).abs()
                 };
                 let ctx = (if dist(b.ref_frame[0]) == dist(b.ref_frame[1]) { 3 } else { 0 })
-                    + neighbor(b.avail_u, b.above_single, b.above_ref[0], r.wrapping_sub(1), c, MI_COMPOUND_IDX, 1)
-                    + neighbor(b.avail_l, b.left_single, b.left_ref[0], r, c.wrapping_sub(1), MI_COMPOUND_IDX, 1);
+                    + neighbor(&b.above, MI_COMPOUND_IDX, 1)
+                    + neighbor(&b.left, MI_COMPOUND_IDX, 1);
                 b.compound_idx = self.sym.symbol(&mut self.cdfs.compound_idx[ctx.min(5)]) != 0;
                 b.compound_type = if b.compound_idx { COMPOUND_AVERAGE } else { COMPOUND_DISTANCE };
             } else {

@@ -3,6 +3,7 @@
 use super::filter;
 use super::frame::Pixel;
 use super::motion::{self, Fetch};
+use super::recon::{Recon, Spot};
 use super::seam::{self, Dots, Seams, seam};
 use super::transform::{self, Lanes, Plain, Sink};
 
@@ -63,6 +64,16 @@ pub trait Engine<P: Pixel>: Copy {
     /// # Safety
     /// Som `motion::fetch`.
     unsafe fn fetch(f: Fetch, from: *const P, from_stride: usize, to: *mut P, to_stride: usize);
+    /// `Recon::intra`. En egen funktion, så att den som går igenom blocken blir
+    /// liten nog för registren.
+    ///
+    /// # Safety
+    /// Som `Recon::intra`.
+    #[inline(never)]
+    unsafe fn intra<const N: usize>(recon: &Recon<P>, spot: &Spot, to: *mut P) {
+        // SAFETY: lovat av den som anropar.
+        unsafe { recon.intra::<N>(spot, to) }
+    }
     /// Kantfiltret längs en skarv genom fyra rutor.
     ///
     /// # Safety
@@ -123,6 +134,17 @@ pub trait Eight: Copy {
     /// Är någon bit satt?
     fn any(self) -> bool;
     fn turn(block: [Self; 8]) -> [Self; 8];
+    /// Skriver åtta kolumner där bara de fyra i mitten är ändrade.
+    ///
+    /// # Safety
+    /// Åtta rader om åtta punkter ska gå att skriva från varje plats som används.
+    #[inline(always)]
+    unsafe fn put_four<P: Pixel>(columns: [Self; 8], to: [*mut P; 2], stride: usize) {
+        for (y, v) in Self::turn(columns).into_iter().enumerate() {
+            // SAFETY: lovat av den som anropar.
+            unsafe { v.store_two(to.map(|to| to.add(y * stride))) };
+        }
+    }
 
     #[inline(always)]
     fn apart(self, o: Self) -> Self {

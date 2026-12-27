@@ -306,7 +306,48 @@ unsafe fn down_bytes<V: Lanes, H: Lanes, const N: usize>(
     lift: i16,
     out: *mut i16,
 ) {
+    /// Som `strip` i `down_words`.
+    ///
+    /// # Safety
+    /// `V::N` byte ska gå att läsa i `rows + N - 1` rader, och `V::N` tal att
+    /// skriva i `rows`, som är högst 64.
+    #[inline(always)]
+    unsafe fn strip<V: Lanes, const N: usize>(from: *const u8, stride: usize, rows: usize, by: &[V::Factors; 4], lift: i16, out: *mut i16) {
+        let mut woven = [const { std::mem::MaybeUninit::<V>::uninit() }; TALL];
+        // SAFETY: lovat av den som anropar. Paren y till y + N - 2 är skrivna
+        // när rad y räknas.
+        unsafe {
+            let pair = |y: usize| V::weave_half(from.add(y * stride), from.add((y + 1) * stride));
+            for (y, rows) in woven[..N - 2].iter_mut().enumerate() {
+                rows.write(pair(y));
+            }
+            let start = V::all(-lift);
+            for y in 0..rows {
+                let last = pair(y + N - 2);
+                woven.get_unchecked_mut(y + N - 2).write(last);
+                let mut sum = start;
+                for k in 0..N / 2 - 1 {
+                    sum = sum.gather_woven(woven.get_unchecked(y + 2 * k).assume_init(), by[k]);
+                }
+                sum.gather_woven(last, by[N / 2 - 1]).write(out.add(y * PRED));
+            }
+        }
+    }
     let (wide, narrow) = (pairs(taps, V::byte_factors), pairs(taps, H::byte_factors));
+    if V::WEAVES {
+        assert!(rows <= 64);
+        // SAFETY: som nedan, en remsa i taget.
+        unsafe {
+            steps!(
+                V,
+                width,
+                x,
+                strip::<V, N>(from.add(x), stride, rows, &wide, lift, out.add(x)),
+                strip::<H, N>(from.add(x), stride, rows, &narrow, lift, out.add(x)),
+            );
+        }
+        return;
+    }
     let (wide, narrow) = (&wide[..N / 2], &narrow[..N / 2]);
     for y in 0..rows {
         // SAFETY: `x` går bara över `width` tal i var rad, och filtret läser
@@ -362,22 +403,69 @@ unsafe fn down_words<V: Lanes, H: Lanes, const N: usize>(
             V::close(sum, shift).write(out);
         }
     }
+    /// En remsa som är `V::N` bred. Rad y och y + 1 flätas ihop en gång, och
+    /// används sedan av de `N / 2` rader ut som läser dem.
+    ///
+    /// # Safety
+    /// Som i `one`, för `rows` rader.
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn strip<V: Lanes, const N: usize>(from: *const i16, stride: usize, rows: usize, by: &[V::Factors; 4], start: i32, shift: u32, out: *mut i16) {
+        let mut couples = [const { std::mem::MaybeUninit::<V::Couple>::uninit() }; TALL];
+        // SAFETY: lovat av den som anropar. Paren y till y + N - 2 är skrivna
+        // när rad y räknas, och `rows` är högst 64.
+        unsafe {
+            let mut above = V::read(from);
+            let mut next = |y: usize| {
+                let row = V::read(from.add((y + 1) * stride));
+                let couple = V::couple(above, row);
+                above = row;
+                couple
+            };
+            for (y, couple) in couples[..N - 2].iter_mut().enumerate() {
+                couple.write(next(y));
+            }
+            for y in 0..rows {
+                let last = next(y + N - 2);
+                couples.get_unchecked_mut(y + N - 2).write(last);
+                let mut sum = V::long(start);
+                for k in 0..N / 2 - 1 {
+                    sum = V::gather(sum, couples.get_unchecked(y + 2 * k).assume_init(), by[k]);
+                }
+                V::close(V::gather(sum, last, by[N / 2 - 1]), shift).write(out.add(y * PRED));
+            }
+        }
+    }
     let (wide, narrow) = (pairs(taps, |a, b| V::factors(a.into(), b.into())), pairs(taps, |a, b| H::factors(a.into(), b.into())));
-    let (wide, narrow) = (&wide[..N / 2], &narrow[..N / 2]);
     // Avdraget görs före skiftet, för annars kan summan gå över sexton bitar.
     let start = -(i32::from(lift) << shift);
-    for y in 0..rows {
-        // SAFETY: som i `down_bytes`.
-        unsafe {
-            let (from, out) = (from.add(y * stride), out.add(y * PRED));
-            steps!(
-                V,
-                width,
-                x,
-                one::<V>(from.add(x), stride, wide, start, shift, out.add(x)),
-                one::<H>(from.add(x), stride, narrow, start, shift, out.add(x)),
-            );
+    if !V::WEAVES {
+        let (wide, narrow) = (&wide[..N / 2], &narrow[..N / 2]);
+        for y in 0..rows {
+            // SAFETY: som i `down_bytes`.
+            unsafe {
+                let (from, out) = (from.add(y * stride), out.add(y * PRED));
+                steps!(
+                    V,
+                    width,
+                    x,
+                    one::<V>(from.add(x), stride, wide, start, shift, out.add(x)),
+                    one::<H>(from.add(x), stride, narrow, start, shift, out.add(x)),
+                );
+            }
         }
+        return;
+    }
+    assert!(rows <= 64);
+    // SAFETY: som ovan, en remsa i taget.
+    unsafe {
+        steps!(
+            V,
+            width,
+            x,
+            strip::<V, N>(from.add(x), stride, rows, &wide, start, shift, out.add(x)),
+            strip::<H, N>(from.add(x), stride, rows, &narrow, start, shift, out.add(x)),
+        );
     }
 }
 

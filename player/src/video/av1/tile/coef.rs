@@ -193,6 +193,18 @@ struct Plans {
     at: [[(usize, usize); 3]; TX_SIZES_ALL],
 }
 
+/// En post i planen. Kärnan i levels.rs prövar inte posterna, så här nekas
+/// en plats vars grannar inte ryms i `levels`, och tillägg till kontexterna
+/// (`base` för coeff_base och `br` för coeff_br) som pekar utanför tabellerna.
+fn entry(class: u8, at: usize, pos: usize, base: u8, br: usize) -> u32 {
+    let reach = [reach(0), reach(1), reach(2)][usize::from(class)];
+    assert!(at <= AT as usize && at + reach <= LEVELS, "platsen ryms inte i levels");
+    assert!(pos < FOUND, "platsen ligger utanför transformblocket");
+    assert!(usize::from(base) + 4 < SIG_COEF_CONTEXTS, "tabellen för coeff_base finns inte");
+    assert!(7 * br + 6 < LEVEL_CONTEXTS, "tabellen för coeff_br finns inte");
+    at as u32 | (pos as u32) << 11 | (br as u32) << 21 | u32::from(base) << 26
+}
+
 static PLANS: OnceLock<Plans> = OnceLock::new();
 
 impl Plans {
@@ -223,11 +235,7 @@ impl Plans {
                     } else {
                         2
                     };
-                    // `levels` i levels.rs litar på att allt i planen ryms.
-                    let at = row * STRIDE + col;
-                    assert!(at + [reach(0), reach(1), reach(2)][usize::from(class)] <= LEVELS && at <= AT as usize);
-                    assert!(usize::from(base) + 4 < SIG_COEF_CONTEXTS && 7 * br + 6 < LEVEL_CONTEXTS as u32);
-                    plans.all.push(at as u32 | (pos as u32) << 11 | br << 21 | u32::from(base) << 26);
+                    plans.all.push(entry(class, row * STRIDE + col, pos, base, br));
                 };
                 match get_scan(tx as u8, tx_type) {
                     Scan::Short(scan) => scan.iter().for_each(|&pos| add(usize::from(pos))),
@@ -550,11 +558,20 @@ fn edge(cells: &[u8]) -> (u8, i32) {
 
 /// `fill` utan anrop för de längder som ett transformblock har.
 #[inline(always)]
-fn put_all(cells: &mut [u8], value: u8) {
-    match cells {
-        [a] => *a = value,
-        [a, b] => [*a, *b] = [value; 2],
-        [a, b, c, d] => [*a, *b, *c, *d] = [value; 4],
+pub(super) fn put_all(cells: &mut [u8], value: u8) {
+    #[inline(always)]
+    fn exactly<const N: usize>(cells: &mut [u8], value: u8) {
+        if let Some(cells) = cells.first_chunk_mut::<N>() {
+            *cells = [value; N];
+        }
+    }
+    match cells.len() {
+        1 => exactly::<1>(cells, value),
+        2 => exactly::<2>(cells, value),
+        4 => exactly::<4>(cells, value),
+        8 => exactly::<8>(cells, value),
+        16 => exactly::<16>(cells, value),
+        32 => exactly::<32>(cells, value),
         _ => cells.fill(value),
     }
 }
@@ -741,7 +758,7 @@ impl TileParser<'_> {
         let x0 = x4 & (SB4_MAX - 1);
         let x1 = (x0 + w4).min(SB4_MAX);
         for j in 0..h4 {
-            self.tx_types[(y4 + j) & (SB4_MAX - 1)][x0..x1].fill(tx_type);
+            put_all(&mut self.tx_types[(y4 + j) & (SB4_MAX - 1)][x0..x1], tx_type);
         }
     }
 
@@ -923,6 +940,20 @@ mod tests {
                 let mut same = want.0.clone();
                 assert_eq!(sym.literal(24), same.literal(24), "avkodarens läge, {what}");
             }
+        }
+    }
+
+    #[test]
+    fn en_post_med_fel_plats_eller_tabell_nekas() {
+        let ok = |class: u8, at: usize, pos: usize, base: u8, br: usize| std::panic::catch_unwind(|| entry(class, at, pos, base, br)).is_ok();
+        for class in 0..3 {
+            let last = (LEVELS - [reach(0), reach(1), reach(2)][usize::from(class)]).min(AT as usize);
+            let (base, br) = ((SIG_COEF_CONTEXTS - 5) as u8, LEVEL_CONTEXTS / 7 - 1);
+            assert!(ok(class, last, FOUND - 1, base, br), "det sista som ryms, klass {class}");
+            assert!(!ok(class, last + 1, 0, 0, 0), "plats, klass {class}");
+            assert!(!ok(class, 0, FOUND, 0, 0), "plats i transformblocket, klass {class}");
+            assert!(!ok(class, 0, 0, base + 1, 0), "tabell för coeff_base, klass {class}");
+            assert!(!ok(class, 0, 0, 0, br + 1), "tabell för coeff_br, klass {class}");
         }
     }
 

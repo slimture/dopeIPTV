@@ -123,6 +123,10 @@ struct Block {
     /// från andra bilder (inter_frame_mode_info).
     left_ref: [i8; 2],
     above_ref: [i8; 2],
+    /// Rutan ovanför blockets hörn och den till vänster om det, eller rutor
+    /// utan innehåll där de inte finns: de har det som kontexterna då vill ha.
+    above: Mi,
+    left: Mi,
     left_intra: bool,
     above_intra: bool,
     left_single: bool,
@@ -578,6 +582,12 @@ impl<'a> TileParser<'a> {
             compound_idx: true,
             ..Block::default()
         };
+        if b.avail_u {
+            b.above = *self.mi.at(r - 1, c);
+        }
+        if b.avail_l {
+            b.left = *self.mi.at(r, c - 1);
+        }
         // mode_info
         if self.hdr.frame_is_intra {
             self.intra_frame_mode_info(&mut b)?;
@@ -598,18 +608,12 @@ impl<'a> TileParser<'a> {
             out.warp.extend_from_slice(&self.warp[..usize::from(b.num_samples).min(LEAST_SQUARES_SAMPLES_MAX)]);
         }
 
-        let mut flags = b.segment_id << MI_SEGMENT;
-        for (set, flag) in [
-            (b.skip, MI_SKIP),
-            (b.is_inter, MI_INTER),
-            (b.skip_mode, MI_SKIP_MODE),
-            (b.comp_group_idx, MI_COMP_GROUP_IDX),
-            (b.compound_idx, MI_COMPOUND_IDX),
-        ] {
-            if set {
-                flags |= flag;
-            }
-        }
+        let flags = b.segment_id << MI_SEGMENT
+            | u8::from(b.skip) * MI_SKIP
+            | u8::from(b.is_inter) * MI_INTER
+            | u8::from(b.skip_mode) * MI_SKIP_MODE
+            | u8::from(b.comp_group_idx) * MI_COMP_GROUP_IDX
+            | u8::from(b.compound_idx) * MI_COMPOUND_IDX;
         let mut cell = Mi {
             mv: b.mv,
             ref_frame: b.ref_frame,
@@ -662,21 +666,14 @@ impl<'a> TileParser<'a> {
             self.written[(r + y) & (SB4_MAX - 1)] |= bits;
         }
 
-        let mut rec_flags = 0;
-        for (set, flag) in [
-            (b.is_inter, B_INTER),
-            (b.skip, B_SKIP),
-            (b.has_chroma, B_HAS_CHROMA),
-            (b.use_intrabc, B_INTRABC),
-            (b.lossless, B_LOSSLESS),
-            (b.use_filter_intra, B_FILTER_INTRA),
-            (b.interintra, B_INTER_INTRA),
-            (b.interintra && b.wedge_interintra, B_WEDGE_INTER_INTRA),
-        ] {
-            if set {
-                rec_flags |= flag;
-            }
-        }
+        let rec_flags = u16::from(b.is_inter) * B_INTER
+            | u16::from(b.skip) * B_SKIP
+            | u16::from(b.has_chroma) * B_HAS_CHROMA
+            | u16::from(b.use_intrabc) * B_INTRABC
+            | u16::from(b.lossless) * B_LOSSLESS
+            | u16::from(b.use_filter_intra) * B_FILTER_INTRA
+            | u16::from(b.interintra) * B_INTER_INTRA
+            | u16::from(b.interintra && b.wedge_interintra) * B_WEDGE_INTER_INTRA;
         let at = out.blocks.len();
         let first_tx = out.txs.len();
         out.blocks.push(BlockRec {
@@ -711,10 +708,11 @@ impl<'a> TileParser<'a> {
             let from = (b.mi_col >> sx) - (self.mi_col_start >> sx);
             let to = ((b.mi_col + b.bw4) >> sx) - (self.mi_col_start >> sx);
             let len = self.above_coef[plane].len();
-            self.above_coef[plane][from.min(len)..to.min(len)].fill(0);
-            for i in b.mi_row >> sy..(b.mi_row + b.bh4) >> sy {
-                self.left_coef[plane][i & (SB4_MAX - 1)] = 0;
-            }
+            coef::put_all(&mut self.above_coef[plane][from.min(len)..to.min(len)], 0);
+            // Ett block ligger i ett enda superblock, så raderna går inte runt.
+            let from = (b.mi_row >> sy) & (SB4_MAX - 1);
+            let to = from + ((b.mi_row + b.bh4) >> sy) - (b.mi_row >> sy);
+            coef::put_all(&mut self.left_coef[plane][from..to.min(SB4_MAX)], 0);
         }
     }
 
@@ -795,15 +793,15 @@ fn get_scan(tx_size: u8, tx_type: u8) -> Scan {
 #[inline]
 pub fn scatter(coefs: &[Coef], out: &mut [i32]) -> Option<(usize, usize)> {
     let mut furthest = 0;
-    for (i, coef) in coefs.iter().enumerate() {
+    let end = coefs.iter().position(|coef| {
         let pos = coef.pos();
-        *out.get_mut(pos)? = coef.value();
+        let Some(to) = out.get_mut(pos) else { return true };
+        *to = coef.value();
         furthest = furthest.max(pos);
-        if coef.last() {
-            return Some((i + 1, furthest));
-        }
-    }
-    None
+        coef.last()
+    })?;
+    // Slutade det på en plats utanför `out`?
+    (coefs[end].pos() < out.len()).then_some((end + 1, furthest))
 }
 
 /// Färgkartans bredd och höjd så som den ligger i `RowRec::color_maps`, för

@@ -21,6 +21,7 @@ impl Lanes for Neon {
     type Factors = int16x4_t;
     type Reals = [float32x4_t; 2];
     type Bytes = uint8x16_t;
+    const WEAVES: bool = false;
 
     #[inline(always)]
     unsafe fn enter<W: Work>(work: W) -> W::Out {
@@ -382,6 +383,19 @@ impl Lanes for Neon {
     unsafe fn drop_bytes(from: *const u8, stride: usize, by: &[Self::Factors]) -> [Self; 2] {
         // SAFETY: lovat av den som anropar.
         unsafe { [Self::drop_half(from, stride, by), Self::drop_half(from.add(8), stride, by)] }
+    }
+    #[inline(always)]
+    unsafe fn weave_half(a: *const u8, b: *const u8) -> Self {
+        // SAFETY: lovat av den som anropar.
+        unsafe { Self(vreinterpretq_s16_u8(vcombine_u8(vzip1_u8(vld1_u8(a), vld1_u8(b)), vzip2_u8(vld1_u8(a), vld1_u8(b))))) }
+    }
+    #[inline(always)]
+    fn gather_woven(self, rows: Self, by: Self::Factors) -> Self {
+        unsafe {
+            let a = vandq_s16(rows.0, vdupq_n_s16(0xff));
+            let b = vreinterpretq_s16_u16(vshrq_n_u16::<8>(vreinterpretq_u16_s16(rows.0)));
+            Self(vmlaq_lane_s16::<1>(vmlaq_lane_s16::<0>(self.0, a, by), b, by))
+        }
     }
     #[inline(always)]
     unsafe fn drop_half(from: *const u8, stride: usize, by: &[Self::Factors]) -> Self {

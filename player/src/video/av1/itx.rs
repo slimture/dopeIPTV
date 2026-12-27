@@ -593,17 +593,18 @@ enum Kind {
 
 impl Kind {
     /// Om transformen finns för längden 2^n.
-    fn has(self, n: u32) -> bool {
+    const fn has(self, n: u32) -> bool {
         match self {
-            Kind::Dct => (2..=6).contains(&n),
-            Kind::Adst => (2..=4).contains(&n),
-            Kind::Identity => (2..=5).contains(&n),
+            Kind::Dct => 2 <= n && n <= 6,
+            Kind::Adst => 2 <= n && n <= 4,
+            Kind::Identity => 2 <= n && n <= 5,
             Kind::Wht => n == 2,
         }
     }
 }
 
 /// Det 7.13.3 och 7.12.3 bestämmer om blocket innan något räknas.
+#[derive(Clone, Copy)]
 struct Tx {
     log2w: u32,
     log2h: u32,
@@ -620,15 +621,37 @@ struct Tx {
     col_clamp: Clip,
 }
 
+/// `Tx::new` för alla storlekar och sorter, med 8, 10 och 12 bitar.
+static ALL_TX: [[[Option<Tx>; TX_TYPES]; TX_SIZES_ALL]; 3] = {
+    let mut all = [const { [const { [const { None }; TX_TYPES] }; TX_SIZES_ALL] }; 3];
+    let mut at = 0;
+    while at < 3 * TX_SIZES_ALL * TX_TYPES {
+        let (depth, size, kind) = (at / (TX_SIZES_ALL * TX_TYPES), at / TX_TYPES % TX_SIZES_ALL, at % TX_TYPES);
+        all[depth][size][kind] = Tx::new(size as u8, kind as u8, false, 8 + 2 * depth as u8);
+        at += 1;
+    }
+    all
+};
+
 impl Tx {
+    /// Samma svar som `new`, färdigräknat.
+    #[inline(always)]
+    fn of(tx_size: u8, tx_type: u8, lossless: bool, bit_depth: u8) -> Option<Tx> {
+        if lossless || bit_depth & 1 != 0 {
+            return Tx::new(tx_size, tx_type, lossless, bit_depth);
+        }
+        let depth = ALL_TX.get(usize::from(bit_depth).checked_sub(8)? / 2)?;
+        *depth.get(usize::from(tx_size))?.get(usize::from(tx_type))?
+    }
+
     /// None om talen inte hör ihop: se `inverse_transform_add`.
-    fn new(tx_size: u8, tx_type: u8, lossless: bool, bit_depth: u8) -> Option<Tx> {
-        let size = usize::from(tx_size);
-        if size >= TX_SIZES_ALL || usize::from(tx_type) >= TX_TYPES || !matches!(bit_depth, 8 | 10 | 12) {
+    const fn new(tx_size: u8, tx_type: u8, lossless: bool, bit_depth: u8) -> Option<Tx> {
+        let size = tx_size as usize;
+        if size >= TX_SIZES_ALL || tx_type as usize >= TX_TYPES || !matches!(bit_depth, 8 | 10 | 12) {
             return None;
         }
-        let log2w = u32::from(TX_WIDTH_LOG2[size]);
-        let log2h = u32::from(TX_HEIGHT_LOG2[size]);
+        let log2w = TX_WIDTH_LOG2[size] as u32;
+        let log2h = TX_HEIGHT_LOG2[size] as u32;
         let (row, col) = if lossless {
             (Kind::Wht, Kind::Wht)
         } else {
@@ -650,7 +673,7 @@ impl Tx {
         if !row.has(log2w) || !col.has(log2h) {
             return None;
         }
-        let bit_depth = u32::from(bit_depth);
+        let bit_depth = bit_depth as u32;
         Some(Tx {
             log2w,
             log2h,
@@ -659,10 +682,10 @@ impl Tx {
             flip_ud: matches!(tx_type, FLIPADST_DCT | FLIPADST_ADST | V_FLIPADST | FLIPADST_FLIPADST),
             flip_lr: matches!(tx_type, DCT_FLIPADST | ADST_FLIPADST | H_FLIPADST | FLIPADST_FLIPADST),
             rect: log2w.abs_diff(log2h) == 1,
-            row_shift: if lossless { 0 } else { u32::from(TRANSFORM_ROW_SHIFT[size]) },
+            row_shift: if lossless { 0 } else { TRANSFORM_ROW_SHIFT[size] as u32 },
             col_shift: if lossless { 0 } else { 4 },
             row_clamp: Clip::signed(bit_depth + 8),
-            col_clamp: Clip::signed((bit_depth + 6).max(16)),
+            col_clamp: Clip::signed(if bit_depth + 6 > 16 { bit_depth + 6 } else { 16 }),
         })
     }
 }
@@ -975,7 +998,7 @@ unsafe fn transform_add_at<P: Pixel>(
     coefs: &mut [i32],
     eob: usize,
 ) {
-    let Some(tx) = Tx::new(tx_size, tx_type, lossless, bit_depth) else {
+    let Some(tx) = Tx::of(tx_size, tx_type, lossless, bit_depth) else {
         coefs.fill(0);
         return;
     };

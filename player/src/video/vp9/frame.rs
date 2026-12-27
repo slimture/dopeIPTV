@@ -22,6 +22,33 @@ pub trait Pixel: Copy + Default + Send + Sync + 'static {
     const BYTES: usize;
     fn from_i32(value: i32) -> Self;
     fn to_i32(self) -> i32;
+    /// Lägger samma tal på alla punkter i raden, som stannar vid 0 och `max`.
+    fn lift(row: &mut [Self], by: i32, max: i32);
+    /// `to.len()` punkter under varandra. De samlas i ett register och skrivs på en
+    /// gång: annars får den som läser dem tillsammans vänta på dem.
+    ///
+    /// # Safety
+    /// Punkterna ska gå att läsa.
+    unsafe fn column(from: *const Self, stride: usize, to: &mut [Self]);
+}
+
+macro_rules! column {
+    ($each:literal) => {
+        #[inline(always)]
+        unsafe fn column(from: *const Self, stride: usize, to: &mut [Self]) {
+            for (part, to) in to.chunks_mut($each).enumerate() {
+                let mut all = 0;
+                for i in 0..to.len() {
+                    // SAFETY: lovat av den som anropar.
+                    let one = u64::from(unsafe { *from.add((part * $each + i) * stride) });
+                    all |= one << (Self::BITS as usize * i);
+                }
+                for (i, to) in to.iter_mut().enumerate() {
+                    *to = (all >> (Self::BITS as usize * i)) as Self;
+                }
+            }
+        }
+    };
 }
 
 impl Pixel for u8 {
@@ -34,6 +61,13 @@ impl Pixel for u8 {
     fn to_i32(self) -> i32 {
         i32::from(self)
     }
+    #[inline(always)]
+    fn lift(row: &mut [Self], by: i32, _: i32) {
+        // En av dem är noll.
+        let (up, down) = (by.clamp(0, 255) as u8, by.saturating_neg().clamp(0, 255) as u8);
+        row.iter_mut().for_each(|p| *p = p.saturating_add(up).saturating_sub(down));
+    }
+    column!(8);
 }
 
 impl Pixel for u16 {
@@ -46,6 +80,13 @@ impl Pixel for u16 {
     fn to_i32(self) -> i32 {
         i32::from(self)
     }
+    #[inline(always)]
+    fn lift(row: &mut [Self], by: i32, max: i32) {
+        // Punkterna har högst tolv bitar, så summan ryms.
+        let (by, max) = (by.clamp(-max, max) as i16, max as i16);
+        row.iter_mut().for_each(|p| *p = (*p as i16).wrapping_add(by).clamp(0, max) as u16);
+    }
+    column!(4);
 }
 
 /// Bildens form.

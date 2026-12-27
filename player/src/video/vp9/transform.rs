@@ -187,16 +187,13 @@ pub unsafe fn inverse<P: Pixel, V: Sink<P>, const N: usize>(
 /// # Safety
 /// `to` ska rymma blocket.
 #[inline(always)]
-pub unsafe fn constant<P: Pixel>(dc: i32, size: usize, to: *mut P, stride: usize, max: i32) {
+pub unsafe fn constant<P: Pixel, const N: usize>(dc: i32, to: *mut P, stride: usize, max: i32) {
     let once = |v: i32| ((i64::from(v) * 11585 + 8192) >> 14) as i32;
-    let shift = (size.trailing_zeros() + 2).min(6);
+    let shift = (N.trailing_zeros() + 2).min(6);
     let value = (once(once(dc)) + (1 << (shift - 1))) >> shift;
-    for y in 0..size {
+    for y in 0..N {
         // SAFETY: lovat av den som anropar.
-        let row = unsafe { std::slice::from_raw_parts_mut(to.add(y * stride), size) };
-        for p in row {
-            *p = P::from_i32((p.to_i32() + value).clamp(0, max));
-        }
+        P::lift(unsafe { std::slice::from_raw_parts_mut(to.add(y * stride), N) }, value, max);
     }
 }
 

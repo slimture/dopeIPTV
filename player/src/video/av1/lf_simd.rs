@@ -116,7 +116,8 @@ fn wide<const N: usize, const N2: usize, const LOG2: i32>(source: &[W; 14]) -> [
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
 fn filter_lines<const REACH: usize>(line: &mut [W; 14], s: &Limits, b: &Bounds) -> usize {
     let kind = const { Kind::with_reach(REACH) };
-    let source = *line;
+    // `line` skrivs först när allt är läst ur den: en kopia av den är 448 byte.
+    let source = &*line;
     let (p1, p0, q0, q1) = (source[Q0 - 2], source[Q0 - 1], source[Q0], source[Q0 + 1]);
     let step = max(absd(p1, p0), absd(q1, q0));
     let jump = absd(p0, q0);
@@ -137,6 +138,7 @@ fn filter_lines<const REACH: usize>(line: &mut [W; 14], s: &Limits, b: &Bounds) 
     }
 
     let mut changed = 0;
+    let mut middle = [p1, p0, q0, q1];
     let narrow = andnot(skip, rough);
     if any(narrow) {
         // 7.14.6.3. Mitten (0x80 << (BitDepth - 8)) tar ut sig själv i
@@ -149,43 +151,44 @@ fn filter_lines<const REACH: usize>(line: &mut [W; 14], s: &Limits, b: &Bounds) 
         let filter1 = sar::<3>(min(add(filter, splat(4)), b.hi));
         let filter2 = sar::<3>(min(add(filter, splat(3)), b.hi));
         let half = andnot(hev, sar::<1>(add(filter1, splat(1))));
-        line[Q0 - 2] = select(narrow, pixel(add(p1, half)), p1);
-        line[Q0 - 1] = select(narrow, pixel(add(p0, filter2)), p0);
-        line[Q0] = select(narrow, pixel(sub(q0, filter1)), q0);
-        line[Q0 + 1] = select(narrow, pixel(sub(q1, half)), q1);
+        middle = [
+            select(narrow, pixel(add(p1, half)), p1),
+            select(narrow, pixel(add(p0, filter2)), p0),
+            select(narrow, pixel(sub(q0, filter1)), q0),
+            select(narrow, pixel(sub(q1, half)), q1),
+        ];
         changed = 2;
     }
-    if kind == Kind::Four {
-        return changed;
-    }
-    let smooth = andnot(or(skip, rough), splat(-1));
-    if !any(smooth) {
+    let smooth = if kind == Kind::Four { zero() } else { andnot(or(skip, rough), splat(-1)) };
+    if kind == Kind::Four || !any(smooth) {
+        line[Q0 - 2..Q0 + 2].copy_from_slice(&middle);
         return changed;
     }
     if kind == Kind::Six {
-        let out = wide::<2, 1, 3>(&source);
-        for (i, &value) in out.iter().enumerate().take(4) {
-            line[Q0 - 2 + i] = select(smooth, value, line[Q0 - 2 + i]);
+        let out = wide::<2, 1, 3>(source);
+        for i in 0..4 {
+            line[Q0 - 2 + i] = select(smooth, out[i], middle[i]);
         }
         return 2;
     }
-    let mut eight = smooth;
+    let mut sixteen = zero();
     if kind == Kind::Sixteen {
         // flatMask2
         let far_p = max(max(absd(source[Q0 - 5], p0), absd(source[Q0 - 6], p0)), absd(source[Q0 - 7], p0));
         let far_q = max(max(absd(source[Q0 + 4], q0), absd(source[Q0 + 5], q0)), absd(source[Q0 + 6], q0));
-        let sixteen = andnot(gt(max(far_p, far_q), b.flat), smooth);
-        if any(sixteen) {
-            let out = wide::<6, 1, 4>(&source);
-            for (i, &value) in out.iter().enumerate() {
-                line[Q0 - 6 + i] = select(sixteen, value, line[Q0 - 6 + i]);
-            }
-            changed = 6;
-        }
-        eight = andnot(sixteen, smooth);
+        sixteen = andnot(gt(max(far_p, far_q), b.flat), smooth);
     }
-    if any(eight) {
-        let out = wide::<3, 0, 3>(&source);
+    let eight = andnot(sixteen, smooth);
+    let out16 = (kind == Kind::Sixteen && any(sixteen)).then(|| wide::<6, 1, 4>(source));
+    let out8 = any(eight).then(|| wide::<3, 0, 3>(source));
+    line[Q0 - 2..Q0 + 2].copy_from_slice(&middle);
+    if let Some(out) = &out16 {
+        for (i, &value) in out.iter().enumerate() {
+            line[Q0 - 6 + i] = select(sixteen, value, line[Q0 - 6 + i]);
+        }
+        changed = 6;
+    }
+    if let Some(out) = &out8 {
         for (i, &value) in out.iter().enumerate().take(6) {
             line[Q0 - 3 + i] = select(eight, value, line[Q0 - 3 + i]);
         }

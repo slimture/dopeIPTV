@@ -257,7 +257,7 @@ num16!(
 
 impl Put<i16> for Eight {
     #[inline(always)]
-    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
+    fn put_rows(t: &[Self; 8], res: &mut [i16], stride: usize) {
         // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
         // åtta tal.
         unsafe {
@@ -351,7 +351,7 @@ impl Reg for Eight {
 
 impl Put<i16> for Sixteen {
     #[inline(always)]
-    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
+    fn put_rows(t: &[Self; 8], res: &mut [i16], stride: usize) {
         // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
         // åtta tal.
         unsafe {
@@ -564,7 +564,7 @@ impl Num for Long {
 
 impl Put<i32> for Long {
     #[inline(always)]
-    fn put_rows(t: [Self; 8], res: &mut [i32], stride: usize) {
+    fn put_rows(t: &[Self; 8], res: &mut [i32], stride: usize) {
         // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
         // åtta tal.
         unsafe {
@@ -577,7 +577,7 @@ impl Put<i32> for Long {
 
 impl Put<i16> for Long {
     #[inline(always)]
-    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
+    fn put_rows(t: &[Self; 8], res: &mut [i16], stride: usize) {
         // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
         // åtta tal.
         unsafe {

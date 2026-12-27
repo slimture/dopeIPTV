@@ -5,7 +5,7 @@
 use super::consts::*;
 use super::cpu::{self, Level};
 use super::mask::{difference_weight_mask, intra_variant_mask_row, wedge_mask};
-use super::plane::{Pixel, PlaneMut, PlaneRef, same_mut};
+use super::plane::{Pixel, PlaneMut, PlaneRef, copy_short, same_mut};
 use super::tables::*;
 use super::types::{Mi, MiView, Mv};
 use super::warp::{Shear, WARP_ROWS_BELOW, setup_shear, warp_block, warp_estimation, warp_target};
@@ -714,7 +714,7 @@ fn window<'t, P: Pixel>(
     let (line, block) = edge.split_at_mut(EDGE_SIDE);
     let block = &mut block[..cols * rows];
     for (r, out) in block.chunks_exact_mut(cols).enumerate() {
-        out.copy_from_slice(fetch(src, top + r as i32, left, cols, line));
+        copy_short(out, fetch(src, top + r as i32, left, cols, line));
     }
     (PlaneRef::from_slice(block, cols, cols, rows), pad_x.0, pad_y.0)
 }

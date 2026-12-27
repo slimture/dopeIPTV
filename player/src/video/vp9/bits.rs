@@ -62,6 +62,21 @@ fn fill(data: &[u8], mut at: usize, mut value: u64, mut count: i32) -> (usize, u
     (at, value, count)
 }
 
+/// Samma tal, men kompilatorn vet inte det. Annars räknar den om uttrycket i `split`
+/// till den längre formen.
+#[inline(always)]
+fn hidden(value: u32) -> u32 {
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    {
+        let mut value = value;
+        // SAFETY: här finns inga instruktioner.
+        unsafe { std::arch::asm!("/* {0:x} */", inout(reg) value, options(pure, nomem, nostack, preserves_flags)) };
+        value
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    value
+}
+
 /// Den aritmetiska avkodaren. Efter slutet läses nollor, och `overrun`
 /// säger att det har hänt.
 #[derive(Clone)]
@@ -141,7 +156,9 @@ impl<'a> BoolDecoder<'a> {
         if self.count < 0 {
             (self.at, self.value, self.count) = fill(self.data, self.at, self.value, self.count);
         }
-        let split = 1 + (((self.range - 1) * u32::from(prob)) >> 8);
+        // 1 + (((range - 1) * prob) >> 8), med ett steg mindre efter varandra.
+        let prob = u32::from(prob);
+        let split = (self.range * prob + hidden(256 - prob)) >> 8;
         (split, u64::from(split) << 56)
     }
 

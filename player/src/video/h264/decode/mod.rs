@@ -357,7 +357,8 @@ impl<P: Pixel> Core<P> {
         }
         let writer = Surface::new(frame.geometry, &self.pool);
         self.surfaces.insert(id, writer.surface().clone());
-        self.older = self.previous.replace(writer.surface().clone());
+        // Bara ett andra fält frågar efter den.
+        self.older = self.previous.replace(writer.surface().clone()).filter(|_| first);
         if first {
             let handoff = Arc::new(Mutex::new(Handoff::Running));
             self.open = Some((id, handoff.clone()));
@@ -546,7 +547,8 @@ pub struct Decoder {
     /// En utlovad återhämtning: bilden med det här frame_num når den,
     /// och gränsen är bilden där löftet stod.
     promised: Option<(u32, u64)>,
-    /// Så många bilder får vara på gång samtidigt.
+    /// Så många bilder får vara på gång samtidigt: en per tråd. En till i kö
+    /// tog bara minne.
     limit: usize,
     pub(in crate::video) budget: Budget,
     /// Nästa bild ryms först när de som väntar har hämtats.
@@ -593,7 +595,7 @@ impl Decoder {
             healed: 0,
             heal: None,
             promised: None,
-            limit: threads.max(1) + 1,
+            limit: threads.max(1),
             finishing: false,
             rewrite: None,
             threads: Threads::new(threads),

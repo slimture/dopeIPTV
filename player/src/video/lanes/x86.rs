@@ -66,6 +66,7 @@ macro_rules! both {
             type Factors = $vec;
             type Reals = $reals;
             type Bytes = __m128i;
+            const WEAVES: bool = true;
 
             #[inline(always)]
             unsafe fn read(from: *const i16) -> Self {
@@ -279,6 +280,10 @@ macro_rules! both {
                     }
                     Self::order($unlo16(sum[0], sum[1]), $unhi16(sum[0], sum[1]))
                 }
+            }
+            #[inline(always)]
+            fn gather_woven(self, rows: Self, by: Self::Factors) -> Self {
+                Self(unsafe { $add16(self.0, $maddubs(rows.0, by)) })
             }
             #[inline(always)]
             unsafe fn drop_bytes(from: *const u8, stride: usize, by: &[Self::Factors]) -> [Self; 2] {
@@ -584,6 +589,11 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
         }
     }
     #[inline(always)]
+    unsafe fn weave_half(a: *const u8, b: *const u8) -> Self {
+        // SAFETY: lovat av den som anropar.
+        unsafe { Self(_mm_unpacklo_epi8(_mm_loadl_epi64(a.cast()), _mm_loadl_epi64(b.cast()))) }
+    }
+    #[inline(always)]
     unsafe fn drop_half(from: *const u8, stride: usize, by: &[Self::Factors]) -> Self {
         // SAFETY: lovat av den som anropar.
         unsafe {
@@ -795,6 +805,14 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
                 }
             }
             Self(_mm256_set_m128i(_mm_unpackhi_epi16(sum[0], sum[1]), _mm_unpacklo_epi16(sum[0], sum[1])))
+        }
+    }
+    #[inline(always)]
+    unsafe fn weave_half(a: *const u8, b: *const u8) -> Self {
+        // SAFETY: lovat av den som anropar.
+        unsafe {
+            let (a, b) = (_mm_loadu_si128(a.cast()), _mm_loadu_si128(b.cast()));
+            Self(_mm256_set_m128i(_mm_unpackhi_epi8(a, b), _mm_unpacklo_epi8(a, b)))
         }
     }
     #[inline(always)]

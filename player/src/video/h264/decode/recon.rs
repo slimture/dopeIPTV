@@ -48,13 +48,19 @@ impl<P: Pixel> Origin<'_, P> {
     }
 }
 
+/// Så många makroblock räcker en cacherad till i luman: fyra, eller två när
+/// proven tar två byte. I kromat är det dubbelt så många.
+pub const fn per_line<P>() -> usize {
+    4 / size_of::<P>()
+}
+
 /// Hämtar det som makroblocken längre fram på raden troligen läser: rörelsen
-/// är ofta densamma. Varje cacherad räcker till fyra makroblock, så vart och
-/// ett tar `rows` av raderna.
+/// är ofta densamma. Vart och ett tar sin del av de `rows` raderna, så att
+/// alla är hämtade när `share` makroblock har gått.
 #[inline(always)]
-fn ahead<P>(src: &[P], at: usize, stride: usize, rows: usize, x: usize) {
-    for row in 0..rows {
-        lanes::fetch(src.as_ptr().wrapping_add(at + 64 + (x % 4 * rows + row) * stride));
+fn ahead<P>(src: *const P, stride: usize, rows: usize, x: usize, share: usize) {
+    for row in 0..rows / share {
+        lanes::fetch(src.wrapping_add(64 + (x % share * (rows / share) + row) * stride));
     }
 }
 
@@ -389,14 +395,9 @@ impl<P: Pixel> Work<'_, P> {
         };
         if bx + by == 0 {
             // Det som makroblocken längre fram på raden troligen läser.
-            let part = at.x % 4;
-            for row in 0..4 {
-                lanes::fetch(from.wrapping_add(64 + (part * 4 + row) * stride));
-            }
-            for row in 0..2 {
-                lanes::fetch(both[0].wrapping_add(64 + (part * 2 + row) * cstride));
-                lanes::fetch(both[1].wrapping_add(64 + (part * 2 + row) * cstride));
-            }
+            ahead(from, stride, 16, at.x, per_line::<P>());
+            ahead(both[0], cstride, 8, at.x, 4);
+            ahead(both[1], cstride, 8, at.x, 4);
         }
         Some(Near { luma: from, chroma: both, stride, cstride, frac, small })
     }
@@ -662,7 +663,7 @@ impl<P: Pixel> Work<'_, P> {
                 // SAFETY: lovat av den som anropar.
                 unsafe { inter::luma::<Y, P>(out, ostride, src, begin + above * sstride + left, sstride, (part.w, part.h), (fx, fy), frame.max, mean && !first) };
                 if plane == 0 && bx + by == 0 {
-                    ahead(src, begin, sstride, 4, at.x);
+                    ahead(src.as_ptr().wrapping_add(begin), sstride, 16, at.x, per_line::<P>());
                 }
             }
             if g.sparse() {
@@ -688,8 +689,8 @@ impl<P: Pixel> Work<'_, P> {
                 let (cb, at_cb, stride_cb) = pull.area(canvas, 1, corner, size, patch_cb);
                 let (cr, at_cr, stride_cr) = pull.area(canvas, 2, corner, size, patch_cr);
                 if bx + by == 0 {
-                    ahead(cb, at_cb, stride_cb, 2, at.x);
-                    ahead(cr, at_cr, stride_cr, 2, at.x);
+                    ahead(cb.as_ptr().wrapping_add(at_cb), stride_cb, 8, at.x, 4);
+                    ahead(cr.as_ptr().wrapping_add(at_cr), stride_cr, 8, at.x, 4);
                 }
                 let (out, ostride) = small.out_both(canvas, first || mean, &mut self.second);
                 // SAFETY: lovat av den som anropar.

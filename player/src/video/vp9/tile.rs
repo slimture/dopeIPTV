@@ -63,7 +63,8 @@ impl Block {
 pub struct Chunk {
     pub blocks: Vec<Block>,
     /// För varje transformblock i ordning: först antalet koefficienter,
-    /// sedan plats i de tio lägsta bitarna och värdet över dem.
+    /// sedan plats i de tio lägsta bitarna, kolumn för kolumn, och värdet
+    /// över dem.
     pub coefs: Vec<u32>,
 }
 
@@ -130,7 +131,7 @@ impl Derived {
     }
 }
 
-/// Ordningen koefficienterna kommer i: plats, de två grannarna som ger
+/// Ordningen koefficienterna kommer i: plats (kolumn för kolumn), de två grannarna som ger
 /// sammanhanget, och band gånger åtta.
 type Scan = Vec<[u16; 4]>;
 
@@ -191,7 +192,9 @@ static LOOKUP: LazyLock<Lookup> = LazyLock::new(|| {
             // coefband_4x4 och coefband_8x8plus
             let limits: [usize; 5] = if size == 0 { [1, 3, 6, 10, 13] } else { [1, 3, 6, 10, 21] };
             let band = limits.iter().filter(|&&limit| at >= limit).count();
-            [pos, near[0], near[1], 8 * band as u16]
+            // Kolumn för kolumn, som transformen vill ha dem.
+            let turned = |pos: u16| pos % n * n + pos / n;
+            [turned(pos), turned(near[0]), turned(near[1]), 8 * band as u16]
         };
         order.iter().enumerate().map(one).collect()
     };

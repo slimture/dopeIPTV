@@ -1,5 +1,7 @@
 //! Ytan en bild avkodas till. Andra trådar får läsa den del som är
 //! färdig medan resten ännu skrivs.
+use std::marker::PhantomData;
+use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
@@ -7,14 +9,12 @@ use super::pixel::Pixel;
 use crate::video::budget::{self, Charge, Ledger};
 use crate::video::{Memory, View};
 
-/// Ett minne med en färdig början som alla får läsa och en rest som
-/// bara den som skriver rör. Gränsen flyttas bara framåt.
+/// En del av ytans minne med en färdig början som alla får läsa och en
+/// rest som bara den som skriver rör. Gränsen flyttas bara framåt.
 struct Shared<T> {
-    /// Minnet från en `Vec`, som pekare så att ingen referens till allt
-    /// på en gång behöver finnas.
+    /// En pekare, så att ingen referens till allt på en gång behöver finnas.
     pointer: *mut T,
     length: usize,
-    capacity: usize,
     frozen: AtomicUsize,
 }
 
@@ -25,11 +25,6 @@ unsafe impl<T: Send> Send for Shared<T> {}
 unsafe impl<T: Send + Sync> Sync for Shared<T> {}
 
 impl<T> Shared<T> {
-    fn new(data: Vec<T>) -> Self {
-        let mut data = std::mem::ManuallyDrop::new(data);
-        Self { pointer: data.as_mut_ptr(), length: data.len(), capacity: data.capacity(), frozen: AtomicUsize::new(0) }
-    }
-
     fn pointer(&self) -> (*mut T, usize) {
         (self.pointer, self.length)
     }
@@ -41,22 +36,22 @@ impl<T> Shared<T> {
         // det som ligger före den skrivs aldrig mer.
         unsafe { std::slice::from_raw_parts(self.pointer, count.min(self.length)) }
     }
-
-    /// Tar tillbaka minnet. Kräver att ingen annan når det.
-    fn take(&mut self) -> Vec<T> {
-        // SAFETY: pekaren, längden och utrymmet kommer från en `Vec` som
-        // aldrig släpptes, och `&mut self` säger att ingen annan har den.
-        let data = unsafe { Vec::from_raw_parts(self.pointer, self.length, self.capacity) };
-        (self.pointer, self.length, self.capacity) = (std::ptr::NonNull::dangling().as_ptr(), 0, 0);
-        *self.frozen.get_mut() = 0;
-        data
-    }
 }
 
-impl<T> Drop for Shared<T> {
-    fn drop(&mut self) {
-        drop(self.take());
-    }
+/// Planen och makroblocken i en enda följd. I stycken på 16 byte, så att
+/// systemet lämnar nollade sidor utan att de skrivs, och en följd så lång
+/// att det kan ge stora sidor.
+type Block = Vec<u128>;
+
+/// Lägger ut `length` värden i blocket, från `at` och framåt.
+fn part<T>(block: &mut Block, at: &mut usize, length: usize) -> Shared<T> {
+    const { assert!(align_of::<T>() <= align_of::<u128>()) };
+    let size = (length * size_of::<T>()).div_ceil(size_of::<u128>());
+    assert!(*at + size <= block.len());
+    // SAFETY: delen ryms i blocket, enligt provet ovan, och delarna går inte in i varandra.
+    let pointer = unsafe { block.as_mut_ptr().add(*at) }.cast();
+    *at += size;
+    Shared { pointer, length, frozen: AtomicUsize::new(0) }
 }
 
 /// Vad som är sparat om varje makroblock i en färdig bild: det som
@@ -183,6 +178,8 @@ pub struct Surface<P: Pixel> {
     pub geometry: Geometry,
     planes: [Shared<P>; 3],
     info: Shared<MbInfo>,
+    /// Minnet som delarna ovan pekar in i. Rörs inte förrän ytan släpps.
+    block: ManuallyDrop<Block>,
     progress: Mutex<Progress>,
     changed: Condvar,
     pool: Arc<Pool<P>>,
@@ -191,18 +188,19 @@ pub struct Surface<P: Pixel> {
 
 /// Minnen att använda igen, så att varje bild slipper begära nytt.
 pub struct Pool<P> {
-    free: Mutex<Vec<(Geometry, [Vec<P>; 3], Vec<MbInfo>)>>,
+    free: Mutex<Vec<(Geometry, Block)>>,
     lent: Ledger,
+    _samples: PhantomData<P>,
 }
 
 impl<P: Pixel> Pool<P> {
     pub fn new(lent: Ledger) -> Arc<Self> {
-        Arc::new(Self { free: Mutex::new(Vec::new()), lent })
+        Arc::new(Self { free: Mutex::new(Vec::new()), lent, _samples: PhantomData })
     }
 
     /// Högst `most` byte ligger kvar lediga. Ger hur många som är kvar.
     pub fn shrink(&self, most: usize) -> usize {
-        budget::shrink(&mut self.free.lock().unwrap_or_else(|e| e.into_inner()), most, |(g, ..)| g.memory::<P>())
+        budget::shrink(&mut self.free.lock().unwrap_or_else(|e| e.into_inner()), most, |(g, _)| g.memory::<P>())
     }
 }
 
@@ -214,22 +212,35 @@ impl<P: Pixel> Surface<P> {
     pub fn new(geometry: Geometry, pool: &Arc<Pool<P>>) -> Writer<P> {
         let recycled = {
             let mut free = pool.free.lock().unwrap_or_else(|e| e.into_inner());
-            free.retain(|(g, _, _)| *g == geometry);
+            free.retain(|(g, _)| *g == geometry);
             free.pop()
         };
-        let (planes, info) = match recycled {
-            Some((_, planes, info)) => (planes, info),
-            None => {
-                let plane = |i: usize| vec![P::default(); geometry.stride(i) * geometry.rows(i)];
-                ([plane(0), plane(1), plane(2)], vec![MbInfo::default(); geometry.mbw * geometry.mbh])
+        let sizes = [0, 1, 2].map(|i| geometry.stride(i) * geometry.rows(i));
+        let mbs = geometry.mbw * geometry.mbh;
+        let fresh = recycled.is_none();
+        let mut block = recycled.map_or_else(
+            || {
+                let units = |bytes: usize| bytes.div_ceil(size_of::<u128>());
+                vec![0; sizes.iter().map(|n| units(n * size_of::<P>())).sum::<usize>() + units(mbs * size_of::<MbInfo>())]
+            },
+            |(_, block)| block,
+        );
+        let mut at = 0;
+        let planes = sizes.map(|length| part::<P>(&mut block, &mut at, length));
+        let info = part::<MbInfo>(&mut block, &mut at, mbs);
+        if fresh {
+            for i in 0..mbs {
+                // SAFETY: platsen finns i blocket, och ingen annan har det än.
+                unsafe { info.pointer.add(i).write(MbInfo::default()) };
             }
-        };
+        }
         let progress =
             Progress { rows: 0, mbs: 0, done: false, layout: Layout::Frame, damaged: false, taint: None, fields: [false; 2] };
         let surface = Arc::new(Self {
             geometry,
-            planes: planes.map(Shared::new),
-            info: Shared::new(info),
+            planes,
+            info,
+            block: ManuallyDrop::new(block),
             progress: Mutex::new(progress),
             changed: Condvar::new(),
             pool: pool.clone(),
@@ -297,12 +308,11 @@ impl<P: Pixel> Memory for Surface<P> {
 
 impl<P: Pixel> Drop for Surface<P> {
     fn drop(&mut self) {
-        let [a, b, c] = &mut self.planes;
-        let planes = [a.take(), b.take(), c.take()];
-        let info = self.info.take();
+        // SAFETY: ytan släpps, så ingen annan når delarna, och blocket tas bara här.
+        let block = unsafe { ManuallyDrop::take(&mut self.block) };
         let mut free = self.pool.free.lock().unwrap_or_else(|e| e.into_inner());
         if free.len() < POOLED {
-            free.push((self.geometry, planes, info));
+            free.push((self.geometry, block));
         }
     }
 }

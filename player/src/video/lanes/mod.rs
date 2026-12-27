@@ -308,6 +308,8 @@ pub trait Lanes: Copy {
     type Reals: Reals;
     /// Sexton byte, oavsett `N`.
     type Bytes: Bytes;
+    /// `couple` flätar ihop raderna och tar tid, så att det lönar sig att spara paren.
+    const WEAVES: bool;
 
     /// Kör `work` med de här registren som de bredaste, som ett eget anrop.
     ///
@@ -459,6 +461,13 @@ pub trait Lanes: Copy {
     /// # Safety
     /// `N` byte ska gå att läsa i `2 * by.len()` rader.
     unsafe fn drop_half(from: *const u8, stride: usize, by: &[Self::Factors]) -> Self;
+    /// `N` byte ur två rader, ihopflätade för `gather_woven`.
+    ///
+    /// # Safety
+    /// `N` byte ska gå att läsa i båda.
+    unsafe fn weave_half(a: *const u8, b: *const u8) -> Self;
+    /// sum + a * fa + b * fb, för rader från `weave_half`.
+    fn gather_woven(self, rows: Self, by: Self::Factors) -> Self;
 
     /// Två rader om 2 * `N` byte gånger var sin faktor, summerade.
     ///
@@ -726,6 +735,9 @@ mod tests {
                 same("drop_bytes", low, &|i| sum(&|k| bytes[i + 3 * k].into()) as i16);
                 same("drop_bytes", high, &|i| sum(&|k| bytes[n + i + 3 * k].into()) as i16);
                 same("drop_half", V::drop_half(bytes.as_ptr(), 3, &two), &|i| sum(&|k| bytes[i + 3 * k].into()) as i16);
+                let woven = |k: usize| V::weave_half(bytes.as_ptr().add(6 * k), bytes.as_ptr().add(6 * k + 3));
+                let gathered = (0..two.len()).fold(V::all(0), |sum, k| sum.gather_woven(woven(k), two[k]));
+                same("gather_woven", gathered, &|i| sum(&|k| bytes[i + 3 * k].into()) as i16);
             }
         }
     }

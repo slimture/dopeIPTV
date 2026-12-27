@@ -57,12 +57,22 @@ fn provstrommarna_ritas_direkt() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let (mut renderer, mut screen) = screen();
     for sample in SAMPLES.iter().filter(|s| ["H.264 1280x720", "HEVC 1920x1080 tio bitar", "VP9 1920x1080", "AV1 1920x1080 tio bitar med filmkorn"].contains(&s.name)) {
-        let cards = shown(LONG, true, |_| Setup::default());
-        let mut out = String::new();
-        let good = direkt::compare(sample.codec(), &sample.packets(), 0, &cards.choice, &mut screen, &mut renderer, &mut out).unwrap();
-        println!("{}\n{out}", sample.name);
-        cards.sound(sample.name);
-        assert!(good, "{out}");
+        for left in (0..3).rev() {
+            let cards = shown(LONG, true, |_| Setup::default());
+            let mut out = String::new();
+            let good = direkt::compare(sample.codec(), &sample.packets(), 0, &cards.choice, &mut screen, &mut renderer, &mut out).unwrap();
+            println!("{}\n{out}", sample.name);
+            // Låtsaskortet räknar i programvara. Hinner det inte svara lämnas det med flit, och är
+            // alltså inte rivet, men bilderna ska vara rätt ändå.
+            if left > 0 && out.contains("kortet svarar inte") {
+                assert!(out.lines().any(|l| l.split_once(" blev exakt som").is_some_and(|(n, _)| n.split_once(" av ").is_some_and(|(a, b)| a == b))), "{out}");
+                println!("mäts om: {}, låtsaskortet hann inte", sample.name);
+                continue;
+            }
+            cards.sound(sample.name);
+            assert!(good, "{out}");
+            break;
+        }
     }
 }
 

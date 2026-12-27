@@ -152,6 +152,28 @@ impl<'a, P: Pixel> PlaneRef<'a, P> {
     }
 }
 
+/// Kopierar en kort rad utan anrop: bitar om sexton, åtta eller fyra punkter,
+/// och det som blir över med en bit som går in över den förra. Lika långa.
+#[inline(always)]
+pub fn copy_short<P: Pixel>(to: &mut [P], from: &[P]) {
+    #[inline(always)]
+    fn pieces<P: Pixel, const N: usize>(to: &mut [P], from: &[P]) {
+        for (to, from) in to.as_chunks_mut::<N>().0.iter_mut().zip(from.as_chunks::<N>().0) {
+            *to = *from;
+        }
+        if let (Some(to), Some(from)) = (to.last_chunk_mut::<N>(), from.last_chunk::<N>()) {
+            *to = *from;
+        }
+    }
+    let from = &from[..to.len()];
+    match to.len() {
+        16.. => pieces::<P, 16>(to, from),
+        8.. => pieces::<P, 8>(to, from),
+        4.. => pieces::<P, 4>(to, from),
+        _ => to.iter_mut().zip(from).for_each(|(to, from)| *to = *from),
+    }
+}
+
 /// Ett plan att skriva i. Går att kopiera, så att flera trådar kan skriva i
 /// var sin del; den som skapar vyn svarar för att delarna inte möts.
 #[derive(Clone, Copy)]
@@ -239,6 +261,30 @@ impl<'a, P: Pixel> PlaneMut<'a, P> {
         // SAFETY: biten ligger inom planet, och lånet av `self` gör den ensam
         // i den här vyn.
         unsafe { std::slice::from_raw_parts_mut(self.data.add(y * self.stride + x), len) }
+    }
+
+    /// Fyller en ruta med ett värde. Transformblockens bredder har var sin
+    /// slinga, så att en rad är några få skrivningar och inget anrop.
+    #[inline(always)]
+    pub fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, value: P) {
+        match w {
+            4 => self.fill_rows::<4>(x, y, h, value),
+            8 => self.fill_rows::<8>(x, y, h, value),
+            16 => self.fill_rows::<16>(x, y, h, value),
+            32 => self.fill_rows::<32>(x, y, h, value),
+            64 => self.fill_rows::<64>(x, y, h, value),
+            _ => (y..y + h).for_each(|y| self.row_mut(x, y, w).fill(value)),
+        }
+    }
+
+    #[inline(always)]
+    fn fill_rows<const W: usize>(&mut self, x: usize, y: usize, h: usize, value: P) {
+        let line = [value; W];
+        for y in y..y + h {
+            if let Some(to) = self.row_mut(x, y, W).first_chunk_mut::<W>() {
+                *to = line;
+            }
+        }
     }
 
     /// Pekare till punkten (x, y), för kod som har prövat gränserna själv.

@@ -118,9 +118,9 @@ fn down<P: Pixel>(src: &[P], at: usize, stride: usize, out: &mut [i32]) {
 /// är känd när koden byggs.
 ///
 /// # Safety
-/// Processorn ska klara `H`, och `W` prov i `h` rader gå att läsa och skriva.
+/// Processorn ska klara `V` och `H`, och `W` prov i `h` rader gå att läsa och skriva.
 #[inline(always)]
-unsafe fn copy<P: Pixel, H: Lanes, const W: usize, const MEAN: bool>(dst: *mut P, dstride: usize, src: *const P, sstride: usize, h: usize) {
+unsafe fn copy<P: Pixel, V: Lanes, H: Lanes, const W: usize, const MEAN: bool>(dst: *mut P, dstride: usize, src: *const P, sstride: usize, h: usize) {
     for y in 0..h {
         // SAFETY: lovat av den som anropar.
         unsafe {
@@ -137,6 +137,8 @@ unsafe fn copy<P: Pixel, H: Lanes, const W: usize, const MEAN: bool>(dst: *mut P
                 } else {
                     H::Bytes::read::<true>(to.cast()).mean(H::Bytes::read::<true>(from.cast())).write::<true>(to.cast());
                 }
+            } else if W == V::N {
+                V::read_dots(to).mean(V::read_dots(from)).write_dots(to);
             } else {
                 for x in (0..W).step_by(8) {
                     H::read_dots(to.add(x)).mean(H::read_dots(from.add(x))).write_dots(to.add(x));
@@ -149,14 +151,14 @@ unsafe fn copy<P: Pixel, H: Lanes, const W: usize, const MEAN: bool>(dst: *mut P
 /// # Safety
 /// Som `copy`, med `w` prov: 2, 4, 8 eller 16.
 #[inline(always)]
-unsafe fn copy_any<P: Pixel, H: Lanes, const MEAN: bool>(dst: *mut P, dstride: usize, src: *const P, sstride: usize, (w, h): (usize, usize)) {
+unsafe fn copy_any<P: Pixel, V: Lanes, H: Lanes, const MEAN: bool>(dst: *mut P, dstride: usize, src: *const P, sstride: usize, (w, h): (usize, usize)) {
     // SAFETY: lovat av den som anropar.
     unsafe {
         match w {
-            16 => copy::<P, H, 16, MEAN>(dst, dstride, src, sstride, h),
-            8 => copy::<P, H, 8, MEAN>(dst, dstride, src, sstride, h),
-            4 => copy::<P, H, 4, MEAN>(dst, dstride, src, sstride, h),
-            _ => copy::<P, H, 2, MEAN>(dst, dstride, src, sstride, h),
+            16 => copy::<P, V, H, 16, MEAN>(dst, dstride, src, sstride, h),
+            8 => copy::<P, V, H, 8, MEAN>(dst, dstride, src, sstride, h),
+            4 => copy::<P, V, H, 4, MEAN>(dst, dstride, src, sstride, h),
+            _ => copy::<P, V, H, 2, MEAN>(dst, dstride, src, sstride, h),
         }
     }
 }
@@ -205,7 +207,7 @@ impl<P: Pixel, const W: usize, const MEAN: bool> Work for LumaNear<P, W, MEAN> {
         // SAFETY: lovat av den som anropar.
         unsafe {
             if frac == (0, 0) {
-                copy::<P, H, W, MEAN>(dst, dstride, src, sstride, h);
+                copy::<P, V, H, W, MEAN>(dst, dstride, src, sstride, h);
             } else if W == V::N {
                 luma_lanes::<P, V, false, MEAN>(dst, dstride, src, sstride, h, frac, max);
             } else if W == 4 {
@@ -268,7 +270,7 @@ impl<P: Pixel> Work for Luma<'_, P> {
             // SAFETY: gränserna är prövade.
             return unsafe {
                 let (dst, src) = (self.dst.as_mut_ptr(), self.src.as_ptr().add(self.at));
-                if self.mean { copy_any::<P, H, true>(dst, dstride, src, sstride, (w, h)) } else { copy_any::<P, H, false>(dst, dstride, src, sstride, (w, h)) }
+                if self.mean { copy_any::<P, V, H, true>(dst, dstride, src, sstride, (w, h)) } else { copy_any::<P, V, H, false>(dst, dstride, src, sstride, (w, h)) }
             };
         }
         // Det som läses, med åtta prov i bredd också för ett block om fyra.
@@ -682,9 +684,9 @@ impl<P: Pixel, const M: usize> Work for Chroma<'_, P, M> {
                 unsafe {
                     let (dst, src) = (self.dst[i].as_mut_ptr(), self.src[i].as_ptr().add(self.at[i]));
                     if self.mean {
-                        copy_any::<P, H, true>(dst, self.dstride, src, self.sstride[i], (w, h));
+                        copy_any::<P, V, H, true>(dst, self.dstride, src, self.sstride[i], (w, h));
                     } else {
-                        copy_any::<P, H, false>(dst, self.dstride, src, self.sstride[i], (w, h));
+                        copy_any::<P, V, H, false>(dst, self.dstride, src, self.sstride[i], (w, h));
                     }
                 }
             }
@@ -765,7 +767,7 @@ impl<P: Pixel, const MEAN: bool> Work for ChromaNear<P, MEAN> {
         unsafe {
             if frac == (0, 0) {
                 for plane in 0..2 {
-                    copy_any::<P, H, MEAN>(dst[plane], dstride, src[plane], sstride, (w, h));
+                    copy_any::<P, V, H, MEAN>(dst[plane], dstride, src[plane], sstride, (w, h));
                 }
             } else if w == 2 {
                 self.plain();

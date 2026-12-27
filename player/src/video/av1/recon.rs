@@ -512,7 +512,7 @@ pub(super) fn recon_row<P: Pixel>(
                 coef_at += count;
                 // Bara DC, eller annars så många rader som har något. Efter det
                 // är allt noll, och det är vad transformen använder eob till.
-                let eob = if furthest == 0 { 1 } else { eob.min(furthest / w.min(32) + 1).max(2) };
+                let eob = if furthest == 0 { 1 } else { eob.min((furthest >> w.min(32).ilog2()) + 1).max(2) };
                 inverse_transform_add(
                     &mut cur[plane],
                     start_x,

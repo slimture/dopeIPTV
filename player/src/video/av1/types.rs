@@ -407,8 +407,27 @@ impl<T: Copy> GridMut<'_, T> {
             return;
         }
         let w = w.min(self.cols - col);
+        // Blockens bredder har var sin slinga, så att en rad är en skrivning.
+        match w {
+            1 => self.fill_rows::<1>(row, col, h, value),
+            2 => self.fill_rows::<2>(row, col, h, value),
+            4 => self.fill_rows::<4>(row, col, h, value),
+            8 => self.fill_rows::<8>(row, col, h, value),
+            16 => self.fill_rows::<16>(row, col, h, value),
+            _ => {
+                for r in row..(row + h).min(self.rows) {
+                    self.row_mut(r, col, w).fill(value);
+                }
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn fill_rows<const W: usize>(&mut self, row: usize, col: usize, h: usize, value: T) {
         for r in row..(row + h).min(self.rows) {
-            self.row_mut(r, col, w).fill(value);
+            if let Some(cells) = self.row_mut(r, col, W).first_chunk_mut::<W>() {
+                *cells = [value; W];
+            }
         }
     }
 }

@@ -4,6 +4,7 @@ use std::arch::x86_64::*;
 
 use super::frame::Pixel;
 use super::motion::{BYTE_FILTERS, Fetch, TEMP, filters};
+use super::recon::{Recon, Spot};
 use super::seam::{self, Seams};
 use super::simd::{Eight, Eights, Engine, Portable, Steps, fetch_eights, seam_bytes};
 use super::transform::{self, Lanes, Sink};
@@ -398,6 +399,29 @@ impl Eight for Sixteen {
         // SAFETY: typen används bara när AVX2 finns.
         unsafe { turn_halves(b.map(|v| v.0)).map(Self) }
     }
+    #[inline(always)]
+    unsafe fn put_four<P: Pixel>(columns: [Self; 8], to: [*mut P; 2], stride: usize) {
+        // SAFETY: lovat av den som anropar, och typen används bara när AVX2 finns.
+        unsafe {
+            if P::BYTES == 1 {
+                for (y, v) in Self::turn(columns).into_iter().enumerate() {
+                    v.store_two(to.map(|to| to.add(y * stride)));
+                }
+                return;
+            }
+            let [_, _, a, b, c, d, _, _] = columns.map(|v| v.0);
+            let (ab, cd) = ([_mm256_unpacklo_epi16(a, b), _mm256_unpackhi_epi16(a, b)], [_mm256_unpacklo_epi16(c, d), _mm256_unpackhi_epi16(c, d)]);
+            for i in 0..2 {
+                for (j, two) in [_mm256_unpacklo_epi32(ab[i], cd[i]), _mm256_unpackhi_epi32(ab[i], cd[i])].into_iter().enumerate() {
+                    for (to, two) in to.into_iter().zip([_mm256_castsi256_si128(two), _mm256_extracti128_si256::<1>(two)]) {
+                        let to = to.add((4 * i + 2 * j) * stride + 2);
+                        _mm_storel_epi64(to.cast(), two);
+                        _mm_storeh_pd(to.add(stride).cast(), _mm_castsi128_pd(two));
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl Sink<u8> for Sixteen {
@@ -538,6 +562,13 @@ impl Engine<u16> for Sse2 {
 #[derive(Clone, Copy)]
 pub struct Avx2;
 
+#[inline(never)]
+#[target_feature(enable = "avx2")]
+unsafe fn intra<P: Pixel, const N: usize>(recon: &Recon<P>, spot: &Spot, to: *mut P) {
+    // SAFETY: lovat av den som anropar.
+    unsafe { recon.intra::<N>(spot, to) }
+}
+
 macro_rules! sizes {
     ($($name:ident $pixel:ty, $lanes:ty, $size:literal;)*) => {$(
         #[target_feature(enable = "avx2")]
@@ -631,6 +662,11 @@ impl Engine<u8> for Avx2 {
     type Eight = Sse<true>;
     const WIDE: bool = true;
     #[inline(always)]
+    unsafe fn intra<const N: usize>(recon: &Recon<u8>, spot: &Spot, to: *mut u8) {
+        // SAFETY: lovat av den som anropar.
+        unsafe { intra::<u8, N>(recon, spot, to) }
+    }
+    #[inline(always)]
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut u8, stride: usize, max: i32) {
         // SAFETY: lovat av den som anropar.
         unsafe { [small_4, small_8, small_16, small_32][usize::from(tx & 3)](coefs, live, kind, to, stride, max) }
@@ -665,6 +701,11 @@ impl Engine<u8> for Avx2 {
 impl Engine<u16> for Avx2 {
     type Eight = Sse<true>;
     const WIDE: bool = true;
+    #[inline(always)]
+    unsafe fn intra<const N: usize>(recon: &Recon<u16>, spot: &Spot, to: *mut u16) {
+        // SAFETY: lovat av den som anropar.
+        unsafe { intra::<u16, N>(recon, spot, to) }
+    }
     #[inline(always)]
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut u16, stride: usize, max: i32) {
         // SAFETY: lovat av den som anropar.

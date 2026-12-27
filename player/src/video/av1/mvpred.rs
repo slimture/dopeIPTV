@@ -19,7 +19,7 @@ use std::ops::Range;
 
 use super::consts::*;
 use super::tables::{DIV_MULT, NUM_4X4_BLOCKS_HIGH, NUM_4X4_BLOCKS_WIDE};
-use super::types::{GridRef, Mi, MiView, Mv};
+use super::types::{BLANK, GridRef, Mi, MiView, Mv};
 
 /// Vektorer under arbetet. Standarden räknar utan gräns, och en global vektor
 /// kan bli större än 16 bitar innan den kläms.
@@ -231,21 +231,30 @@ pub fn past_refs(order: &OrderInfo) -> [bool; 8] {
 /// från kolumnen `col`. Rutorna i ett block ger samma svar, så det räknas en
 /// gång.
 pub fn save_motion_row(mi: MiView<'_>, row: usize, col: usize, past: &[bool; 8], out: &mut [SavedMv]) {
-    let mut last = None;
-    let mut kept = SavedMv::default();
-    for (two, saved) in mi.ids(row, col, 2 * out.len()).as_chunks::<2>().0.iter().zip(out) {
-        if last != Some(two[1]) {
-            last = Some(two[1]);
-            let m = mi.block(two[1]);
-            kept = SavedMv::default();
-            for (mv, r) in m.mv.into_iter().zip(m.ref_frame) {
-                let Some(index) = ref_index(r) else { continue };
-                if past[index] && i32::from(mv[0]).abs() <= REFMVS_LIMIT && i32::from(mv[1]).abs() <= REFMVS_LIMIT {
-                    kept = SavedMv { mv, ref_frame: r };
-                }
+    let ids = mi.ids(row, col, 2 * out.len()).as_chunks::<2>().0;
+    let mut at = 0;
+    while let Some(&[_, id]) = ids.get(at) {
+        let m = mi.block(id);
+        let mut kept = SavedMv::default();
+        // Med index: en iterator över fälten kopierar dem via stacken först.
+        for list in 0..2 {
+            let (mv, r) = (m.mv[list], m.ref_frame[list]);
+            let Some(index) = ref_index(r) else { continue };
+            if past[index] && i32::from(mv[0]).abs() <= REFMVS_LIMIT && i32::from(mv[1]).abs() <= REFMVS_LIMIT {
+                kept = SavedMv { mv, ref_frame: r };
             }
         }
-        *saved = kept;
+        let from = at;
+        at += 1;
+        // Ett block ligger i ett stycke på raden, så är det samma block längre
+        // bort är det samma emellan. Bara BLANK kan stå på flera ställen.
+        while id != BLANK && ids.get(at + 3).is_some_and(|two| two[1] == id) {
+            at += 4;
+        }
+        while ids.get(at).is_some_and(|two| two[1] == id) {
+            at += 1;
+        }
+        out[from..at].fill(kept);
     }
 }
 
@@ -516,8 +525,23 @@ pub struct MvStack {
     pub new_mv_context: usize,
     pub ref_mv_context: usize,
     pub zero_mv_context: usize,
-    /// DrlCtxStack.
-    pub drl_ctx_stack: [usize; MAX_REF_MV_STACK_SIZE],
+}
+
+impl MvStack {
+    /// DrlCtxStack[ idx ], 7.10.2.14. Räknas när den läses: få block gör det.
+    #[inline]
+    pub fn drl_ctx(&self, idx: usize) -> usize {
+        match self.weight_stack.get(idx..idx + 2) {
+            Some(&[this, next]) if idx + 1 < self.num_mv_found => {
+                if this < REF_CAT_LEVEL {
+                    2
+                } else {
+                    usize::from(next < REF_CAT_LEVEL)
+                }
+            }
+            _ => 0,
+        }
+    }
 }
 
 /// Resultatet av 7.10.4 för ett block.
@@ -841,14 +865,27 @@ fn temporal_scan(c: &Ctx<'_>, s: &mut Stack, t: &Tpl<'_>, is_compound: bool) {
     let step_w4 = if c.bw4 >= 16 { 4 } else { 2 };
     let step_h4 = if c.bh4 >= 16 { 4 } else { 2 };
     let mut last = LastTpl::default();
-    let mut delta_row = 0;
-    while delta_row < c.bh4.min(16) {
-        let mut delta_col = 0;
-        while delta_col < c.bw4.min(16) {
-            add_tpl_ref_mv(c, s, t, delta_row, delta_col, is_compound, &mut last);
-            delta_col += step_w4;
+    // Den första platsen avgör zero_mv_context och går för sig. Av de andra
+    // har de flesta samma källa som den förra.
+    add_tpl_ref_mv(c, s, t, 0, 0, is_compound, &mut last);
+    let mut from = step_w4;
+    let end_col = (c.mi_col + c.bw4.min(16)).min(c.col_end);
+    for delta_row in (0..c.bh4.min(16)).step_by(step_h4 as usize) {
+        let y8 = ((c.mi_row + delta_row) >> 1) as usize;
+        if (c.mi_row + delta_row) | 1 >= c.row_end || y8 >= t.field.rows() {
+            break;
         }
-        delta_row += step_h4;
+        let line = t.field.row(y8, 0, t.field.cols());
+        for delta_col in (from..end_col - c.mi_col).step_by(step_w4 as usize) {
+            if line.get(((c.mi_col + delta_col) >> 1) as usize) == Some(&last.entry) {
+                if let Some(weight) = s.weight[..s.num].get_mut(last.idx) {
+                    *weight += 2;
+                }
+            } else {
+                add_tpl_ref_mv(c, s, t, delta_row, delta_col, is_compound, &mut last);
+            }
+        }
+        from = 0;
     }
     let allow_extension = c.bh4 >= n4h(BLOCK_8X8)
         && c.bh4 < n4h(BLOCK_64X64)
@@ -1131,22 +1168,6 @@ fn context_and_clamping(
     out: &mut MvStack,
 ) {
     let num = s.num;
-    let mut drl_ctx_stack = [0usize; MAX_REF_MV_STACK_SIZE];
-    for idx in 0..num {
-        let mut z = 0;
-        if idx + 1 < num {
-            let w0 = s.weight[idx];
-            let w1 = s.weight[idx + 1];
-            if w0 >= REF_CAT_LEVEL {
-                if w1 < REF_CAT_LEVEL {
-                    z = 1;
-                }
-            } else {
-                z = 2;
-            }
-        }
-        drl_ctx_stack[idx] = z;
-    }
 
     // clamp_mv_row och clamp_mv_col, 5.11.53 och 5.11.54, med MV_BORDER och
     // blockets mått i åttondelar som marginal.
@@ -1182,7 +1203,6 @@ fn context_and_clamping(
     out.new_mv_context = new_mv_context;
     out.ref_mv_context = ref_mv_context;
     out.zero_mv_context = s.zero_mv_context;
-    out.drl_ctx_stack = drl_ctx_stack;
 }
 
 // ---------------------------------------------------------------------------
@@ -1224,6 +1244,7 @@ pub fn has_overlappable_candidates(f: &MvFrame<'_>, b: &MvBlock) -> bool {
 ///
 /// Förutsättning, som i read_motion_mode (5.11.27): blocket är minst 8x8 och
 /// har en enda referensbild.
+#[inline(always)]
 pub fn find_warp_samples(f: &MvFrame<'_>, b: &MvBlock, mv: Mv) -> WarpSamples {
     let c = Ctx::new(f, b);
     let mut samples = WarpSamples::default();
@@ -1486,7 +1507,7 @@ mod tests {
             assert_eq!(s.ref_stack_mv[0], [[5, -3], [-7, 9]]);
             assert_eq!(s.ref_stack_mv[1], [[5, -3], [-7, 9]]);
             assert_eq!(s.weight_stack[..3], [2, 2, 0]);
-            assert_eq!(s.drl_ctx_stack[..2], [2, 0]);
+            assert_eq!([s.drl_ctx(0), s.drl_ctx(1)], [2, 0]);
             assert_eq!((s.new_mv_context, s.ref_mv_context, s.zero_mv_context), (0, 0, 0));
         }
     }
@@ -1530,7 +1551,7 @@ mod tests {
         assert_eq!(s.ref_stack_mv[1][0], [0, 0]);
         assert_eq!((s.new_mv_context, s.ref_mv_context, s.zero_mv_context), (3, 3, 0));
         assert_eq!(s.new_mv_count, 0);
-        assert_eq!(s.drl_ctx_stack[0], 0);
+        assert_eq!(s.drl_ctx(0), 0);
 
         // Samma granne med NEWMV räknas som ny, och en annan referens räknas inte alls.
         grid.put(0, 4, inter(BLOCK_16X16, NEWMV, SINGLE, [[40, -24], [0, 0]]));
@@ -1569,7 +1590,7 @@ mod tests {
         // annan referens, [40, -24]. Det första paret finns redan i stacken.
         assert_eq!(s.ref_stack_mv[1], [[2, 2], [40, -24]]);
         assert_eq!(s.weight_stack[1], 2);
-        assert_eq!(s.drl_ctx_stack[..2], [1, 0]);
+        assert_eq!([s.drl_ctx(0), s.drl_ctx(1)], [1, 0]);
         // Med en enda referens räknas båda listorna hos grannen.
         let s = stack(&f, &block(4, 4, BLOCK_16X16, [ALTREF_FRAME, NONE]));
         assert_eq!(s.ref_stack_mv[0][0], [-8, 16]);
@@ -1670,7 +1691,7 @@ mod tests {
         assert_eq!(s.ref_stack_mv[0][0], [-40, 24]);
         assert_eq!(s.ref_stack_mv[1][0], [6, 2]);
         assert_eq!(s.weight_stack[..2], [2, 2]);
-        assert_eq!(s.drl_ctx_stack[..2], [2, 0]);
+        assert_eq!([s.drl_ctx(0), s.drl_ctx(1)], [2, 0]);
         assert_eq!((s.new_mv_context, s.ref_mv_context), (0, 0));
     }
 
@@ -2011,7 +2032,7 @@ mod tests {
         let s = stack(&f, &block(4, 4, BLOCK_8X8, SINGLE));
         assert_eq!((s.num_mv_found, s.ref_stack_mv[0][0], s.weight_stack[0]), (1, [32, -32], 2));
         assert_eq!(s.zero_mv_context, 1);
-        assert_eq!(s.drl_ctx_stack[0], 0);
+        assert_eq!(s.drl_ctx(0), 0);
         // Framåt blir den omvänd, och ett par kräver båda.
         let s = stack(&f, &block(4, 4, BLOCK_8X8, COMPOUND));
         assert_eq!(s.ref_stack_mv[0], [[32, -32], [-64, 64]]);
@@ -2265,7 +2286,7 @@ mod tests {
         assert!(s.new_mv_context < NEW_MV_CONTEXTS);
         assert!(s.ref_mv_context < REF_MV_CONTEXTS);
         assert!(s.zero_mv_context < ZERO_MV_CONTEXTS);
-        assert!(s.drl_ctx_stack.iter().all(|&ctx| ctx < DRL_MODE_CONTEXTS));
+        assert!((0..MAX_REF_MV_STACK_SIZE).all(|idx| s.drl_ctx(idx) < DRL_MODE_CONTEXTS));
         let (bw4, bh4) = (n4w(b.mi_size), n4h(b.mi_size));
         let top = -(b.mi_row as i32 * 32) - (MV_BORDER + bh4 * 32);
         let bottom = (f.mi_rows as i32 - bh4 - b.mi_row as i32) * 32 + (MV_BORDER + bh4 * 32);

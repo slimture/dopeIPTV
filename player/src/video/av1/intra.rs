@@ -318,9 +318,7 @@ fn dc<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block<P>, above: &mut Edge<P>, left
         (false, true) => ((sum + (w >> 1) as i32) >> b.log2_w).clamp(0, b.max),
         (false, false) => b.mid,
     };
-    for i in 0..h {
-        frame.row_mut(b.x, b.y + i, w).fill(P::from_i32(value));
-    }
+    frame.fill(b.x, b.y, w, h, P::from_i32(value));
 }
 
 /// smWeights i 7.11.2.6 för en sida om `1 << log2` punkter.

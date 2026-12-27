@@ -149,7 +149,7 @@ impl Num for Eight {
 
 impl Put<i16> for Eight {
     #[inline(always)]
-    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
+    fn put_rows(t: &[Self; 8], res: &mut [i16], stride: usize) {
         // SAFETY: som ovan, och varje skrivning går till en skiva med åtta tal.
         unsafe {
             for (i, row) in turn(t.map(|v| v.0)).into_iter().enumerate() {
@@ -359,7 +359,7 @@ impl Num for Long {
 
 impl Put<i32> for Long {
     #[inline(always)]
-    fn put_rows(t: [Self; 8], res: &mut [i32], stride: usize) {
+    fn put_rows(t: &[Self; 8], res: &mut [i32], stride: usize) {
         let [a, b, c, d, e, f, g, h] = t.map(|v| v.0);
         // SAFETY: som ovan, och varje rad skrivs i en skiva med åtta tal.
         unsafe {
@@ -375,7 +375,7 @@ impl Put<i32> for Long {
 
 impl Put<i16> for Long {
     #[inline(always)]
-    fn put_rows(t: [Self; 8], res: &mut [i16], stride: usize) {
+    fn put_rows(t: &[Self; 8], res: &mut [i16], stride: usize) {
         let [a, b, c, d, e, f, g, h] = t.map(|v| v.0);
         // SAFETY: som ovan, och varje rad skrivs i en skiva med åtta tal.
         unsafe {

@@ -420,7 +420,8 @@ fn belastningen_ar_rimlig_en_gang() {
     let player = player(&film(45, HEAVY, "yuv420p", &X264));
     assert_eq!(player.load().share, None);
     begin(&player);
-    play(&player, 10.0, |p| p.load().share.is_some());
+    // Wine räknar varje tråds tid i steg om 10 ms, så där kan det dröja innan det syns något.
+    play(&player, 20.0, |p| p.load().share.is_some_and(|share| share > 0.0 || cfg!(not(windows))));
     let Load { share, picture, interval, cores, skipped, lately, on_card, .. } = player.load();
     assert!(share.is_some_and(|s| s > 0.0 && s < 0.3) && picture > 0.0 && (interval - 40.0).abs() < 1.0 && cores > 0, "{:?}", player.load());
     assert_eq!((skipped, lately, on_card), (0, 0, false));

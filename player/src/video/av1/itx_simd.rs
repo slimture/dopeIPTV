@@ -63,7 +63,7 @@ trait Reg: Num {
 trait Put<E>: Reg {
     /// Skriver åtta kolumner till `LANES` rader om `stride` tal. Talen är
     /// klippta till kolumnernas gränser och ryms i E.
-    fn put_rows(t: [Self; 8], res: &mut [E], stride: usize);
+    fn put_rows(t: &[Self; 8], res: &mut [E], stride: usize);
 }
 
 /// Det som ett `Num` med 16 bitar kan utöver kärnornas steg.
@@ -205,12 +205,14 @@ fn rows_of<R: Put<E>, const N: usize, E>(tx: &Tx, coefs: &mut [i32], rows: usize
         if tx.flip_lr {
             t.reverse();
         }
-        for (at, part) in t.chunks(8).enumerate() {
-            let mut columns = [R::ZERO; 8];
-            for (column, &v) in columns.iter_mut().zip(part) {
-                *column = v;
-            }
-            R::put_rows(columns, &mut res[at * 8..], stride);
+        let (parts, rest) = t.as_chunks::<8>();
+        for (at, part) in parts.iter().enumerate() {
+            R::put_rows(part, &mut res[at * 8..], stride);
+        }
+        // Bara blocken som är fyra breda.
+        if let Some(rest) = rest.first_chunk::<4>() {
+            let [a, b, c, d] = *rest;
+            R::put_rows(&[a, b, c, d, R::ZERO, R::ZERO, R::ZERO, R::ZERO], res, stride);
         }
     }
 }

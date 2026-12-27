@@ -63,6 +63,18 @@ impl Cursor {
     }
 }
 
+/// Ett transformblock att förutsäga ur bilden själv.
+pub struct Spot {
+    plane: usize,
+    x: usize,
+    y: usize,
+    mode: u8,
+    /// Finns något till vänster och ovanför?
+    near: (bool, bool),
+    /// Raden ovanför går att läsa förbi blocket. Bara för 4x4.
+    more: bool,
+}
+
 pub struct Recon<'a, P> {
     pub header: &'a Header,
     pub planes: [Raw<P>; 3],
@@ -137,35 +149,45 @@ impl<P: Pixel> Recon<'_, P> {
             let (x0, y0) = ((usize::from(b.col) * 8) >> sx, (usize::from(b.row) * 8) >> sy);
             let right = ((mi_cols * 8) >> sx).saturating_sub(x0).div_ceil(4).min(w);
             let below = ((mi_rows * 8) >> sy).saturating_sub(y0).div_ceil(4).min(h);
-            for y in (0..below).step_by(step) {
-                for x in (0..right).step_by(step) {
-                    let (px, py) = (x0 + 4 * x, y0 + 4 * y);
+            // SAFETY: blocket ligger i rutan, som ligger i planet.
+            let first = unsafe { raw.data.add(y0 * raw.stride + x0) };
+            let mut y = 0;
+            while y < below {
+                let mut x = 0;
+                while x < right {
                     let part = if b.size < BLOCK_8X8 { (2 * y + x) & 3 } else { 0 };
-                    // SAFETY: blocket ligger i rutan, som ligger i planet.
+                    // SAFETY: som ovan.
                     unsafe {
-                        let to = raw.data.add(py * raw.stride + px);
+                        let to = first.add(4 * (y * raw.stride + x));
                         if !inter {
-                            let mode = if plane == 0 { b.modes[part] } else { b.uv_mode };
-                            let near = (x > 0 || usize::from(b.col) > self.start, y > 0 || b.row > 0);
+                            let spot = Spot {
+                                plane,
+                                x: x0 + 4 * x,
+                                y: y0 + 4 * y,
+                                mode: if plane == 0 { b.modes[part] } else { b.uv_mode },
+                                near: (x > 0 || usize::from(b.col) > self.start, y > 0 || b.row > 0),
+                                more: tx == 0 && x + 1 < w,
+                            };
                             match tx {
-                                0 => self.intra::<4>(plane, px, py, mode, near, x + step < w, to),
-                                1 => self.intra::<8>(plane, px, py, mode, near, false, to),
-                                2 => self.intra::<16>(plane, px, py, mode, near, false, to),
-                                _ => self.intra::<32>(plane, px, py, mode, near, false, to),
+                                0 => E::intra::<4>(self, &spot, to),
+                                1 => E::intra::<8>(self, &spot, to),
+                                2 => E::intra::<16>(self, &spot, to),
+                                _ => E::intra::<32>(self, &spot, to),
                             }
                         }
-                        if b.skip {
-                            continue;
-                        }
-                        let count = chunk.coefs.get(*cursor).map_or(0, |&count| count as usize);
-                        let coefs = chunk.coefs.get(*cursor + 1..*cursor + 1 + count).unwrap_or(&[]);
-                        *cursor += 1 + count;
-                        if !coefs.is_empty() {
-                            let kind = if plane > 0 || tx == 3 { 0 } else { TX_TYPE[usize::from(b.modes[part])] };
-                            self.add::<E>(coefs, tx, kind, to, raw.stride, bench);
+                        if !b.skip {
+                            let count = chunk.coefs.get(*cursor).map_or(0, |&count| count as usize);
+                            let coefs = chunk.coefs.get(*cursor + 1..*cursor + 1 + count).unwrap_or(&[]);
+                            *cursor += 1 + count;
+                            if !coefs.is_empty() {
+                                let kind = if plane > 0 || tx == 3 { 0 } else { TX_TYPE[usize::from(b.modes[part])] };
+                                self.add::<E>(coefs, tx, kind, to, raw.stride, bench);
+                            }
                         }
                     }
+                    x += step;
                 }
+                y += step;
             }
         }
     }
@@ -181,34 +203,45 @@ impl<P: Pixel> Recon<'_, P> {
             if let (&[only], 0, false) = (coefs, kind, self.header.lossless)
                 && only & 1023 == 0
             {
-                transform::constant(only as i32 >> 10, size, to, stride, max);
+                let dc = only as i32 >> 10;
+                match tx {
+                    0 => transform::constant::<P, 4>(dc, to, stride, max),
+                    1 => transform::constant::<P, 8>(dc, to, stride, max),
+                    2 => transform::constant::<P, 16>(dc, to, stride, max),
+                    _ => transform::constant::<P, 32>(dc, to, stride, max),
+                }
                 return;
             }
-            let (mut wide, mut high) = (0, 0);
-            let place = |coef: u32| {
-                let pos = (coef & 1023) as usize;
-                (pos & (size - 1), (pos >> (tx + 2)) & (size - 1))
-            };
+            let mut all = 0;
             for &coef in coefs {
-                let (x, y) = place(coef);
-                (wide, high) = (wide.max(x + 1), high.max(y + 1));
-                block[(x * size + y) & 1023] = coef as i32 >> 10;
+                all |= coef;
+                block[(coef & 1023) as usize] = coef as i32 >> 10;
             }
             if self.header.lossless {
                 transform::lossless(block[..16].try_into().unwrap(), to, stride, max);
             } else {
-                E::inverse(block, tx, (wide, high), kind, to, stride, max);
+                // Så många kolumner och rader kan ha något: uppåt till 1, 2, 4, 8, 16 eller
+                // 32, och finare än så delar transformen inte.
+                let reach = |bits: usize| 1 << (usize::BITS - bits.leading_zeros());
+                let all = (all & 1023) as usize;
+                E::inverse(block, tx, (reach((all >> (tx + 2)) & (size - 1)), reach(all & (size - 1))), kind, to, stride, max);
             }
-            for &coef in coefs {
-                let (x, y) = place(coef);
-                block[(x * size + y) & 1023] = 0;
+            // Små block nollas i ett svep. Det går fortare än att leta upp dem.
+            match tx {
+                0 => block[..16].fill(0),
+                1 => block[..64].fill(0),
+                _ => coefs.iter().for_each(|&coef| block[(coef & 1023) as usize] = 0),
             }
         }
     }
 
+    /// Förutsägelsen ur bilden själv, i ett transformblock om `N` gånger `N`.
+    ///
+    /// # Safety
+    /// Som `square`, och `to` är platsen som `spot` säger.
     #[inline(always)]
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn intra<const N: usize>(&self, plane: usize, x: usize, y: usize, mode: u8, near: (bool, bool), more: bool, to: *mut P) {
+    pub unsafe fn intra<const N: usize>(&self, spot: &Spot, to: *mut P) {
+        let &Spot { plane, x, y, mode, near, more } = spot;
         let raw = &self.planes[plane];
         let (sx, sy) = self.shift(plane);
         let (mi_cols, mi_rows) = self.header.mi();
@@ -222,19 +255,31 @@ impl<P: Pixel> Recon<'_, P> {
                 let line = if y & ((64 >> sy) - 1) == 0 { raw.rows + (y << sy) / 64 - 1 } else { y - 1 };
                 let above = raw.data.add(line * raw.stride + x);
                 let left = ((mi_cols * 8) >> sx) - x;
-                let count = if more && N == 4 { 8 } else { N }.min(left);
-                std::ptr::copy_nonoverlapping(above, edges.above.as_mut_ptr(), count);
-                let last = edges.above[count - 1];
-                edges.above[count..2 * N].fill(last);
+                let to = edges.above.as_mut_ptr();
+                let more = more && N == 4;
+                // Fasta längder där det går, så att det inte blir anrop.
+                if left >= if more { 8 } else { N } {
+                    if more {
+                        std::ptr::copy_nonoverlapping(above, to, 8);
+                    } else {
+                        std::ptr::copy_nonoverlapping(above, to, N);
+                        edges.above[N..2 * N].fill(*above.add(N - 1));
+                    }
+                } else {
+                    std::ptr::copy_nonoverlapping(above, to, left);
+                    edges.above[left..2 * N].fill(*above.add(left - 1));
+                }
                 edges.corner = if have_left { *above.sub(1) } else { P::from_i32(base + 1) };
             }
             if have_left {
-                let count = (((mi_rows * 8) >> sy) - y).min(N);
-                for (i, left) in edges.left[..count].iter_mut().enumerate() {
-                    *left = *to.add(i * raw.stride).sub(1);
+                let count = ((mi_rows * 8) >> sy) - y;
+                if count >= N {
+                    P::column(to.sub(1), raw.stride, &mut edges.left[..N]);
+                } else {
+                    P::column(to.sub(1), raw.stride, &mut edges.left[..count]);
+                    let last = edges.left[count - 1];
+                    edges.left[count..N].fill(last);
                 }
-                let last = edges.left[count - 1];
-                edges.left[count..N].fill(last);
             }
             intra::predict::<P, N>(mode, &edges, near, self.header.format.depth, to, raw.stride);
         }

@@ -178,27 +178,34 @@ impl Format {
 
 struct Store {
     data: *mut u8,
-    layout: Layout,
     /// I bildpunkter.
     stride: usize,
     width: usize,
     height: usize,
 }
 
-impl Store {
-    fn new(width: usize, height: usize, bytes: usize) -> Self {
-        let stride = width.next_multiple_of(32);
-        let layout = Layout::from_size_align((stride * height * bytes).max(64), 64).expect("bildens storlek");
+/// Planen i en enda följd, så lång att systemet kan ge stora sidor.
+struct Block {
+    data: *mut u8,
+    layout: Layout,
+}
+
+impl Block {
+    fn new(sizes: [usize; 3]) -> (Self, [*mut u8; 3]) {
+        let sizes = sizes.map(|size| size.next_multiple_of(64));
+        let layout = Layout::from_size_align(sizes.iter().sum::<usize>().max(64), 64).expect("bildens storlek");
         // SAFETY: storleken är inte noll.
         let data = unsafe { alloc_zeroed(layout) };
         if data.is_null() {
             handle_alloc_error(layout);
         }
-        Self { data, layout, stride, width, height }
+        // SAFETY: planen ryms efter varandra.
+        let planes = [0, sizes[0], sizes[0] + sizes[1]].map(|at| unsafe { data.add(at) });
+        (Self { data, layout }, planes)
     }
 }
 
-impl Drop for Store {
+impl Drop for Block {
     fn drop(&mut self) {
         // SAFETY: samma pekare och layout som vid allokeringen.
         unsafe { dealloc(self.data, self.layout) }
@@ -216,6 +223,7 @@ struct Progress {
 struct Memory {
     format: Format,
     planes: [Store; 3],
+    _block: Block,
     col: Box<[std::cell::UnsafeCell<ColMv>]>,
 }
 
@@ -225,12 +233,11 @@ unsafe impl Send for Memory {}
 impl Memory {
     fn new(format: Format) -> Self {
         let bytes = format.bytes();
-        let planes = [0, 1, 2].map(|i| {
-            let (width, height) = format.plane(i);
-            Store::new(width, height, bytes)
-        });
+        let size = |i| format.plane(i);
+        let (block, data) = Block::new([0, 1, 2].map(|i| size(i).0.next_multiple_of(32) * size(i).1 * bytes));
+        let planes = [0, 1, 2].map(|i| Store { data: data[i], stride: size(i).0.next_multiple_of(32), width: size(i).0, height: size(i).1 });
         let col = (0..format.width.div_ceil(16) * format.height.div_ceil(16)).map(|_| Default::default()).collect();
-        Self { format, planes, col }
+        Self { format, planes, _block: block, col }
     }
 }
 
