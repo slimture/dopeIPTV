@@ -716,6 +716,18 @@ class ListCache:
             self._refetch_after = time.time()
 
 
+def catalogue(client: Any, kind: str) -> list[dict]:
+    """Every film ("vod") or series of *client*, for what looks through them
+    all by itself: a row of popular titles, an actor's other titles, TV
+    mode's search. A portal hands its catalogue out a page at a time -
+    hundreds of requests, which can get an account blocked - so of a portal
+    only the lists fetched before, and nothing asked (``paged_lists``)."""
+    if getattr(client, "paged_lists", False):
+        loaded = getattr(client, "loaded", None)
+        return list(loaded(kind)[0] or []) if callable(loaded) else []
+    return (client.vod_streams if kind == "vod" else client.series_list)(None) or []
+
+
 #: Making a client's session, or asking something of it, one thread at a time.
 _SESSION_LOCK = threading.RLock()
 

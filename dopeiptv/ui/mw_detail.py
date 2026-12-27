@@ -22,7 +22,7 @@ from ..core import drawn_art
 from ..core.log import log
 from ..core.workers import run_async, tmdb_url_from_provider
 from ..i18n import tr
-from ..providers.client import b64, epg_times
+from ..providers.client import b64, catalogue, epg_times
 from . import genre_colours
 from .detail_channel import LOGO
 from .detail_media import POSTER
@@ -578,10 +578,10 @@ class _DetailMixin:
         def fetch():
             vod = held("held_vod")
             if vod is None:
-                vod = client.vod_streams(None) or []
+                vod = catalogue(client, "vod")
             series = held("held_series")
             if series is None:
-                series = client.series_list(None) or []
+                series = catalogue(client, "series")
             # Each title normalised once, here, for every cast member asked
             # about after: on the GUI thread, a big catalogue took a second.
             return [(it, kind, norm(it.get("name") or it.get("title") or ""))

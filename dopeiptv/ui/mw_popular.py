@@ -23,6 +23,7 @@ from ..core import offline, places
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import current_language
+from ..providers.client import catalogue
 from ..services import popular
 
 
@@ -83,12 +84,11 @@ class _PopularMixin:
         def known(name: str):
             return resolver.tmdb_id_for(name, kind) if resolver is not None else None
 
-        rows_of = client.vod_streams if kind == "vod" else client.series_list
         entries = chart.get(kind) or []
 
         def work():
             # Tens of thousands of names: matched off the window's thread.
-            return popular.match(entries, list(rows_of(None) or []),
+            return popular.match(entries, list(catalogue(client, kind)),
                                  known if resolver is not None else None)
 
         def got(groups):

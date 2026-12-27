@@ -576,7 +576,7 @@ def test_a_portal_that_moved_on_the_same_host_still_gets_the_box(portal):
 def test_a_portal_that_sends_elsewhere_does_not_send_the_box_along(portal):
     new = portal()
     old = portal(moved_to=new.url.replace("127.0.0.1", "localhost"))
-    with pytest.raises(Exception):
+    with pytest.raises(LocalizedError):
         client(old).live_categories()
     seen = [h for _p, _q, h in new.calls]
     assert seen and not any("mac=" in h.get("cookie", "") or h.get("authorization")
@@ -925,3 +925,16 @@ def test_the_series_as_held_never_ask_the_portal():
     c._list_cache[("vod_categories",)] = (now, [{"category_id": "1", "category_name": "Drama"}])
     assert c.held_series() == ([rows[0]], [{"category_id": "1", "category_name": "Drama"}])
     assert calls == []
+
+
+def test_what_looks_through_a_catalogue_by_itself_asks_a_portal_nothing(portal):
+    from dopeiptv.providers.client import catalogue
+    p = portal()
+    c = client(p)
+    assert catalogue(c, "vod") == [] and catalogue(c, "series") == []
+    assert not p.api_calls("get_ordered_list")
+    c.vod_categories()
+    rows = c.vod_streams("10")
+    asked = len(p.api_calls())
+    assert {r["stream_id"] for r in catalogue(c, "vod")} == {r["stream_id"] for r in rows}
+    assert len(p.api_calls()) == asked

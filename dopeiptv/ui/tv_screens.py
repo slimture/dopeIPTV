@@ -30,6 +30,7 @@ from ..core.log import log
 from ..core.profiles import adult_item
 from ..core.workers import run_async
 from ..i18n import tr
+from ..providers.client import catalogue
 from .epg_grid import EpgGrid
 from .theme import P
 from .tv_mode import (
@@ -723,7 +724,7 @@ class SearchScreen(TvScreen):
                 try:
                     rows = (held(kept) if kept else None)
                     if rows is None:
-                        rows = fn(None) or []
+                        rows = catalogue(client, kind) if kept else fn(None) or []
                 except Exception:
                     rows = []
                 out[kind] = [r for r in rows if r.get(id_key) is not None and keeps[kind](r)
