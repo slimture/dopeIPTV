@@ -1321,6 +1321,10 @@ def _queue_stub():
             self.all_items = []
             self.played = []
             self._last_playback = {"kind": "local", "url": "/a/01.flac"}
+            self.slept = 0
+
+        def _ended_wake(self):
+            self.slept += 1
 
         def _sync_queue_buttons(self):
             pass
@@ -1447,8 +1451,10 @@ def test_end_of_track_walks_the_queue_through_on_player_finished(tmp_path):
     w._on_player_finished()
     assert w.played[-1] == rows[2]["_path"]
 
-    # End of the album: nothing more, and no crash.
+    assert not w.slept
+    # End of the album: nothing more, no crash, and the screen may sleep.
     w._on_player_finished()
+    assert w.slept == 1
     assert w.played[-1] == rows[2]["_path"]
 
 
@@ -1466,7 +1472,10 @@ def test_end_of_track_does_nothing_for_a_channel_or_a_film(tmp_path):
 
     w._last_playback = {"kind": "movie", "url": "/v/film.mkv"}
     w._on_player_finished()
-    assert w.played == []
+    assert w.played == [] and w.slept == 1
+    w._last_playback = {"kind": "episode", "url": "/v/film.mkv"}
+    w._on_player_finished()
+    assert w.slept == 2
 
 
 def test_a_local_series_plays_the_next_episode(tmp_path):
@@ -2125,3 +2134,20 @@ def test_a_folder_with_a_video_in_it_is_no_album(tmp_path, monkeypatch):
     assert shown["Artist"]["stream_icon"] == str(artist / "Album" / "cover.jpg")
     assert str(film) not in searched
     assert not [p for p in asked_dirs if str(film) in str(p)], asked_dirs
+
+
+def test_played_on_after_the_end_keeps_the_screen_awake_again():
+    from types import SimpleNamespace as NS
+
+    from dopeiptv.ui.main_window import MainWindow
+    told = []
+    w = NS(player=NS(current_url="/v/film.mkv"), _apply_play_icon=lambda: None, _pause_started=None,
+           _last_playback={"kind": "movie", "title": "Film"},
+           _release_wake=lambda: told.append("sleep"),
+           wake=NS(acquire=lambda _why: told.append("awake")))
+    MainWindow._on_paused_changed(w, False)
+    assert told == []                       # nothing ended: nothing to take back
+    MainWindow._ended_wake(w)
+    MainWindow._on_paused_changed(w, False)
+    MainWindow._on_paused_changed(w, False)
+    assert told == ["sleep", "awake"]

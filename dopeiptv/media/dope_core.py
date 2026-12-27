@@ -1018,6 +1018,19 @@ class MPV:
         if known:
             self._diary.say(f"remembers the channel: {known}")
 
+    @staticmethod
+    def _slow_to_open(target: str) -> bool:
+        """A file is opened once before any lock is held: a share or a disk
+        that sleeps keeps this thread waiting, and not the window. True when
+        *target* is a file; what the player cannot open it says itself."""
+        if "://" in target or not os.path.isfile(target):
+            return False
+        try:
+            with open(target, "rb"):
+                return True
+        except OSError:
+            return False
+
     def _open(self, entry: int, url: str, options: dict[str, Any]) -> None:
         if entry != self._entry:
             return                      # a newer one is already asked for
@@ -1068,8 +1081,10 @@ class MPV:
                 self._relayed = True
             except ValueError:                  # a player from before it could
                 self._relayed = False
+            target = url.removeprefix("file://") if url.startswith("file:///") else url
+            if self._slow_to_open(target) and entry != self._entry:
+                return                      # chosen away from while the share woke
             with self._signs:
-                target = url.removeprefix("file://") if url.startswith("file:///") else url
                 sound = str(options.get("audio-files-append") or "")
                 if sound:
                     self._player.open(target, sound, _sound_headers(options))

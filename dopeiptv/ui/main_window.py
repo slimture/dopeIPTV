@@ -798,6 +798,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._apply_play_icon()
         lp = getattr(self, "_last_playback", None)
         on_live = bool(lp) and lp.get("kind") == "live"
+        if not paused and getattr(self, "_wake_over", False):
+            self._wake_over = False
+            if self.player is not None and self.player.current_url is not None:
+                self.wake.acquire(wake_reason(str((lp or {}).get("title") or "")))
         if paused:
             self._pause_started = time.time()
             self._warn_pause_while_recording()
@@ -2976,24 +2980,31 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                      "(%d entries, index %d)", went,
                      len(getattr(self, "_track_queue", []) or []),
                      getattr(self, "_track_index", -1))
+            if not went:
+                self._ended_wake()
             return
         if last and last.get("kind") == "podcast":
             # An episode played to its end: played (mw_podcasts).
             self._podcast_ended()
+            self._ended_wake()
             return
         if last and last.get("kind") == "recording":
             # A recording played to its end: where it stopped dropped, and
             # Watched on its card.
             self._save_resume_position()
             self._maybe_auto_mark_watched()
+            self._ended_wake()
             return
+        if last and last.get("kind") == "virtual":
+            return              # goes on by itself (mw_virtual)
         if not last or last.get("kind") != "episode":
+            self._ended_wake()    # a film that is over keeps no screen awake
             return
         # Give the just-finished episode its watched mark (it reached the end).
         self._save_resume_position()
         self._maybe_auto_mark_watched()
-        if self._autoplay_next_episode():
-            self._advance_to_next_episode()
+        if not (self._autoplay_next_episode() and self._advance_to_next_episode()):
+            self._ended_wake()
 
     def _play_next_episode(self) -> None:
         """The player's 'next' button - the next queued track while music is
@@ -3667,6 +3678,12 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self.mode, tr("status_loading_content"))
 
     MAX_STREAM_RETRIES = 2
+
+    def _ended_wake(self) -> None:
+        """What played is over and nothing follows: the screen may sleep.
+        Played on from an earlier place, it is kept awake again."""
+        self._wake_over = True
+        self._release_wake()
 
     def _release_wake(self) -> None:
         """Let the screen sleep again - unless multiview is still showing

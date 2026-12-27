@@ -106,6 +106,10 @@ def test_a_window_that_goes_is_let_go_of_and_another_s_is_left_alone(made):
     assert ("window", 0xA) in show.told[1:]
     show.busy = True
     assert r.release(one) is False
+    # Still drawn into: asked again, it is let go of then.
+    show.busy = False
+    show.told.clear()
+    assert r.release(one) and show.told == [("window", None)]
 
 
 def test_the_end_waits_for_a_frame_and_never_for_ever(made):

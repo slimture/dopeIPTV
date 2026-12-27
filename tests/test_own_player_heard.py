@@ -3,6 +3,7 @@ output at all, a private playback's server, and a picture standing still on
 a system without a load average."""
 from __future__ import annotations
 
+import inspect
 import os
 import time
 from types import SimpleNamespace as NS
@@ -134,3 +135,16 @@ def test_any_shape_can_follow_stretch():
     for mode, keeps, shape in (("stretch", False, None), ("16:9", True, "16:9"), ("stretch", False, "16:9"), ("auto", True, "-1")):
         EmbeddedPlayer._pick_aspect(player, mode)
         assert (core["keepaspect"], core.get("video-aspect-override")) == (keeps, shape)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no pipes with a name here")
+def test_a_file_on_a_sleeping_share_is_opened_with_no_lock_held(monkeypatch, tmp_path):
+    film = tmp_path / "film.ts"
+    film.write_bytes(b"x")
+    source = inspect.getsource(dope_core.MPV._open)
+    assert source.index("_slow_to_open(target)") < source.index("with self._signs:")
+    assert dope_core.MPV._slow_to_open(str(film))
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    for other in (str(tmp_path / "gone.ts"), str(tmp_path), str(pipe), "http://tv.example.com/1.ts"):
+        assert not dope_core.MPV._slow_to_open(other)      # never waited for, nor read twice

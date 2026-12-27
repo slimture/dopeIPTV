@@ -133,11 +133,12 @@ class ShowRenderer(QObject):
         show.redraw()
 
     def _leave(self) -> bool:
+        if self._on and self._show is not None:
+            if not self._show.window(None, LET_GO_MS):
+                return False        # still drawn into: let go of again when asked
+            self._on = 0
         self._window = None
-        if not self._on or self._show is None:
-            return True
-        self._on = 0
-        return self._show.window(None, LET_GO_MS)
+        return True
 
     def release(self, window: Any) -> bool:
         """*window*'s native surface is about to go: nothing is drawn into it
