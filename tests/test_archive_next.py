@@ -61,12 +61,13 @@ def test_one_on_the_air_or_unknown_is_on_the_live_timeline():
         assert "prog" not in how and abs(how["back_min"] - 18) < 0.1
 
 
-@pytest.mark.parametrize("w", [
-    Window(ago_min=3),                      # as good as live
-    Window(ago_min=300, played=5),          # gave next to nothing
-    Window(ago_min=300, played=1800),       # broke off in the middle: not its end
+@pytest.mark.parametrize("how", [
+    {"ago_min": 3},                         # as good as live
+    {"ago_min": 300, "played": 5},          # gave next to nothing
+    {"ago_min": 300, "played": 1800},       # broke off in the middle: not its end
 ])
-def test_live_as_before(w):
+def test_live_as_before(how):
+    w = Window(**how)                       # here: its time is counted from now
     assert not w._ts_next_programme({}) and not w.asked
 
 
