@@ -229,7 +229,8 @@ through that context (its renderer and the result in the run's
 annotations), or skipped (exit 3) where the runner cannot try.
 
 Hardware decoding is off by default (`hwdec_mode`, `core/hwdec.py`): Vulkan
-Video on Linux, Direct3D 11 on Windows with Vulkan Video behind it (H.264,
+Video on Linux with VA-API behind it (copied back, and not tried on a real card
+yet), Direct3D 11 on Windows with Vulkan Video behind it (H.264,
 HEVC, VP9, AV1; always copied back on Windows, which is not tried on a real
 card yet), VideoToolbox on macOS (H.264,
 HEVC). The processor takes over whenever the card cannot.

@@ -2558,5 +2558,10 @@ mpv, FFmpeg, python-mpv and pychromecast are out of the app and its packages;
   by the player's own reader of the stream first, buffer sizes are compared
   before they are filled, and a card that fails or hangs is left for the
   processor. The calls themselves have not been run on a real card.
+- **VA-API on Linux (rule 8).** `libva.so.2` and `libva-drm.so.2` are asked of
+  the system's own loader by name, and only once hardware decoding is on and
+  Vulkan cannot decode the stream; the card is opened at `/dev/dri/renderD128`
+  to `135` alone. The same reader checks the stream first, and the same rules
+  hold for a card that fails or hangs. Not run on a real card either.
 
 No new host or listening interface.

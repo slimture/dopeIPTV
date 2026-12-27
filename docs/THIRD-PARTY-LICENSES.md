@@ -38,7 +38,7 @@ The exact versions are in `packaging/requirements-release.txt`,
 manifest.
 
 What the player uses of the system it runs on is not in the packages: on Linux
-OpenSSL, ALSA, PulseAudio's library, Vulkan and D-Bus, on macOS and Windows
+OpenSSL, ALSA, PulseAudio's library, Vulkan, VA-API's library and D-Bus, on macOS and Windows
 the system's own frameworks and libraries.
 
 mpv, libmpv, python-mpv and FFmpeg, and the libraries they need, were in the

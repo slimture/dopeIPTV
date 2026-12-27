@@ -134,7 +134,7 @@ _CONTAINERS = {"MPEG-TS": "mpegts", "Matroska": "matroska,webm", "MP4": "mov,mp4
 
 #: Whose fault it is, as the player says it (DOPE_FAULT in dopeplayer.h).
 # How the player names the way to the card, and hwdec-current's name for it.
-_CARDS = (("VideoToolbox", "videotoolbox"), ("(D3D11VA)", "d3d11va"))
+_CARDS = (("VideoToolbox", "videotoolbox"), ("(D3D11VA)", "d3d11va"), ("(VA-API)", "vaapi"))
 _FAULTS = {1: "the connection", 2: "the server", 3: "the stream", 4: "too slow", 5: "the account"}
 
 _said: set[str] = set()

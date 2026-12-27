@@ -236,11 +236,12 @@ fn trasiga_strommar_till_kortet() {
 }
 
 /// Samma strömmar genom Direct3D 11, på ett låtsat Windows.
+#[cfg(not(target_vendor = "apple"))]
 #[test]
-fn dxva() {
+fn ytor() {
     let packets = film(MOVING, "yuv420p", 30, HIDDEN);
-    gpu::dxva::all(Codec::Av1, &packets, "vanlig ström");
-    gpu::dxva::back(Codec::Av1, &packets, "vanlig ström");
+    gpu::ytor::all(Codec::Av1, &packets, "vanlig ström");
+    gpu::ytor::back(Codec::Av1, &packets, "vanlig ström");
     let large = "testsrc2=size=1280x720:rate=25";
     let cases: [(&str, &str, &str, usize, &[&str]); 7] = [
         ("tio bitar", MOVING, "yuv420p10le", 16, &["--bit-depth=10", "--kf-max-dist=8"]),
@@ -255,20 +256,19 @@ fn dxva() {
     for (name, source, format, frames, options) in cases {
         let packets = film(source, format, frames, options);
         strong += kinds(&packets).strong;
-        assert!(gpu::dxva::whole(Codec::Av1, &packets, name) >= frames, "{name}");
+        assert!(gpu::ytor::whole(Codec::Av1, &packets, name) >= frames, "{name}");
     }
     assert!(strong > 0);
 }
 
-/// Filmkorn och superres är inte kontrollerade mot något riktigt kort i
-/// Windows, så de tar programvaran.
+/// Filmkorn och superres är inte kontrollerade mot något riktigt kort genom
+/// Direct3D eller VA-API, så de tar programvaran.
+#[cfg(not(target_vendor = "apple"))]
 #[test]
-fn dxva_det_som_programvaran_tar() {
+fn ytor_det_som_programvaran_tar() {
     let grain = film(MOVING, "yuv420p10le", 24, &["--film-grain-test=5", "--bit-depth=10", "--lag-in-frames=19"]);
     let superres = film(MOVING, "yuv420p", 12, &["--superres-mode=2"]);
     for (packets, name) in [(grain, "filmkorn"), (superres, "superres")] {
-        let (pictures, routes, _) = gpu::dxva::run(Codec::Av1, &[], &packets, Duration::from_secs(600), name, |_| Default::default());
-        same(&pictures, &alone(Codec::Av1, &[], &packets), name);
-        assert!(routes.last().is_some_and(|r| r.card.is_none()), "{name}: {routes:?}");
+        gpu::ytor::software(Codec::Av1, &packets, name);
     }
 }

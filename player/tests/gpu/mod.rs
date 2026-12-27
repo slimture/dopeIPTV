@@ -1,12 +1,18 @@
 //! Hela vägen genom src/video/gpu, på en låtsasdrivrutin.
 #![allow(dead_code)]
 pub mod drivrutin;
-pub mod dxva;
+// Direct3D och VA-API finns inte hos Apple.
+#[cfg(not(target_vendor = "apple"))]
+mod dxva;
 mod lager;
 #[cfg(unix)]
 pub mod lavapipe;
 pub mod ogl;
 mod strom;
+#[cfg(not(target_vendor = "apple"))]
+mod va;
+#[cfg(not(target_vendor = "apple"))]
+pub mod ytor;
 
 use crate::common::{Seen, play, same};
 use dopeplayer::demux::{Codec, Packet};

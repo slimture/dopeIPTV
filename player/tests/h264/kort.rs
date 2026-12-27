@@ -108,47 +108,51 @@ fn vulkan_trasiga_strommar() {
 
 /// Samma strömmar genom Direct3D 11, på ett låtsat Windows.
 #[cfg(not(target_vendor = "apple"))]
+#[cfg(not(target_vendor = "apple"))]
 #[test]
-fn dxva() {
-    crate::gpu::dxva::all(Codec::H264, &whole(&["-x264-params", "bframes=3:b-pyramid=normal:keyint=12:ref=4:slices=2:weightp=2"]), "B-bilder");
-    crate::gpu::dxva::all(Codec::H264, &holes::broadcast(), "fältpar");
-    crate::gpu::dxva::back(Codec::H264, &whole(&["-x264-params", "bframes=2:keyint=15"]), "slutna grupper");
+fn ytor() {
+    crate::gpu::ytor::all(Codec::H264, &whole(&["-x264-params", "bframes=3:b-pyramid=normal:keyint=12:ref=4:slices=2:weightp=2"]), "B-bilder");
+    crate::gpu::ytor::all(Codec::H264, &holes::broadcast(), "fältpar");
+    crate::gpu::ytor::back(Codec::H264, &whole(&["-x264-params", "bframes=2:keyint=15"]), "slutna grupper");
 }
 
 #[cfg(not(target_vendor = "apple"))]
+#[cfg(not(target_vendor = "apple"))]
 #[test]
-fn dxva_sorters_strommar() {
-    crate::gpu::dxva::whole(Codec::H264, &whole(&["-flags", "+ilme+ildct", "-x264-params", "bframes=2:ref=3:keyint=15"]), "MBAFF");
-    crate::gpu::dxva::whole(Codec::H264, &whole(&["-x264-params", "cabac=0:8x8dct=0:bframes=0:constrained-intra=1"]), "CAVLC");
-    crate::gpu::dxva::whole(Codec::H264, &whole(&["-x264-params", "cqm=jvt:8x8dct=1:bframes=2:direct=temporal"]), "egna tabeller");
+fn ytor_sorters_strommar() {
+    crate::gpu::ytor::whole(Codec::H264, &whole(&["-flags", "+ilme+ildct", "-x264-params", "bframes=2:ref=3:keyint=15"]), "MBAFF");
+    crate::gpu::ytor::whole(Codec::H264, &whole(&["-x264-params", "cabac=0:8x8dct=0:bframes=0:constrained-intra=1"]), "CAVLC");
+    crate::gpu::ytor::whole(Codec::H264, &whole(&["-x264-params", "cqm=jvt:8x8dct=1:bframes=2:direct=temporal"]), "egna tabeller");
     let small = whole(&["-x264-params", "bframes=2:keyint=15"]);
     let large = tools::packets(&tools::encode("testsrc2=size=320x176:rate=25", 40, &["-x264-params", "bframes=2:keyint=15:ref=2"]));
-    assert_eq!(crate::gpu::dxva::whole(Codec::H264, &[&small[..], &large, &small, &large].concat(), "storleksbyten"), 200);
+    assert_eq!(crate::gpu::ytor::whole(Codec::H264, &[&small[..], &large, &small, &large].concat(), "storleksbyten"), 200);
 }
 
 #[cfg(not(target_vendor = "apple"))]
+#[cfg(not(target_vendor = "apple"))]
 #[test]
-fn dxva_pahittade_strommar() {
+fn ytor_pahittade_strommar() {
     let mut used = 0;
     for n in 0..120 {
         let packets = [Packet { data: writer::stream(&invented::made(n)), ..Packet::default() }];
         let software = alone(Codec::H264, &[], &packets);
-        let setups = crate::gpu::dxva::setups();
-        used += crate::gpu::dxva::either(Codec::H264, &packets, setups[n as usize % setups.len()], &format!("omgång {n}"), |card, what| same(card, &software, what));
+        let setups = crate::gpu::ytor::setups();
+        used += crate::gpu::ytor::either(Codec::H264, &packets, setups[n as usize % setups.len()], &format!("omgång {n}"), |card, what| same(card, &software, what));
     }
     println!("{used} bilder på kortet");
     assert!(used > 200);
 }
 
 #[cfg(not(target_vendor = "apple"))]
+#[cfg(not(target_vendor = "apple"))]
 #[test]
-fn dxva_trasiga_strommar() {
+fn ytor_trasiga_strommar() {
     let (mut compared, mut used) = (0, 0);
     for n in 0..200 {
         let nals = corrupt::broken(&mut Random::round(0xcafe, n));
         let packets: Vec<Packet> =
             nals.iter().enumerate().map(|(at, nal)| Packet { data: writer::stream([nal]), pts: Some(at as u64 * 3600), ..Packet::default() }).collect();
-        let (one, count) = crate::gpu::dxva::as_vulkan(Codec::H264, &packets, &format!("omgång {n}"));
+        let (one, count) = crate::gpu::ytor::as_vulkan(Codec::H264, &packets, &format!("omgång {n}"));
         (compared, used) = (compared + one, used + count);
     }
     println!("{compared} strömmar jämförda, {used} bilder på kortet");

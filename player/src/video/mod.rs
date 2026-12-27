@@ -29,6 +29,9 @@ mod stock;
 pub mod toolbox;
 pub mod vc1;
 pub mod vp8;
+#[cfg(all(not(target_vendor = "apple"), target_pointer_width = "64"))]
+#[doc(hidden)]
+pub mod vaapi;
 pub mod vp9;
 mod vpx;
 

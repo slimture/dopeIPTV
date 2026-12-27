@@ -136,11 +136,12 @@ fn trasiga_strommar() {
 }
 
 /// Samma strömmar genom Direct3D 11, på ett låtsat Windows.
+#[cfg(not(target_vendor = "apple"))]
 #[test]
-fn dxva() {
+fn ytor() {
     let packets = film(MOVING, 40, HIDDEN);
-    gpu::dxva::all(Codec::Vp9, &packets, "vanlig ström");
-    gpu::dxva::back(Codec::Vp9, &packets, "vanlig ström");
+    gpu::ytor::all(Codec::Vp9, &packets, "vanlig ström");
+    gpu::ytor::back(Codec::Vp9, &packets, "vanlig ström");
     for (name, source, frames, options) in [
         ("tio bitar", MOVING, 20, &["-pix_fmt", "yuv420p10le", "-g", "8"][..]),
         ("rutor", "testsrc2=size=1280x720:rate=25", 8, &["-tile-columns", "2", "-tile-rows", "2"]),
@@ -148,20 +149,21 @@ fn dxva() {
         ("segment", MOVING, 20, &["-aq-mode", "3", "-b:v", "400k"]),
         ("inte jämna block", "testsrc2=size=130x74:rate=25", 12, &[]),
     ] {
-        assert!(gpu::dxva::whole(Codec::Vp9, &film(source, frames, options), name) >= frames, "{name}");
+        assert!(gpu::ytor::whole(Codec::Vp9, &film(source, frames, options), name) >= frames, "{name}");
     }
 }
 
+#[cfg(not(target_vendor = "apple"))]
 #[test]
-fn dxva_slumpade_strommar() {
+fn ytor_slumpade_strommar() {
     let kinds = [BASE, Kind { profile: 2, depth: 10, ..BASE }, Kind { resize: true, ..BASE }];
     let mut decoded = 0;
     for seed in 1..240 {
         let packets: Vec<Packet> =
             stream(&kinds[seed as usize % 3], seed, 12).into_iter().enumerate().map(|(n, data)| Packet { data, pts: Some(n as u64 * 3600), ..Packet::default() }).collect();
         let software = alone(Codec::Vp9, &[], &packets);
-        let setups = gpu::dxva::setups();
-        decoded += gpu::dxva::either(Codec::Vp9, &packets, setups[seed as usize % setups.len()], &format!("slump {seed}"), |card, what| same(card, &software, what));
+        let setups = gpu::ytor::setups();
+        decoded += gpu::ytor::either(Codec::Vp9, &packets, setups[seed as usize % setups.len()], &format!("slump {seed}"), |card, what| same(card, &software, what));
     }
     println!("{decoded} bilder på kortet");
     assert!(decoded > 500);

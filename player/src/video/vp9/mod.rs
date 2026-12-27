@@ -29,3 +29,5 @@ pub use front::{Coded, Frontend, Shown};
 pub use frame::{Format, Frame, Look, Plane, Samples};
 pub use header::{ColourSpace, Header, Segment};
 pub use simd::Simd;
+#[cfg(all(not(target_vendor = "apple"), target_pointer_width = "64"))]
+pub(super) use tile::Derived;

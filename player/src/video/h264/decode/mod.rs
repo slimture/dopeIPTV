@@ -44,6 +44,7 @@ use crate::video::lanes::Path;
 use crate::video::budget::{Budget, Ledger, TOO_MUCH};
 
 pub use self::mb::Coverage;
+pub(in crate::video) use self::tables::{SCAN_4X4, SCAN_8X8};
 pub use self::mb::seen::NAMES as COVERAGE_NAMES;
 
 /// För proven: med `on` räknas allt ett prov i taget, också där det

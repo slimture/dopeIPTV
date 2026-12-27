@@ -5,7 +5,9 @@ use std::ptr::{null, null_mut};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::{Buffers, Codec, Fault, Mapped, Needs, Res, STAGES, System, lock};
+use super::dxva::Dxva;
+use crate::video::card::surfaces::{self, Buffers, Mapped, Needs, Res, STAGES, System, lock};
+use crate::video::card::{Codec, Fault};
 
 type Hresult = i32;
 
@@ -309,6 +311,7 @@ impl Direct3d {
 
 impl System for Direct3d {
     type Session = Session;
+    type Words = Dxva;
 
     fn name(&self) -> String {
         self.0.name.clone()
@@ -449,12 +452,12 @@ impl Session {
     }
 }
 
-impl super::Session for Session {
+impl surfaces::Session for Session {
     fn decode(&self, surface: usize, buffers: &Buffers) -> Res<()> {
         let context = &self.device.decoding;
         let _turn = lock(&self.device.turn);
         self.begin(surface)?;
-        let parts = [(PICTURE, Some(buffers.picture)), (MATRIX, buffers.matrix), (CONTROL, Some(buffers.control)), (BITSTREAM, Some(buffers.data))];
+        let parts = [(PICTURE, Some(&buffers.picture)), (MATRIX, buffers.matrix.as_ref()), (CONTROL, Some(&buffers.control)), (BITSTREAM, Some(&buffers.data))];
         let filled: Res<Vec<_>> = parts.iter().filter_map(|&(kind, data)| Some(self.fill(kind, data?))).collect();
         let submitted = filled.and_then(|list| {
             // SAFETY: SubmitDecoderBuffers.

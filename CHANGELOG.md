@@ -20,8 +20,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   player in a window that lives on when the app is closed, over the same one
   connection.
 - Deinterlacing is Automatic unless you chose otherwise.
-- Hardware decoding on Linux goes through Vulkan Video, no longer VA-API, NVDEC
-  or VDPAU. Older graphics cards may lack it: the processor decodes there. On
+- Hardware decoding on Linux goes through Vulkan Video, or VA-API where the
+  graphics driver lacks that, no longer NVDEC or VDPAU. With neither, the
+  processor decodes. On
   Windows it goes through Direct3D 11, or Vulkan Video where that is missing.
 
 ### Added

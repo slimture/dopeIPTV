@@ -6,9 +6,15 @@
 mod backlog;
 mod hybrid;
 pub(super) mod lists;
+#[cfg(not(target_vendor = "apple"))]
+#[doc(hidden)]
+pub mod numbers;
 pub(super) mod pixels;
 mod plain;
 mod streams;
+#[cfg(not(target_vendor = "apple"))]
+#[doc(hidden)]
+pub mod surfaces;
 mod track;
 
 use std::sync::Arc;
@@ -156,21 +162,39 @@ fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
 /// och annars Vulkan.
 #[cfg(target_os = "windows")]
 fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
-    use super::d3d11::{Card, system::Direct3d};
-    let first = match Direct3d::new(codec) {
-        Ok(system) => return Ok(Box::new(Card::new(system))),
+    first(
+        || Ok(Box::new(surfaces::Card::new(super::d3d11::system::Direct3d::new(codec)?))),
+        || Ok(Box::new(super::gpu::Card::new(super::gpu::Device::get(codec, any)?))),
+    )
+}
+
+/// Systemets väg till kortet: Vulkan, som också kan visa bilden direkt, och annars
+/// VA-API, som äldre kort från Intel och AMD har.
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
+    first(
+        || Ok(Box::new(super::gpu::Card::new(super::gpu::Device::get(codec, any)?))),
+        || Ok(Box::new(surfaces::Card::new(super::vaapi::system::Device::new(codec)?))),
+    )
+}
+
+/// Den första vägen som går, eller varför ingen av dem gjorde det.
+#[cfg(any(target_os = "windows", all(target_os = "linux", target_pointer_width = "64")))]
+fn first(one: impl FnOnce() -> Result<Box<dyn Engine>, Fault>, other: impl FnOnce() -> Result<Box<dyn Engine>, Fault>) -> Result<Box<dyn Engine>, Fault> {
+    let one = match one() {
+        Ok(engine) => return Ok(engine),
         Err(fault) => fault,
     };
-    let second = match super::gpu::Device::get(codec, any) {
-        Ok(device) => return Ok(Box::new(super::gpu::Card::new(device))),
+    let other = match other() {
+        Ok(engine) => return Ok(engine),
         Err(fault) => fault,
     };
-    let why = format!("{}, {}", first.why(), second.why());
-    Err(if [first, second].iter().any(|f| matches!(f, Fault::Gone(_))) { Fault::Gone(why) } else { Fault::Never(why) })
+    let why = format!("{}, {}", one.why(), other.why());
+    Err(if [one, other].iter().any(|f| matches!(f, Fault::Gone(_))) { Fault::Gone(why) } else { Fault::Never(why) })
 }
 
 /// Systemets väg till kortet.
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(any(all(target_os = "linux", not(target_pointer_width = "64")), target_os = "android"))]
 fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
     Ok(Box::new(super::gpu::Card::new(super::gpu::Device::get(codec, any)?)))
 }

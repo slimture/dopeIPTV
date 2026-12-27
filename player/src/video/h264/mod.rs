@@ -13,6 +13,8 @@ pub mod sei;
 pub mod slice;
 pub mod sps;
 
+#[cfg_attr(target_vendor = "apple", allow(unused_imports))]
+pub(super) use decode::{SCAN_4X4, SCAN_8X8};
 pub use decode::{COVERAGE_NAMES, Coverage, Decoder, Output, Planes, Stats, plain};
 #[doc(hidden)]
 pub use dpb::lists_from;

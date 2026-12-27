@@ -2,30 +2,11 @@
 //! våra huvuden. Namnen är Microsofts. Måtten är kontrollerade mot dxva.h.
 #![allow(non_snake_case, non_camel_case_types)]
 use crate::video::card::Fault;
+use crate::video::card::surfaces::{Buffers, Words};
+use crate::video::card::numbers::{Plain, flags, pack};
 use crate::video::{av1, h264, hevc, vp9};
 
 type Res<T> = Result<T, Fault>;
-
-/// Rena tal utan luft emellan, så att de kan läsas och skrivas som byte.
-///
-/// # Safety
-/// Typen får inte ha luft, och alla bitmönster ska vara giltiga.
-pub unsafe trait Plain: Copy {
-    fn zero() -> Self {
-        // SAFETY: alla bitmönster är giltiga.
-        unsafe { std::mem::zeroed() }
-    }
-
-    fn bytes(&self) -> &[u8] {
-        // SAFETY: ingen luft, så varje byte har ett värde.
-        unsafe { std::slice::from_raw_parts((self as *const Self).cast(), size_of::<Self>()) }
-    }
-
-    fn read(data: &[u8]) -> Option<Self> {
-        // SAFETY: längden stämmer, och läget behöver inte vara jämnt.
-        (data.len() == size_of::<Self>()).then(|| unsafe { data.as_ptr().cast::<Self>().read_unaligned() })
-    }
-}
 
 macro_rules! plain {
     ($($(#[$doc:meta])* $name:ident: $size:literal { $($field:ident: $type:ty,)* })*) => {$(
@@ -290,26 +271,12 @@ const _: () = {
     assert!(offset_of!(DXVA_PicParams_AV1, cdef) == 588 && offset_of!(DXVA_PicParams_AV1, segmentation) == 606 && offset_of!(DXVA_PicParams_AV1, film_grain) == 746);
 };
 
-/// Lägger fälten efter varandra, det första lägst: värdet och hur många bitar.
-fn pack(fields: &[(u32, u32)]) -> u32 {
-    let mut at = 0;
-    fields.iter().fold(0, |all, &(value, bits)| {
-        debug_assert!(value >> bits == 0);
-        at += bits;
-        all | (value & ((1 << bits) - 1)) << (at - bits)
-    })
-}
-
-fn flags(list: &[bool]) -> u32 {
-    list.iter().enumerate().map(|(at, &on)| u32::from(on) << at).sum()
-}
-
 /// Yta i sju bitar, och en flagga överst.
-fn entry(surface: usize, flag: bool) -> u8 {
+fn entry(surface: u32, flag: bool) -> u8 {
     surface as u8 | u8::from(flag) << 7
 }
 
-pub fn h264(picture: &h264::Picture, refs: &[h264::RefFrame], number: u32, surface: impl Fn(u32) -> Option<usize>) -> Res<(DXVA_PicParams_H264, DXVA_Qmatrix_H264)> {
+pub fn h264(picture: &h264::Picture, refs: &[h264::RefFrame], number: u32, surface: impl Fn(u32) -> Option<u32>) -> Res<(DXVA_PicParams_H264, DXVA_Qmatrix_H264)> {
     use h264::{Kind, Mark, Structure};
     let (sps, pps) = (&picture.sps, &picture.pps);
     let field = picture.structure != Structure::Frame;
@@ -384,7 +351,7 @@ pub fn h264(picture: &h264::Picture, refs: &[h264::RefFrame], number: u32, surfa
     Ok((p, DXVA_Qmatrix_H264 { bScalingLists4x4: lists.l4x4, bScalingLists8x8: [lists.l8x8[0], lists.l8x8[1]] }))
 }
 
-pub fn hevc(picture: &hevc::Picture, number: u32, surface: impl Fn(u32) -> Option<usize>) -> Res<(DXVA_PicParams_HEVC, Option<DXVA_Qmatrix_HEVC>)> {
+pub fn hevc(picture: &hevc::Picture, number: u32, surface: impl Fn(u32) -> Option<u32>) -> Res<(DXVA_PicParams_HEVC, Option<DXVA_Qmatrix_HEVC>)> {
     let (sps, pps) = (&picture.sps, &picture.pps);
     let missing = || Fault::Gone("en referens finns inte på kortet".into());
     let header = &picture.slices.first().ok_or("en bild utan skivor")?.header;
@@ -527,7 +494,7 @@ pub fn hevc(picture: &hevc::Picture, number: u32, surface: impl Fn(u32) -> Optio
     Ok((p, matrix))
 }
 
-pub fn vp9(picture: &vp9::Coded, number: u32, surface: impl Fn(u32) -> Option<usize>) -> Res<DXVA_PicParams_VP9> {
+pub fn vp9(picture: &vp9::Coded, number: u32, surface: impl Fn(u32) -> Option<u32>) -> Res<DXVA_PicParams_VP9> {
     let h = &picture.header;
     let (f, s) = (&h.loop_filter, &h.segmentation);
     let (width, height) = (h.format.width as u32, h.format.height as u32);
@@ -594,7 +561,7 @@ pub fn vp9(picture: &vp9::Coded, number: u32, surface: impl Fn(u32) -> Option<us
     })
 }
 
-pub fn av1(picture: &av1::Coded, number: u32, surface: impl Fn(u32) -> Option<usize>) -> Res<DXVA_PicParams_AV1> {
+pub fn av1(picture: &av1::Coded, number: u32, surface: impl Fn(u32) -> Option<u32>) -> Res<DXVA_PicParams_AV1> {
     let (h, seq) = (&picture.header, &picture.header.seq);
     if h.film_grain_params.apply_grain {
         // Kortet lägger kornet i en egen bild bredvid den som andra bygger på.
@@ -731,6 +698,37 @@ pub fn av1(picture: &av1::Coded, number: u32, surface: impl Fn(u32) -> Option<us
         StatusReportFeedbackNumber: number,
         ..Plain::zero()
     })
+}
+
+/// DXVA, så som `card/surfaces.rs` fyller i det.
+pub struct Dxva;
+
+fn buffers(picture: &impl Plain, matrix: Option<&[u8]>, stream: Stream) -> Buffers {
+    Buffers { picture: picture.bytes().to_vec(), matrix: matrix.map(<[u8]>::to_vec), control: stream.control, data: stream.data }
+}
+
+impl Words for Dxva {
+    const NAME: &str = "D3D11VA";
+    const SPARE: u32 = 4;
+    const HOLDS: bool = false;
+
+    fn h264(picture: &h264::Picture, refs: &[h264::RefFrame], number: u32, surface: impl Fn(u32) -> Option<u32>) -> Res<Buffers> {
+        let (info, matrix) = h264(picture, refs, number, surface)?;
+        Ok(buffers(&info, Some(matrix.bytes()), slices(picture.slices.iter().map(|s| &picture.data[s.nal.clone()]))))
+    }
+
+    fn hevc(picture: &hevc::Picture, number: u32, surface: impl Fn(u32) -> Option<u32>) -> Res<Buffers> {
+        let (info, matrix) = hevc(picture, number, surface)?;
+        Ok(buffers(&info, matrix.as_ref().map(Plain::bytes), slices(picture.slices.iter().map(|s| &picture.data[s.nal.clone()]))))
+    }
+
+    fn vp9(picture: &vp9::Coded, number: u32, surface: impl Fn(u32) -> Option<u32>) -> Res<Buffers> {
+        Ok(buffers(&vp9(picture, number, surface)?, None, whole(&picture.data)))
+    }
+
+    fn av1(picture: &av1::Coded, number: u32, surface: impl Fn(u32) -> Option<u32>) -> Res<Buffers> {
+        Ok(buffers(&av1(picture, number, surface)?, None, tiles(picture)?))
+    }
 }
 
 /// Skivorna eller rutorna, och strömmens bitar som de pekar in i.

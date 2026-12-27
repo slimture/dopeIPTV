@@ -1,212 +1,24 @@
-//! Direct3D 11 på låtsas: bilderna byggs av det som Windows skulle få (DXVA) och
-//! avkodas av vår programvara. Det som DXVA inte säger, för att drivrutinen inte
-//! behöver det, tas ur strömmens egna huvuden. VP9 och AV1 har hela huvudet i
-//! strömmen, så där granskas att DXVA säger detsamma.
-use super::strom::{Decoded, Parameters, Reference, Soft, Std};
-use crate::common::{Seen, play, same};
-use dopeplayer::demux::{Codec, Packet};
-use dopeplayer::video::card::{Choice, Engine, Fault, Reply, Route};
-use dopeplayer::video::d3d11::{Buffers, Card, Mapped, Needs, STAGES, Session, System, dxva::*};
+//! Direct3D 11 på låtsas, ovanpå `ytor.rs`: det som Windows skulle få (DXVA) läses
+//! tillbaka. Det som DXVA inte säger, för att drivrutinen inte behöver det, tas ur
+//! strömmens egna huvuden. VP9 och AV1 har hela huvudet i strömmen, så där granskas
+//! att DXVA säger detsamma.
+use super::strom::{Parameters, Reference, Std};
+use super::ytor::{Language, Res, State, Surface, bits, judge, told};
+use dopeplayer::video::card::numbers::Plain;
+use dopeplayer::video::card::surfaces::{Buffers, Needs};
+use dopeplayer::video::d3d11::dxva::*;
 use dopeplayer::video::gpu::vk::*;
 use dopeplayer::video::{av1, h264, hevc, vp9};
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Arc;
 
-type Res<T> = Result<T, String>;
-
-/// Vad som går fel, och vid vilken gång i ordningen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Fail {
-    Open,
-    Decode,
-    Copy,
-    Read,
-    Hang,
+/// Strömmens namn på bilden på varje yta i listan.
+fn names(state: &State, map: [u8; 8]) -> [Option<u32>; 8] {
+    map.map(|entry| if entry == NONE { None } else { there(state, entry).ok().map(|s| s.name) })
 }
 
-/// Hur ett låtsaskort är.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Setup {
-    /// Extra byte efter var rad.
-    pub gap: usize,
-    /// Så många gånger är bilden inte klar när någon frågar.
-    pub late: usize,
-    pub fail: Option<(Fail, usize)>,
-}
-
-pub fn setups() -> Vec<Setup> {
-    vec![Setup::default(), Setup { gap: 112, late: 2, fail: None }]
-}
-
-/// Bilden som just nu lämnas till kortet, så som strömmen beskriver den.
-enum Truth {
-    H264(Box<h264::Picture>),
-    Hevc(Box<hevc::Picture>),
-    Vp9(Box<vp9::Coded>),
-    Av1(Box<av1::Coded>),
-}
-
-#[derive(Default)]
-pub struct World {
-    setup: Setup,
-    /// Bilderna i den ordning de kommer: två när de är fält.
-    truth: Mutex<Vec<Truth>>,
-    pub wrong: Mutex<Vec<String>>,
-    pub decoded: AtomicUsize,
-    alive: AtomicUsize,
-    copies: AtomicUsize,
-    reads: AtomicUsize,
-}
-
-impl World {
-    fn fails(&self, how: Fail, at: usize) -> Result<(), Fault> {
-        if self.setup.fail == Some((how, at)) { Err(Fault::Gone(format!("låtsasfel: {how:?}"))) } else { Ok(()) }
-    }
-
-    fn complain(&self, why: String) -> Fault {
-        self.wrong.lock().unwrap().push(why.clone());
-        Fault::Gone(why)
-    }
-}
-
-/// Lägger undan det som strömmen säger innan kortet får bilden.
-struct Watch(Card<Fake>, Arc<World>);
-
-impl Watch {
-    fn tell(&self, truth: Vec<Truth>) {
-        *self.1.truth.lock().unwrap() = truth;
-    }
-}
-
-impl Engine for Watch {
-    fn name(&self) -> String {
-        self.0.name()
-    }
-
-    fn h264(&mut self, fields: &[&h264::Picture], reply: Reply) -> Result<(), Fault> {
-        self.tell(fields.iter().map(|&f| Truth::H264(Box::new(f.clone()))).collect());
-        self.0.h264(fields, reply)
-    }
-
-    fn hevc(&mut self, picture: &hevc::Picture, reply: Reply) -> Result<(), Fault> {
-        self.tell(vec![Truth::Hevc(Box::new(picture.clone()))]);
-        self.0.hevc(picture, reply)
-    }
-
-    fn vp9(&mut self, picture: &vp9::Coded, reply: Reply) -> Result<(), Fault> {
-        self.tell(vec![Truth::Vp9(Box::new(picture.clone()))]);
-        self.0.vp9(picture, reply)
-    }
-
-    fn av1(&mut self, picture: &av1::Coded, reply: Reply) -> Result<(), Fault> {
-        self.tell(vec![Truth::Av1(Box::new(picture.clone()))]);
-        self.0.av1(picture, reply)
-    }
-}
-
-struct Fake(Arc<World>);
-
-impl System for Fake {
-    type Session = FakeSession;
-
-    fn name(&self) -> String {
-        "låtsaskort".into()
-    }
-
-    fn open(&self, needs: &Needs) -> Result<FakeSession, Fault> {
-        self.0.fails(Fail::Open, 0)?;
-        let (width, height) = needs.room();
-        if width < needs.width || height < needs.height || width % 16 != 0 || height % 16 != 0 || !matches!(needs.depth, 8 | 10) {
-            return Err(self.0.complain(format!("konstiga mått: {needs:?}")));
-        }
-        self.0.alive.fetch_add(1, Ordering::Relaxed);
-        Ok(FakeSession {
-            world: self.0.clone(),
-            needs: *needs,
-            state: Mutex::new(State { soft: Soft::default(), surfaces: (0..needs.surfaces).map(|_| None).collect(), half: None, number: 0 }),
-            stages: std::array::from_fn(|_| Mutex::new(None)),
-        })
-    }
-}
-
-/// Det som ligger på en yta.
-struct Surface {
-    /// Ett nytt nummer för varje bild, och strömmens eget.
-    id: u32,
-    name: u32,
-    picture: Option<Arc<Decoded>>,
-}
-
-struct State {
-    soft: Soft,
-    surfaces: Vec<Option<Surface>>,
-    /// Ytan som har fått ett fält och väntar på det andra.
-    half: Option<usize>,
-    number: u32,
-}
-
-pub struct FakeSession {
-    world: Arc<World>,
-    needs: Needs,
-    state: Mutex<State>,
-    /// Bilden, och hur många gånger till den inte är klar.
-    stages: [Mutex<Option<(Arc<Decoded>, usize)>>; STAGES],
-}
-
-impl Drop for FakeSession {
-    fn drop(&mut self) {
-        self.world.alive.fetch_sub(1, Ordering::Relaxed);
-    }
-}
-
-impl Session for FakeSession {
-    fn decode(&self, surface: usize, buffers: &Buffers) -> Result<(), Fault> {
-        self.world.fails(Fail::Decode, self.world.decoded.fetch_add(1, Ordering::Relaxed))?;
-        let truth = self.world.truth.lock().unwrap().remove(0);
-        let mut state = self.state.lock().unwrap();
-        state.number += 1;
-        state.decode(&self.needs, surface, buffers, &truth).map_err(|why| self.world.complain(why))
-    }
-
-    fn copy(&self, surface: usize, stage: usize) -> Result<(), Fault> {
-        self.world.fails(Fail::Copy, self.world.copies.fetch_add(1, Ordering::Relaxed))?;
-        let state = self.state.lock().unwrap();
-        let picture = state.surfaces[surface].as_ref().and_then(|s| s.picture.clone()).ok_or_else(|| self.world.complain("ytan är tom, eller har bara ett fält".into()))?;
-        if self.stages[stage].lock().unwrap().replace((picture, self.world.setup.late)).is_some() {
-            return Err(self.world.complain("bilden i minnet skrevs över".into()));
-        }
-        Ok(())
-    }
-
-    fn read(&self, stage: usize, take: &mut dyn FnMut(Mapped)) -> Result<bool, Fault> {
-        let at = self.world.reads.load(Ordering::Relaxed);
-        if self.world.setup.fail == Some((Fail::Hang, at)) {
-            return Ok(false);
-        }
-        let mut place = self.stages[stage].lock().unwrap();
-        let (picture, late) = place.as_mut().ok_or_else(|| self.world.complain("ingen bild att läsa".into()))?;
-        if *late > 0 {
-            *late -= 1;
-            return Ok(false);
-        }
-        let picture = picture.clone();
-        *place = None;
-        self.world.reads.fetch_add(1, Ordering::Relaxed);
-        self.world.fails(Fail::Read, at)?;
-        let size = if self.needs.depth > 8 { 2 } else { 1 };
-        if (picture.width, picture.height, picture.luma.len()) != (self.needs.width as usize, self.needs.height as usize, picture.width * picture.height * size) {
-            return Err(self.world.complain(format!("bilden är {}x{}, men {:?}", picture.width, picture.height, self.needs)));
-        }
-        let row = picture.width * size;
-        let pitch = self.needs.room().0 as usize * size + self.world.setup.gap;
-        let spread = |rows: &[u8]| rows.chunks(row).flat_map(|r| r.iter().copied().chain(std::iter::repeat_n(0xa5, pitch - row))).collect::<Vec<u8>>();
-        let (luma, chroma) = (spread(&picture.luma), spread(&picture.chroma));
-        // Efter sista raden finns inget att läsa.
-        take(Mapped { luma: &luma[..luma.len() - (pitch - row)], chroma: &chroma[..chroma.len() - (pitch - row)], pitch });
-        Ok(true)
-    }
+/// Bilden på en yta i sju bitar, med en flagga överst.
+fn there(state: &State, entry: u8) -> Res<&Surface> {
+    state.there(u32::from(entry & 0x7f))
 }
 
 /// Skivorna, som ligger tätt och börjar med en startkod.
@@ -228,55 +40,12 @@ fn slices(buffers: &Buffers) -> Res<Vec<u32>> {
     Ok(starts)
 }
 
-/// Så många bitar från en plats, som ett tal.
-fn bits(value: u32, at: u32, count: u32) -> u32 {
-    value >> at & ((1 << count) - 1)
-}
+impl Language for Dxva {
+    const FIRST: u32 = 0;
 
-/// Bitarna i ordning, och inget efter dem.
-fn told(value: u32, list: &[bool]) -> bool {
-    list.iter().enumerate().all(|(at, &on)| (value >> at & 1 != 0) == on) && value >> list.len() == 0
-}
-
-fn judge(what: &str, list: &[(&str, bool)]) -> Res<()> {
-    list.iter().find(|(_, right)| !right).map_or(Ok(()), |(name, _)| Err(format!("{what}: {name} stämmer inte")))
-}
-
-impl State {
-    fn decode(&mut self, needs: &Needs, surface: usize, buffers: &Buffers, truth: &Truth) -> Res<()> {
-        if surface >= self.surfaces.len() {
-            return Err("ytan finns inte".into());
-        }
-        match truth {
-            Truth::H264(truth) => self.h264(needs, surface, buffers, truth),
-            Truth::Hevc(truth) => self.hevc(needs, surface, buffers, truth),
-            Truth::Vp9(truth) => self.vp9(surface, buffers, truth),
-            Truth::Av1(truth) => self.av1(surface, buffers, truth),
-        }
-    }
-
-    /// Den nya bilden på ytan, som tar bort det som låg där.
-    fn place(&mut self, surface: usize, name: u32) -> u32 {
-        self.surfaces[surface] = Some(Surface { id: self.number, name, picture: None });
-        self.number
-    }
-
-    fn live(&self) -> HashSet<u32> {
-        self.surfaces.iter().flatten().map(|s| s.id).collect()
-    }
-
-    fn done(&mut self, surface: usize, picture: Decoded) {
-        self.surfaces[surface].as_mut().unwrap().picture = Some(Arc::new(picture));
-    }
-
-    /// Bilden på en yta som kortet får namnet på.
-    fn there(&self, entry: u8) -> Res<&Surface> {
-        self.surfaces.get(usize::from(entry & 0x7f)).and_then(Option::as_ref).ok_or(format!("yta {entry:#x} är tom"))
-    }
-
-    fn h264(&mut self, needs: &Needs, surface: usize, buffers: &Buffers, truth: &h264::Picture) -> Res<()> {
-        let p = DXVA_PicParams_H264::read(buffers.picture).ok_or("fel storlek på bildens tal")?;
-        let q = DXVA_Qmatrix_H264::read(buffers.matrix.ok_or("tabellerna saknas")?).ok_or("fel storlek på tabellerna")?;
+    fn h264(state: &mut State, needs: &Needs, surface: usize, buffers: &Buffers, truth: &h264::Picture) -> Res<()> {
+        let p = DXVA_PicParams_H264::read(&buffers.picture).ok_or("fel storlek på bildens tal")?;
+        let q = DXVA_Qmatrix_H264::read(buffers.matrix.as_ref().ok_or("tabellerna saknas")?).ok_or("fel storlek på tabellerna")?;
         let flags = u32::from(p.wBitFields);
         let flag = |at| bits(flags, at, 1) != 0;
         let (field, bottom) = (flag(0), p.CurrPic >> 7 != 0);
@@ -328,8 +97,8 @@ impl State {
             scaling,
             ..(*truth.pps).clone()
         };
-        let second = field && self.half.take() == Some(surface);
-        let id = if second { self.surfaces[surface].as_ref().unwrap().id } else { self.place(surface, truth.id) };
+        let second = field && state.half.take() == Some(surface);
+        let id = if second { state.surfaces[surface].as_ref().unwrap().id } else { state.place(surface, truth.id) };
         let used = p.UsedForReferenceFlags;
         let mut refs = Vec::new();
         for (n, &entry) in p.RefFrameList.iter().enumerate() {
@@ -340,7 +109,7 @@ impl State {
                 continue;
             }
             use StdVideoDecodeH264ReferenceInfoFlags as R;
-            let there = self.there(entry)?.id;
+            let there = there(state, entry)?.id;
             let mut flags = if entry >> 7 != 0 { R::used_for_long_term_reference } else { 0 };
             match marks {
                 0 => return Err("en referens som inte används".into()),
@@ -363,16 +132,16 @@ impl State {
             PicOrderCnt: p.CurrFieldOrderCnt,
             ..Default::default()
         };
-        let live = self.live();
-        match self.soft.decode(&Parameters::H264(Arc::new(sps), Arc::new(pps)), &Std::H264(std), &refs, &live, id, second, buffers.data, &offsets)? {
-            Some(picture) => self.done(surface, picture),
-            None => self.half = Some(surface),
+        let live = state.live();
+        match state.soft.decode(&Parameters::H264(Arc::new(sps), Arc::new(pps)), &Std::H264(std), &refs, &live, id, second, &buffers.data, &offsets)? {
+            Some(picture) => state.done(surface, picture),
+            None => state.half = Some(surface),
         }
         Ok(())
     }
 
-    fn hevc(&mut self, needs: &Needs, surface: usize, buffers: &Buffers, truth: &hevc::Picture) -> Res<()> {
-        let p = DXVA_PicParams_HEVC::read(buffers.picture).ok_or("fel storlek på bildens tal")?;
+    fn hevc(state: &mut State, needs: &Needs, surface: usize, buffers: &Buffers, truth: &hevc::Picture) -> Res<()> {
+        let p = DXVA_PicParams_HEVC::read(&buffers.picture).ok_or("fel storlek på bildens tal")?;
         let format = u32::from(p.wFormatAndSequenceInfoFlags);
         let (tools, settings) = (p.dwCodingParamToolFlags, p.dwCodingSettingPicturePropertyFlags);
         let tool = |at| bits(tools, at, 1) != 0;
@@ -391,7 +160,7 @@ impl State {
             ("bildminnet", own.ordering.last().is_some_and(|o| o.0 == p.sps_max_dec_pic_buffering_minus1 + 1)),
         ])?;
         let min_pcm = 3 + bits(tools, 12, 2) as u8;
-        let lists = match buffers.matrix {
+        let lists = match &buffers.matrix {
             None => None,
             Some(data) => {
                 let q = DXVA_Qmatrix_HEVC::read(data).ok_or("fel storlek på tabellerna")?;
@@ -483,7 +252,7 @@ impl State {
             slice_segment_header_extension_present: set(15),
             ..(*truth.pps).clone()
         };
-        let id = self.place(surface, truth.id);
+        let id = state.place(surface, truth.id);
         let mut refs = Vec::new();
         let mut set_of = |indices: [u8; 8]| -> Res<[u8; 8]> {
             let mut out = [NONE; 8];
@@ -491,14 +260,14 @@ impl State {
                 let entry = *{ p.RefPicList }.get(usize::from(index)).filter(|&&entry| entry != NONE).ok_or("en referens utanför listan")?;
                 let mut hevc = StdVideoDecodeH265ReferenceInfo { PicOrderCntVal: { p.PicOrderCntValList }[usize::from(index)], ..Default::default() };
                 hevc.flags.0 = if entry >> 7 != 0 { StdVideoDecodeH265ReferenceInfoFlags::used_for_long_term_reference } else { 0 };
-                refs.push(Reference { id: self.there(entry)?.id, slot: index.into(), h264: Default::default(), hevc, av1: Default::default() });
+                refs.push(Reference { id: there(state, entry)?.id, slot: index.into(), h264: Default::default(), hevc, av1: Default::default() });
                 *out = index;
             }
             Ok(out)
         };
         let sets = [set_of(p.RefPicSetStCurrBefore)?, set_of(p.RefPicSetStCurrAfter)?, set_of(p.RefPicSetLtCurr)?];
         for entry in { p.RefPicList }.into_iter().filter(|&entry| entry != NONE) {
-            self.there(entry)?;
+            there(state, entry)?;
         }
         let header = &truth.slices[0].header;
         let in_header = header.short_term_rps.as_ref().filter(|_| !header.short_term_ref_pic_set_sps);
@@ -520,25 +289,15 @@ impl State {
             RefPicSetLtCurr: sets[2],
             ..Default::default()
         };
-        let (offsets, live) = (slices(buffers)?, self.live());
-        let picture = self.soft.decode(&Parameters::Hevc(Arc::new(sps), Arc::new(pps)), &Std::Hevc(std), &refs, &live, id, false, buffers.data, &offsets)?;
-        self.done(surface, picture.ok_or("ingen bild")?);
+        let (offsets, live) = (slices(buffers)?, state.live());
+        let picture = state.soft.decode(&Parameters::Hevc(Arc::new(sps), Arc::new(pps)), &Std::Hevc(std), &refs, &live, id, false, &buffers.data, &offsets)?;
+        state.done(surface, picture.ok_or("ingen bild")?);
         Ok(())
     }
 
-    /// Strömmens namn på bilden på varje yta i listan.
-    fn names(&self, map: [u8; 8]) -> [Option<u32>; 8] {
-        map.map(|entry| if entry == NONE { None } else { self.there(entry).ok().map(|s| s.name) })
-    }
-
-    /// En bild från före kortets start finns inte där.
-    fn has(&self, name: u32) -> bool {
-        self.surfaces.iter().flatten().any(|s| s.name == name)
-    }
-
-    fn vp9(&mut self, surface: usize, buffers: &Buffers, truth: &vp9::Coded) -> Res<()> {
-        let p = DXVA_PicParams_VP9::read(buffers.picture).ok_or("fel storlek på bildens tal")?;
-        let slice = DXVA_Slice_Short::read(buffers.control).ok_or("fel storlek på skivan")?;
+    fn vp9(state: &mut State, surface: usize, buffers: &Buffers, truth: &vp9::Coded) -> Res<()> {
+        let p = DXVA_PicParams_VP9::read(&buffers.picture).ok_or("fel storlek på bildens tal")?;
+        let slice = DXVA_Slice_Short::read(&buffers.control).ok_or("fel storlek på skivan")?;
         let (h, s, own) = (&truth.header, p.stVP9Segments, &truth.header.segmentation);
         let (format, start, size) = (u32::from(p.wFormatAndPictureInfoFlags), slice.BSNALunitDataLocation, slice.SliceBytesInBuffer as usize);
         let sizes = (p.width as usize, p.height as usize);
@@ -557,7 +316,7 @@ impl State {
             ("färgerna", bits(format, 3, 3) == 3),
             ("sammanhanget", (bits(format, 9, 2), bits(format, 11, 2)) == (h.context.into(), h.reset_code.into()) && (bits(format, 13, 1) != 0) == h.high_precision && format >> 14 == 0),
             ("filtret", p.interp_filter == h.filter),
-            ("platserna", (0..8).all(|n| self.names(map)[n] == truth.held[n].filter(|&id| self.has(id)))),
+            ("platserna", (0..8).all(|n| names(state, map)[n] == truth.held[n].filter(|&id| state.has(id)))),
             ("platsernas mått", (0..8).all(|n| if map[n] == NONE { (widths[n], heights[n]) == (0, 0) } else { (widths[n] as usize, heights[n] as usize) == sizes })),
             ("referenserna", if h.intra { p.frame_refs == [NONE; 3] } else { (0..3).all(|n| p.frame_refs[n] == map[usize::from(h.refs[n])] && p.frame_refs[n] != NONE) }),
             ("riktningen", p.ref_frame_sign_bias.map(|v| v != 0) == h.sign_bias),
@@ -570,14 +329,14 @@ impl State {
             ("huvudenas längd", (usize::from(first), usize::from(first) + usize::from(second)) == (h.compressed, h.payload)),
             ("strömmen", start == 0 && buffers.data.get(..size) == Some(&truth.data[..]) && buffers.data.len() % 128 == 0 && buffers.matrix.is_none()),
         ])?;
-        self.place(surface, truth.id);
-        let picture = self.soft.run_vp9(h, &buffers.data[..size])?;
-        self.done(surface, picture);
+        state.place(surface, truth.id);
+        let picture = state.soft.run_vp9(h, &buffers.data[..size])?;
+        state.done(surface, picture);
         Ok(())
     }
 
-    fn av1(&mut self, surface: usize, buffers: &Buffers, truth: &av1::Coded) -> Res<()> {
-        let p = DXVA_PicParams_AV1::read(buffers.picture).ok_or("fel storlek på bildens tal")?;
+    fn av1(state: &mut State, surface: usize, buffers: &Buffers, truth: &av1::Coded) -> Res<()> {
+        let p = DXVA_PicParams_AV1::read(&buffers.picture).ok_or("fel storlek på bildens tal")?;
         let (h, seq) = (&truth.header, &truth.header.seq);
         let (tools, number) = (p.CodingParamToolFlags, p.StatusReportFeedbackNumber);
         let (tiles, filter, steps, cdef, parts, refs) = (p.tiles, p.loop_filter, p.quantization, p.cdef, p.segmentation, p.frame_refs);
@@ -595,7 +354,7 @@ impl State {
         let signed = |a: &[i8], b: &[i32]| a.iter().zip(b).all(|(&a, &b)| i32::from(a) == b);
         let level = [filter.filter_level[0], filter.filter_level[1], filter.filter_level_u, filter.filter_level_v].map(i32::from);
         let (size, maximum, context, units) = ((p.width as usize, p.height as usize), (p.max_width, p.max_height), tiles.context_update_id, filter.log2_restoration_unit_size);
-        let names = self.names(p.RefFrameMapTextureIndex);
+        let names = names(state, p.RefFrameMapTextureIndex);
         let mut offset = 0;
         let mut found = Vec::new();
         for tile in buffers.control.chunks(16) {
@@ -615,7 +374,7 @@ impl State {
             ("verktygen", told(tools, &list)),
             ("sorten", told(p.FormatAndPictureInfoFlags.into(), &[h.frame_type & 1 != 0, h.frame_type & 2 != 0, h.show_frame, h.showable_frame, true, true])),
             ("ordningen", (usize::from(p.primary_ref_frame), i32::from(p.order_hint), p.order_hint_bits) == (h.primary_ref_frame, h.order_hint, seq.order_hint_bits)),
-            ("platserna", (0..8).all(|n| names[n] == truth.held[n].as_ref().map(|held| held.id).filter(|&id| self.has(id)))),
+            ("platserna", (0..8).all(|n| names[n] == truth.held[n].as_ref().map(|held| held.id).filter(|&id| state.has(id)))),
             ("referenserna", (0..7).all(|n| {
                 let r = refs[n];
                 let (size, warp) = ((r.width as usize, r.height as usize), r.wmmat);
@@ -636,93 +395,10 @@ impl State {
             ("rutorna", found.len() == truth.tiles.len() && found.iter().all(|&right| right)),
             ("strömmen", buffers.data.len() == (offset as usize).next_multiple_of(128) && buffers.matrix.is_none()),
         ])?;
-        self.place(surface, truth.id);
-        let picture = self.soft.run_av1(&truth.data)?;
-        self.done(surface, picture);
+        state.place(surface, truth.id);
+        let picture = state.soft.run_av1(&truth.data)?;
+        state.done(surface, picture);
         Ok(())
     }
 }
 
-const LONG: Duration = Duration::from_secs(600);
-
-/// Spelar strömmen på kort som är som `setup` säger. Inget får ha gjorts fel eller vara kvar.
-pub fn run(codec: Codec, private: &[u8], packets: &[Packet], retry: Duration, what: &str, setup: impl Fn(usize) -> Setup + Send + Sync + 'static) -> (Vec<Seen>, Vec<Route>, Vec<Arc<World>>) {
-    let worlds = Arc::new(Mutex::new(Vec::new()));
-    let made = worlds.clone();
-    let make = move |_| -> Result<Box<dyn Engine>, Fault> {
-        let mut made = made.lock().unwrap();
-        let world = Arc::new(World { setup: setup(made.len()), ..World::default() });
-        made.push(world.clone());
-        Ok(Box::new(Watch(Card::new(Fake(world.clone())), world)))
-    };
-    let (pictures, routes) = play(codec, private, packets, &Choice::Engine(Arc::new(make), retry), Duration::ZERO);
-    let worlds = std::mem::take(&mut *worlds.lock().unwrap());
-    for world in &worlds {
-        assert_eq!(*world.wrong.lock().unwrap(), Vec::<String>::new(), "{what}: {:?}", world.setup);
-        assert_eq!(world.alive.load(Ordering::Relaxed), 0, "{what}: kortet är inte rivet, {:?}", world.setup);
-    }
-    (pictures, routes, worlds)
-}
-
-/// Som `either` för Vulkan: strömmen får ta slut på kortet när som helst.
-pub fn either(codec: Codec, packets: &[Packet], setup: Setup, what: &str, compare: impl FnOnce(&[Seen], &str)) -> usize {
-    let (pictures, _, worlds) = run(codec, &[], packets, LONG, what, move |_| setup);
-    compare(&pictures, what);
-    worlds.iter().map(|w| w.copies.load(Ordering::Relaxed)).sum()
-}
-
-/// Hela strömmen avkodas på kortet, med samma bilder som i programvaran.
-pub fn whole(codec: Codec, packets: &[Packet], what: &str) -> usize {
-    let software = crate::common::alone(codec, &[], packets);
-    let mut count = 0;
-    for setup in setups() {
-        let (pictures, routes, worlds) = run(codec, &[], packets, LONG, what, move |_| setup);
-        same(&pictures, &software, &format!("{what}: {setup:?}"));
-        assert!(routes.len() == 1 && routes[0].card.is_some(), "{what}: {routes:?}");
-        count = worlds[0].copies.load(Ordering::Relaxed);
-    }
-    assert!(count > 5, "{what}: bara {count} bilder på kortet");
-    count
-}
-
-/// Hela strömmen, och kort som går sönder på alla sätt och ställen.
-pub fn all(codec: Codec, packets: &[Packet], what: &str) {
-    let software = crate::common::alone(codec, &[], packets);
-    let count = whole(codec, packets, what);
-    for how in [Fail::Open, Fail::Decode, Fail::Copy, Fail::Read, Fail::Hang] {
-        let places = match how {
-            Fail::Open => vec![0],
-            // Att vänta på ett kort som hänger tar två sekunder.
-            Fail::Hang => vec![count / 2],
-            _ => vec![0, 1, 2, count / 3, count / 2, count - 1],
-        };
-        for at in places {
-            let (pictures, routes, _) = run(codec, &[], packets, LONG, what, move |_| Setup { fail: Some((how, at)), ..Setup::default() });
-            same(&pictures, &software, &format!("{what}: {how:?} {at}"));
-            assert!(routes.last().is_some_and(|r| r.card.is_none() && !r.why.is_empty()), "{what}: {routes:?} vid {how:?} {at}");
-        }
-    }
-    println!("{what}: {} bilder, {count} på kortet", software.len());
-}
-
-/// Kortet försvinner en gång, och tas i bruk igen vid nästa startpunkt.
-pub fn back(codec: Codec, packets: &[Packet], what: &str) {
-    let (pictures, routes, _) = run(codec, &[], packets, Duration::ZERO, what, move |n| Setup { fail: (n == 0).then_some((Fail::Decode, 3)), ..Setup::default() });
-    same(&pictures, &crate::common::alone(codec, &[], packets), &format!("{what}: tillbaka"));
-    assert_eq!(routes.iter().map(|r| r.card.is_some()).collect::<Vec<_>>(), [true, false, true], "{what}: {routes:?}");
-}
-
-/// Trasiga strömmar ger samma bilder som genom Vulkan, på ett kort som inte
-/// heller säger hur det gick. Byts kortet ut mitt i beror det på tiden hur
-/// många bilder det hann med, så då jämförs de inte. Ger antalet jämförda
-/// strömmar och bilder på kortet.
-pub fn as_vulkan(codec: Codec, packets: &[Packet], what: &str) -> (usize, usize) {
-    let mut vulkan = Vec::new();
-    super::either(codec, packets, super::Setup { status: false, ..Default::default() }, what, |card, _| vulkan = card.to_vec());
-    let (pictures, routes, worlds) = run(codec, &[], packets, LONG, what, |_| Setup::default());
-    let whole = routes.len() == 1;
-    if whole {
-        same(&pictures, &vulkan, what);
-    }
-    (whole.into(), worlds.iter().map(|w| w.copies.load(Ordering::Relaxed)).sum())
-}
