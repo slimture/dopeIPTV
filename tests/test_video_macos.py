@@ -19,6 +19,7 @@ import pytest
 from PyQt6.QtWidgets import QApplication
 
 from dopeiptv.media import video_macos as vm
+from dopeiptv.media import video_thread as vt
 from dopeiptv.media.video_thread import _Target
 
 app = QApplication.instance() or QApplication([])
@@ -805,3 +806,71 @@ def test_the_context_goes_on_the_picture_view_itself():
     gl.forget()                                                          # raised: on it again
     gl.attach(_Target(pv, 1280, 720, True))
     assert "setView" in log.names()
+
+
+class _Box:
+    def __init__(self, on):
+        self.on = on
+
+    def isVisible(self):
+        return self.on
+
+    def setVisible(self, on):
+        self.on = on
+
+    def hide(self):
+        self.on = False
+
+
+class _Place:
+    """A placement whose window is on screen or not."""
+
+    def __init__(self, view, seen):
+        self.view, self.seen, self.moved = view, seen, False
+
+    def sync(self, tell=True):
+        pass
+
+    def target(self, shown):
+        return _Target(self.view, 640, 360, bool(shown and self.seen))
+
+    def covered(self):
+        return "its view is hidden"
+
+
+def test_the_picture_goes_on_in_the_mini_player_until_the_pop_out_is_up(monkeypatch):
+    # The window over the whole screen takes a tenth of a second or two to
+    # make: the picture stood still that long, eight frames of it.
+    monkeypatch.setattr(vt, "_alive", lambda _w: True)
+    sent, busy = [], [False]
+    gl = NS(attach=lambda t: None if busy[0] else t, forget=lambda: None, changes=0)
+    mirror = NS(_box=_Box(False), _place=_Place("the pop-out", False), isVisible=lambda: True,
+                hide=lambda: None, deleteLater=lambda: None, _win="the pop-out")
+    monkeypatch.setattr(vt, "ThreadedMirror", lambda owner, parent: mirror)
+    S = vt.ThreadedVideoSurface
+    s = NS(_box=_Box(True), _place=_Place("the mini player", True), isVisible=lambda: True,
+           _renderer=NS(set_target=sent.append), _gl=gl, _drawn=True, _sent=None, _mirror=None,
+           _until_mirror=0.0, _vo=True, _blank=False, mpv=object(), _name="test",
+           _overlays=NS(place_over=lambda _w: None, relook=lambda: None),
+           _attach_tries=0, _attach_timer=NS(isActive=lambda: True), _let_go=lambda _w: True)
+    for name in ("_window_changed", "_live_mirror", "_say_drawn", "_attach", "_sync_box"):
+        setattr(s, name, getattr(S, name).__get__(s))
+
+    S.make_mirror(s, None)
+    assert [t.window for t in sent] == ["the mini player"] and sent[-1].exposed
+    assert s._box.on and s._drawn
+    mirror._place.seen, busy[0] = True, True        # up, but a frame is being drawn
+    s._window_changed()
+    assert s._box.on and len(sent) == 1
+    busy[0] = False
+    s._window_changed()
+    assert sent[-1].window == "the pop-out" and sent[-1].exposed and not s._box.on
+    mirror._place.seen = False                      # covered later: not drawn, nor moved back
+    s._window_changed()
+    assert sent[-1].window == "the pop-out" and not sent[-1].exposed
+    S.drop_mirror(s)
+    assert sent[-1].window == "the mini player" and s._box.on
+
+    s._drawn = False                                # nothing plays: nothing to keep going
+    S.make_mirror(s, None)
+    assert not s._until_mirror and not s._box.on

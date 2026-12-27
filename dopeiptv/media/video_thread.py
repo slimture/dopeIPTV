@@ -1765,6 +1765,7 @@ class ThreadedVideoSurface(QWidget):
             self._box.destroyed.connect(self._ending.end)
         self._pic_layout = _PictureLayout(self, self._box)
         self._mirror: ThreadedMirror | None = None
+        self._until_mirror = 0.0        # macOS: drawn here until the pop-out is up, since when
         self._overlays = _Overlays(self)
         self._starting = False
         self._shutting_down = False
@@ -1983,6 +1984,9 @@ class ThreadedVideoSurface(QWidget):
             m = self._live_mirror()
             owner = m if m is not None else self
             t = _owner_target(owner)
+            if self._until_mirror and not t.exposed:
+                # The pop-out is on its way: the picture goes on where it is.
+                owner, t = self, _owner_target(self)
         except RuntimeError:            # a window on its way out
             t = _Target(None, 0, 0, False)
         gl = self._gl
@@ -1997,6 +2001,9 @@ class ThreadedVideoSurface(QWidget):
             if t is None:
                 return
         self._say_drawn(t, p)
+        handed = self._until_mirror if owner is not self else 0.0
+        if handed:
+            self._until_mirror = 0.0
         if p is not None:
             # macOS looks again on its own (events, once a second): the same
             # target with the same drawable is no new frame to draw.
@@ -2005,6 +2012,10 @@ class ThreadedVideoSurface(QWidget):
                 return
             self._sent = key
         r.set_target(t)
+        if handed:
+            self._box.hide()
+            log.info("video: the picture went over to the pop-out, %.0f ms after it was asked for",
+                     (time.monotonic() - handed) * 1000)
 
     def _say_drawn(self, t: _Target, place: "_Placement | None") -> None:
         """Whether the picture is drawn, in the log once per change (macOS:
@@ -2103,7 +2114,7 @@ class ThreadedVideoSurface(QWidget):
         m = self._live_mirror()
         if m is not None:
             m._box.setVisible(show)
-            self._box.hide()
+            self._box.setVisible(show and bool(self._until_mirror))
         else:
             self._box.setVisible(show)
         self._overlays.relook()
@@ -2155,7 +2166,10 @@ class ThreadedVideoSurface(QWidget):
         """The pop-out's surface: its own native window, which this
         surface's render thread draws into instead of its own while it is
         there. Nothing GL is moved between windows (on macOS the one
-        context is put on its view instead, on this thread)."""
+        context is put on its view instead, on this thread - once that view
+        is on screen: until then the picture goes on here, not still for as
+        long as the window takes to make)."""
+        self._until_mirror = time.monotonic() if self._place is not None and self._drawn else 0.0
         m = ThreadedMirror(self, parent)
         self._mirror = m
         self._overlays.place_over(m)
@@ -2164,6 +2178,7 @@ class ThreadedVideoSurface(QWidget):
 
     def drop_mirror(self) -> None:
         m, self._mirror = self._mirror, None
+        self._until_mirror = 0.0
         self._overlays.place_over(self)
         self._sync_box()
         if m is not None:

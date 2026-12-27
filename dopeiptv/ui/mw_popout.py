@@ -25,6 +25,7 @@ from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
     QApplication, QMenu, QPushButton, QVBoxLayout, QWidget)
 
+from ..core.log import log
 from ..i18n import tr
 from ..media.video_thread import WindowChanges
 from .widgets import (
@@ -715,6 +716,9 @@ class _PopoutMixin:
             self.player.stop_mirror()
             self._popout_mirror = None
             win.uncover()
+            t0 = time.monotonic()
+            win.destroyed.connect(lambda: log.debug(
+                "pop-out: its window went %.0f ms after the picture", (time.monotonic() - t0) * 1000))
             win.deleteLater()
             return
 
