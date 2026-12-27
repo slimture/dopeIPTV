@@ -1066,8 +1066,19 @@ def watch():
     sys.stdout.flush()
     os.kill(os.getpid(), signal.SIGTERM)
 
-threading.Thread(target=watch, daemon=True).start()
 from dopeiptv.launcher import main
+from dopeiptv import headless  # noqa: F401
+from PyQt6.QtCore import QSettings
+# The recording's time is set here, with the app's modules in: a computer busy
+# with the whole suite took longer to start than the recording was to last,
+# and there was nothing left to record.
+s = QSettings(sys.argv[4], QSettings.Format.IniFormat)
+jobs = json.loads(s.value("recording_jobs"))
+jobs[0].update(start=time.time() - 1, stop=time.time() + 8)
+s.setValue("recording_jobs", json.dumps(jobs))
+s.sync()
+del s
+threading.Thread(target=watch, daemon=True).start()
 sys.argv = ["dopeiptv", "--server", "--port", "0", "--no-discovery"]
 sys.exit(main())
 """
@@ -1093,7 +1104,8 @@ def test_dopeiptv_server_records_with_no_window_and_no_widget(tmp_path, provider
     s.setValue("recording_jobs", json.dumps([job]))
     s.sync()
     claims_dir = str(conf.parent / rc.FOLDER)
-    r = subprocess.run([sys.executable, "-c", _RUN, str(ROOT), claims_dir, job["id"]],
+    r = subprocess.run([sys.executable, "-c", _RUN, str(ROOT), claims_dir, job["id"],
+                        str(conf)],
                        cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=90)
     assert "STATE done LOADED []" in r.stdout, r.stdout + r.stderr
     assert r.returncode == 0, r.stderr
