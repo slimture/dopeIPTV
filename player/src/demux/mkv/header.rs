@@ -270,6 +270,24 @@ pub fn cues(data: &[u8], track: u32) -> Vec<(u64, u64)> {
     points
 }
 
+/// När texterna börjar, hur länge de syns och klustrets plats, för spåren i `tracks`. Bara de
+/// som säger hur länge.
+pub fn texts(data: &[u8], tracks: &[u32]) -> Vec<(u64, u64, u64)> {
+    let mut texts = Vec::new();
+    for (_, point) in Elements(data).filter(|e| e.0 == 0xbb) {
+        let time = Elements(point).find(|e| e.0 == 0xb3).map_or(0, |e| uint(e.1).unwrap_or(0));
+        for (_, place) in Elements(point).filter(|e| e.0 == 0xb7) {
+            let get = |wanted| Elements(place).find(|e| e.0 == wanted).and_then(|e| uint(e.1));
+            if get(0xf7).is_some_and(|n| tracks.iter().any(|&t| u64::from(t) == n))
+                && let (Some(position), Some(long)) = (get(0xf1), get(0xb2))
+            {
+                texts.push((time, long, position));
+            }
+        }
+    }
+    texts
+}
+
 /// Bara den översta nivån, i den första upplagan.
 pub fn chapters(data: &[u8]) -> Vec<Chapter> {
     let Some((_, edition)) = Elements(data).find(|e| e.0 == 0x45b9) else { return Vec::new() };

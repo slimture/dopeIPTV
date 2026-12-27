@@ -69,6 +69,11 @@ impl Timeline {
         self.lines.get_mut(&track).into_iter().for_each(|l| l.broken = false);
     }
 
+    /// Något har visat var i tiden vi är. Först då går en text att placera.
+    pub fn has_begun(&self) -> bool {
+        !self.offsets.is_empty()
+    }
+
     /// Tiden i inspelningen, och hur mycket av början som ligger före det som redan
     /// är taget. Inget när allt gör det. `length` är noll när den inte är känd.
     pub fn place(&mut self, track: u32, raw: u64, length: i64, kind: Kind) -> Option<(i64, i64)> {

@@ -364,12 +364,14 @@ impl Screen for Egl {
         }
     }
 
-    fn swap(&mut self) {
+    fn swap(&mut self) -> bool {
         // SAFETY: som ovan.
         if unsafe { eglSwapBuffers(self.display, self.surface) } == 0 {
             // Fönstret eller ytan försvann. Nästa bild provar igen.
             self.drop_surface();
+            return false;
         }
+        true
     }
 
     fn end(&mut self) {}

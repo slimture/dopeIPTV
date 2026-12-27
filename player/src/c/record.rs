@@ -1,5 +1,5 @@
 //! Inspelning genom gränssnittet: av det som spelas, eller med en egen förbindelse.
-use super::{Handle, Inner, between, string, with, write_text};
+use super::{Handle, Inner, between, local, string, with, write_text};
 use crate::player::Source;
 use crate::record::{Fail, Format, Goal, Options, Phase, Recording, Sound, Status, Way, start_with};
 use std::ffi::{CString, c_char, c_void};
@@ -248,11 +248,11 @@ pub unsafe extern "C" fn dope_record_open(handle: *mut Handle, address: *const c
     // SAFETY: enligt huvudfilen.
     unsafe {
         let (Some(address), Some(path)) = (string(address), string(path)) else { return -1 };
+        let opened = local(&address);
         let record = |p: &mut Inner| p.begin(|p| {
             let done = p.player.as_ref().map(|p| p.told());
-            
             let options = p.record_options();
-            start_with(vec![p.source(&address)?], Goal::File(path), p.keys.clone(), options, None, done).map(Some)
+            start_with(vec![p.source(&address, opened)?], Goal::File(path), p.keys.clone(), options, None, done).map(Some)
         });
         with(handle, -1, record).unwrap_or(-1)
     }
@@ -279,6 +279,7 @@ pub unsafe extern "C" fn dope_record_job(handle: *mut Handle, job: *const Job, s
             return -1;
         }
         let user = User(job.user);
+        let opened: Vec<_> = addresses.iter().map(|a| local(a)).collect();
         let record = |p: &mut Inner| p.begin(|p| {
             let options = Options { start: job.start.max(0.0), ..p.record_options() };
             if count == 0 && job.read.is_none() {
@@ -288,7 +289,7 @@ pub unsafe extern "C" fn dope_record_job(handle: *mut Handle, job: *const Job, s
             }
             let inputs = match job.read {
                 Some(read) => vec![Source::Stream(Box::new(Given(read, user)))],
-                None => addresses.iter().map(|a| p.source(a)).collect::<Result<_, _>>()?,
+                None => addresses.iter().zip(opened).map(|(a, opened)| p.source(a, opened)).collect::<Result<_, _>>()?,
             };
             let done = p.player.as_ref().map(|p| p.told());
             start_with(inputs, goal, p.keys.clone(), options, None, done).map(Some)

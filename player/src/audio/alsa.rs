@@ -76,6 +76,20 @@ fn check(code: c_int) -> Result<(), String> {
     Err(unsafe { CStr::from_ptr(snd_strerror(code)) }.to_string_lossy().into_owned())
 }
 
+/// Byten som ALSA och ljudservern vill ha dem, med kanalerna i ALSA:s ordning.
+fn as_bytes<T>(samples: &[f32], channels: usize, take: impl FnOnce(&[u8]) -> T) -> T {
+    let sorted: Vec<f32>;
+    let samples = match channels {
+        6 | 8 => {
+            sorted = samples.chunks_exact(channels).flat_map(|f| ORDER[..channels].iter().map(|&n| f[n])).collect();
+            &sorted[..]
+        }
+        _ => samples,
+    };
+    // SAFETY: tal utan mellanrum, och alla bitar är giltiga byte.
+    take(unsafe { std::slice::from_raw_parts(samples.as_ptr().cast(), size_of_val(samples)) })
+}
+
 impl Output {
     /// Utgångar från PulseAudio och PipeWire når ALSA genom ett tillägg, som kan
     /// vara det ena eller det andra.
@@ -156,16 +170,8 @@ impl Output {
 
     /// Väntar tills ljudkortet har tagit emot allt.
     pub fn write(&mut self, samples: &[f32]) -> Result<(), String> {
-        let sorted: Vec<f32>;
-        let samples = match self.channels {
-            6 | 8 => {
-                sorted = samples.chunks_exact(self.channels).flat_map(|f| ORDER[..self.channels].iter().map(|&n| f[n])).collect();
-                &sorted[..]
-            }
-            _ => samples,
-        };
-        // SAFETY: tal utan mellanrum, och alla bitar är giltiga byte.
-        self.write_bytes(unsafe { std::slice::from_raw_parts(samples.as_ptr().cast(), size_of_val(samples)) }, 4 * self.channels)
+        let channels = self.channels;
+        as_bytes(samples, channels, |bytes| self.write_bytes(bytes, 4 * channels))
     }
 
     /// Med `size` byte för ett prov i alla kanaler.
@@ -202,8 +208,10 @@ impl Drop for Output {
 pub struct Card {
     device: String,
     output: Option<(Output, Format)>,
-    /// Ljudservern tar själv emot det som ska fram orört.
+    /// Ljudservern tar själv emot det som ska fram orört, och annat när ALSA inte når den.
     server: Option<pulseaudio::Stream>,
+    /// Så många kanaler vanligt ljud går till servern.
+    plain: Option<usize>,
     /// Kortet kan inte pausa, så kön kastades.
     dropped: bool,
     paused: bool,
@@ -213,7 +221,7 @@ pub struct Card {
 
 impl Card {
     pub fn new(device: &str) -> Self {
-        Self { device: device.into(), output: None, server: None, dropped: false, paused: false, seen: None }
+        Self { device: device.into(), output: None, server: None, plain: None, dropped: false, paused: false, seen: None }
     }
 }
 
@@ -300,7 +308,7 @@ impl Sink for Card {
     }
 
     fn pass(&mut self, line: Line) -> Result<(), String> {
-        (self.output, self.server, self.dropped) = (None, None, false);
+        (self.output, self.server, self.plain, self.dropped) = (None, None, None, false);
         let server = self.device.strip_prefix(SERVER);
         let usual = matches!(&*self.device, "" | "default" | "pulse" | "pipewire");
         // Finns det en ljudserver har den kortet.
@@ -321,16 +329,36 @@ impl Sink for Card {
     }
 
     fn configure(&mut self, format: Format) -> Result<(), String> {
-        (self.server, self.dropped) = (None, false);
+        self.dropped = false;
+        let plain = self.plain.take().is_some();
+        if let Some(mut old) = self.server.take().filter(|_| plain) {
+            old.drain();
+        }
         if let Some((mut old, _)) = self.output.take() {
             old.drain();
         }
-        self.output = Some((Output::open(&self.device, format.rate, format.channels)?, format));
+        let error = match Output::open(&self.device, format.rate, format.channels) {
+            Ok(output) => {
+                self.output = Some((output, format));
+                return Ok(());
+            }
+            Err(error) => error,
+        };
+        // Tillägget som låter ALSA nå ljudservern är ett eget paket, och kan saknas.
+        let name = self.device.strip_prefix(SERVER);
+        if name.is_none() && !matches!(&*self.device, "" | "default" | "pulse" | "pipewire") {
+            return Err(error);
+        }
+        self.server = Some(pulseaudio::Stream::plain(name, format).map_err(|_| error)?);
+        self.plain = Some(format.channels);
         Ok(())
     }
 
     fn write(&mut self, samples: &[f32]) -> Result<(), String> {
         self.seen = None;
+        if let (Some(server), Some(channels)) = (&mut self.server, self.plain) {
+            return as_bytes(samples, channels, |bytes| server.write(bytes));
+        }
         self.output.as_mut().map_or(Ok(()), |(output, _)| output.write(samples))
     }
 

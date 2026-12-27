@@ -127,6 +127,14 @@ impl Share {
             let (mut read, mut draw) = (0, 0);
             (self.f.get_integer)(0x8caa, &mut read);
             (self.f.get_integer)(0x8ca6, &mut draw);
+            // Förminskad film lämnar mellanstorlekar efter sig, och med dem kvar i en annan storlek
+            // flyttar macOS om alla punkter vid varje ritning. Nya texturer har inga.
+            let set = &mut self.sets[self.set];
+            if set.made_for != Default::default() && set.made_for != (picture.format.width, picture.format.height, surface.shape.depth > 8) {
+                (self.f.delete_textures)(2, set.textures.as_ptr());
+                (self.f.gen_textures)(2, set.textures.as_mut_ptr());
+                set.made_for = Default::default();
+            }
             // Gamla fel är någon annans.
             (0..16).take_while(|_| (self.f.get_error)() != 0).for_each(drop);
             let copied = (0..2).all(|n| self.copy(picture, surface, at, n));

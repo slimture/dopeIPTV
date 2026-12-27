@@ -74,6 +74,9 @@ fn bryts_men_det_nya_overlappar() {
         if r.connection == 1 {
             std::thread::sleep(Duration::from_millis(50));
             reset(s);
+        } else if r.connection > 1 {
+            // Allt är skickat i förväg. Sändningen tar inte slut för det.
+            std::thread::sleep(seconds(7.0));
         }
         false
     });

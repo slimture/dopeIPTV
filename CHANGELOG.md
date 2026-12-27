@@ -76,6 +76,11 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   was watched from, not to another with the same number.
 - Going from a channel played without the rewind buffer to one with it closes the
   first connection before the next opens. They overlapped by a few milliseconds.
+- Subtitles turned on in a film with a low bitrate show at once. It took up to
+  twenty seconds.
+- A channel whose provider hangs up again and again after some seconds is connected
+  to again at once, with no wait each time.
+- Linux: sound on a computer whose ALSA has no plugin for the sound server.
 - A `file://` address in a playlist opens also with spaces in its name, and on
   Windows.
 - Multiview: a cell whose channel stops coming shows its spinner while the player

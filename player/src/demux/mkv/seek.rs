@@ -12,6 +12,10 @@ const FIRST_STEP_BACK: u64 = 4 << 20;
 const MAX_SEEN: usize = 1 << 16;
 /// Så långt före klustrets tid kan ett block ligga, i filens steg.
 const MAX_BEFORE: i64 = 32768;
+pub(super) const TEXT: u64 = 17;
+/// Så långt före landningen får en text som syns där börja, i tid och i bytes.
+const TEXT_BEFORE: i64 = 10 * 90_000;
+const MOST_TEXT: u64 = 16 << 20;
 
 #[derive(Default)]
 pub struct Seeking {
@@ -24,6 +28,10 @@ pub struct Seeking {
     length: Option<u64>,
     /// Tid och plats för klustren med nyckelbilder, från registret.
     cues: Vec<(i64, u64)>,
+    /// Början, slut och klustrets plats för texterna, från registret.
+    texts: Vec<(i64, i64, u64)>,
+    /// Före den här platsen lämnas bara texter som syns vid tiden ut.
+    early: Option<(u64, i64)>,
     cues_at: Option<u64>,
     /// Registret är redan hämtat, eller pekade fel.
     cues_done: bool,
@@ -55,6 +63,18 @@ impl Seeking {
     /// Pågår ett hopp? Då lämnas inga paket ut.
     pub fn active(&self) -> bool {
         !matches!(self.step, Step::Idle | Step::Header)
+    }
+
+    /// Är blocket i klustret på `offset` något att lämna ut? `end` är när en text slutar.
+    pub fn wanted(&self, offset: u64, end: Option<i64>) -> bool {
+        self.early.is_none_or(|(until, shown)| offset >= until || end.is_some_and(|end| end > shown))
+    }
+
+    /// Kluster att börja i för att texterna som syns vid `time` ska komma med.
+    fn text_before(&self, offset: u64, time: i64) -> Option<u64> {
+        let from = self.texts.partition_point(|t| t.0 < time.saturating_sub(TEXT_BEFORE));
+        let near = self.texts[from..].iter().take_while(|t| t.0 < time);
+        near.filter(|t| t.1 > time && t.2 < offset && offset - t.2 <= MOST_TEXT).map(|t| t.2).min()
     }
 }
 
@@ -109,13 +129,16 @@ impl MkvDemuxer {
     fn plan(&mut self) {
         let Some(first) = self.seeking.first_cluster else { return };
         let target = self.raw_target();
+        self.seeking.early = None;
         if !self.seeking.cues.is_empty() {
             let after = self.seeking.cues.partition_point(|c| c.0 <= target);
             let (offset, gate) = match after.checked_sub(1) {
                 Some(at) => (self.seeking.cues[at].1, Some(self.seeking.cues[at].0)),
                 None => (first, None),
             };
-            return self.go(offset, Step::Land { gate });
+            let text = gate.and_then(|gate| self.seeking.text_before(offset, gate));
+            self.seeking.early = gate.filter(|_| text.is_some()).map(|gate| (offset, gate));
+            return self.go(text.unwrap_or(offset), Step::Land { gate });
         }
         if !self.seeking.cues_done {
             if let Some(at) = self.seeking.cues_at.take() {
@@ -245,6 +268,8 @@ impl MkvDemuxer {
     pub(super) fn wrong_landing(&mut self, id: Option<u32>) -> bool {
         match self.seeking.step {
             Step::Index if !matches!(id, Some(CUES | SEEK_HEAD)) => {}
+            // Texternas platser stämde inte. Bildens kan göra det ändå.
+            Step::Land { .. } if id != Some(CLUSTER) && self.seeking.early.is_some() => self.seeking.texts.clear(),
             Step::Land { .. } if id != Some(CLUSTER) => {
                 self.seeking.cues.clear();
                 self.seeking.cues_done = true;
@@ -315,6 +340,10 @@ impl MkvDemuxer {
             let ticks = |t: u64| to_ticks(clamp(i128::from(t) * i128::from(self.scale)));
             self.seeking.cues = points.iter().map(|&(t, at)| (ticks(t), base.saturating_add(at))).collect();
             self.seeking.cues.sort_unstable();
+            let written: Vec<u32> = self.streams.iter().filter(|s| s.kind == TEXT && s.readable).map(|s| s.id).collect();
+            let texts = header::texts(data, &written);
+            self.seeking.texts = texts.iter().map(|&(t, long, at)| (ticks(t), ticks(t.saturating_add(long)), base.saturating_add(at))).collect();
+            self.seeking.texts.sort_unstable();
             self.seeking.cues_done = true;
         }
         if matches!(self.seeking.step, Step::Index) {

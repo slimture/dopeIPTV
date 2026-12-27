@@ -201,9 +201,9 @@ impl Screen for Wgl {
         }
     }
 
-    fn swap(&mut self) {
+    fn swap(&mut self) -> bool {
         // SAFETY: som ovan.
-        unsafe { SwapBuffers(self.dc) };
+        unsafe { SwapBuffers(self.dc) != 0 }
     }
 
     fn end(&mut self) {}

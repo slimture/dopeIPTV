@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 const LONG: Duration = Duration::from_secs(5);
 /// När sammanhanget inte gick att använda provas det igen efter så lång tid.
 const AGAIN: Duration = Duration::from_millis(20);
+/// Har inget gått att visa på så länge slutar tråden, så att programmet får veta det.
+const HOPELESS: Duration = Duration::from_secs(5);
 
 /// Det som är eget för varje system. Allt anropas i visningstråden.
 pub trait Screen: Send {
@@ -44,8 +46,8 @@ pub trait Screen: Send {
     fn address(&self, name: &CStr) -> *const c_void;
     /// Tar det lås som sammanhanget har och gör det aktivt. `false` när det inte går just nu.
     fn begin(&mut self) -> bool;
-    /// Visar det som ritades.
-    fn swap(&mut self);
+    /// Visar det som ritades. `false` när det inte gick.
+    fn swap(&mut self) -> bool;
     /// Släpper låset. Anropas efter varje `begin` som gick.
     fn end(&mut self);
     /// Tråden slutar, och sammanhanget är inte aktivt någonstans efter det.
@@ -323,6 +325,8 @@ fn serve(shared: &Shared, screen: &mut dyn Screen, tell: &mpsc::Sender<Result<()
 fn draw_all(shared: &Shared, screen: &mut dyn Screen, renderer: &mut Renderer) {
     // När tråden borde ha vaknat för nästa bild.
     let mut wanted: Option<Instant> = None;
+    // Inget har gått att visa sedan dess.
+    let mut failing: Option<Instant> = None;
     loop {
         let mut state = shared.state();
         shared.settle(&mut state);
@@ -332,6 +336,7 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, renderer: &mut Renderer) {
         if state.window != state.attached {
             drop(state);
             attach(shared, screen);
+            failing = None;
             continue;
         }
         state.changed = false;
@@ -388,11 +393,18 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, renderer: &mut Renderer) {
 
         let begun = Instant::now();
         screen.size(target.size);
-        if !screen.begin() {
+        // Sant när det är dags att ge upp.
+        let mut failed = || {
             let mut state = shared.state();
             state.redraw = true;
             shared.settle(&mut state);
             drop(shared.woken.wait_timeout_while(state, AGAIN, |s| !s.changed));
+            failing.get_or_insert(begun).elapsed() > HOPELESS
+        };
+        if !screen.begin() {
+            if failed() {
+                return;
+            }
             continue;
         }
         let locked = Instant::now();
@@ -400,11 +412,18 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, renderer: &mut Renderer) {
         unsafe { c::paint(renderer, if hidden { null_mut() } else { player.0 }, picture, target.framebuffer, target.size, target.turned) };
         let drawn = Instant::now();
         let upload = renderer.take_upload_time();
-        screen.swap();
+        let fine = screen.swap();
         // SAFETY: som ovan.
         unsafe { c::swapped(player.0) };
         let shown = Instant::now();
         screen.end();
+        if !fine {
+            if failed() {
+                return;
+            }
+            continue;
+        }
+        failing = None;
 
         let mut state = shared.state();
         state.numbers.drawn += 1;

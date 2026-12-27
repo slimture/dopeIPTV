@@ -1,5 +1,5 @@
 //! Vad en fil innehåller, och en bild ur den, utan att något spelas.
-use super::{Handle, Inner, codec_name, fixed, string, with, write_png};
+use super::{Handle, Inner, codec_name, fixed, local, string, with, write_png};
 use crate::audio::decoder::can_play;
 use crate::demux::{Codec, PageKind};
 use crate::look::{Line, contents, picture};
@@ -121,7 +121,8 @@ unsafe fn open(handle: *mut Handle, address: *const c_char) -> Option<Result<(cr
     // SAFETY: enligt huvudfilen.
     unsafe {
         let address = string(address)?;
-        with(handle, None, |p: &mut Inner| Some(p.source(&address).map(|s| (s, p.keys.clone())))).flatten()
+        let opened = local(&address);
+        with(handle, None, |p: &mut Inner| Some(p.source(&address, opened).map(|s| (s, p.keys.clone())))).flatten()
     }
 }
 

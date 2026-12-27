@@ -1,5 +1,5 @@
 //! Det som bara musik har, genom gränssnittet.
-use super::{Handle, Inner, Player, Url, between, is_address, source, string, with, write_text};
+use super::{Handle, Inner, Player, Url, between, is_address, local, source, string, with, write_text};
 use crate::audio::{effects::Bands, scope::FLOOR};
 use crate::player::{Even, MOST_BAND, Opener};
 use crate::demux::Tags;
@@ -109,7 +109,7 @@ pub unsafe extern "C" fn dope_next(handle: *mut Handle, address: *const c_char) 
         };
         let queue = |p: &mut Inner| {
             let options = p.options.clone();
-            let opener = next.map(|address| -> Opener { Arc::new(move || source(&address, &options).map_err(|e| e.text)) });
+            let opener = next.map(|address| -> Opener { Arc::new(move || source(&address, local(&address), &options).map_err(|e| e.text)) });
             p.player.as_ref().map_or(-1, |player| {
                 player.queue(opener);
                 0

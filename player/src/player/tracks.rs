@@ -186,6 +186,8 @@ pub struct Texts {
     cues: Option<Arc<Vec<Cue>>>,
     /// Det som syns gäller från och till.
     valid: Option<(i64, i64)>,
+    /// Så långt har filmen spelats, när det senast frågades vad som syns.
+    played: Option<i64>,
 }
 
 impl Texts {
@@ -258,8 +260,9 @@ impl Texts {
         }
         self.bytes += packet.data.len();
         self.packets.push_back((track, time, packet));
-        let last = time - HISTORY;
-        while self.packets.front().is_some_and(|p| p.1 < last) || self.bytes > MOST_BYTES || self.packets.len() > MOST_PACKETS {
+        // Åldern räknas från det som visas: i en film med låg bithastighet är minuter lästa i förväg.
+        let last = self.played.map(|played| played.min(time) - HISTORY);
+        while self.packets.front().is_some_and(|p| last.is_some_and(|last| p.1 < last)) || self.bytes > MOST_BYTES || self.packets.len() > MOST_PACKETS {
             let Some(old) = self.packets.pop_front() else { break };
             self.bytes -= old.2.data.len();
         }
@@ -280,7 +283,7 @@ impl Texts {
     /// Någon har spolat.
     pub fn seek(&mut self) {
         self.packets.clear();
-        (self.bytes, self.valid) = (0, None);
+        (self.bytes, self.valid, self.played) = (0, None, None);
         for shown in &mut self.shown {
             shown.timeline.seek();
             shown.decoder.iter_mut().for_each(text::Decoder::reset);
@@ -289,6 +292,7 @@ impl Texts {
 
     /// Det som syns vid `time`, så som det ska ritas. Samma `Arc` så länge inget ändras.
     pub fn visible(&mut self, time: i64) -> Option<Arc<Vec<Cue>>> {
+        self.played = Some(time);
         if self.valid.is_none_or(|(from, to)| time < from || time >= to) {
             let (mut now, mut until) = (Vec::new(), i64::MAX);
             for (n, shown) in self.shown.iter_mut().enumerate() {
@@ -476,6 +480,28 @@ mod tests {
             State { audio: (0..count).map(|_| one()).collect(), has_audio: true, ..State::default() }
         };
         assert!(!of(100).full() && of(100_000).full());
+    }
+
+    /// Låg bithastighet: två minuter är lästa när texten väljs, men bara några sekunder spelade.
+    #[test]
+    fn texten_syns_genast_ocksa_nar_mycket_ar_last() {
+        let mut texts = Texts::default();
+        let line = |n: i64| Packet { track: 3, data: format!("rad {n}").into_bytes(), pts: Some((n * SECOND) as u64), duration: Some(SECOND as u64), ..Packet::default() };
+        let read = |texts: &mut Texts, from: i64, to: i64| (from..to).for_each(|n| texts.push(3, n * SECOND, line(n)));
+        read(&mut texts, 0, 60);
+        texts.visible(6 * SECOND);
+        read(&mut texts, 60, 120);
+        let tracks = [track(3, Codec::Text, "swe", false, false)];
+        let choice = Choice {
+            kind: Kind::Text, id: (3, 0), codec: Codec::Text, language: None, name: None, default: false, forced: false,
+            hearing_impaired: false, described: false, selected: false, second: false,
+        };
+        texts.select(false, Some(&choice), false, &tracks);
+        assert!(texts.visible(6 * SECOND + SECOND / 2).is_some_and(|cues| cues.len() == 1), "ingen text");
+        // Det som har passerat för länge sedan sparas inte.
+        texts.visible(100 * SECOND);
+        read(&mut texts, 120, 121);
+        assert_eq!(texts.packets.front().map(|p| p.1), Some(70 * SECOND));
     }
 
     #[test]

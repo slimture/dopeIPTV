@@ -29,6 +29,8 @@ const TOGETHER: i64 = 3 * SECOND;
 const APART: i64 = 15 * SECOND;
 /// Och så mycket får vänta som mest, i bytes.
 const MOST: usize = 48 << 20;
+/// Så många texter väntar på att tidslinjen börjar.
+const MOST_UNPLACED: usize = 1000;
 /// Så länge väntar ljudet på en bild som aldrig kommer, och på en nyckelbild.
 const NO_PICTURE: i64 = 5 * SECOND;
 const NO_KEY: i64 = 20 * SECOND;
@@ -80,6 +82,8 @@ pub struct Mux {
     first: Option<i64>,
     /// Ljud och text som kom före den.
     early: VecDeque<(usize, Unit)>,
+    /// Text som kom innan något visade var i tiden vi är.
+    unplaced: Vec<Packet>,
     seen_picture: bool,
     front: i64,
     end: i64,
@@ -114,7 +118,7 @@ impl Mux {
     pub fn new(format: Format, options: Options, name: String, remember: bool) -> Self {
         Self {
             tracks: Vec::new(), slots: Vec::new(), format, file: format.container(&options, &name), remake: Remake::new(format, &options), burn: None, arrived: None, options, timeline: Timeline::default(), remember,
-            start: None, first: None, early: VecDeque::new(), seen_picture: false, front: i64::MIN, end: 0, waiting: 0,
+            start: None, first: None, early: VecDeque::new(), unplaced: Vec::new(), seen_picture: false, front: i64::MIN, end: 0, waiting: 0,
             out: Vec::new(), omitted: Vec::new(), lacks: Vec::new(), unread: None, sounds: Vec::new(), heard: Vec::new(), skipped: 0, landed: None, away: None, shown: None, started: None,
         }
     }
@@ -288,6 +292,12 @@ impl Mux {
             self.heard.push(n);
         }
         let slot = &mut self.slots[at];
+        if slot.text && !self.timeline.has_begun() {
+            if self.unplaced.len() < MOST_UNPLACED {
+                self.unplaced.push(packet);
+            }
+            return;
+        }
         if self.remember {
             match slot.memory.look(&packet) {
                 Seen::New => {}
@@ -330,6 +340,9 @@ impl Mux {
         slot.last = unit.order;
         self.seen_picture |= slot.video;
         self.gate(at, unit);
+        for text in std::mem::take(&mut self.unplaced) {
+            self.packet(text, arrived);
+        }
     }
 
     /// Släpper fram det som går att spela.
@@ -346,6 +359,12 @@ impl Mux {
         if let Some(pts) = unit.pts.filter(|&pts| pts < start && !slot.video && !slot.text) {
             let Some(gone) = cut(&mut unit.data, start - pts) else { return };
             (unit.pts, unit.order) = (Some(pts + gone), unit.order + gone);
+        }
+        // En text som syns redan när det börjar visas därifrån, så länge den hade kvar.
+        if let (Some(pts), Some(long)) = (unit.pts.filter(|&pts| pts < start && slot.text && !slot.burnt), unit.duration)
+            && pts + long > start
+        {
+            (unit.pts, unit.order, unit.duration) = (Some(start), start, Some(pts + long - start));
         }
         match (unit.pts, slot.from) {
             // En text som syns redan när det börjar ska med i bilden.

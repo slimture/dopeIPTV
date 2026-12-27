@@ -2,8 +2,10 @@
 use super::error::{Cause, Error, Kind};
 use std::time::{Duration, Instant};
 
-/// Dör förbindelsen inom så här lång tid är det troligen servern som inte vill.
-const SOON: Duration = Duration::from_secs(20);
+/// Dör förbindelsen inom så här lång tid är det troligen servern som inte vill. Många tjänster
+/// lägger på efter tio eller tolv sekunder, gång på gång, fast allt kom som det skulle. Där
+/// kostar varje väntan en bit av sändningen.
+const SOON: Duration = Duration::from_secs(5);
 /// Ett avbrott är oftast över på en kvart minut, så tätt till dess.
 const USUAL: [u64; 10] = [0, 1, 2, 2, 2, 2, 2, 3, 6, 12];
 /// Utan nät kommer inget fram till servern, så då kostar det inget att fråga.
@@ -119,10 +121,16 @@ mod tests {
         let waits: Vec<u64> = (0..6)
             .map(|i| {
                 b.working(after(4000 + i * 30));
-                b.lost(after(4000 + i * 30 + 5)).as_secs()
+                b.lost(after(4000 + i * 30 + 3)).as_secs()
             })
             .collect();
         assert_eq!(waits, [0, 3, 6, 12, 12, 12]);
+        // En server som lägger på var tolfte sekund är bara att ansluta till igen.
+        let waits = (0..6).map(|i| {
+            b.working(after(4500 + i * 12));
+            b.lost(after(4512 + i * 12)).as_secs()
+        });
+        assert!(waits.eq([0; 6]));
         // En som höll gör att allt är glömt.
         b.working(after(5000));
         assert_eq!(b.lost(after(5030)).as_secs(), 0);

@@ -61,6 +61,8 @@ struct Seen {
     slow: AtomicU64,
     /// Sammanhanget är upptaget av någon annan.
     busy: AtomicBool,
+    /// Bytet går inte.
+    dead: AtomicBool,
     inside: AtomicBool,
     left: AtomicBool,
     dropped: AtomicBool,
@@ -135,12 +137,16 @@ impl Screen for Offscreen {
         true
     }
 
-    fn swap(&mut self) {
+    fn swap(&mut self) -> bool {
+        if self.seen.dead.load(SeqCst) {
+            return false;
+        }
         let mut pixel = [0u8; 4];
         gl!(c"glBindFramebuffer", 0x8d40 => u32, self.framebuffer => u32);
         gl!(c"glReadPixels", W / 2 => i32, H / 2 => i32, 1 => i32, 1 => i32, 0x1908 => u32, 0x1401 => u32, pixel.as_mut_ptr() => *mut u8);
         std::thread::sleep(Duration::from_millis(self.seen.slow.load(SeqCst)));
         self.seen.swaps.lock().unwrap().push((Instant::now(), pixel));
+        true
     }
 
     fn end(&mut self) {
@@ -250,6 +256,34 @@ fn spelar_pausar_och_byter() {
         dope_show_free(show);
     }
     assert!(seen.dropped.load(SeqCst), "sammanhanget släpps, efter att tråden har lämnat det");
+}
+
+/// Går inget att visa slutar tråden och säger det, i stället för att stå kvar med en stilla bild.
+#[test]
+fn sager_till_nar_inget_gar_att_visa() {
+    let seen = Arc::new(Seen::default());
+    let show = start(&seen);
+    seen.wait("svart", |s| s.count() > 0);
+    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    unsafe {
+        // En kort stund är inget att bry sig om.
+        for fault in [&seen.dead, &seen.busy] {
+            fault.store(true, SeqCst);
+            dope_show_redraw(show);
+            std::thread::sleep(Duration::from_millis(500));
+            let count = seen.count();
+            fault.store(false, SeqCst);
+            seen.wait("igen", |s| s.count() > count);
+        }
+        assert_eq!(numbers(show).running, 1);
+        seen.dead.store(true, SeqCst);
+        dope_show_redraw(show);
+        let begun = Instant::now();
+        seen.wait("slutet", |_| numbers(show).running == 0);
+        assert!(begun.elapsed() > Duration::from_secs(4), "{:?}", begun.elapsed());
+        dope_show_free(show);
+    }
+    assert!(seen.dropped.load(SeqCst));
 }
 
 /// En skylt från en annan tråd syns genast, också när inget spelas.

@@ -1,5 +1,7 @@
 //! Vilka ljudutgångar PulseAudio eller PipeWire har, genom libpulse. Vanligt ljud går
-//! ändå genom ALSA, men det som ska fram orört måste gå härigenom.
+//! genom ALSA när det går, men det som ska fram orört måste gå härigenom. Hit kommer också
+//! allt ljud på en dator där ALSA saknar tillägget för ljudservern.
+use super::mp2::Format;
 use super::output::Device;
 use super::passthrough::{Kind, Line};
 use crate::library::library;
@@ -39,6 +41,8 @@ library! { "libpulse" in &[c"libpulse.so.0"];
     fn pa_format_info_set_rate(format: *mut Encoding, rate: c_int);
     fn pa_format_info_set_channels(format: *mut Encoding, channels: c_int);
     fn pa_stream_new_extended(context: *mut c_void, name: *const c_char, formats: *const *mut Encoding, count: u32, list: *mut c_void) -> *mut c_void;
+    fn pa_stream_new(context: *mut c_void, name: *const c_char, sample: *const Sample, map: *const Channels) -> *mut c_void;
+    fn pa_channel_map_init_auto(map: *mut Channels, channels: u32, order: c_int) -> *mut Channels;
     fn pa_stream_connect_playback(stream: *mut c_void, sink: *const c_char, buffer: *const Buffer, flags: c_int, volume: *const c_void, with: *mut c_void) -> c_int;
     fn pa_stream_disconnect(stream: *mut c_void) -> c_int;
     fn pa_stream_unref(stream: *mut c_void);
@@ -260,12 +264,17 @@ const START: u32 = 20;
 const STUCK: Duration = Duration::from_secs(2);
 const NAP: Duration = Duration::from_millis(4);
 
-/// Ljud som servern skickar vidare orört.
+/// PA_SAMPLE_FLOAT32LE och PA_CHANNEL_MAP_ALSA.
+const FLOAT: c_int = 5;
+const ALSA: c_int = 1;
+
+/// Ljud till servern.
 pub struct Stream {
     main: *mut c_void,
     context: *mut c_void,
     stream: *mut c_void,
-    line: Line,
+    /// Så många byte är ett prov i alla kanaler.
+    frame: usize,
     paused: bool,
     /// Var det senaste avbrottet var, och hur många de är.
     gap: i64,
@@ -287,20 +296,8 @@ impl Stream {
         if !known.takes[found].contains(&kind) {
             return Err(format!("ljudutgången är inte inställd för att ta emot {}", line.kind));
         }
-        let name = CString::new(known.sinks[found].id.as_str()).map_err(|e| e.to_string())?;
-        // SAFETY: allt som öppnas släpps en gång, av `Drop` när det har kommit så långt.
-        unsafe {
-            let main = pa_threaded_mainloop_new();
-            if main.is_null() {
-                return Err("libpulse går inte att starta".into());
-            }
-            let context = pa_context_new(pa_threaded_mainloop_get_api(main), c"dopeplayer".as_ptr());
-            let mut this = Self { main, context, stream: null_mut(), line, paused: false, gap: -1, gaps: 0 };
-            if context.is_null() || pa_context_connect(context, null(), NO_AUTOSPAWN, null()) < 0 || pa_threaded_mainloop_start(main) < 0 {
-                return Err("ljudservern svarar inte".into());
-            }
-            this.until(|s| pa_context_get_state(s.context))?;
-            let lock = Lock::new(main);
+        // SAFETY: förbindelsen är öppen när strömmen görs, och formatet släpps en gång.
+        Self::connect(Some(&known.sinks[found].id), line.format.rate, line.frame(), |context| unsafe {
             let format = pa_format_info_new();
             (*format).kind = kind;
             // I Dolby Digital Plus vill PulseAudio ha ljudets egen takt och räknar själv ut
@@ -308,12 +305,45 @@ impl Stream {
             let rate = if line.kind == Kind::Eac3 && !known.pipewire { line.format.rate / 4 } else { line.format.rate };
             pa_format_info_set_rate(format, rate as c_int);
             pa_format_info_set_channels(format, line.format.channels as c_int);
-            this.stream = pa_stream_new_extended(context, c"dopeplayer".as_ptr(), &format, 1, null_mut());
+            let stream = pa_stream_new_extended(context, c"dopeplayer".as_ptr(), &format, 1, null_mut());
             pa_format_info_free(format);
-            let second = line.format.rate * line.frame() as u32;
-            let whole = |bytes: u32| bytes.next_multiple_of(line.frame() as u32);
+            stream
+        })
+    }
+
+    /// Vanligt ljud: flyttal, med kanalerna i den ordning som ALSA har. Utan namn väljer servern.
+    pub fn plain(name: Option<&str>, format: Format) -> Result<Self, String> {
+        load()?;
+        let channels = u8::try_from(format.channels).map_err(|e| e.to_string())?;
+        let sample = Sample { format: FLOAT, rate: format.rate, channels };
+        let mut map: Channels = [0; 33];
+        // SAFETY: som ovan, och servern kopierar det som pekas ut.
+        Self::connect(name, format.rate, 4 * format.channels, |context| unsafe {
+            pa_channel_map_init_auto(&mut map, channels.into(), ALSA);
+            pa_stream_new(context, c"dopeplayer".as_ptr(), &sample, &map)
+        })
+    }
+
+    fn connect(name: Option<&str>, rate: u32, frame: usize, make: impl FnOnce(*mut c_void) -> *mut c_void) -> Result<Self, String> {
+        let name = name.map(CString::new).transpose().map_err(|e| e.to_string())?;
+        // SAFETY: allt som öppnas släpps en gång, av `Drop` när det har kommit så långt.
+        unsafe {
+            let main = pa_threaded_mainloop_new();
+            if main.is_null() {
+                return Err("libpulse går inte att starta".into());
+            }
+            let context = pa_context_new(pa_threaded_mainloop_get_api(main), c"dopeplayer".as_ptr());
+            let mut this = Self { main, context, stream: null_mut(), frame, paused: false, gap: -1, gaps: 0 };
+            if context.is_null() || pa_context_connect(context, null(), NO_AUTOSPAWN, null()) < 0 || pa_threaded_mainloop_start(main) < 0 {
+                return Err("ljudservern svarar inte".into());
+            }
+            this.until(|s| pa_context_get_state(s.context))?;
+            let lock = Lock::new(main);
+            this.stream = make(context);
+            let second = rate * frame as u32;
+            let whole = |bytes: u32| bytes.next_multiple_of(frame as u32);
             let buffer = Buffer { most: EVERYTHING, length: whole(second / HOLDS), before: whole(second / START), least: EVERYTHING, fragment: EVERYTHING };
-            if this.stream.is_null() || pa_stream_connect_playback(this.stream, name.as_ptr(), &buffer, FLAGS, null(), null_mut()) < 0 {
+            if this.stream.is_null() || pa_stream_connect_playback(this.stream, name.as_ref().map_or(null(), |n| n.as_ptr()), &buffer, FLAGS, null(), null_mut()) < 0 {
                 return Err(this.error());
             }
             drop(lock);
@@ -358,7 +388,7 @@ impl Stream {
                 if pa_stream_get_state(self.stream) != 2 || room == usize::MAX {
                     return Err("ljudutgången försvann".into());
                 }
-                let size = room.min(data.len()) / self.line.frame() * self.line.frame();
+                let size = room.min(data.len()) / self.frame * self.frame;
                 if size > 0 {
                     if pa_stream_write(self.stream, data.as_ptr().cast(), size, null(), 0, 0) < 0 {
                         return Err(self.error());
@@ -384,6 +414,14 @@ impl Stream {
             let gap = pa_stream_get_underflow_index(self.stream);
             self.gaps += u64::from(gap != std::mem::replace(&mut self.gap, gap));
             if pa_stream_get_latency(self.stream, &mut us, &mut negative) < 0 || negative != 0 { 0.0 } else { us as f64 / 1e6 }
+        }
+    }
+
+    /// Väntar tills det som ligger i kö har hörts, men inte för evigt.
+    pub fn drain(&mut self) {
+        let since = Instant::now();
+        while !self.paused && since.elapsed() < STUCK && self.delay() > 0.005 {
+            std::thread::sleep(NAP);
         }
     }
 

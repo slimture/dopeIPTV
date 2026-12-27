@@ -25,6 +25,7 @@ use crate::gl::{Overlay, Overlays, Renderer};
 use crate::metal::Renderer as Metal;
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -36,7 +37,8 @@ const MOST_MEMORY: usize = 65536;
 const MOST_DISK: usize = 4 << 20;
 
 /// Den andra väcker `dope_wait_frame`, och den tredje en `dope_show`.
-pub struct Handle(Mutex<Inner>, Condvar, Mutex<Option<Arc<Shared>>>);
+/// Sist: hur många gånger någon har öppnat eller stoppat.
+pub struct Handle(Mutex<Inner>, Condvar, Mutex<Option<Arc<Shared>>>, AtomicU64);
 
 /// Räknar bilderna som byts mot nästa innan de har ritats, för att den som ritar
 /// inte hinner. En dold bild ritas inte alls, och då är inget tappat.
@@ -215,12 +217,18 @@ fn file(address: &str) -> std::io::Result<std::fs::File> {
     if file.metadata()?.is_dir() { Err(std::io::ErrorKind::IsADirectory.into()) } else { Ok(file) }
 }
 
-fn source(address: &str, options: &Options) -> Result<Source, Fail> {
-    Ok(if is_address(address) {
-        Source::Net(Box::new(Feed::new(address, options.clone()).map_err(|e| e.to_string())?))
-    } else {
+/// Filen, när adressen är en sådan. En disk som sover eller en mapp på nätet kan dröja
+/// länge, så det görs aldrig med spelaren låst.
+fn local(address: &str) -> Option<std::io::Result<std::fs::File>> {
+    (!is_address(address)).then(|| file(address))
+}
+
+/// `opened` är det som `local` gav.
+fn source(address: &str, opened: Option<std::io::Result<std::fs::File>>, options: &Options) -> Result<Source, Fail> {
+    Ok(match opened {
         // Kan vara en felskriven adress, så namnet sägs inte.
-        Source::File(Box::new(file(address).map_err(|e| Fail::file(&e))?))
+        Some(opened) => Source::File(Box::new(opened.map_err(|e| Fail::file(&e))?)),
+        None => Source::Net(Box::new(Feed::new(address, options.clone()).map_err(|e| e.to_string())?)),
     })
 }
 
@@ -482,7 +490,8 @@ impl Inner {
         Ok(())
     }
 
-    fn source(&mut self, address: &str) -> Result<Source, Fail> {
+    /// `opened` är det som `local` gav.
+    fn source(&mut self, address: &str, opened: Option<std::io::Result<std::fs::File>>) -> Result<Source, Fail> {
         let (beside, headers) = (self.beside.take(), std::mem::take(&mut self.beside_headers));
         let feed = |address: &str, options: Options| Feed::new(address, options).map_err(|e| e.to_string());
         if let Some(sound) = beside {
@@ -493,14 +502,14 @@ impl Inner {
             let options = Options { headers, ..self.options.clone() };
             return Ok(Source::Net(Box::new(Feed::pair(feed(address, self.options.clone())?, feed(&sound, options)?))));
         }
-        source(address, &self.options)
+        source(address, opened, &self.options)
     }
 
-    fn open(&mut self, address: &str) -> Result<(), Fail> {
+    fn open(&mut self, address: &str, opened: Option<std::io::Result<std::fs::File>>) -> Result<(), Fail> {
         (self.error, self.picture, self.plain, self.ended) = (None, None, None, false);
         self.undrawn = Undrawn::default();
         self.home = Url::parse(address).ok();
-        let source = self.source(address)?;
+        let source = self.source(address, opened)?;
         let player = self.player.get_or_insert_with(|| {
             let sound = self.sound.clone();
             let player = Player::new(Box::new(move || Box::new(Output::new(sound))));
@@ -642,7 +651,7 @@ pub unsafe extern "C" fn dope_new(device: *const c_char) -> *mut Handle {
             sound: Control::new(output::Wishes { device, ..Default::default() }), options: Options::default(), verify: true, authorities: String::new(), host: None, volume: 1.0, deinterlace: Deinterlace::Auto, most_behind: None, card: card::Choice::No, video_memory: None, display: (None, false), drawn: None, undrawn: Undrawn::default(), figures: None, figure_color: BLUE, figured: None, speed: 1.0, delays: [0.0; 2], view: View::default(), look: Look::default(), home: None, player: None, picture: None, plain: None, text: None,
             overlays: Arc::default(), covered: false, wishes: Wishes::default(), only_forced: false, keys: Keys::default(), memory: None, start: None, beside: None, beside_headers: Vec::new(), ended: false, record: Default::default(), music: Default::default(), error: None,
         };
-        Box::into_raw(Box::new(Handle(Mutex::new(inner), Condvar::new(), Mutex::default())))
+        Box::into_raw(Box::new(Handle(Mutex::new(inner), Condvar::new(), Mutex::default(), AtomicU64::new(0))))
     })
 }
 
@@ -702,13 +711,21 @@ pub unsafe extern "C" fn dope_open(handle: *mut Handle, address: *const c_char) 
     // SAFETY: enligt huvudfilen.
     unsafe {
         let Some(address) = string(address) else { return -1 };
-        let open = |p: &mut Inner| match p.open(&address) {
-            Ok(()) => 0,
-            Err(error) => {
-                p.keep_recording();
-                p.player = None; // Annars spelas den förra vidare.
-                p.error = Some(error);
-                -1
+        let Some(turns) = handle.as_ref().map(|h| &h.3) else { return -1 };
+        let turn = turns.fetch_add(1, Ordering::Relaxed) + 1;
+        let opened = guard(None, || local(&address));
+        let open = |p: &mut Inner| {
+            if opened.is_some() && turns.load(Ordering::Relaxed) != turn {
+                return 0; // Något annat öppnades medan vi väntade, eller så stoppades det.
+            }
+            match p.open(&address, opened) {
+                Ok(()) => 0,
+                Err(error) => {
+                    p.keep_recording();
+                    p.player = None; // Annars spelas den förra vidare.
+                    p.error = Some(error);
+                    -1
+                }
             }
         };
         with(handle, -1, open).unwrap_or(-1)
@@ -721,6 +738,7 @@ pub unsafe extern "C" fn dope_open(handle: *mut Handle, address: *const c_char) 
 pub unsafe extern "C" fn dope_stop(handle: *mut Handle) {
     // SAFETY: enligt huvudfilen.
     unsafe {
+        handle.as_ref().inspect(|h| _ = h.3.fetch_add(1, Ordering::Relaxed));
         with(handle, (), |p| {
             p.keep_recording();
             (p.player, p.picture, p.plain, p.error, p.ended) = (None, None, None, None, false);
@@ -1046,7 +1064,7 @@ pub unsafe extern "C" fn dope_wait_frame(handle: *mut Handle, timeout_ms: i32) -
             return 0;
         }
         // SAFETY: enligt huvudfilen, och `with` hittade den nyss.
-        let Handle(inner, woken, _) = unsafe { &*handle };
+        let Handle(inner, woken, ..) = unsafe { &*handle };
         let inner = inner.lock().unwrap_or_else(|e| e.into_inner());
         drop(woken.wait_timeout_while(inner, wait.min(left), |p| !p.covered));
     }
@@ -1087,7 +1105,7 @@ pub unsafe extern "C" fn dope_overlay(
         return -1;
     }
     // SAFETY: `with` hittade den nyss.
-    let Handle(_, woken, waker) = unsafe { &*handle };
+    let Handle(_, woken, waker, _) = unsafe { &*handle };
     woken.notify_all();
     if let Some(waker) = &*waker.lock().unwrap_or_else(|e| e.into_inner()) {
         waker.wake();
@@ -1615,5 +1633,36 @@ mod tests {
         assert_eq!(u.drawing(at(4080)), 0);
         (0..2).for_each(|_| u.replaced());
         assert_eq!(u.drawing(at(4120)), 1);
+    }
+
+    /// En mapp på nätet som inte svarar: allt annat ska gå att göra, och det som öppnades
+    /// sist är det som gäller när svaret till slut kommer.
+    #[cfg(unix)]
+    #[test]
+    fn en_fil_som_hanger_laser_inget() {
+        let path = std::env::temp_dir().join(format!("dope-hanger-{}", std::process::id()));
+        assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+        let address = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+        // SAFETY: spelaren lever tills sist, och texterna slutar med en nolla.
+        unsafe {
+            let player = dope_new(std::ptr::null());
+            let shared = player as usize;
+            let slow = std::thread::spawn(move || dope_open(shared as *mut Handle, address.as_ptr()));
+            std::thread::sleep(Duration::from_millis(200));
+            let (tell, told) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                dope_stop(shared as *mut Handle);
+                assert_eq!(dope_open(shared as *mut Handle, c"/finns/inte".as_ptr()), -1);
+                tell.send(()).unwrap();
+            });
+            let free = told.recv_timeout(Duration::from_secs(10));
+            drop(std::fs::File::options().write(true).open(&path)); // Nu svarar den.
+            assert_eq!(slow.join().unwrap(), 0);
+            std::fs::remove_file(&path).unwrap();
+            free.expect("spelaren var låst");
+            let left = with(player, None, |p| p.error.as_ref().map(|e| e.text.clone())).flatten();
+            assert!(left.is_some(), "det som öppnades sist gäller inte");
+            dope_free(player);
+        }
     }
 }

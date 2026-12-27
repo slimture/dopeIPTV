@@ -389,6 +389,10 @@ impl MkvDemuxer {
         if self.seeking.active() {
             return self.block_seen(at, to_ticks(raw), keyframe);
         }
+        let end = duration.filter(|_| self.streams[at].kind == seek::TEXT).map(|d| to_ticks(raw.saturating_add(d)));
+        if !self.seeking.wanted(self.cluster.as_ref().map_or(0, |c| c.offset), end) {
+            return;
+        }
         let stream = &mut self.streams[at];
         if !stream.readable || !stream.open(to_ticks(raw), keyframe) {
             return;

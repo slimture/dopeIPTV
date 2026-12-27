@@ -125,6 +125,33 @@ pub fn give(files: Files) -> Server {
     })
 }
 
+/// Börjar omvandlingen mitt i filmen ska texten som redan syns där vara med från noll.
+#[test]
+fn texten_som_redan_syns_ar_med() {
+    // Nyckelbilder varje sekund: från 5,5 börjar det på 5,0. Den första texten är slut då.
+    let srt = "1\n00:00:01,000 --> 00:00:04,900\nBorta\n\n2\n00:00:04,500 --> 00:00:06,500\nSyns\n\n3\n00:00:07,000 --> 00:00:08,000\nSedan\n\n";
+    let srt = Temp::with("hls-mitt-i.srt", srt.as_bytes());
+    for (kind, codec) in [("matroska", "srt"), ("matroska", "ass"), ("mp4", "mov_text")] {
+        let film = film(9, &[&["-i", &srt.0], PICTURE, &["-map", "1", "-map", "2", "-c:a", "aac", "-c:s", codec, "-f", kind]].concat());
+        // Till en fil och inte ett rör, så att registret kommer med.
+        let (plain, whole_film) = (Temp::with(&format!("mitt-i-rör-{kind}-{codec}"), &film), Temp::new(&format!("mitt-i-fil-{kind}-{codec}")));
+        ffmpeg(&["-i", &plain.0, "-map", "0", "-c", "copy", "-f", kind, "-y", &whole_film.0, "-map", "0:v", "-t", "0.1", "-f", "null"], &[]);
+        let film = whole_film.read();
+        let options = || Options { segment: 2.0, start: 5.5, ..Options::default() };
+        let (files, _) = hls("mitt i", vec![whole(&film)], options());
+        let first = text(&files, "text1-00000.vtt");
+        println!("{kind} {codec}:\n{first}");
+        assert!(first.contains("00:00:00.000 --> 00:00:01.500\nSyns\n") && !first.contains("Borta"), "{kind} {codec}: {first}");
+        assert!(text(&files, "text1-00001.vtt").contains("00:00:02.000 --> 00:00:03.000\nSedan\n"), "{kind} {codec}");
+        // Detsamma i en film, där texten har en längd som ska kortas.
+        let to = Temp::new(&format!("mitt-i-{kind}-{codec}.mkv"));
+        super::utgang::keep("mitt i", vec![whole(&film)], &to.0, Keys::default(), Options { format: Some(Format::Mkv), ..options() });
+        let got = String::from_utf8(ffmpeg(&["-i", &to.0, "-map", "0:s", "-f", "srt"], &[])).unwrap();
+        println!("{got}");
+        assert!(got.contains("00:00:00,000 --> 00:00:01,500") && got.contains("Syns") && !got.contains("Borta"), "{kind} {codec}: {got}");
+    }
+}
+
 const TEXT: &str = "1\n00:00:01,000 --> 00:00:03,500\nHej <i>du</i> & jag\n\n2\n00:00:05,000 --> 00:00:06,000\nTvå\nrader\n\n";
 
 #[test]
