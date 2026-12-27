@@ -759,6 +759,11 @@ class _ListsMixin(_SmartFoldersMixin):
         if getattr(self, "_current_cat", None) != category_id:
             self._smart_active = None
         self._current_cat = category_id
+        # Another list begins at its top; the same one read again keeps its
+        # place (_on_list_populated).
+        if getattr(self, "_list_place_of", None) != (self.mode, category_id):
+            self._list_place_of = (self.mode, category_id)
+            self._list_from_top = True
         # Each pick its own: a list still on its way for an earlier pick is
         # not put in over this one's (_stale_items).
         self._items_gen = getattr(self, "_items_gen", 0) + 1
@@ -1587,6 +1592,11 @@ class _ListsMixin(_SmartFoldersMixin):
         __init__, before the busy machinery exists."""
         if self.list_model.rowCount() <= 0:
             return
+        if getattr(self, "_list_from_top", False):
+            # Before a row is picked in it: a jump to what plays, and the row
+            # a refresh keeps, scroll to theirs after this.
+            self._list_from_top = False
+            self.listw.scrollToTop()
         if hasattr(self, "_hide_busy") and hasattr(self, "notices"):
             self._hide_busy()
 

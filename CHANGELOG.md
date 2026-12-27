@@ -197,6 +197,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   on while something plays, it no longer hides the picture on the way.
 - The cast window: an error when it was reached with the keyboard. On a Mac it
   opens before Apple's AirPlay parts are loaded, not after.
+- Another category begins at the top of its list, no longer as far down as the last
+  one was scrolled.
 
 ### Removed
 

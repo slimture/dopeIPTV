@@ -173,3 +173,44 @@ idle(0.4)                                           # past the first jump's time
 assert w._pending_jump_key == "later", w._pending_jump_key
 settle(lambda: w._pending_jump_key is None, "the later one given up in its turn", secs=5)
 """)
+
+
+def test_another_category_begins_at_its_top_and_the_same_one_keeps_its_place():
+    _run(r"""
+def more(self=None):
+    return [{"category_id": "1", "category_name": "One"},
+            {"category_id": "2", "category_name": "Two"}]
+client.live_categories = client.vod_categories = more
+client.live_streams = lambda c=None: [
+    {**r, "stream_id": r["stream_id"] + (1000 if str(c) == "2" else 0),
+     "category_id": str(c or 1)} for r in client.live]
+
+def category(cid):
+    for i in range(w.cat_list.count()):
+        if w.cat_list.item(i).data(Qt.ItemDataRole.UserRole) == cid:
+            w.cat_list.setCurrentRow(i)
+    first = 1000 if cid == "2" else 0
+    settle(lambda: w.list_model.rowCount() == 200
+           and w.list_model.item_at(0)["stream_id"] == first, "category " + cid)
+    idle(0.3)
+
+show_list("live", 200)
+category("1")
+bar = w.listw.verticalScrollBar()
+assert bar.maximum() > 0
+bar.setValue(bar.maximum() // 2)
+idle(0.1)
+place = bar.value()
+w._apply_filter()                   # the same list, drawn again
+idle(0.3)
+assert bar.value() == place, (bar.value(), place)
+w._load_items("1")                  # and read again
+idle(0.5)
+assert bar.value() == place, (bar.value(), place)
+category("2")
+assert bar.value() == 0, bar.value()
+# A jump to a channel far down another category still lands on it.
+w._pending_jump_key = 150
+category("1")
+assert w.listw.currentIndex().row() == 150 and bar.value() > 0
+""")
