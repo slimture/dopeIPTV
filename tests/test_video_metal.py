@@ -386,3 +386,22 @@ def test_a_view_whose_window_does_not_say_is_not_covered():
     assert view.covered() is None
     view.nsview = NS(window=lambda: None)
     assert view.covered() is None
+
+
+def test_a_picture_that_waits_is_asked_for_again_with_metal_alone(mac):
+    s, shows, monkeypatch = mac
+    assert s._new_renderer(True) == ""
+    show = shows[0]
+    _covering(s, show, monkeypatch)
+    before = show.names().count("redraw")
+    show.waits = 15.0                               # as it plays
+    s._renderer._push_on()
+    assert show.names().count("redraw") == before
+    show.waits = 900.0
+    s._renderer._push_on()
+    assert show.names().count("redraw") == before + 1
+    push = s._renderer._push
+    assert push.isActive()
+    video_mode.choose_mac_way("opengl")
+    vt.mac_way_chosen()
+    assert (not vt._alive(push) or not push.isActive()) and s._renderer._push is None
