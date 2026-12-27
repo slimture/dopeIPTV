@@ -278,6 +278,9 @@ def test_what_a_shut_lock_holds_plays_and_records_only_with_the_pin(settings):
     w._mitt_shut = lambda pid, unlocked: {} if unlocked else {
         "live": CategoryOverrides(settings, f"category_overrides_{pid}").locked_ids("live")}
     assert not w._lock_may("live", NEWS, "p2:100") and w._lock_may("live", NEWS, 100)
+    assert not w._lock_may("live", NEWS, source={"id": "p2"}) and w._lock_may("live", NEWS, source={"id": "p3"})
+    # A film in a playlist of channels is of a channel's category.
+    assert not w._lock_may("movie", {**ADULT, "_kind": "live"})
     w._request_unlock = lambda: True
     assert w._lock_may("live", ADULT)
     w.parental.session_unlocked, w._request_unlock = True, None

@@ -201,10 +201,13 @@ def _lost(src: str, said: str, seconds: float, part: str) -> str:
     # track of its own that nobody would find.
     if any(len(kinds) > 1 for kinds in sounds.values()):
         return "the sound changed on the way"
-    for track in mp4_tracks.tracks(part) or ():
+    found = mp4_tracks.tracks(part) or []
+    for track in found:
         if track.seconds < seconds * DURATION_RATIO - DURATION_SLACK_S:
             return f"a {track.kind} lasts {track.seconds:.0f} s of {seconds:.0f} s"
-        if track.hole > HOLE_S:
+        # A hole the other tracks have too is the channel's own: nothing came.
+        shared = min((t.hole for t in found if t is not track), default=0.0)
+        if track.hole > HOLE_S + shared:
             return f"a {track.kind} is missing for {track.hole:.0f} s"
     return ""
 

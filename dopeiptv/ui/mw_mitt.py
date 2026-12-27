@@ -2096,7 +2096,7 @@ class _MittMixin:
             url = self._mitt_title_url(e.row, e.kind)
             kind = "episode" if e.kind == mitt.EPISODE else "movie"
         # Past the playback path's door: a kids profile asked here.
-        if not url or not self._kids_may_play(kind, e.row):
+        if not url or not self._kids_may_play(kind, e.row) or not self._lock_may(kind, e.row):
             return
         if kind == "live" and self._extras_gate(
                 url, e.title or "dopeIPTV", partial(self._mitt_external, e), look=False):

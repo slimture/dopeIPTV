@@ -1938,13 +1938,14 @@ class M3UClient(OfflineClient):
 
     def archive_is_guess(self, stream_id: int | str, url: str) -> bool:
         """Whether *url* is timeshift_urls' last try, the live address with a
-        time the channel's own tags say nothing of: a server that ignores it
-        sends what is live."""
+        time, where the channel's own tags say another way: a server that
+        ignores it sends what is live. Tags that say days alone mean it."""
         from ..core import catchup
         ch = self._channel(stream_id) or {}
-        base = str(ch.get("_url") or "")
+        base, mode = str(ch.get("_url") or ""), catchup.normal_mode(ch.get("catchup"))
         return (bool(base) and url.startswith(base + ("&" if "?" in base else "?") + "utc=")
-                and catchup.normal_mode(ch.get("catchup")) != "shift"
+                and mode != "shift"
+                and bool(ch.get("catchup_source") or mode not in ("auto", "default"))
                 and "utc=" not in str(ch.get("catchup_source") or ""))
 
 

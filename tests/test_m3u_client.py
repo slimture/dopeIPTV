@@ -298,6 +298,15 @@ def test_the_live_address_with_a_time_is_tried_last_and_is_a_guess():
     assert urls[0].startswith(live + "?utc=") and not c.archive_is_guess(1, urls[0])
 
 
+def test_a_channel_marked_by_days_alone_has_its_archive_there_and_is_no_guess():
+    live = "https://panel.invalid/one/mpegts"
+    for tags in ('tvg-rec="7"', 'timeshift="7"', 'catchup-days="7"', 'catchup="timeshift"',
+                 'catchup="default"'):
+        c, urls = _archive(tags, live)
+        assert any(u.startswith(live + "?utc=") for u in urls), tags
+        assert not any(c.archive_is_guess(1, u) for u in urls), tags
+
+
 def test_a_guess_without_a_length_is_the_live_channel_and_not_kept():
     from types import SimpleNamespace as NS
 

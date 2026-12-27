@@ -116,6 +116,7 @@ class TakeOver(QObject):
             self._gone.set()
         self._stopped = True
         log.info("own window: takes over what plays here")
+        w._rec_let_go()
         p.stop_btn.click()
         self._send(go, time.monotonic() + CLOSE_S)
 

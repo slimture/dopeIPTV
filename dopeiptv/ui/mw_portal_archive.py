@@ -90,6 +90,7 @@ class _PortalArchiveMixin:
         # The link plays the programme from its own start: the bars count
         # from there, and the player starts *offset* in.
         self._ts_segment_start = got["start"]
+        self._ts_asked_start, self._ts_whole_minutes = None, False
         self._ts_catchup_program = bool(prog)
         self._ts_from_portal = True
         self._ts_portal_stop = got["stop"]

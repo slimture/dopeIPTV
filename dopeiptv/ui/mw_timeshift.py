@@ -445,10 +445,8 @@ class _TimeshiftMixin:
             self._ts_candidates = found
             self._ts_candidate_idx = 0
             self._ts_candidate_started = time.monotonic()
-            # Most addresses say whole minutes: the archive begins there, and
-            # the bar with it. One that says the second begins at it.
-            self._ts_whole_minutes = str(int(start)) not in found[0]
-            self._ts_segment_start = start - start % 60 if self._ts_whole_minutes else start
+            self._ts_asked_start = start
+            self._ts_begins(found[0])
             # Where what was asked for ends (past it a minute or two are
             # asked for besides), at the latest now: what ends well before
             # it dropped (_ts_go_on).
@@ -587,6 +585,15 @@ class _TimeshiftMixin:
         else:
             self._play_timeshift(it, back_min=(time.time() - at) / 60, go_on=True)
         return True
+
+    def _ts_begins(self, url: str) -> None:
+        """Where the archive at *url* begins, and the bar with it: most
+        addresses say whole minutes, one that says the second begins at it."""
+        start = getattr(self, "_ts_asked_start", None)
+        if start is None:
+            return
+        self._ts_whole_minutes = str(int(start)) not in url
+        self._ts_segment_start = start - start % 60 if self._ts_whole_minutes else start
 
     def _nerd_catchup_url(self, it, start: float, end: float) -> str | None:
         """Nerd: the active source's own catch-up address (Add/Edit source >

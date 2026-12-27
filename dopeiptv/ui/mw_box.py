@@ -544,7 +544,8 @@ class _BoxMixin:
             return
         if self.player is not None and self.player.current_url:
             # The Stop button, not stop() alone: the window also ends the
-            # recording, the scrobbles and the wake lock on it.
+            # scrobbles and the wake lock on it.
+            self._rec_let_go()
             self.player.stop_btn.click()
         self._show_stream_error(tr("diag_scrambled"))
 

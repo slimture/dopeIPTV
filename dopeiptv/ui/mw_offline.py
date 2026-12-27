@@ -392,6 +392,7 @@ class _OfflineMixin:
         if p is not None and url and offline.stream_refusal(url):
             log.info("offline mode: what plays from the network stops")
             try:
+                self._rec_let_go()
                 p.stop_btn.click()
             except Exception:
                 log.debug("offline mode: the player not stopped", exc_info=True)

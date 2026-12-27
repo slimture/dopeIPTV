@@ -53,6 +53,7 @@ class Host(QMainWindow, _MultiviewMixin):
         self.client = Client()
         self.wake = Wake()
         self._multiview_win = None
+        self._item_key, self._lock_may = (lambda it: it.get("stream_id")), (lambda *a: True)
 
 
 h = Host()

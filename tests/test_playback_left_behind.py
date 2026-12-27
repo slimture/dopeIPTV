@@ -252,7 +252,7 @@ def test_last_channel_asks_the_source_it_was_watched_from():
     one, two = {"stream_id": 1, "name": "One"}, {"stream_id": 2, "name": "Two"}
     now, calls = {"id": "A"}, []
     h = SimpleNamespace(
-        _typing=lambda: False, _active_source=lambda: now,
+        _typing=lambda: False, _active_source=lambda: now, _lock_may=lambda *a, **k: True,
         playlist_store={"A": {"id": "A"}, "B": {"id": "B"}},
         play_live_channel=lambda it: calls.append(("here", it)),
         _play_other_source=lambda *a: calls.append(a))

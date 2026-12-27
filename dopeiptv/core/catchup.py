@@ -43,7 +43,7 @@ from .nerd_check import (
 
 MODES = ("auto", "default", "append", "shift", "flussonic")
 # Kodi's other names for the same modes.
-_ALIASES = {"": "auto", "fs": "flussonic", "flussonic-hls": "flussonic",
+_ALIASES = {"": "auto", "timeshift": "shift", "fs": "flussonic", "flussonic-hls": "flussonic",
             "flussonic-ts": "flussonic"}
 # The kinds of source whose channels can have an archive the app plays.
 KINDS = ("xtream", "m3u")

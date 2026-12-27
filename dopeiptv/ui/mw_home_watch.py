@@ -1381,6 +1381,7 @@ class _HomeWatchMixin:
             self._hsw_cur_gone(gone, tr("hs_join_only"))
         else:
             try:
+                self._rec_let_go()
                 self.player.stop_btn.click()
             except Exception as e:  # noqa: BLE001
                 log.debug("home server: not stopped: %s", e)
@@ -1388,6 +1389,7 @@ class _HomeWatchMixin:
         self._hs_activity_later()
 
     def _hsw_back_to_activity(self, words: str = "") -> None:
+        self._rec_let_go()
         self.player.stop_btn.click()
         self._hs_activity_later()
         self._show_toast(words or tr("hsw_not_played"), 5000)
@@ -1517,6 +1519,7 @@ class _HomeWatchMixin:
         if self._hsw_cur is cur:
             self._hsw_cur = None
         try:
+            self._rec_let_go()
             self.player.stop_btn.click()
         except Exception as e:  # noqa: BLE001
             log.debug("home server: not stopped: %s", e)
@@ -2930,6 +2933,7 @@ class _HomeWatchMixin:
         self._hsw_forget(live)
         self._hsw_cur = None
         try:
+            self._rec_let_go()
             self.player.stop_btn.click()
         except Exception as e:  # noqa: BLE001
             log.debug("home server: not stopped: %s", e)

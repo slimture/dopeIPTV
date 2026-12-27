@@ -76,7 +76,7 @@ def _never(*_a, **_k):
 def test_a_station_in_its_own_window(launched, answer):
     from dopeiptv.ui.mw_radio import _RadioMixin
     asked: list = []
-    host = SimpleNamespace(_kids_may_play=_door(answer, asked))
+    host = SimpleNamespace(_lock_may=lambda *a: True, _kids_may_play=_door(answer, asked))
     _RadioMixin._radio_play(host, {"url": "http://radio.example/s", "name": "R"}, external=True)
     assert asked == ["radio"] and bool(launched) is answer
 
@@ -86,7 +86,7 @@ def test_a_series_pages_episode_in_its_own_window(launched, answer):
     from dopeiptv.ui.mw_series_page import _SeriesPageMixin
     asked: list = []
     ctx = {"series_id": 7, "name": "Show"}
-    host = SimpleNamespace(_kids_may_play=_door(answer, asked), _ow_ask=lambda *a: 0.0, _sp_local=None, _sp_ctx=ctx,
+    host = SimpleNamespace(_lock_may=lambda *a: True, _kids_may_play=_door(answer, asked), _ow_ask=lambda *a: 0.0, _sp_local=None, _sp_ctx=ctx,
                            _links_later=lambda *a: False,
                            _sp_episode_url=lambda ep: "http://p.example/series/u/p/1.mkv",
                            _confirm_external_while_playing=lambda: True,
@@ -110,7 +110,7 @@ def test_mines_titles_in_its_own_window(launched, answer):
     from dopeiptv.core import mitt
     from dopeiptv.ui.mw_mitt import _MittMixin
     asked: list = []
-    host = SimpleNamespace(_kids_may_play=_door(answer, asked), _ow_ask=lambda *a: 0.0, _links_later=lambda *a: False,
+    host = SimpleNamespace(_lock_may=lambda *a: True, _kids_may_play=_door(answer, asked), _ow_ask=lambda *a: 0.0, _links_later=lambda *a: False,
                            _mitt_title_url=lambda row, kind: "http://p.example/movie/u/p/9.mp4",
                            _confirm_external_while_playing=lambda: True,
                            _vpn_guard_blocks=lambda url: False, series_ctx=None,
@@ -127,7 +127,7 @@ def test_mines_titles_in_its_own_window(launched, answer):
 def test_a_continue_watching_episode_in_its_own_window(launched, answer):
     from dopeiptv.ui.main_window import MainWindow
     asked: list = []
-    host = SimpleNamespace(_kids_may_play=_door(answer, asked), _ow_ask=lambda *a: 0.0, series_ctx=None,
+    host = SimpleNamespace(_lock_may=lambda *a: True, _kids_may_play=_door(answer, asked), _ow_ask=lambda *a: 0.0, series_ctx=None,
                            client=SimpleNamespace(episode_url=lambda i, ext: "http://p/1.mkv"),
                            _item_key=lambda ep: "1",
                            _vpn_guard_blocks=lambda url: False,
@@ -145,7 +145,7 @@ def test_a_recording_or_a_file_in_its_own_window(launched, tmp_path, mode, kind)
     for answer in (False, True):
         asked: list = []
         launched.clear()
-        host = SimpleNamespace(_kids_may_play=_door(answer, asked), _ow_ask=lambda *a: 0.0, mode=mode, series_ctx=None,
+        host = SimpleNamespace(_lock_may=lambda *a: True, _kids_may_play=_door(answer, asked), _ow_ask=lambda *a: 0.0, mode=mode, series_ctx=None,
                                _start_playback=_never)
         MainWindow.play_item(host, {"_path": str(f), "name": "A", "_kind": "local"},
                              external=True)
@@ -158,7 +158,7 @@ def test_the_lists_open_in_its_own_window(launched, answer):
     asked: list = []
     added: list = []
     host = SimpleNamespace(
-        _ow_ask=lambda *a: 0.0, _kids_may_play=_door(answer, asked), mode="vod", series_ctx=None,
+        _ow_ask=lambda *a: 0.0, _lock_may=lambda *a: True, _kids_may_play=_door(answer, asked), mode="vod", series_ctx=None,
         _links_later=lambda *a: False,
         _stream_for=lambda it: ("http://p.example/movie/u/p/9.mp4", "F"),
         _item_key=lambda it: "9", _play_kind_for=lambda it: "movie",
@@ -173,7 +173,7 @@ def test_the_lists_open_in_its_own_window(launched, answer):
 def test_a_no_to_the_resume_question_opens_no_window(launched):
     from dopeiptv.ui.main_window import MainWindow
     host = SimpleNamespace(
-        _ow_ask=lambda *a: None, _kids_may_play=lambda *a: True, mode="vod", series_ctx=None,
+        _ow_ask=lambda *a: None, _lock_may=lambda *a: True, _kids_may_play=lambda *a: True, mode="vod", series_ctx=None,
         _links_later=lambda *a: False, _stream_for=lambda it: ("http://p.example/movie/u/p/9.mp4", "F"),
         _item_key=lambda it: "9", _play_kind_for=lambda it: "movie", _hsw_external=_never)
     MainWindow.play_item(host, {"stream_id": 9, "name": "F", "_kind": "vod"}, external=True)

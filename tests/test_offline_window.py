@@ -661,6 +661,7 @@ def host(monkeypatch):
                 active=lambda: {"id": "a1b2c3d4", "name": "Pirat", "kind": "xtream",
                                 "server": "http://provider.example.com"})
             self.player = SimpleNamespace(current_url=None, stop_btn=Stop())
+            self._rec_let_go = lambda: None
             self.pool = None
             self.toasts: list[str] = []
 

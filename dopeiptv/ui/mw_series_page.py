@@ -1035,7 +1035,8 @@ class _SeriesPageMixin:
                 if at is not None:
                     launch_window(path, ep.get("name") or "", self, kind="local", key=path, item=ep, at=at)
             return
-        if not self._kids_may_play("episode", {**ep, "_series_ctx": self._sp_ctx}):
+        row = {**ep, "_series_ctx": self._sp_ctx}
+        if not self._kids_may_play("episode", row) or not self._lock_may("episode", row):
             return
         # A portal's address is asked for off the window's thread (as the
         # list's Open in its own window does).

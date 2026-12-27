@@ -392,6 +392,8 @@ class _AccountUseMixin:
         self._au_away = True
         self._acct_hide()
         if not go_on:
+            if self._stoppable():
+                self._rec_let_go()
             if getattr(self, "_tv_on", False):
                 self._tv_stop()
             elif self._stoppable():

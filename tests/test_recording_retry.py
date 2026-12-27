@@ -261,3 +261,20 @@ def test_reconnects_on_it_waits_for_the_player_to_open_it_again(rec, tmp_path):
     w.player._dvr.state = "streaming"       # the player is back: from its buffer
     rec.tick()
     assert j["status"] == "recording" and j["inplayer"] and not rec.spawned
+
+
+def test_a_stop_for_the_connections_sake_ends_a_timed_recording_too(rec, tmp_path):
+    """Stop pressed goes on recording and the next title asks again; a stop
+    that makes room for another window or device leaves no stream open."""
+    from tests.test_recording_due import Window
+    w = Window(rec)
+    w._multi_stream_ok, said = True, []
+    w._show_toast = lambda words, *_a: said.append(words)
+    reader = _Reader("", alive=True)
+    j = _by_hand(rec, tmp_path, 1800, reader)
+    w._rec_playback_stopped()
+    assert j["status"] == "recording" and said and not w._multi_stream_ok
+    reader = _Reader("", alive=True)
+    j = _by_hand(rec, tmp_path, 1800, reader)
+    w._rec_let_go()
+    assert j["status"] == "done" and reader.stopping

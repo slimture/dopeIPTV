@@ -499,6 +499,8 @@ class _RecordingMixin(_TimeshiftMixin):
         if not url or not str(url).startswith(("http", "rtsp")):
             return nothing
         active = [j for j in self.rec.jobs if j["status"] == "recording"]
+        if not active:
+            self._multi_stream_ok = False       # the next recording asks for itself
         # Back to a channel recorded in the background from its rewind
         # buffer: that buffer is still streaming, so watching it again
         # takes no other connection.
@@ -704,8 +706,16 @@ class _RecordingMixin(_TimeshiftMixin):
         return add(body, verdict) if add is not None and verdict is not None else body
 
     def _rec_playback_stopped(self) -> None:
+        """The person's own Stop: a recording with an end time goes on."""
         for title in self.rec.playback_stopped():
+            # What plays next is a stream more: asked about again.
+            self._multi_stream_ok = False
             self._show_toast(tr("rec_goes_on", title=title), 5000)
+
+    def _rec_let_go(self) -> None:
+        """What plays is about to stop for its connection's sake (another
+        window, another device, offline): the recordings of it end with it."""
+        self.rec.finish_all_inplayer("playback stopped")
 
     def _guard_buffer_ask(self, j: dict, title: str) -> Callable[[], None] | None:
         """Another channel, while the one on screen is recorded from its
@@ -1175,6 +1185,7 @@ class _RecordingMixin(_TimeshiftMixin):
         if (kinds & {"player", "buffer"} or home) and p is not None \
                 and getattr(p, "current_url", None):
             log.info("record: %s - the player stopped for it", for_log(j.get("title")))
+            self._rec_let_go()
             # Handed over: the server's channel let go at once (mw_home_watch).
             hand = getattr(self, "_hsw_hand_over", None)
             if callable(hand):

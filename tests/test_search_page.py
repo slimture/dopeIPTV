@@ -83,6 +83,8 @@ def _stub_window(monkeypatch):
         session_unlocked = False
 
     class W(mw_search_all._SearchAllMixin, mw_failover._FailoverMixin):
+        _lock_may = staticmethod(lambda *a, **k: True)
+
         def __init__(self):
             self.settings = _Settings()
             self.playlist_store = _Playlists(

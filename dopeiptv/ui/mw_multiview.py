@@ -77,6 +77,8 @@ class _MultiviewMixin:
             return
         if not getattr(self, "_kids_allows", lambda _it, _m="live": True)(it, "live"):
             return          # a kids profile: nothing for adults (mw_profiles)
+        if not self._lock_may("live", it, self._item_key(it)):
+            return
         fmt = self.settings.value("stream_format", "ts")
 
         def address():

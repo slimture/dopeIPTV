@@ -421,7 +421,7 @@ class _TvMixin:
                 self._tv_sizes_later = list(before.sizes)
         if getattr(self, "_playing_group", None) == "live":
             # The list and the column at the channel zapped to in TV mode.
-            self._try_select_key(self._playing_key)
+            self._pane_shows("live", str(self._playing_key), self._last_playback or {})
         handle = getattr(self, "_player_resize", None)
         if handle is not None and before.player_height:
             handle._preferred = before.player_height

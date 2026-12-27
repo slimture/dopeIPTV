@@ -43,6 +43,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- The parental lock's PIN is asked for a window of its own, Multiview and another
+  source's channels too, and before the home server opens anything.
+- With a replay delay set, Left in an archive programme goes back.
 - An audio delay set by hand holds for the title it was set for, not for what plays
   after it.
 - A channel picked in the favourites' guide plays, and the guide stays the favourites'.

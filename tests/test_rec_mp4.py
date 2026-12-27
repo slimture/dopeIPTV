@@ -159,6 +159,10 @@ def test_an_mp4_whose_sound_ends_early_or_has_a_hole_never_replaces_the_recordin
         got = mp4_tracks.tracks(str(out))
         assert got is not None and got[0] == mp4_tracks.Track("picture", 60.0, 0.04)
         assert (rec_mp4._lost(src, "", 60.0, str(out)) == "") is ok, sounds
+    # Nothing of anything for 8 s: the channel's own break, and all there is came along.
+    out.write_bytes(_an_mp4((b"vide", [(1000, 40), (1, 8000), (300, 40)]),
+                            (b"soun", [(2000, 20), (1, 8000), (600, 20)])))
+    assert rec_mp4._lost(src, "", 60.0, str(out)) == ""
     out.write_bytes(_an_mp4(whole)[:-30])
     assert mp4_tracks.tracks(str(out)) is None and mp4_tracks.tracks(str(tmp_path / "no")) is None
 

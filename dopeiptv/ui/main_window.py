@@ -914,7 +914,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 return
         if new_start < origin:
             new_start = origin
-        prog = {"start_timestamp": new_start, "stop_timestamp": int(stop),
+        # The replay delay is added again as it opens (_play_timeshift).
+        prog = {"start_timestamp": new_start - self._replay_delay_minutes() * 60, "stop_timestamp": int(stop),
                 "title": getattr(self, "_ts_program_title", None) or ""}
         self._play_timeshift(it, prog=prog, prog_origin=origin)
 
@@ -2135,7 +2136,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             log.info("play: its own window requested %s", for_log(title))
             # A window of its own starts past the playback path's door: a
             # kids profile is asked here, as _start_playback asks it.
-            if not self._kids_may_play(kind, it, key):
+            if not self._kids_may_play(kind, it, key) or not self._lock_may(kind, it, key):
                 return
             # What the playlist says of the channel: a DRM nothing here opens,
             # or keys its key server has yet to give (mw_stream_extras).
@@ -2223,8 +2224,9 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
              (tr("ext_play_keep_open"), "normal"),
              (tr("common_cancel"), "normal")])
         if idx == 0:
-            # Free the connection first - by the button, which also ends the
-            # recording, the scrobbles and the wake lock.
+            # Free the connection first: the recording of it ends, and the
+            # button ends the scrobbles and the wake lock.
+            self._rec_let_go()
             self.player.stop_btn.click()
             return True
         return idx == 1                 # 1 = open anyway; else cancel
@@ -2546,7 +2548,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if external:
                 # A served source's: told to the home server, asked first
                 # where the account may be full (mw_home_watch).
-                if not self._kids_may_play("episode", it) or self._vpn_guard_blocks(url):
+                if not self._kids_may_play("episode", it) or not self._lock_may("episode", it) \
+                        or self._vpn_guard_blocks(url):
                     return
                 key = self._item_key(it)
                 at = self._ow_ask("episode", key, it)
@@ -3112,6 +3115,10 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         restart = reconnect or catchup or (
             key is not None and str(key) == str(getattr(self, "_playing_key", None))
             and getattr(self, "_playing_group", None) is not None)
+        # The parental lock's PIN before anything is asked of anyone: the
+        # home server ends what plays for the channel it opens.
+        if not self._lock_may(kind, item, key):
+            return
         # A source the paired home server serves (mw_home_watch): a live
         # channel through its session, anything else told as a direct hold -
         # what it needs of the server asked first, then the path again from
@@ -3193,8 +3200,6 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # A kids profile plays only what its lists may show, however it was
         # asked (mw_profiles).
         if not self._kids_may_play(kind, item, key):
-            return False
-        if not self._lock_may(kind, item, key):
             return False
         # Offline mode: a file or a stream at home, nothing from the internet.
         if not self._offline_may_play(url, kind):
@@ -4422,6 +4427,7 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not cands or idx + 1 >= len(cands):
             return False
         self._ts_candidate_idx = idx + 1
+        self._ts_begins(cands[idx + 1])
         self._ts_candidate_started = time.monotonic()
         lp = getattr(self, "_last_playback", None) or {}
         self._start_playback(
@@ -4522,6 +4528,8 @@ class MainWindow(WindowChanges, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if row is prev and src and src != str((self._active_source() or {}).get("id") or ""):
                 origin = self.playlist_store.get(src) if self.playlist_store else None
                 if origin and url and origin.get("kind") != "stalker":
+                    if not self._lock_may("live", prev, source=origin):
+                        return
                     self._play_other_source(origin, prev, url, title or "")
                 elif origin:
                     # A programme of its archive, or a portal's link for one

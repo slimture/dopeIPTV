@@ -1049,7 +1049,7 @@ class _HomeActivityMixin(_HomeControlsMixin):
         the window waits for (``_hs_wait_down``), joined again by itself
         no sooner than *retry_s* from now."""
         self.player.stop()
-        self._rec_playback_stopped()
+        self._rec_let_go()
         self._release_wake()
         if self._hs_paired() != p or not self._hs_activity_allowed(p) or self.player.current_url:
             return

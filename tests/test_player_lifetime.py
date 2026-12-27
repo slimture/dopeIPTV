@@ -91,6 +91,7 @@ def test_retry_across_catalogues_keeps_the_same_viewing_and_health_attempt(windo
                  "_apply_seek_mode"):
         setattr(w, name, Mock(return_value=None))
     w._extras_gate = w._sm_takes = lambda *a: False
+    w._lock_may = lambda *a, **k: True
     w._sm_remote, w._sm_ask = lambda *a: None, lambda *a: True
     w._play_may_start = w._cast_let_go = lambda *a: True
     w._play_start_at = lambda *a: 0.0

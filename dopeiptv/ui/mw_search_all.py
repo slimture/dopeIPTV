@@ -636,6 +636,8 @@ class _SearchAllMixin:
         if not url:
             self._sa_address_failed(gen, row, "no address")
             return
+        if not self._lock_may("live", row, source=pl):
+            return
         log.info("search: %s from another source", for_log(row.get("name")))
         before = getattr(self, "_last_playback", None)
         kept = (self._failover_source, self._failover_url, self._failover_named,
@@ -768,7 +770,8 @@ class _SearchAllMixin:
                                    p["start_timestamp"], p["stop_timestamp"])
             return
         pl = self._sa_playlist(hit.source)
-        if pl is None or not self._within_storage_cap():
+        if pl is None or not self._lock_may("live", ch, source=pl) \
+                or not self._within_storage_cap():
             return
         from ..core import series_rules
         from ..core.recording import RecordingManager
