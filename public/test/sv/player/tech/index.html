@@ -12,7 +12,7 @@
 <link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <link rel="stylesheet" href="/style.css?v=34ae6d69e2">
-<link rel="stylesheet" href="/test/test.css?v=6437a6c8b8">
+<link rel="stylesheet" href="/test/test.css?v=91846e1422">
 </head>
 <body>
 <header class="bar">
@@ -83,6 +83,7 @@
 <li><a href="#network">Nätverket</a></li>
 <li><a href="#tests">Så testas de</a></li>
 <li><a href="#numbers">Vad mätningarna säger</a></li>
+<li><a href="#ffmpeg">Mot FFmpeg</a></li>
 <li><a href="#limits">Vad siffrorna inte säger</a></li>
 </ol>
 </nav>
@@ -113,10 +114,10 @@
 <table>
 <thead><tr><th scope="col"></th><th scope="col">Dator</th><th scope="col">iPhone, iPad och Apple TV</th></tr></thead>
 <tbody>
-<tr><th scope="row">Bild</th><td data-for="Dator">H.264, HEVC, AV1, VP9, VP8, MPEG-2, MPEG-4, VC-1, WMV</td><td data-for="iPhone, iPad och Apple TV">H.264, HEVC med HDR10 och HLG, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td></tr>
+<tr><th scope="row">Bild</th><td data-for="Dator">H.264, HEVC, AV1, VP9, VP8, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td><td data-for="iPhone, iPad och Apple TV">H.264, HEVC med HDR10 och HLG, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td></tr>
 <tr><th scope="row">Ljud</th><td data-for="Dator">AAC, AC-3, E-AC-3, DTS, TrueHD, MP2, MP3, Opus, Vorbis, FLAC, ALAC, WMA, PCM</td><td data-for="iPhone, iPad och Apple TV">AAC, AC-3, E-AC-3, DTS, TrueHD, MPEG-ljud, Opus, FLAC, PCM</td></tr>
 <tr><th scope="row">Format</th><td data-for="Dator">MPEG-TS, HLS, DASH, MP4, Matroska, AVI, FLV, ASF, MPEG-PS</td><td data-for="iPhone, iPad och Apple TV">MPEG-TS, HLS, MP4, Matroska, AVI, FLV, MOV, MPEG-PS</td></tr>
-<tr><th scope="row">Undertexter</th><td data-for="Dator">Text-tv, DVB, PGS, VobSub, SRT, ASS, WebVTT, TTML, CEA-608 och 708</td><td data-for="iPhone, iPad och Apple TV">Text-tv, DVB, PGS, VobSub, text i Matroska</td></tr>
+<tr><th scope="row">Undertexter</th><td data-for="Dator">Text-tv, DVB, PGS, VobSub, SRT, ASS, WebVTT, CEA-608 och 708</td><td data-for="iPhone, iPad och Apple TV">Text-tv, DVB, PGS, VobSub, text i Matroska</td></tr>
 <tr><th scope="row">Direktsänt</th><td data-for="Dator">Pausa och gå bakåt, arkiv, inspelning från samma anslutning</td><td data-for="iPhone, iPad och Apple TV">Pausa och gå bakåt, arkiv, förhandsvisning på Apple TV</td></tr>
 </tbody>
 </table>
@@ -153,7 +154,7 @@
 <figcaption><b>Tester på datorn</b> <span>Antal testfunktioner, avrundat.</span></figcaption>
 <ul class="pl-rows">
 <li><span class="pl-name">Appen</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="91%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">9 100</span></li>
-<li><span class="pl-name">Spelaren</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="17%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">1 700</span></li>
+<li><span class="pl-name">Spelaren</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="18%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">1 800</span></li>
 </ul>
 <details class="pl-how"><summary>Om siffrorna</summary><p>Räknat i källkoden den 28 december 2026. En funktion kan köras många gånger med olika indata.</p></details>
 </figure>
@@ -196,11 +197,74 @@
 <details class="pl-how"><summary>Om siffrorna</summary><p>En mätning före och en efter ändringen, med en låtsasleverantör och Apple-spelaren på en Mac, den 29 november 2026. Före stod bilden still i 2,4 till 4,3 sekunder gång på gång, efter högst en gång, i 2,8 till 4,1 sekunder.</p></details>
 </figure>
 
+<h2 id="ffmpeg">Mot FFmpeg</h2>
+<p>Vi lät vår spelare och FFmpeg 9.1 avkoda samma filmer så fort de kunde, i programvara och utan att visa bilden. AV1 avkodades med dav1d på FFmpegs sida. FFmpeg är motorn i många spelare, så det säger var vår egen avkodning står.</p>
+<ul>
+<li><strong>Dator med Linux.</strong> AMD Ryzen 9 5900X, tre varv var. Programmen låstes till en, två eller tio av tolv kärnor.</li>
+<li><strong>Mac.</strong> M1 Pro med åtta kärnor, fem varv var. macOS låter inget låsas till kärnor, så där begränsades trådarna.</li>
+<li><strong>Filmerna.</strong> En per format, 32 sekunder lång: 1080p50, 1080i50 och 4K i 50 bilder per sekund.</li>
+</ul>
+<details class="pl-how pl-all"><summary>Alla tal: Pc med Linux</summary><div class="pl-wide"><table><thead><tr><th scope="col">Format</th><th scope="col">Kärnor</th><th scope="col">Vår, bilder/s</th><th scope="col">FFmpeg, bilder/s</th><th scope="col">Vår, processortid</th><th scope="col">FFmpeg, processortid</th></tr></thead><tbody>
+<tr><th scope="row">H.264</th><td>1</td><td><b>319</b> (318–319)</td><td><b>299</b> (296–300)</td><td>5,0 s</td><td>5,3 s</td></tr>
+<tr><th scope="row">H.264</th><td>2</td><td><b>565</b> (564–578)</td><td><b>487</b> (480–498)</td><td>5,1 s</td><td>5,6 s</td></tr>
+<tr><th scope="row">H.264</th><td>Alla</td><td><b>1 895</b> (1 876–1 906)</td><td><b>1 650</b> (1 647–1 656)</td><td>8,0 s</td><td>8,7 s</td></tr>
+<tr><th scope="row">H.264 1080i</th><td>1</td><td><b>205</b> (203–205)</td><td><b>195</b> (194–195)</td><td>3,9 s</td><td>4,1 s</td></tr>
+<tr><th scope="row">H.264 1080i</th><td>2</td><td><b>374</b> (369–379)</td><td><b>317</b> (316–321)</td><td>3,9 s</td><td>4,3 s</td></tr>
+<tr><th scope="row">H.264 1080i</th><td>Alla</td><td><b>1 151</b> (1 144–1 159)</td><td><b>974</b> (973–978)</td><td>5,6 s</td><td>5,9 s</td></tr>
+<tr><th scope="row">HEVC</th><td>1</td><td><b>286</b> (284–287)</td><td><b>227</b> (227–227)</td><td>5,6 s</td><td>7,0 s</td></tr>
+<tr><th scope="row">HEVC</th><td>2</td><td><b>422</b> (421–427)</td><td><b>371</b> (366–377)</td><td>5,7 s</td><td>7,1 s</td></tr>
+<tr><th scope="row">HEVC</th><td>Alla</td><td><b>854</b> (838–859)</td><td><b>903</b> (893–907)</td><td>7,2 s</td><td>9,2 s</td></tr>
+<tr><th scope="row">HEVC 10 bit</th><td>1</td><td><b>265</b> (260–267)</td><td><b>195</b> (195–196)</td><td>6,0 s</td><td>8,2 s</td></tr>
+<tr><th scope="row">HEVC 10 bit</th><td>2</td><td><b>391</b> (388–397)</td><td><b>331</b> (330–333)</td><td>6,6 s</td><td>8,3 s</td></tr>
+<tr><th scope="row">HEVC 10 bit</th><td>Alla</td><td><b>812</b> (811–814)</td><td><b>811</b> (809–813)</td><td>8,6 s</td><td>11,6 s</td></tr>
+<tr><th scope="row">VP9</th><td>1</td><td><b>366</b> (365–367)</td><td><b>355</b> (354–355)</td><td>4,4 s</td><td>4,5 s</td></tr>
+<tr><th scope="row">VP9</th><td>2</td><td><b>672</b> (669–678)</td><td><b>484</b> (477–488)</td><td>4,7 s</td><td>4,6 s</td></tr>
+<tr><th scope="row">VP9</th><td>Alla</td><td><b>1 289</b> (1 283–1 296)</td><td><b>950</b> (945–953)</td><td>8,2 s</td><td>5,9 s</td></tr>
+<tr><th scope="row">AV1</th><td>1</td><td><b>316</b> (315–317)</td><td><b>423</b> (422–423)</td><td>5,0 s</td><td>3,8 s</td></tr>
+<tr><th scope="row">AV1</th><td>2</td><td><b>564</b> (548–566)</td><td><b>617</b> (616–620)</td><td>5,5 s</td><td>4,2 s</td></tr>
+<tr><th scope="row">AV1</th><td>Alla</td><td><b>967</b> (962–975)</td><td><b>1 036</b> (1 031–1 036)</td><td>11,6 s</td><td>6,9 s</td></tr>
+<tr><th scope="row">MPEG-2 1080i</th><td>1</td><td><b>870</b> (869–874)</td><td><b>689</b> (680–692)</td><td>0,9 s</td><td>1,2 s</td></tr>
+<tr><th scope="row">MPEG-2 1080i</th><td>2</td><td><b>1 519</b> (1 517–1 523)</td><td><b>804</b> (791–819)</td><td>0,9 s</td><td>1,2 s</td></tr>
+<tr><th scope="row">H.264</th><td>4K, alla</td><td><b>508</b> (508–514)</td><td><b>461</b> (456–462)</td><td>35,9 s</td><td>37,9 s</td></tr>
+<tr><th scope="row">HEVC 10 bit</th><td>4K, alla</td><td><b>243</b> (240–244)</td><td><b>248</b> (248–250)</td><td>38,9 s</td><td>70,5 s</td></tr>
+<tr><th scope="row">VP9 10 bit</th><td>4K, alla</td><td><b>358</b> (356–362)</td><td><b>277</b> (276–277)</td><td>60,1 s</td><td>39,4 s</td></tr>
+<tr><th scope="row">AV1 10 bit</th><td>4K, alla</td><td><b>236</b> (236–236)</td><td><b>211</b> (210–212)</td><td>62,2 s</td><td>38,5 s</td></tr>
+</tbody></table></div></details>
+<details class="pl-how pl-all"><summary>Alla tal: Mac</summary><div class="pl-wide"><table><thead><tr><th scope="col">Format</th><th scope="col">Kärnor</th><th scope="col">Vår, bilder/s</th><th scope="col">FFmpeg, bilder/s</th><th scope="col">Vår, processortid</th><th scope="col">FFmpeg, processortid</th></tr></thead><tbody>
+<tr><th scope="row">H.264</th><td>1</td><td><b>307</b> (287–311)</td><td><b>259</b> (255–261)</td><td>5,2 s</td><td>6,3 s</td></tr>
+<tr><th scope="row">H.264</th><td>Alla</td><td><b>1 587</b> (1 576–1 598)</td><td><b>1 220</b> (1 182–1 227)</td><td>6,1 s</td><td>7,3 s</td></tr>
+<tr><th scope="row">H.264 1080i</th><td>1</td><td><b>197</b> (196–198)</td><td><b>165</b> (162–165)</td><td>4,1 s</td><td>4,9 s</td></tr>
+<tr><th scope="row">H.264 1080i</th><td>Alla</td><td><b>955</b> (945–963)</td><td><b>704</b> (673–704)</td><td>4,7 s</td><td>5,6 s</td></tr>
+<tr><th scope="row">HEVC</th><td>1</td><td><b>300</b> (297–309)</td><td><b>275</b> (268–277)</td><td>5,3 s</td><td>5,9 s</td></tr>
+<tr><th scope="row">HEVC</th><td>2</td><td><b>494</b> (476–496)</td><td><b>433</b> (432–434)</td><td>5,3 s</td><td>6,1 s</td></tr>
+<tr><th scope="row">HEVC</th><td>Alla</td><td><b>1 036</b> (1 030–1 040)</td><td><b>943</b> (932–946)</td><td>5,8 s</td><td>6,6 s</td></tr>
+<tr><th scope="row">HEVC 10 bit</th><td>1</td><td><b>248</b> (239–248)</td><td><b>107</b> (106–108)</td><td>6,5 s</td><td>15,1 s</td></tr>
+<tr><th scope="row">HEVC 10 bit</th><td>2</td><td><b>414</b> (405–418)</td><td><b>199</b> (198–200)</td><td>6,8 s</td><td>15,2 s</td></tr>
+<tr><th scope="row">HEVC 10 bit</th><td>Alla</td><td><b>940</b> (890–946)</td><td><b>536</b> (480–537)</td><td>7,4 s</td><td>16,6 s</td></tr>
+<tr><th scope="row">VP9</th><td>1</td><td><b>277</b> (268–278)</td><td><b>323</b> (314–327)</td><td>5,8 s</td><td>5,0 s</td></tr>
+<tr><th scope="row">VP9</th><td>2</td><td><b>531</b> (516–532)</td><td><b>441</b> (439–442)</td><td>6,0 s</td><td>5,3 s</td></tr>
+<tr><th scope="row">VP9</th><td>Alla</td><td><b>1 355</b> (1 341–1 364)</td><td><b>833</b> (831–835)</td><td>7,7 s</td><td>5,5 s</td></tr>
+<tr><th scope="row">AV1</th><td>1</td><td><b>284</b> (280–287)</td><td><b>363</b> (355–366)</td><td>5,6 s</td><td>4,5 s</td></tr>
+<tr><th scope="row">AV1</th><td>2</td><td><b>521</b> (513–523)</td><td><b>564</b> (563–576)</td><td>6,0 s</td><td>4,9 s</td></tr>
+<tr><th scope="row">AV1</th><td>Alla</td><td><b>958</b> (955–964)</td><td><b>902</b> (840–906)</td><td>7,8 s</td><td>6,3 s</td></tr>
+<tr><th scope="row">MPEG-2 1080i</th><td>1</td><td><b>778</b> (766–781)</td><td><b>571</b> (565–573)</td><td>1,0 s</td><td>1,5 s</td></tr>
+<tr><th scope="row">MPEG-2 1080i</th><td>2</td><td><b>1 312</b> (1 301–1 314)</td><td><b>757</b> (755–763)</td><td>1,1 s</td><td>1,5 s</td></tr>
+<tr><th scope="row">MPEG-2 1080i</th><td>Alla</td><td><b>2 228</b> (2 222–2 235)</td><td><b>1 762</b> (1 581–1 774)</td><td>1,1 s</td><td>1,7 s</td></tr>
+<tr><th scope="row">H.264</th><td>4K, alla</td><td><b>413</b> (402–415)</td><td><b>338</b> (330–338)</td><td>24,9 s</td><td>29,0 s</td></tr>
+<tr><th scope="row">HEVC 10 bit</th><td>4K, alla</td><td><b>288</b> (283–288)</td><td><b>139</b> (139–140)</td><td>31,8 s</td><td>75,9 s</td></tr>
+<tr><th scope="row">VP9 10 bit</th><td>4K, alla</td><td><b>280</b> (276–281)</td><td><b>248</b> (248–249)</td><td>38,9 s</td><td>27,3 s</td></tr>
+<tr><th scope="row">AV1 10 bit</th><td>4K, alla</td><td><b>260</b> (258–261)</td><td><b>206</b> (205–206)</td><td>36,2 s</td><td>31,6 s</td></tr>
+</tbody></table></div></details>
+
+<p>I VP9 och AV1 på alla kärnor använder vår avkodare mer processortid än FFmpeg, och i HEVC mindre. Två mätningar är inte med: MPEG-2 på alla kärnor på datorn, där varven skilde för mycket, och H.264 på två trådar på Macen, där vår använde fler kärnor än FFmpeg.</p>
+<p>Mätningen säger inget om uppspelning, batteri eller grafikkort.</p>
+<p>Filmerna är gjorda av klipp ur SVT Open Content, Sveriges Television AB, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>. Vi har klippt ihop dem, kodat om dem och lagt till en streckkod och en ton.</p>
+
 <h2 id="limits">Vad siffrorna inte säger</h2>
 <ul>
 <li>De kommer från våra egna testströmmar och våra egna maskiner. Dina kanaler, ditt nät och din enhet kan ge andra.</li>
 <li>Simulatorer och datorer spelar en del format som en riktig enhet inte gör, så ett godkänt test där är inget löfte för varje enhet.</li>
-<li>Inget här jämför oss med en annan spelare.</li>
+<li>Jämförelsen med FFmpeg gäller bara avkodning. Hur spelaren står sig mot andra spelare i vanlig uppspelning är inte mätt.</li>
 </ul>
       </article>
     </div>

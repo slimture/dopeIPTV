@@ -198,6 +198,34 @@
 .pv-more a::after { content: "\00a0\203a"; }
 .pv-more a:hover, .pl-back a:hover { text-decoration: underline; text-underline-offset: 4px; }
 
+/* Beside FFmpeg: a bar each, a dot for every run. */
+#pv-cmp .pv-seg { margin: 0; align-items: center; background: var(--bg); }
+#pv-cmp .pv-seg .pv-k { padding-inline: 14px 6px; }
+.pv-cpick { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 34px; }
+.pv:not(.pv-js) .pv-cpick { display: none; }
+.pv-cmp { max-width: 860px; margin: 30px auto 0; text-align: start; }
+.pv-cg h3 { margin: 30px 0 14px; font-size: 17px; }
+.pv-js .pv-cg h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pv-cg ul { display: grid; gap: 20px; margin: 0; padding: 0; list-style: none; }
+.pv-cg li > b { display: block; margin-bottom: 4px; font-size: 17px; }
+.pv-cr { display: grid; grid-template-columns: 64px minmax(0, 1fr) 76px 92px; align-items: center; gap: 12px; margin: 0; font-size: 15px; }
+.pv-cn, .pv-cc, .pv-chead { color: var(--muted); }
+.pv-chead { margin-bottom: 10px; font-size: 14px; }
+.pv-cv, .pv-cc { text-align: end; font-variant-numeric: tabular-nums; }
+.pv-cb { display: block; width: 100%; height: 20px; overflow: visible; }
+.pv-cb rect { fill: var(--accent); }
+.pv-cb circle { fill: var(--text); stroke: var(--surface); stroke-width: 1; }
+.pv-cb.is-ff rect { fill: var(--faint); }
+.pl-wide { overflow-x: auto; margin: 8px 0 20px; }
+.legal .pl-wide table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.legal .pl-wide th, .legal .pl-wide td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); text-align: start; white-space: nowrap; }
+.legal .pl-wide thead th { vertical-align: bottom; white-space: normal; color: var(--muted); }
+@media (max-width: 600px) {
+  .pv-cr { grid-template-columns: 54px minmax(0, 1fr) 50px 72px; gap: 8px; font-size: 14px; }
+  .pv-chead { font-size: 12px; align-items: end; }
+  #pv-cmp .pv-seg button { padding: 0 13px; }
+}
+
 /* The front page's own player (index.html #own): the line breaks, the
    reserve carries the picture, the line comes back. One loop of 10 s. */
 .own { background: radial-gradient(ellipse at 78% 50%, color-mix(in srgb, #b0568f 16%, var(--bg)) 0%, var(--bg) 66%); }
