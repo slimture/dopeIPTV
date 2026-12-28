@@ -76,12 +76,12 @@
           <summary>Contents</summary>
           <nav class="legal-toc" aria-label="Contents">
 <ol>
-<li><a href="#two">Two dopeplayers, one idea</a></li>
+<li><a href="#idea">Made for live TV</a></li>
 <li><a href="#computer">On the computer</a></li>
 <li><a href="#apple">On iPhone, iPad and Apple TV</a></li>
-<li><a href="#plays">What they play</a></li>
+<li><a href="#plays">What it plays</a></li>
 <li><a href="#network">The network</a></li>
-<li><a href="#tests">How they are tested</a></li>
+<li><a href="#tests">How it is tested</a></li>
 <li><a href="#ffmpeg">Against FFmpeg</a></li>
 <li><a href="#limits">What the numbers do not say</a></li>
 </ol>
@@ -91,9 +91,9 @@
       <article class="legal tp-doc pl-doc" lang="en" dir="ltr">
 
 
-<h2 id="two">Two dopeplayers, one idea</h2>
+<h2 id="idea">Made for live TV</h2>
 <p>A TV channel over the internet is less even than it looks. The data comes in lumps, the connection drops, and most accounts allow only one connection at a time. A player made for files gives up or starts over. dopeplayer is made for this.</p>
-<p>dopeplayer comes in two forms, because the devices are different. The computer app's is written from the ground up. The apps for iPhone, iPad and Apple TV use as much as they can of what Apple has built in, with our own engine in front of it. The idea is the same: one connection, and a picture that goes on.</p>
+<p>It works the same way everywhere: one connection, and a picture that goes on. On the computer we have written every part ourselves. On iPhone, iPad and Apple TV it works together with the player Apple has built in.</p>
 
 <h2 id="computer">On the computer</h2>
 <p>dopeplayer for Linux, macOS and Windows is written in Rust and uses only Rust's standard library. It reads the stream, decodes picture and sound, draws subtitles and records. From the system it takes the sound output, the encryption and the graphics card.</p>
@@ -108,7 +108,7 @@
 <p>Here Apple's own player shows the picture whenever it can. That keeps hardware decoding, HDR, Picture in Picture, AirPlay and low power use. What it cannot read as it is, our engine repackages on the device, without re-encoding: the picture and sound are the provider's own.</p>
 <p>What Apple's player cannot decode at all goes to a software player built on FFmpeg, the only third-party library in the app. FFmpeg never opens a connection there; the app does all the fetching itself. HEVC and 4K still go to the device's own decoder.</p>
 
-<h2 id="plays">What they play</h2>
+<h2 id="plays">What it plays</h2>
 <div class="pf">
 <table><thead><tr><th scope="col">Picture</th><th scope="col">Linux, Mac, Windows</th><th scope="col">iPhone, iPad, Apple TV</th></tr></thead><tbody>
 <tr><th scope="row">H.264</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
@@ -170,7 +170,7 @@
 <h3>One connection</h3>
 <p>The connection that was open is closed before the next one is opened: when you change channel, when the player tries again and when it tries another way to play the same stream. On the computer, pausing, going back and recording the channel you watch all share the one connection.</p>
 <h3>A reserve that fits the channel</h3>
-<p>Some servers send evenly; others send several seconds at once and then nothing. The players measure each channel's rhythm, so a normal pause is not taken for a break. When enough has been read, the player stops reading for a while, and the network itself slows the server down.</p>
+<p>Some servers send evenly; others send several seconds at once and then nothing. dopeplayer measures each channel's rhythm, so a normal pause is not taken for a break. When enough has been read, the player stops reading for a while, and the network itself slows the server down.</p>
 <h3>A lost connection is replaced behind the picture</h3>
 <p>The player goes on showing what it has in reserve while it connects again. Many providers then send their last seconds once more. The player finds the place where it left off and goes on from there, so you do not see the same thing twice.</p>
 <p>The first tries come close together, since most breaks are short. After that the player waits longer, so that two devices do not fight over one account and the provider is not flooded with requests.</p>
@@ -191,7 +191,7 @@
 <h3>Nothing from outside is trusted</h3>
 <p>What a provider sends is read within fixed limits. The tests feed the readers damaged and invented data, to see that nothing stops the app.</p>
 
-<h2 id="tests">How they are tested</h2>
+<h2 id="tests">How it is tested</h2>
 <p>Most tests answer yes or no: is there a real picture, is there sound, does it go on after a break, was there ever more than one connection? They run against streams we make ourselves and a stand-in provider that can hang up, go quiet or refuse on command.</p>
 <figure class="pl-fig">
 <figcaption><b>Tests on the computer</b> <span>Number of test functions, rounded.</span></figcaption>
