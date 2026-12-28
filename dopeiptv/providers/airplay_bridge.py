@@ -103,6 +103,13 @@ LIVE_SEGMENT_S = 2
 SEGMENT_MOST_S = 2.4
 LIVE_WINDOW_S = 300         # how much of a channel the playlist keeps
 LEAD = 3                    # segments a live playlist has before it goes
+#: How far behind the newest piece a channel is begun, where there is that
+#: much: a provider sends in lumps, and the Apple TV stood still for seconds
+#: at one with only the LEAD pieces in hand.
+RESERVE_S = 18.0
+#: A provider gives its first seconds at once: with LEAD made, so long is
+#: waited for the rest of them.
+RESERVE_WAIT_S = 1.5
 READY_WAIT_S = 30.0         # how long the first playlist may take
 ANEW_S = 2.0                # a run begun again waits so long for the provider
 PLAYLIST = cast_player.MASTER
@@ -412,17 +419,49 @@ class _Folder(cast_player.Folder):
     high_tier = False
     live = False
     target = LIVE_SEGMENT_S
+    newest = -1             # the number of the newest piece
+    gap = 0.0               # the longest time between two pieces
+    _made_at = _began = 0.0
 
     def put(self, name: str | None, data: bytes | None, stopping: threading.Event) -> bool:
         if self.live and data is not None and name is not None and name.endswith(".m3u8") and name != PLAYLIST:
             longest = max((float(x) for x in _LONG.findall(data)), default=0.0)
             self.target = max(self.target, int(longest + 0.5))
             data = _TARGET.sub(b"#EXT-X-TARGETDURATION:%d" % self.target, data)
+            if not self.from_start:
+                data = cast_player.start_behind(data, RESERVE_S)
+        hit = cast_player._SEGMENT.match(name) if self.live and data is not None and name else None
+        if hit and hit.group(1) == self._leading:
+            now = time.monotonic()
+            if self._made_at:
+                self.gap = max(self.gap, now - self._made_at)
+            self._made_at, self.newest = now, int(hit.group(2))
         return super().put(name, data, stopping)
 
     def begins(self) -> bool:
         """Whether an Apple TV begins a channel on what is made."""
         return self.ready(LEAD) and (self.ended or self.seconds >= LEAD * self.target - 0.05)
+
+    def reserved(self) -> bool:
+        """Whether there is a reserve to begin with, or no more to wait for."""
+        if not self.begins():
+            return False
+        self._began = self._began or time.monotonic()
+        return self.from_start or self.ended or self.seconds >= RESERVE_S \
+            or time.monotonic() - self._began >= RESERVE_WAIT_S
+
+    def begun(self) -> bool:
+        return self._asked >= LEAD
+
+    def hand(self) -> str:
+        """How a channel stands, for the log: the pieces the receiver has
+        not asked for, how long since one was made, and the longest between
+        two since this was last said."""
+        now = time.monotonic()
+        since = now - self._made_at if self._made_at else 0.0
+        gap, self.gap = max(self.gap, since), 0.0
+        return (f"{max(0, self.newest - self._asked)} piece(s) made and not asked for, the last made "
+                f"{since:.1f} s ago, the longest between two {gap:.1f} s")
 
     def _chosen(self, data: bytes) -> bytes:
         data = super()._chosen(data)
@@ -675,7 +714,7 @@ class AirPlayBridge:
     def _convert(self, p: Plan, start: float, agent: str, feed: cast_feed.Feed | None,
                  headers: dict[str, str] | None, audio: dict[str, Any] | None,
                  subs: dict[str, Any] | None) -> None:
-        way, rolling, run = self._way, p.live and feed is None, self._run
+        way, rolling, run = self._way, p.live and (feed is None or feed.live), self._run
         # The chosen sound alone is taken, by its number in the stream.
         self._first_at = 0.0
         self.made = _Folder(self.folder or "", None, subs, from_start=not rolling,
@@ -757,7 +796,7 @@ class AirPlayBridge:
         if made is None:
             return False
         if getattr(made, "live", False) or self.plan is not None and self.plan.live:
-            return made.begins()
+            return made.reserved()
         if not made.ready(1):
             self._first_at = 0.0
             return False
@@ -920,6 +959,12 @@ class AirPlayBridge:
         rows = [line for line in self._text("main.m3u8").splitlines() if line.startswith("#")]
         long = [line[8:].rstrip(",") for line in rows if line.startswith("#EXTINF:")]
         return f"{wide}; {' '.join(r[1:] for r in rows if not r.startswith(('#EXTINF', '#EXTM3U')))[:300]}; pieces of {', '.join(long[:6])} s"
+
+    def hand(self) -> str:
+        """A channel's reserve, for the log ("" for a film, and before the
+        receiver has begun)."""
+        made = self.made
+        return made.hand() if made is not None and made.live and not made.from_start and made.begun() else ""
 
     def plain(self) -> bool:
         """The picture's own playlist offered instead of the one above it,

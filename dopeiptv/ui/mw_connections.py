@@ -282,6 +282,10 @@ class _ConnectionsMixin:
                   and not dead and not self._conn_no_source(p.current_url)):
                 uses.append(Use("player", src, str(p.current_url)))
             pool = getattr(p, "_dvr_pool", None) if p is not None else None
+            # The buffer an Apple TV's channel is read from is the cast's
+            # one connection, counted with it below.
+            feed = (getattr(self, "_cast_ctx", None) or {}).get("feed") if self._conn_casting() else None
+            cast_reads = getattr(feed, "source", None) if getattr(feed, "live", False) else None
             for s in (pool.sessions if pool is not None else []):
                 # Kept by a recording or a cast - not one server mode alone
                 # reads for other devices: that one gives way (mw_server) -,
@@ -292,6 +296,8 @@ class _ConnectionsMixin:
                 only = getattr(s, "held_only_by", None)
                 if relay is not None and relay.owns(getattr(s, "url", None)):
                     continue            # the home server's: counted below
+                if s is cast_reads:
+                    continue
                 if (s is not dvr and s.streaming and not (callable(only) and only(SERVER_HOLD))
                         and getattr(s, "state", "") not in ("failed", "stopped")):
                     uses.append(Use("buffer", str(getattr(s, "source", "") or ""),

@@ -21,6 +21,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   connection.
 - Deinterlacing is Automatic unless you chose otherwise.
 - "Draw the picture on its own thread" is gone from Settings: it always is.
+- A channel cast to an Apple TV no longer stands still when the provider's stream
+  comes in lumps: the TV reads it from the app's rewind buffer, about 20 seconds
+  behind live, over the same one connection to the provider.
 - The network buffer setting is gone. The player measures how evenly each
   channel arrives, keeps the reserve that channel needs, and remembers it.
 - On a Mac, *On - direct* shows VideoToolbox's picture straight from the graphics

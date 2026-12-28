@@ -756,6 +756,11 @@ class CastDialog(QDialog):
             return
 
         back = self._take()
+        # An Apple TV's channel comes from the rewind buffer it plays from
+        # here, held before the player lets it go.
+        reserve = getattr(self.window, "_cast_reserve_feed", None)
+        near = (reserve(ctx, self._tracks_for(name)[1])
+                if self._is_airplay(name) and isinstance(ctx, dict) and callable(reserve) else None)
         # Free the provider connection BEFORE the receiver goes for the
         # stream, not after it succeeds. On a single-connection account the
         # old order could not work: the local player still held the one
@@ -783,9 +788,13 @@ class CastDialog(QDialog):
         # receiver fed through a converter here (never its loopback address).
         feed = ctx.get("feed") if isinstance(ctx, dict) else None
         if self._is_airplay(name):
-            # An Apple TV plays a channel live, never from the buffer
-            # (mw_cast._cast_can_go_back); the window lets the pieces go.
-            feed = None
+            # An Apple TV plays a channel live, never from a moment gone back
+            # to (mw_cast._cast_can_go_back): those pieces are let go.
+            if feed is not None:
+                self.window._cast_drop_feed(ending=True, ctx=ctx)
+            feed = near
+            if feed is not None:
+                ctx.update(feed=feed, archive_from=None)
         more = {"feed": feed} if feed is not None else {}
         more.update(self._expected(name))
         self._keep_in(ctx, audio, subs)

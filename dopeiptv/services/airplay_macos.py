@@ -986,6 +986,12 @@ class AirPlayReceiver(QObject):
                 self.bridge.stop()
                 if self._generation != gen:
                     raise LocalizedError("cast_stopped")
+                if feed is not None and feed.live and not unfit:
+                    # The rewind buffer is a help, never the only way.
+                    log.info("airplay: nothing came of the rewind buffer (%s) - the provider's own stream", why or "?")
+                    time.sleep(SETTLE_S)
+                    self._ready(dict(req, feed=None), True)
+                    return
                 if unfit:
                     raise cast_picture.refusal(cast_picture.Picture(unfit))
                 if key:
@@ -1398,6 +1404,8 @@ class AirPlayReceiver(QObject):
                 reason = str(p.reasonForWaitingToPlay() or "")
             log.debug("airplay: the player is %s%s", _TC_NAMES.get(tc, tc),
                       f" ({reason})" if reason else "")
+            if tc != _TC_PLAYING and not self._user_paused and (hand := self.bridge.hand()):
+                log.info("airplay: the TV stopped by itself - %s", hand)
         elif what == "status":
             item = p.currentItem()
             if item is None:

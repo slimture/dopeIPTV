@@ -42,6 +42,7 @@ from . import cast_player
 RETRIES = 3             # a piece that gives nothing, far from live
 NEAR_LIVE_WAIT_S = 15.0
 NEXT_WAIT_S = 5.0       # the buffer's next run not begun yet
+NEXT_LIVE_WAIT_S = 0.5  # ... for a TV at live, which has only its reserve
 #: How long a connection may give nothing before the piece is over.
 READ_TIMEOUT_S = 30.0
 #: How much the pieces may lie ahead of the converter.
@@ -271,7 +272,12 @@ class Feed:
     def __init__(self, url_at: UrlAt, start: float, lag: float = 0.0,
                  kind: str = "archive",
                  on_close: Callable[[], None] | None = None,
-                 clock: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.time,
+                 again: "Callable[[], Piece | None] | None" = None) -> None:
+        #: A channel at live, begun a little behind it so the TV has a
+        #: reserve (*again* set): a rolling playlist, and attached anew it
+        #: begins where *again* says, not where it once did.
+        self.live, self._again, self._attached = again is not None, again, False
         self.url_at, self.start, self.lag, self.kind = url_at, start, lag, kind
         self._on_close = on_close
         self._clock = clock
@@ -306,6 +312,10 @@ class Feed:
         self.headers = dict(headers or {})
         if self.closed:
             raise RuntimeError("the feed was closed")
+        if self._attached and self._again is not None:
+            self.first = self._again()
+            self.first_wall = self.first[2] if self.first else self._clock()
+        self._attached = True
         stop, pipe = threading.Event(), Pipe()
         self._stop, self._pipe = stop, pipe
         self.reached, self.pieces = self.first_wall, 0
@@ -399,7 +409,7 @@ class Feed:
                 return None
             if piece is not None:
                 return piece
-            stop.wait(NEXT_WAIT_S)
+            stop.wait(NEXT_LIVE_WAIT_S if self.live else NEXT_WAIT_S)
         return None
 
     def _read(self, pipe: Pipe, url: str, at: float, agent: str, stop: threading.Event) -> float | None:

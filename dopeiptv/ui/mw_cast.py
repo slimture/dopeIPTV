@@ -1490,7 +1490,8 @@ class _CastMixin(_CastMomentMixin):
             # A TV or a Kodi took the address as it is: no pieces read here,
             # and the rewind buffer (this computer's loopback) is no use to it.
             # An Apple TV plays the channel live (_cast_can_go_back).
-            if ctx.get("feed") is not None:
+            # What it reads of the buffer is live (_cast_reserve_feed).
+            if ctx.get("feed") is not None and not getattr(ctx["feed"], "live", False):
                 self._cast_drop_feed(ending=True)
                 ctx["archive_from"] = None
             self._cast_release_buffer(ctx)
@@ -2355,9 +2356,18 @@ class _CastMixin(_CastMomentMixin):
         url = ctx.get("url")
         if not device or not url:
             return
+        more: dict = {}
         at = self.cast.position() if start is None else start
         ctx.update(audio=audio, subs=subs)
-        if self._cast_feed() is not None:
+        feed = self._cast_feed()
+        if feed is not None and getattr(feed, "live", False):
+            # At live from the rewind buffer: from there again with another
+            # sound; a subtitle is in the provider's own stream alone, which
+            # is asked for once the buffer has let go of the connection.
+            new = self._cast_reserve_feed(ctx, subs)
+            self._cast_drop_feed()
+            ctx["feed"], settle, more = new, settle or new is None, {"feed": new} if new is not None else {}
+        elif feed is not None:
             # The pieces again, from the moment on the TV, with the track.
             self._cast_from_moment(self._cast_moment())
             return
@@ -2374,7 +2384,7 @@ class _CastMixin(_CastMomentMixin):
                                    # A channel with an archive stays
                                    # recorded here. Changing the audio track
                                    # is no reason to lose the pause button.
-                                   dvr=bool(ctx.get("archive"))),
+                                   dvr=bool(ctx.get("archive")), **more),
             lambda _n: self.show_cast_strip(device, title),
             self._cast_send_failed)
 

@@ -33,6 +33,10 @@ class _CastMomentMixin:
     # rewind buffer rather than from the provider's own stream - and how
     # close to live a moment picked on the strip is live.
     CAST_BUFFER_BEHIND_S = 10.0
+    # How far behind live an Apple TV begins a channel the rewind buffer
+    # holds, and the least of it that is worth reading from there.
+    CAST_RESERVE_S = 20.0
+    CAST_RESERVE_LEAST_S = 8.0
     # The strip's steps back that are shorter than the archive's
     # (TIMESHIFT_STEPS), in seconds: what a rewind buffer of minutes holds.
     CAST_BUFFER_STEPS = (10, 30, 60, 300, 900)
@@ -177,7 +181,31 @@ class _CastMomentMixin:
             return True
         return ctx.get("sid") is not None and self._cast_buffer_span() is not None
 
-    def _buffer_feed(self, session, wall: float) -> "cast_feed.Feed | None":
+    def _cast_reserve_feed(self, ctx: dict, subs=None) -> "cast_feed.Feed | None":
+        """An Apple TV's channel read from the rewind buffer it plays from
+        here, a little behind live: the TV has CAST_RESERVE_S in hand at once,
+        and what the provider does to the connection is mended by the buffer,
+        as in the player. The buffer's connection is the cast's one (the
+        player stops). None when nothing is held of it, and with a subtitle
+        chosen (*subs*), which does not go along: the provider's own stream."""
+        old = ctx.get("feed")
+        session = getattr(old, "source", None) or self._playing_buffer(ctx.get("item") or {})
+        if (subs is not None or ctx.get("sid") is None or session is None
+                or session.closed or not session.streaming):
+            return None
+        span = session.span()
+        if not span or span[1] - span[0] < self.CAST_RESERVE_LEAST_S:
+            return None
+        return self._buffer_feed(session, self._reserve_from(session), live=True)
+
+    def _reserve_from(self, session) -> float:
+        now = time.time()
+        span = session.span() or (now, now)
+        return max(span[0], min(now, span[1]) - self.CAST_RESERVE_S)
+
+    def _buffer_feed(self, session, wall: float, live: bool = False) -> "cast_feed.Feed | None":
+        """The pieces of *session* from *wall* on. *live*: a channel at live
+        with a reserve (_cast_reserve_feed) - no moment gone back to."""
         who = self._cast_hold_name("cast", session)
         last: list[int | None] = [None]
 
@@ -193,9 +221,13 @@ class _CastMomentMixin:
             last[0] = seg.seq
             return session.url_for(seg), 0.0, float(seg.t0)
 
+        def again():
+            last[0] = None
+            return url_at(self._reserve_from(session))
+
         session.hold(who)
         try:
-            feed = cast_feed.Feed(url_at, wall, lag=0.0, kind="rewind buffer",
+            feed = cast_feed.Feed(url_at, wall, lag=0.0, kind="rewind buffer", again=again if live else None,
                                   on_close=lambda: session.let_go(who))
         except Exception as e:
             log.info("cast: the rewind buffer cannot feed the cast (%s)", e)

@@ -460,6 +460,16 @@ def start_at_beginning(playlist: bytes) -> bytes:
     return head + sep + b"#EXT-X-START:TIME-OFFSET=0,PRECISE=YES\n" + rest
 
 
+def start_behind(playlist: bytes, seconds: float) -> bytes:
+    """A channel's playlist that has the TV begin *seconds* before its end -
+    at its beginning when it is shorter - so that what the TV has not played
+    is a reserve, not the three segments a player takes by itself."""
+    if b"#EXT-X-START" in playlist or not playlist.startswith(b"#EXTM3U"):
+        return playlist
+    head, sep, rest = playlist.partition(b"\n")
+    return head + sep + b"#EXT-X-START:TIME-OFFSET=-%.1f\n" % seconds + rest
+
+
 _SEGMENT = re.compile(r"^(.+)-(\d+)\.(m4s|vtt)$")
 
 
