@@ -1,5 +1,8 @@
 /* What the test pages have beside /style.css: the player's page, the page behind
    it and the front page's section (/test/), and the bar that leads between them. */
+.built-body .credit:nth-child(7) { --d: .84s; }
+.built-body .credit:nth-child(8) { --d: .91s; }
+@media (min-width: 900px) { .built-body .credits-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 /* The words after the pictures, but first on a narrow screen. */
 .apsec-phone-2 { inset-inline-end: 27%; }
 @media (min-width: 901px) { .apsec-text { order: 2; } .apsec .apsec-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); } }
