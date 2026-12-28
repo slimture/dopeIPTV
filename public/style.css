@@ -3871,7 +3871,7 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 .front { --t-tvm: #121d33; --t-own: #211834; --t-srv: #0f282e; --t-ap: #222226; --t-an: #13261c; --t-mus: #301a2c; --t-rev: #2a2219; --t-dl: #18233a; --t-card: #2e2447; --t-feat: #1b1b1e; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .front { --t-tvm: #e3ecfa; --t-own: #f0eafc; --t-srv: #def1f2; --t-ap: #fbfbfd; --t-an: #e2f3e7; --t-mus: #fbe7f0; --t-rev: #fbf1dc; --t-dl: #e6eefb; --t-card: #ffffff; --t-feat: #fbfbfd; } }
 :root[data-theme="light"] .front { --t-tvm: #e3ecfa; --t-own: #f0eafc; --t-srv: #def1f2; --t-ap: #fbfbfd; --t-an: #e2f3e7; --t-mus: #fbe7f0; --t-rev: #fbf1dc; --t-dl: #e6eefb; --t-card: #ffffff; --t-feat: #fbfbfd; }
-.front main > section { --turn: linear-gradient(var(--from, var(--bg)), transparent clamp(180px, 26vw, 340px)); }
+.front main > section { --turn: linear-gradient(var(--from, var(--bg)), transparent min(100%, clamp(180px, 26vw, 340px))); }
 .front #tvmode { background: var(--turn), radial-gradient(48% 48% at 24% 50%, color-mix(in srgb, var(--accent) 14%, var(--t-tvm)), var(--t-tvm)); }
 .front #features { --from: var(--t-tvm); background: var(--turn), var(--t-feat); }
 .front #own { --from: var(--t-feat); background: var(--turn), radial-gradient(48% 48% at 74% 50%, color-mix(in srgb, #b0568f 16%, var(--t-own)), var(--t-own)); }
@@ -3884,6 +3884,12 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 .front #download { --from: var(--t-mus); background: var(--turn), var(--t-dl); }
 .front #reviews ~ #download { --from: var(--t-rev); }
 .front #support { --from: var(--t-dl); background: var(--turn), var(--bg); }
+/* An iPhone or an Android phone has its own app's block first (app.js). */
+.front #apple:first-child, .front #android:first-child { --from: var(--bg); }
+.front #apple + .hero { --from: var(--t-ap); background: var(--turn), var(--bg); }
+.front #android + .hero { --from: var(--t-an); background: var(--turn), var(--bg); }
+.front #server + #android { --from: var(--t-srv); }
+.front #apple + #music { --from: var(--t-ap); }
 /* A phone has the downloads last, after what the app is built on. */
 .is-phone .front #support { --from: var(--t-mus); }
 .is-phone .front #reviews ~ #support { --from: var(--t-rev); }
