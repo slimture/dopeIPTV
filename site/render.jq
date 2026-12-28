@@ -1732,8 +1732,22 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     (($c.ours.fps / $c.ffmpeg.fps - 1) * 100 | round) as $d
     | (if $d > 0 then ["is-up", $w.d_up] elif $d < 0 then ["is-down", $w.d_down] else ["is-same", $w.d_same] end) as $s
     | "<span class=\"pv-diff \($s[0])\">\($s[1] | gsub("%N%"; "\($d | fabs)") | h)</span>";
+  # What it plays, to look at: a card a group, its number and its formats as
+  # tiles; player.js picks the device and fades what that one does not play.
+  def pl_cards($P; $w):
+    {g_pic: ["d_pic", "<rect x=\"3\" y=\"5\" width=\"18\" height=\"12\" rx=\"2.4\"/><path d=\"M9 20.5h6\"/>"],
+     g_snd: ["d_snd", "<path d=\"M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3\"/>"],
+     g_box: ["d_box", "<path d=\"M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2l2 2.4H18a2.5 2.5 0 0 1 2.5 2.5v6.6A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z\"/>"],
+     g_sub: ["d_sub", "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2.4\"/><path d=\"M7 15h5M15 15h2M7 11.5h2M12 11.5h5\"/>"]} as $look
+    | "<div class=\"pk\">\n"
+    + ([$P.formats | to_entries[] | .key as $k
+        | [.value[] | select(.[2] == null)] as $f | ([$f[] | select(.[1] == "pa")] | length) as $ap
+        | "<div class=\"pk-card\"><div class=\"pk-top\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">\($look[$k][1])</svg><b data-pc=\"\($f | length)\" data-ap=\"\($ap)\" aria-hidden=\"true\">\($f | length)</b></div>"
+          + "<h3>\($w[$k] | h)</h3><p>\($w[$look[$k][0]] | h)</p><ul>"
+          + ([$f[] | "<li\(if .[1] == "p" then " class=\"not-ap\"" else "" end)>\(.[0] | h)\(if .[1] == "p" then "<span class=\"sr-only\"> (\($w.not_ap | h))</span>" else "" end)</li>"] | add)
+          + "</ul></div>\n"] | add) + "</div>\n";
   # What it plays: a group a table, a format a row, a tick or a dash a column.
-  def pl_formats($P; $w; $all):
+  def pl_formats($P; $w):
     def cell($on): "<td class=\"\(if $on then "is-yes" else "is-no" end)\">"
       + (if $on then "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 12.5l4.6 4.6L19 7.5\"/></svg>"
          else "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 12h8\"/></svg>" end)
@@ -1741,7 +1755,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     "<div class=\"pf\">\n"
     + ([$P.formats | to_entries[]
         | "<table><thead><tr><th scope=\"col\">\($w[.key] | h)</th><th scope=\"col\">\($w.col_pc | h)</th><th scope=\"col\">\($w.col_ap | h)</th></tr></thead><tbody>\n"
-          + ([.value[] | select($all or .[2] == null)
+          + ([.value[]
               | "<tr><th scope=\"row\">\(.[0] | h)</th>\(cell(.[1] | contains("p")))\(cell(.[1] | contains("a")))</tr>\n"] | add)
           + "</tbody></table>\n"] | add) + "</div>\n";
   def pl_compare($P; $w; $bl):
@@ -1775,7 +1789,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          nav: nav("player"),
          note: (if $bl == $lang then "" else "      <p class=\"legal-note\">\(t("tp_only_en") | h)</p>\n" end),
          lens: ([(3, 8, 12) | "            <button type=\"button\" data-n=\"\(.)\" aria-pressed=\"\(. == 8)\">\(. as $n | $w.sec | gsub("%N%"; "\($n)") | h)</button>\n"] | add),
-         formats: pl_formats($P; $w; false),
+         formats: pl_cards($P; $w),
          compare: pl_compare($P; $w; $bl),
          dots: ([$P.dots | to_entries[] | . as $g | range($g.value) | "<i class=\"g\($g.key + 1)\"></i>"] | add),
          about: ("        <ul>\n" + ([$P.about[$bl][] | "          <li>\(h)</li>\n"] | add) + "        </ul>\n")});
@@ -1810,7 +1824,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | (if $ARGS.named.blang == "sv" then "sv" else "en" end) as $bl
     | $P.tech[$bl] as $w
     | "/player/tech/" as $path
-    | ($body | gsub("<!--pl:chart (?<i>[a-z_]+)-->"; pl_chart($P; .i; $bl)) | gsub("<!--pl:formats-->"; pl_formats($P; $P.text[$bl]; true)) | gsub("<!--pl:compare-->"; pl_compare_table($P; $P.text[$bl]; $bl)) | legal_toc(t("tp_toc"))) as $parts
+    | ($body | gsub("<!--pl:chart (?<i>[a-z_]+)-->"; pl_chart($P; .i; $bl)) | gsub("<!--pl:formats-->"; pl_formats($P; $P.text[$bl])) | gsub("<!--pl:compare-->"; pl_compare_table($P; $P.text[$bl]; $bl)) | legal_toc(t("tp_toc"))) as $parts
     | $tpl
     | expand(common + {title: ($w.title | h), desc: ($w.desc | h), back: ($w.back | h), blang: $bl, bdir: "ltr",
                        canonical: (url($path; $bl) | h), grid: $parts.grid};

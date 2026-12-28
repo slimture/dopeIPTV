@@ -109,6 +109,19 @@
     });
   });
 
+  /* -- what it plays, a device at a time ------------------------------------ */
+  (function () {
+    var box = document.getElementById("pv-plays"), bs = all("button[data-for]", box);
+    bs.forEach(function (b) {
+      b.addEventListener("click", function () {
+        var on = b.getAttribute("data-for");
+        box.setAttribute("data-for", on);
+        bs.forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+        all(".pk-top b", box).forEach(function (n) { n.textContent = n.getAttribute("data-" + on); });
+      });
+    });
+  })();
+
   /* -- beside FFmpeg: which computer, how many cores ------------------------ */
   (function () {
     var box = document.getElementById("pv-cmp"), bs = all("button[data-set]", box);

@@ -96,11 +96,11 @@
     </div>
   </section>
 
-  <section class="pv-sec" id="pv-plays">
+  <section class="pv-sec" id="pv-plays" data-for="pc">
     <div class="wrap">
       <h2>{{v:p_fmt_h}}</h2>
-      <p class="pv-lede">{{v:p_fmt_p}}</p>
-      {{b:formats}}      <p class="pv-fine">{{v:p_fmt_fine}}</p>
+      <div class="pv-seg" role="group" aria-label="{{v:p_fmt_dev}}"><button type="button" data-for="pc" aria-pressed="true">{{v:p_col_pc}}</button><button type="button" data-for="ap" aria-pressed="false">{{v:p_col_ap}}</button></div>
+      {{b:formats}}      <p class="pv-fine pk-fine">{{v:p_fmt_fine}}</p>
       <p class="pv-more"><a href="/player/tech/#plays">{{v:p_more_fmt}}</a></p>
     </div>
   </section>

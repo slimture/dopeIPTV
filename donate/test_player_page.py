@@ -192,3 +192,14 @@ def test_the_difference_from_ffmpeg_is_said_both_ways(tmp_path, lang):
                     by = round((c["ours"]["fps"] / c["ffmpeg"]["fps"] - 1) * 100)
                     want.append(("up" if by > 0 else "down" if by < 0 else "same", str(abs(by)) if by else ""))
     assert got == want and {"up", "down"} <= {w for w, _ in got}
+
+
+@needs_jq
+@pytest.mark.parametrize("lang", ["en", "sv"])
+def test_the_cards_count_what_each_device_plays(tmp_path, lang):
+    html = _render(tmp_path, "player", lang)
+    counts = [(int(a), int(b)) for a, b in re.findall(r'data-pc="(\d+)" data-ap="(\d+)"', html)]
+    short = [[x for x in rows if len(x) == 2] for rows in _data()["formats"].values()]
+    assert counts == [(len(f), sum(x[1] == "pa" for x in f)) for f in short]
+    assert all("p" in x[1] for f in short for x in f)      # the computer plays every one shown
+    assert html.count('class="not-ap"') == sum(a - b for a, b in counts)
