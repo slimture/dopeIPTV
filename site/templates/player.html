@@ -79,7 +79,23 @@
     </div>
   </section>
 
-  <section class="pv-sec pv-alt" id="pv-how">
+  <section class="pv-sec pv-alt" id="pv-cmp" data-on="pc" data-view="all">
+    <div class="wrap">
+      <h2>{{v:p_c_h}}</h2>
+      <p class="pv-lede">{{v:p_c_p}}</p>
+      <div class="pv-cpick">
+        <div class="pv-seg" role="group" aria-label="{{v:p_c_mach}}"><button type="button" data-set="on" data-to="pc" aria-pressed="true">{{v:p_c_pc}}</button><button type="button" data-set="on" data-to="mac" aria-pressed="false">{{v:p_c_mac}}</button></div>
+        <div class="pv-seg" role="group" aria-label="{{v:p_c_cores}}"><span class="pv-k" aria-hidden="true">{{v:p_c_cores}}</span><button type="button" data-set="view" data-to="1" aria-pressed="false">{{v:p_c_v1}}</button><button type="button" data-set="view" data-to="2" aria-pressed="false">{{v:p_c_v2}}</button><button type="button" data-set="view" data-to="all" aria-pressed="true">{{v:p_c_vall}}</button><button type="button" data-set="view" data-to="4k" aria-pressed="false">{{v:p_c_v4k}}</button></div>
+      </div>
+      <div class="pv-cmp">
+        <p class="pv-cr pv-chead" aria-hidden="true"><span></span><span></span><span class="pv-cv">{{v:p_c_fps}}</span><span class="pv-cc">{{v:p_c_cpu}}</span></p>
+{{b:compare}}      </div>
+      <p class="pv-more"><a href="/player/tech/#ffmpeg">{{v:p_c_more}}</a></p>
+      <p class="pv-fine">{{v:p_c_fine}}</p>
+    </div>
+  </section>
+
+  <section class="pv-sec" id="pv-how">
     <div class="wrap">
       <h2>{{v:p_how_h}}</h2>
       <div class="pv-seg" role="group" aria-label="{{v:p_dev}}"><button type="button" data-dev="pc" aria-pressed="true">{{v:p_pc}}</button><button type="button" data-dev="apple" aria-pressed="false">{{v:p_apple}}</button></div>
@@ -96,7 +112,7 @@
     </div>
   </section>
 
-  <section class="pv-sec" id="pv-tests">
+  <section class="pv-sec pv-alt" id="pv-tests">
     <div class="wrap">
       <h2>{{v:p_t_h}}</h2>
       <p class="pv-lede">{{v:p_t_p}}</p>

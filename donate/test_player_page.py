@@ -137,3 +137,18 @@ def test_the_front_page_leads_to_the_player():
     said = json.dumps(english)
     for key in re.findall(r"\{\{h:(own_\w+)\}\}", own):
         assert f'"{key}"' in said, key
+
+
+def test_the_comparison_shows_every_case_with_its_runs():
+    root = Path(__file__).resolve().parent.parent
+    cases = json.loads((root / "site/player.json").read_text(encoding="utf-8"))["compare"]["cases"]
+    assert len(cases) == 47
+    for c in cases:
+        for who in ("ours", "ffmpeg"):
+            assert len(c[who]["runs"]) == (3 if c["on"] == "pc" else 5)
+            assert min(c[who]["runs"]) - 1 <= c[who]["fps"] <= max(c[who]["runs"]) + 1
+    # The ones FFmpeg wins are there, and the films' source, as their licence asks.
+    assert any(c["ffmpeg"]["fps"] > c["ours"]["fps"] for c in cases)
+    for lang in ("en", "sv"):
+        words = (root / f"site/player/{lang}.html").read_text(encoding="utf-8")
+        assert "Sveriges Television AB" in words and "licenses/by/4.0/" in words and "TTML" not in words

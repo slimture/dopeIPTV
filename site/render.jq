@@ -1720,6 +1720,30 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 # come from are site/player.json; templates/player.html draws them and
 # public/player.js moves them. A picture a decimal comma is written with is
 # the language's own words' business, never the script's alone (data-end).
+  # The comparison with FFmpeg (player.json compare): a group of rows for each
+  # computer and number of cores, each program's bar with a dot for every run.
+  def pl_num($bl): (if . >= 100 then round else (. * 10 | round / 10) end) | (tostring + (if . < 100 and . == floor then ".0" else "" end))
+    | (if length > 3 and (contains(".") | not) then .[:-3] + (if $bl == "sv" then "\u00a0" else "," end) + .[-3:] else . end)
+    | if $bl == "sv" then gsub("\\."; ",") else . end;
+  def pl_cmp_bar($x; $top; $was):
+    "<svg class=\"pv-cb\(if $was then " is-ff" else "" end)\" aria-hidden=\"true\" focusable=\"false\"><rect width=\"\($x.fps / $top * 94 * 100 | round / 100)%\" height=\"16\" y=\"2\" rx=\"4\"/>"
+      + ([$x.runs[] | "<circle cx=\"\(. / $top * 94 * 100 | round / 100)%\" cy=\"10\" r=\"2.5\"/>"] | add) + "</svg>";
+  def pl_compare($P; $w; $bl):
+    [("pc", "mac") as $m | ("all", "1", "2", "4k") as $v
+      | [$P.compare.cases[] | select(.on == $m and .view == $v)] as $c
+      | ([$c[] | .ours.runs[], .ffmpeg.runs[]] | max) as $top
+      | "        <div class=\"pv-cg\" data-on=\"\($m)\" data-view=\"\($v)\"><h3>\($w["c_" + $m] | h) · \($w.c_cores | h): \($w["c_v" + $v] | h)</h3><ul>\n"
+        + ([$c[] | "          <li><b>\(.format | h)</b>"
+            + ([{x: .ours, n: $w.c_ours, was: false}, {x: .ffmpeg, n: "FFmpeg", was: true}
+                | "<span class=\"pv-cr\"><span class=\"pv-cn\">\(.n | h)</span>\(.x as $x | .was as $was | pl_cmp_bar($x; $top; $was))<span class=\"pv-cv\"><b>\(.x.fps | pl_num($bl))</b><span class=\"sr-only\"> \($w.c_fps | h), </span></span><span class=\"pv-cc\">\(.x.cpu | pl_num($bl)) s<span class=\"sr-only\"> \($w.c_cpu | h)</span></span></span>"] | add)
+            + "</li>\n"] | add) + "        </ul></div>\n"] | add;
+  def pl_compare_table($P; $w; $bl):
+    [("pc", "mac") as $m
+      | "<details class=\"pl-how pl-all\"><summary>\($w.c_tab + $w["c_" + $m] | h)</summary><div class=\"pl-wide\"><table><thead><tr><th scope=\"col\">\($w.c_fmt | h)</th><th scope=\"col\">\($w.c_cores | h)</th><th scope=\"col\">\($w.c_ours | h), \($w.c_fps | h)</th><th scope=\"col\">FFmpeg, \($w.c_fps | h)</th><th scope=\"col\">\($w.c_ours | h), \($w.c_cpu | h)</th><th scope=\"col\">FFmpeg, \($w.c_cpu | h)</th></tr></thead><tbody>\n"
+        + ([$P.compare.cases[] | select(.on == $m)
+            | def runs: "<b>\(.fps | pl_num($bl))</b> (\(.runs | min | pl_num($bl))–\(.runs | max | pl_num($bl)))";
+              "<tr><th scope=\"row\">\(.format | h)</th><td>\($w["c_v" + .view] | h)</td><td>\(.ours | runs)</td><td>\(.ffmpeg | runs)</td><td>\(.ours.cpu | pl_num($bl)) s</td><td>\(.ffmpeg.cpu | pl_num($bl)) s</td></tr>\n"] | add)
+        + "</tbody></table></div></details>\n"] | add;
   def page_player:
     ($ARGS.named.plfile[0] // error("render.jq: no player.json")) as $P
     | (if $lang == "sv" then "sv" else "en" end) as $bl
@@ -1738,6 +1762,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          formats: ([$P.formats | to_entries[]
            | "        <div><h3>\($w[.key] | h)</h3><p>"
              + ([.value[] | "<span class=\"pv-f\(if .[1] == "p" then " only-pc" else "" end)\">\(.[0] | h)</span>"] | join(" ")) + "</p></div>\n"] | add),
+         compare: pl_compare($P; $w; $bl),
          dots: ([$P.dots | to_entries[] | . as $g | range($g.value) | "<i class=\"g\($g.key + 1)\"></i>"] | add),
          about: ("        <ul>\n" + ([$P.about[$bl][] | "          <li>\(h)</li>\n"] | add) + "        </ul>\n")});
 
@@ -1771,7 +1796,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | (if $ARGS.named.blang == "sv" then "sv" else "en" end) as $bl
     | $P.tech[$bl] as $w
     | "/player/tech/" as $path
-    | ($body | gsub("<!--pl:chart (?<i>[a-z_]+)-->"; pl_chart($P; .i; $bl)) | legal_toc(t("tp_toc"))) as $parts
+    | ($body | gsub("<!--pl:chart (?<i>[a-z_]+)-->"; pl_chart($P; .i; $bl)) | gsub("<!--pl:compare-->"; pl_compare_table($P; $P.text[$bl]; $bl)) | legal_toc(t("tp_toc"))) as $parts
     | $tpl
     | expand(common + {title: ($w.title | h), desc: ($w.desc | h), back: ($w.back | h), blang: $bl, bdir: "ltr",
                        canonical: (url($path; $bl) | h), grid: $parts.grid};

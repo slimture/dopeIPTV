@@ -3,7 +3,7 @@
  "updated": "2026-12-28",
  "dots": [
   91,
-  17,
+  18,
   19
  ],
  "formats": {
@@ -216,19 +216,36 @@
    "g_snd": "Sound",
    "g_box": "Containers",
    "g_sub": "Subtitles",
-   "t_h": "About 12,700 tests.",
+   "t_h": "About 12,800 tests.",
    "t_p": "Each dot is a hundred. Tap a colour.",
    "t1": "The computer app",
    "t2": "The computer's player",
    "t3": "The Apple apps and their player",
    "n1": "9,100",
-   "n2": "1,700",
+   "n2": "1,800",
    "n3": "1,900",
    "d_h": "About the numbers",
    "more": "How it works inside",
    "more_net": "More about the network",
    "more_fmt": "Everything they play",
-   "more_test": "How we test"
+   "more_test": "How we test",
+   "c_h": "Level with FFmpeg.",
+   "c_p": "FFmpeg is the engine many players are built on. This is how many pictures each decodes in a second. Sometimes ours is faster, sometimes FFmpeg.",
+   "c_ours": "Ours",
+   "c_mach": "Computer",
+   "c_cores": "Cores",
+   "c_pc": "PC with Linux",
+   "c_mac": "Mac",
+   "c_v1": "1",
+   "c_v2": "2",
+   "c_vall": "All",
+   "c_v4k": "4K, all",
+   "c_fps": "pictures/s",
+   "c_cpu": "processor time",
+   "c_fine": "Decoding alone, in software, one film per format on two computers. It holds for H.264, HEVC and VP9; in AV1 on few cores FFmpeg is faster. Other films and computers may give other numbers.",
+   "c_more": "How we measured",
+   "c_tab": "All the numbers: ",
+   "c_fmt": "Format"
   },
   "sv": {
    "title": "Spelaren",
@@ -281,19 +298,36 @@
    "g_snd": "Ljud",
    "g_box": "Format",
    "g_sub": "Undertexter",
-   "t_h": "Ungefär 12 700 tester.",
+   "t_h": "Ungefär 12 800 tester.",
    "t_p": "Varje prick är hundra. Tryck på en färg.",
    "t1": "Datorappen",
    "t2": "Datorns spelare",
    "t3": "Apple-apparna och deras spelare",
    "n1": "9 100",
-   "n2": "1 700",
+   "n2": "1 800",
    "n3": "1 900",
    "d_h": "Om siffrorna",
    "more": "Så fungerar det inuti",
    "more_net": "Mer om nätverket",
    "more_fmt": "Allt de spelar",
-   "more_test": "Så testar vi"
+   "more_test": "Så testar vi",
+   "c_h": "I nivå med FFmpeg.",
+   "c_p": "FFmpeg är motorn som många spelare bygger på. Så här många bilder hinner var och en avkoda på en sekund. Ibland är vår snabbare, ibland FFmpeg.",
+   "c_ours": "Vår",
+   "c_mach": "Dator",
+   "c_cores": "Kärnor",
+   "c_pc": "Pc med Linux",
+   "c_mac": "Mac",
+   "c_v1": "1",
+   "c_v2": "2",
+   "c_vall": "Alla",
+   "c_v4k": "4K, alla",
+   "c_fps": "bilder/s",
+   "c_cpu": "processortid",
+   "c_fine": "Bara avkodning, i programvara, en film per format på två datorer. Det gäller H.264, HEVC och VP9; i AV1 på få kärnor är FFmpeg snabbare. Andra filmer och datorer kan ge andra tal.",
+   "c_more": "Så mätte vi",
+   "c_tab": "Alla tal: ",
+   "c_fmt": "Format"
   }
  },
  "about": {
@@ -302,14 +336,14 @@
    "Reconnections: one measurement before and one after, with a stand-in provider that sends six seconds at a time, on a Mac, 29 November 2026. Nine became none.",
    "50 pictures a second, none dropped: three rounds of 10 seconds each in the mini player, the pop-out and full screen, 28 December 2026. The test version of 2.1.0 on Linux, AMD Ryzen 9 5900X, NVIDIA RTX 4070 SUPER, a synthetic H.264 file in 1920 by 1080. The first picture came after 0.09 to 0.17 s; up to two pictures were skipped as it began.",
    "Tests: test functions counted in the source code, 28 December 2026, rounded.",
-   "The numbers come from our own test streams and machines. Your channels, network and device may give others. Nothing here compares us with another player."
+   "The numbers come from our own test streams and machines. Your channels, network and device may give others. The comparison with FFmpeg is of decoding alone, not of playing."
   ],
   "sv": [
    "Tid till första bilden: en mätning före och en efter en ändring i Apple-apparnas spelare, med en konstgjord ström, 6 december 2026.",
    "Återanslutningar: en mätning före och en efter, med en låtsasleverantör som skickar sex sekunder åt gången, på en Mac, 29 november 2026. Nio blev noll.",
    "50 bilder i sekunden, ingen tappad: tre omgångar på 10 sekunder var i minispelaren, det fristående fönstret och helskärm, 28 december 2026. Testversionen av 2.1.0 på Linux, AMD Ryzen 9 5900X, NVIDIA RTX 4070 SUPER, en konstgjord H.264-fil i 1920 gånger 1080. Den första bilden kom efter 0,09 till 0,17 s, och upp till två bilder hoppades över när det började.",
    "Tester: testfunktioner räknade i källkoden, 28 december 2026, avrundat.",
-   "Siffrorna kommer från våra egna testströmmar och maskiner. Dina kanaler, ditt nät och din enhet kan ge andra. Inget här jämför oss med en annan spelare."
+   "Siffrorna kommer från våra egna testströmmar och maskiner. Dina kanaler, ditt nät och din enhet kan ge andra. Jämförelsen med FFmpeg gäller bara avkodning, inte uppspelning."
   ]
  },
  "tech": {
@@ -530,14 +564,14 @@
       ]
      },
      {
-      "value": 1700,
+      "value": 1800,
       "en": [
        "The player",
-       "1,700"
+       "1,800"
       ],
       "sv": [
        "Spelaren",
-       "1 700"
+       "1 800"
       ]
      }
     ]
@@ -636,5 +670,1183 @@
     ]
    }
   }
+ },
+ "compare": {
+  "measured": "2026-12-28",
+  "cases": [
+   {
+    "on": "pc",
+    "view": "1",
+    "format": "H.264",
+    "ours": {
+     "fps": 319.0,
+     "runs": [
+      317.7,
+      319.4,
+      319.0
+     ],
+     "cpu": 4.99
+    },
+    "ffmpeg": {
+     "fps": 298.8,
+     "runs": [
+      296.3,
+      300.3,
+      298.8
+     ],
+     "cpu": 5.33
+    }
+   },
+   {
+    "on": "pc",
+    "view": "2",
+    "format": "H.264",
+    "ours": {
+     "fps": 565.4,
+     "runs": [
+      577.7,
+      565.4,
+      563.5
+     ],
+     "cpu": 5.1
+    },
+    "ffmpeg": {
+     "fps": 486.7,
+     "runs": [
+      480.3,
+      486.7,
+      497.8
+     ],
+     "cpu": 5.63
+    }
+   },
+   {
+    "on": "pc",
+    "view": "all",
+    "format": "H.264",
+    "ours": {
+     "fps": 1894.7,
+     "runs": [
+      1905.8,
+      1894.7,
+      1876.3
+     ],
+     "cpu": 7.98
+    },
+    "ffmpeg": {
+     "fps": 1650.1,
+     "runs": [
+      1647.4,
+      1656.2,
+      1650.1
+     ],
+     "cpu": 8.65
+    }
+   },
+   {
+    "on": "pc",
+    "view": "1",
+    "format": "H.264 1080i",
+    "ours": {
+     "fps": 204.5,
+     "runs": [
+      204.5,
+      202.7,
+      204.9
+     ],
+     "cpu": 3.89
+    },
+    "ffmpeg": {
+     "fps": 194.6,
+     "runs": [
+      195.0,
+      194.1,
+      194.6
+     ],
+     "cpu": 4.09
+    }
+   },
+   {
+    "on": "pc",
+    "view": "2",
+    "format": "H.264 1080i",
+    "ours": {
+     "fps": 373.8,
+     "runs": [
+      379.3,
+      368.7,
+      373.8
+     ],
+     "cpu": 3.94
+    },
+    "ffmpeg": {
+     "fps": 316.7,
+     "runs": [
+      320.7,
+      316.7,
+      315.9
+     ],
+     "cpu": 4.3
+    }
+   },
+   {
+    "on": "pc",
+    "view": "all",
+    "format": "H.264 1080i",
+    "ours": {
+     "fps": 1151.4,
+     "runs": [
+      1143.5,
+      1151.4,
+      1158.6
+     ],
+     "cpu": 5.6
+    },
+    "ffmpeg": {
+     "fps": 973.6,
+     "runs": [
+      978.1,
+      973.4,
+      973.6
+     ],
+     "cpu": 5.89
+    }
+   },
+   {
+    "on": "pc",
+    "view": "1",
+    "format": "HEVC",
+    "ours": {
+     "fps": 285.5,
+     "runs": [
+      283.7,
+      287.3,
+      285.5
+     ],
+     "cpu": 5.58
+    },
+    "ffmpeg": {
+     "fps": 226.7,
+     "runs": [
+      226.8,
+      226.5,
+      226.7
+     ],
+     "cpu": 7.02
+    }
+   },
+   {
+    "on": "pc",
+    "view": "2",
+    "format": "HEVC",
+    "ours": {
+     "fps": 422.0,
+     "runs": [
+      427.0,
+      421.3,
+      422.0
+     ],
+     "cpu": 5.72
+    },
+    "ffmpeg": {
+     "fps": 370.7,
+     "runs": [
+      365.9,
+      376.5,
+      370.7
+     ],
+     "cpu": 7.13
+    }
+   },
+   {
+    "on": "pc",
+    "view": "all",
+    "format": "HEVC",
+    "ours": {
+     "fps": 854.0,
+     "runs": [
+      859.0,
+      837.6,
+      854.0
+     ],
+     "cpu": 7.22
+    },
+    "ffmpeg": {
+     "fps": 902.6,
+     "runs": [
+      892.5,
+      906.8,
+      902.6
+     ],
+     "cpu": 9.23
+    }
+   },
+   {
+    "on": "pc",
+    "view": "1",
+    "format": "HEVC 10 bit",
+    "ours": {
+     "fps": 264.5,
+     "runs": [
+      260.4,
+      264.5,
+      267.4
+     ],
+     "cpu": 6.02
+    },
+    "ffmpeg": {
+     "fps": 195.2,
+     "runs": [
+      195.2,
+      195.9,
+      195.2
+     ],
+     "cpu": 8.16
+    }
+   },
+   {
+    "on": "pc",
+    "view": "2",
+    "format": "HEVC 10 bit",
+    "ours": {
+     "fps": 391.2,
+     "runs": [
+      387.5,
+      396.6,
+      391.2
+     ],
+     "cpu": 6.62
+    },
+    "ffmpeg": {
+     "fps": 330.9,
+     "runs": [
+      330.4,
+      330.9,
+      332.5
+     ],
+     "cpu": 8.32
+    }
+   },
+   {
+    "on": "pc",
+    "view": "all",
+    "format": "HEVC 10 bit",
+    "ours": {
+     "fps": 812.4,
+     "runs": [
+      813.5,
+      812.4,
+      810.8
+     ],
+     "cpu": 8.63
+    },
+    "ffmpeg": {
+     "fps": 810.5,
+     "runs": [
+      808.6,
+      812.8,
+      810.5
+     ],
+     "cpu": 11.64
+    }
+   },
+   {
+    "on": "pc",
+    "view": "1",
+    "format": "VP9",
+    "ours": {
+     "fps": 366.3,
+     "runs": [
+      364.7,
+      366.7,
+      366.3
+     ],
+     "cpu": 4.35
+    },
+    "ffmpeg": {
+     "fps": 354.8,
+     "runs": [
+      354.8,
+      355.4,
+      354.4
+     ],
+     "cpu": 4.49
+    }
+   },
+   {
+    "on": "pc",
+    "view": "2",
+    "format": "VP9",
+    "ours": {
+     "fps": 671.7,
+     "runs": [
+      677.7,
+      671.7,
+      669.1
+     ],
+     "cpu": 4.67
+    },
+    "ffmpeg": {
+     "fps": 483.5,
+     "runs": [
+      483.5,
+      476.8,
+      488.0
+     ],
+     "cpu": 4.57
+    }
+   },
+   {
+    "on": "pc",
+    "view": "all",
+    "format": "VP9",
+    "ours": {
+     "fps": 1288.7,
+     "runs": [
+      1288.7,
+      1295.8,
+      1282.6
+     ],
+     "cpu": 8.21
+    },
+    "ffmpeg": {
+     "fps": 949.7,
+     "runs": [
+      944.9,
+      952.5,
+      949.7
+     ],
+     "cpu": 5.92
+    }
+   },
+   {
+    "on": "pc",
+    "view": "1",
+    "format": "AV1",
+    "ours": {
+     "fps": 316.1,
+     "runs": [
+      316.8,
+      315.2,
+      316.1
+     ],
+     "cpu": 5.04
+    },
+    "ffmpeg": {
+     "fps": 422.8,
+     "runs": [
+      422.8,
+      421.5,
+      422.8
+     ],
+     "cpu": 3.77
+    }
+   },
+   {
+    "on": "pc",
+    "view": "2",
+    "format": "AV1",
+    "ours": {
+     "fps": 564.0,
+     "runs": [
+      564.0,
+      547.9,
+      565.6
+     ],
+     "cpu": 5.48
+    },
+    "ffmpeg": {
+     "fps": 616.5,
+     "runs": [
+      616.4,
+      616.5,
+      620.2
+     ],
+     "cpu": 4.2
+    }
+   },
+   {
+    "on": "pc",
+    "view": "all",
+    "format": "AV1",
+    "ours": {
+     "fps": 967.4,
+     "runs": [
+      967.4,
+      975.1,
+      961.9
+     ],
+     "cpu": 11.64
+    },
+    "ffmpeg": {
+     "fps": 1035.7,
+     "runs": [
+      1036.3,
+      1031.4,
+      1035.7
+     ],
+     "cpu": 6.87
+    }
+   },
+   {
+    "on": "pc",
+    "view": "1",
+    "format": "MPEG-2 1080i",
+    "ours": {
+     "fps": 870.1,
+     "runs": [
+      869.3,
+      873.9,
+      870.1
+     ],
+     "cpu": 0.92
+    },
+    "ffmpeg": {
+     "fps": 689.4,
+     "runs": [
+      679.6,
+      689.4,
+      691.6
+     ],
+     "cpu": 1.16
+    }
+   },
+   {
+    "on": "pc",
+    "view": "2",
+    "format": "MPEG-2 1080i",
+    "ours": {
+     "fps": 1518.7,
+     "runs": [
+      1517.2,
+      1518.7,
+      1522.9
+     ],
+     "cpu": 0.92
+    },
+    "ffmpeg": {
+     "fps": 803.5,
+     "runs": [
+      790.7,
+      818.5,
+      803.5
+     ],
+     "cpu": 1.16
+    }
+   },
+   {
+    "on": "pc",
+    "view": "4k",
+    "format": "H.264",
+    "ours": {
+     "fps": 508.1,
+     "runs": [
+      508.1,
+      514.0,
+      507.6
+     ],
+     "cpu": 35.85
+    },
+    "ffmpeg": {
+     "fps": 461.0,
+     "runs": [
+      461.0,
+      455.7,
+      462.1
+     ],
+     "cpu": 37.9
+    }
+   },
+   {
+    "on": "pc",
+    "view": "4k",
+    "format": "HEVC 10 bit",
+    "ours": {
+     "fps": 242.7,
+     "runs": [
+      243.5,
+      240.4,
+      242.7
+     ],
+     "cpu": 38.85
+    },
+    "ffmpeg": {
+     "fps": 248.3,
+     "runs": [
+      247.6,
+      249.6,
+      248.3
+     ],
+     "cpu": 70.49
+    }
+   },
+   {
+    "on": "pc",
+    "view": "4k",
+    "format": "VP9 10 bit",
+    "ours": {
+     "fps": 358.1,
+     "runs": [
+      358.1,
+      355.8,
+      361.5
+     ],
+     "cpu": 60.11
+    },
+    "ffmpeg": {
+     "fps": 276.5,
+     "runs": [
+      275.9,
+      276.5,
+      276.9
+     ],
+     "cpu": 39.39
+    }
+   },
+   {
+    "on": "pc",
+    "view": "4k",
+    "format": "AV1 10 bit",
+    "ours": {
+     "fps": 235.9,
+     "runs": [
+      235.9,
+      235.9,
+      236.3
+     ],
+     "cpu": 62.16
+    },
+    "ffmpeg": {
+     "fps": 211.2,
+     "runs": [
+      211.2,
+      209.7,
+      211.5
+     ],
+     "cpu": 38.47
+    }
+   },
+   {
+    "on": "mac",
+    "view": "1",
+    "format": "H.264",
+    "ours": {
+     "fps": 307.1,
+     "runs": [
+      287.3,
+      307.1,
+      310.1,
+      303.3,
+      310.9
+     ],
+     "cpu": 5.19
+    },
+    "ffmpeg": {
+     "fps": 258.5,
+     "runs": [
+      258.5,
+      261.3,
+      259.1,
+      254.7,
+      257.4
+     ],
+     "cpu": 6.26
+    }
+   },
+   {
+    "on": "mac",
+    "view": "all",
+    "format": "H.264",
+    "ours": {
+     "fps": 1587.3,
+     "runs": [
+      1576.4,
+      1587.3,
+      1598.4,
+      1577.9,
+      1593.6
+     ],
+     "cpu": 6.05
+    },
+    "ffmpeg": {
+     "fps": 1220.4,
+     "runs": [
+      1215.8,
+      1227.0,
+      1220.4,
+      1181.7,
+      1225.1
+     ],
+     "cpu": 7.33
+    }
+   },
+   {
+    "on": "mac",
+    "view": "1",
+    "format": "H.264 1080i",
+    "ours": {
+     "fps": 197.3,
+     "runs": [
+      195.6,
+      197.2,
+      197.3,
+      197.9,
+      197.4
+     ],
+     "cpu": 4.05
+    },
+    "ffmpeg": {
+     "fps": 164.5,
+     "runs": [
+      163.8,
+      165.1,
+      164.5,
+      162.1,
+      164.9
+     ],
+     "cpu": 4.92
+    }
+   },
+   {
+    "on": "mac",
+    "view": "all",
+    "format": "H.264 1080i",
+    "ours": {
+     "fps": 954.7,
+     "runs": [
+      944.5,
+      959.2,
+      944.5,
+      962.7,
+      954.7
+     ],
+     "cpu": 4.68
+    },
+    "ffmpeg": {
+     "fps": 703.6,
+     "runs": [
+      673.4,
+      699.3,
+      704.2,
+      703.6,
+      703.6
+     ],
+     "cpu": 5.61
+    }
+   },
+   {
+    "on": "mac",
+    "view": "1",
+    "format": "HEVC",
+    "ours": {
+     "fps": 300.4,
+     "runs": [
+      298.8,
+      308.8,
+      296.6,
+      308.5,
+      300.4
+     ],
+     "cpu": 5.27
+    },
+    "ffmpeg": {
+     "fps": 274.9,
+     "runs": [
+      267.9,
+      274.9,
+      268.1,
+      276.4,
+      277.1
+     ],
+     "cpu": 5.9
+    }
+   },
+   {
+    "on": "mac",
+    "view": "2",
+    "format": "HEVC",
+    "ours": {
+     "fps": 494.4,
+     "runs": [
+      488.5,
+      495.8,
+      476.2,
+      494.4,
+      496.1
+     ],
+     "cpu": 5.3
+    },
+    "ffmpeg": {
+     "fps": 433.0,
+     "runs": [
+      432.0,
+      433.4,
+      432.3,
+      433.7,
+      433.0
+     ],
+     "cpu": 6.09
+    }
+   },
+   {
+    "on": "mac",
+    "view": "all",
+    "format": "HEVC",
+    "ours": {
+     "fps": 1036.3,
+     "runs": [
+      1030.3,
+      1037.6,
+      1034.3,
+      1036.3,
+      1040.3
+     ],
+     "cpu": 5.84
+    },
+    "ffmpeg": {
+     "fps": 943.4,
+     "runs": [
+      931.9,
+      945.6,
+      939.0,
+      945.1,
+      943.4
+     ],
+     "cpu": 6.55
+    }
+   },
+   {
+    "on": "mac",
+    "view": "1",
+    "format": "HEVC 10 bit",
+    "ours": {
+     "fps": 247.5,
+     "runs": [
+      239.6,
+      247.6,
+      239.1,
+      247.5,
+      248.4
+     ],
+     "cpu": 6.46
+    },
+    "ffmpeg": {
+     "fps": 106.6,
+     "runs": [
+      105.8,
+      106.6,
+      105.8,
+      108.0,
+      107.8
+     ],
+     "cpu": 15.1
+    }
+   },
+   {
+    "on": "mac",
+    "view": "2",
+    "format": "HEVC 10 bit",
+    "ours": {
+     "fps": 413.9,
+     "runs": [
+      404.6,
+      417.5,
+      409.6,
+      416.3,
+      413.9
+     ],
+     "cpu": 6.75
+    },
+    "ffmpeg": {
+     "fps": 198.7,
+     "runs": [
+      198.9,
+      198.2,
+      198.7,
+      199.5,
+      198.1
+     ],
+     "cpu": 15.15
+    }
+   },
+   {
+    "on": "mac",
+    "view": "all",
+    "format": "HEVC 10 bit",
+    "ours": {
+     "fps": 939.5,
+     "runs": [
+      889.9,
+      946.2,
+      935.7,
+      939.5,
+      940.6
+     ],
+     "cpu": 7.38
+    },
+    "ffmpeg": {
+     "fps": 535.5,
+     "runs": [
+      480.0,
+      535.5,
+      529.6,
+      535.7,
+      537.1
+     ],
+     "cpu": 16.56
+    }
+   },
+   {
+    "on": "mac",
+    "view": "1",
+    "format": "VP9",
+    "ours": {
+     "fps": 276.7,
+     "runs": [
+      268.0,
+      277.5,
+      271.3,
+      276.7,
+      278.2
+     ],
+     "cpu": 5.76
+    },
+    "ffmpeg": {
+     "fps": 323.3,
+     "runs": [
+      314.3,
+      323.3,
+      318.0,
+      326.9,
+      327.4
+     ],
+     "cpu": 5.01
+    }
+   },
+   {
+    "on": "mac",
+    "view": "2",
+    "format": "VP9",
+    "ours": {
+     "fps": 530.7,
+     "runs": [
+      520.7,
+      532.1,
+      515.5,
+      531.4,
+      530.7
+     ],
+     "cpu": 6.03
+    },
+    "ffmpeg": {
+     "fps": 440.6,
+     "runs": [
+      440.3,
+      440.6,
+      438.8,
+      441.5,
+      440.9
+     ],
+     "cpu": 5.29
+    }
+   },
+   {
+    "on": "mac",
+    "view": "all",
+    "format": "VP9",
+    "ours": {
+     "fps": 1354.8,
+     "runs": [
+      1353.6,
+      1354.8,
+      1341.2,
+      1354.8,
+      1364.0
+     ],
+     "cpu": 7.65
+    },
+    "ffmpeg": {
+     "fps": 833.3,
+     "runs": [
+      833.3,
+      832.9,
+      830.7,
+      833.8,
+      834.6
+     ],
+     "cpu": 5.5
+    }
+   },
+   {
+    "on": "mac",
+    "view": "1",
+    "format": "AV1",
+    "ours": {
+     "fps": 284.4,
+     "runs": [
+      279.6,
+      286.9,
+      280.8,
+      286.3,
+      284.4
+     ],
+     "cpu": 5.61
+    },
+    "ffmpeg": {
+     "fps": 362.7,
+     "runs": [
+      354.8,
+      365.9,
+      356.0,
+      363.9,
+      362.7
+     ],
+     "cpu": 4.45
+    }
+   },
+   {
+    "on": "mac",
+    "view": "2",
+    "format": "AV1",
+    "ours": {
+     "fps": 520.5,
+     "runs": [
+      513.0,
+      523.0,
+      516.8,
+      520.5,
+      521.9
+     ],
+     "cpu": 6.03
+    },
+    "ffmpeg": {
+     "fps": 564.0,
+     "runs": [
+      563.8,
+      573.9,
+      564.0,
+      576.4,
+      562.6
+     ],
+     "cpu": 4.93
+    }
+   },
+   {
+    "on": "mac",
+    "view": "all",
+    "format": "AV1",
+    "ours": {
+     "fps": 957.5,
+     "runs": [
+      956.4,
+      954.7,
+      959.2,
+      957.5,
+      963.9
+     ],
+     "cpu": 7.76
+    },
+    "ffmpeg": {
+     "fps": 902.4,
+     "runs": [
+      839.9,
+      902.4,
+      898.4,
+      905.5,
+      902.9
+     ],
+     "cpu": 6.31
+    }
+   },
+   {
+    "on": "mac",
+    "view": "1",
+    "format": "MPEG-2 1080i",
+    "ours": {
+     "fps": 778.2,
+     "runs": [
+      781.2,
+      777.5,
+      765.6,
+      779.0,
+      778.2
+     ],
+     "cpu": 1.03
+    },
+    "ffmpeg": {
+     "fps": 570.6,
+     "runs": [
+      570.2,
+      573.1,
+      565.0,
+      573.1,
+      570.6
+     ],
+     "cpu": 1.46
+    }
+   },
+   {
+    "on": "mac",
+    "view": "2",
+    "format": "MPEG-2 1080i",
+    "ours": {
+     "fps": 1311.5,
+     "runs": [
+      1313.6,
+      1311.5,
+      1300.8,
+      1309.3,
+      1311.5
+     ],
+     "cpu": 1.05
+    },
+    "ffmpeg": {
+     "fps": 756.9,
+     "runs": [
+      755.4,
+      756.9,
+      756.1,
+      762.6,
+      759.7
+     ],
+     "cpu": 1.53
+    }
+   },
+   {
+    "on": "mac",
+    "view": "all",
+    "format": "MPEG-2 1080i",
+    "ours": {
+     "fps": 2228.4,
+     "runs": [
+      2222.2,
+      2234.6,
+      2222.2,
+      2234.6,
+      2228.4
+     ],
+     "cpu": 1.11
+    },
+    "ffmpeg": {
+     "fps": 1762.1,
+     "runs": [
+      1762.1,
+      1581.0,
+      1762.1,
+      1773.8,
+      1769.9
+     ],
+     "cpu": 1.66
+    }
+   },
+   {
+    "on": "mac",
+    "view": "4k",
+    "format": "H.264",
+    "ours": {
+     "fps": 412.7,
+     "runs": [
+      401.8,
+      412.7,
+      410.0,
+      414.7,
+      414.9
+     ],
+     "cpu": 24.85
+    },
+    "ffmpeg": {
+     "fps": 338.0,
+     "runs": [
+      336.6,
+      338.4,
+      329.8,
+      338.0,
+      338.3
+     ],
+     "cpu": 29.02
+    }
+   },
+   {
+    "on": "mac",
+    "view": "4k",
+    "format": "HEVC 10 bit",
+    "ours": {
+     "fps": 287.8,
+     "runs": [
+      287.7,
+      288.4,
+      283.0,
+      288.3,
+      287.8
+     ],
+     "cpu": 31.82
+    },
+    "ffmpeg": {
+     "fps": 139.3,
+     "runs": [
+      139.0,
+      139.3,
+      138.5,
+      139.6,
+      139.3
+     ],
+     "cpu": 75.92
+    }
+   },
+   {
+    "on": "mac",
+    "view": "4k",
+    "format": "VP9 10 bit",
+    "ours": {
+     "fps": 279.9,
+     "runs": [
+      279.9,
+      278.2,
+      276.2,
+      280.4,
+      280.6
+     ],
+     "cpu": 38.88
+    },
+    "ffmpeg": {
+     "fps": 248.3,
+     "runs": [
+      247.9,
+      248.8,
+      248.3,
+      248.3,
+      249.1
+     ],
+     "cpu": 27.29
+    }
+   },
+   {
+    "on": "mac",
+    "view": "4k",
+    "format": "AV1 10 bit",
+    "ours": {
+     "fps": 260.2,
+     "runs": [
+      261.1,
+      260.2,
+      258.0,
+      260.2,
+      259.3
+     ],
+     "cpu": 36.19
+    },
+    "ffmpeg": {
+     "fps": 205.5,
+     "runs": [
+      205.8,
+      205.4,
+      204.6,
+      205.5,
+      205.9
+     ],
+     "cpu": 31.57
+    }
+   }
+  ]
  }
 }

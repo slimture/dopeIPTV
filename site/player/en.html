@@ -33,10 +33,10 @@
 <table>
 <thead><tr><th scope="col"></th><th scope="col">Computer</th><th scope="col">iPhone, iPad and Apple TV</th></tr></thead>
 <tbody>
-<tr><th scope="row">Picture</th><td data-for="Computer">H.264, HEVC, AV1, VP9, VP8, MPEG-2, MPEG-4, VC-1, WMV</td><td data-for="iPhone, iPad and Apple TV">H.264, HEVC with HDR10 and HLG, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td></tr>
+<tr><th scope="row">Picture</th><td data-for="Computer">H.264, HEVC, AV1, VP9, VP8, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td><td data-for="iPhone, iPad and Apple TV">H.264, HEVC with HDR10 and HLG, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td></tr>
 <tr><th scope="row">Sound</th><td data-for="Computer">AAC, AC-3, E-AC-3, DTS, TrueHD, MP2, MP3, Opus, Vorbis, FLAC, ALAC, WMA, PCM</td><td data-for="iPhone, iPad and Apple TV">AAC, AC-3, E-AC-3, DTS, TrueHD, MPEG audio, Opus, FLAC, PCM</td></tr>
 <tr><th scope="row">Containers</th><td data-for="Computer">MPEG-TS, HLS, DASH, MP4, Matroska, AVI, FLV, ASF, MPEG-PS</td><td data-for="iPhone, iPad and Apple TV">MPEG-TS, HLS, MP4, Matroska, AVI, FLV, MOV, MPEG-PS</td></tr>
-<tr><th scope="row">Subtitles</th><td data-for="Computer">Teletext, DVB, PGS, VobSub, SRT, ASS, WebVTT, TTML, CEA-608 and 708</td><td data-for="iPhone, iPad and Apple TV">Teletext, DVB, PGS, VobSub, text in Matroska</td></tr>
+<tr><th scope="row">Subtitles</th><td data-for="Computer">Teletext, DVB, PGS, VobSub, SRT, ASS, WebVTT, CEA-608 and 708</td><td data-for="iPhone, iPad and Apple TV">Teletext, DVB, PGS, VobSub, text in Matroska</td></tr>
 <tr><th scope="row">Live</th><td data-for="Computer">Pause and go back, catch-up, recording from the same connection</td><td data-for="iPhone, iPad and Apple TV">Pause and go back, catch-up, a preview on Apple TV</td></tr>
 </tbody>
 </table>
@@ -72,9 +72,21 @@
 <!--pl:chart first-->
 <!--pl:chart bursts-->
 
+<h2 id="ffmpeg">Against FFmpeg</h2>
+<p>We let our player and FFmpeg 9.1 decode the same films as fast as they could, in software and without showing the picture. On FFmpeg's side AV1 was decoded by dav1d. FFmpeg is the engine in many players, so this says where our own decoding stands.</p>
+<ul>
+<li><strong>PC with Linux.</strong> AMD Ryzen 9 5900X, three runs each. The programs were held to one, two or ten of its twelve cores.</li>
+<li><strong>Mac.</strong> M1 Pro with eight cores, five runs each. macOS lets nothing be held to a core, so the threads were limited there.</li>
+<li><strong>The films.</strong> One per format, 32 seconds long: 1080p50, 1080i50 and 4K at 50 pictures a second.</li>
+</ul>
+<!--pl:compare-->
+<p>In VP9 and AV1 on all cores our decoder uses more processor time than FFmpeg, and in HEVC less. Two measurements are left out: MPEG-2 on all cores of the PC, where the runs differed too much, and H.264 on two threads of the Mac, where ours used more cores than FFmpeg.</p>
+<p>It says nothing about playing, batteries or graphics cards.</p>
+<p>The films are made from clips of SVT Open Content, Sveriges Television AB, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>. We cut them together, encoded them again and added a bar code and a tone.</p>
+
 <h2 id="limits">What the numbers do not say</h2>
 <ul>
 <li>They come from our own test streams and our own machines. Your channels, your network and your device may give others.</li>
 <li>Simulators and computers play some formats a real device does not, so a passed test there is no promise for every device.</li>
-<li>Nothing here compares us with another player.</li>
+<li>The comparison with FFmpeg is of decoding alone. How the player does beside other players in ordinary playing is not measured.</li>
 </ul>

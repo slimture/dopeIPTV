@@ -132,12 +132,31 @@
   });
 
   /* -- computer or Apple --------------------------------------------------- */
-  all(".pv-seg button").forEach(function (b, _i, bs) {
+  all("#pv-how .pv-seg button").forEach(function (b, _i, bs) {
     b.addEventListener("click", function () {
       root.setAttribute("data-dev", b.getAttribute("data-dev"));
       bs.forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
     });
   });
+
+  /* -- beside FFmpeg: which computer, how many cores ------------------------ */
+  (function () {
+    var box = document.getElementById("pv-cmp"), bs = all("button[data-set]", box);
+    bs.forEach(function (b) {
+      b.addEventListener("click", function () {
+        var what = b.getAttribute("data-set");
+        box.setAttribute("data-" + what, b.getAttribute("data-to"));
+        bs.forEach(function (x) { if (x.getAttribute("data-set") === what) { x.setAttribute("aria-pressed", String(x === b)); } });
+        show();
+      });
+    });
+    function show() {
+      all(".pv-cg", box).forEach(function (g) {
+        g.hidden = g.getAttribute("data-on") !== box.getAttribute("data-on") || g.getAttribute("data-view") !== box.getAttribute("data-view");
+      });
+    }
+    show();
+  })();
 
   /* -- the tests, a colour at a time --------------------------------------- */
   (function () {
