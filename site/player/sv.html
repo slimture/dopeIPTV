@@ -1,19 +1,19 @@
 <nav class="legal-toc" aria-label="Innehåll">
 <ol>
-<li><a href="#two">Två dopeplayer, en idé</a></li>
+<li><a href="#idea">Gjord för direktsänd tv</a></li>
 <li><a href="#computer">På datorn</a></li>
 <li><a href="#apple">På iPhone, iPad och Apple TV</a></li>
-<li><a href="#plays">Vad de spelar</a></li>
+<li><a href="#plays">Vad den spelar</a></li>
 <li><a href="#network">Nätverket</a></li>
-<li><a href="#tests">Så testas de</a></li>
+<li><a href="#tests">Så testas den</a></li>
 <li><a href="#ffmpeg">Mot FFmpeg</a></li>
 <li><a href="#limits">Vad siffrorna inte säger</a></li>
 </ol>
 </nav>
 
-<h2 id="two">Två dopeplayer, en idé</h2>
+<h2 id="idea">Gjord för direktsänd tv</h2>
 <p>En tv-kanal över internet är ojämnare än den ser ut. Data kommer i klumpar, anslutningen bryts, och de flesta konton tillåter bara en anslutning åt gången. En spelare som är gjord för filer ger upp eller börjar om. dopeplayer är gjord för just det här.</p>
-<p>dopeplayer finns i två utföranden, eftersom enheterna är olika. Datorappens är skriven från grunden. Apparna för iPhone, iPad och Apple TV använder så mycket som möjligt av det Apple har byggt in, med vår egen motor framför. Idén är densamma: en anslutning, och en bild som fortsätter.</p>
+<p>Den fungerar på samma sätt överallt: en anslutning, och en bild som fortsätter. På datorn har vi skrivit alla delar själva. På iPhone, iPad och Apple TV samarbetar den med spelaren som Apple har byggt in.</p>
 
 <h2 id="computer">På datorn</h2>
 <p>dopeplayer för Linux, macOS och Windows är skriven i Rust och använder bara Rusts eget standardbibliotek. Den läser strömmen, avkodar bild och ljud, ritar undertexter och spelar in. Från systemet tar den ljudutgången, krypteringen och grafikkortet.</p>
@@ -28,7 +28,7 @@
 <p>Här visar Apples egen spelare bilden när den kan. Då behåller vi hårdvaruavkodning, HDR, bild i bild, AirPlay och låg strömförbrukning. Det den inte kan läsa som det är packar vår motor om i enheten, utan att koda om: bild och ljud är leverantörens egna.</p>
 <p>Det Apples spelare inte alls kan avkoda går till en programvaruspelare som bygger på FFmpeg, det enda biblioteket från någon annan i appen. FFmpeg öppnar aldrig någon anslutning där, utan appen hämtar allt själv. HEVC och 4K går ändå till enhetens egen avkodare.</p>
 
-<h2 id="plays">Vad de spelar</h2>
+<h2 id="plays">Vad den spelar</h2>
 <!--pl:formats-->
 <p>Pausa, gå bakåt och arkiv fungerar överallt. Datorn kan också spela in från samma anslutning, och Apple TV har förhandsvisning.</p>
 
@@ -36,7 +36,7 @@
 <h3>En anslutning</h3>
 <p>Den anslutning som var öppen stängs innan nästa öppnas: när du byter kanal, när spelaren försöker igen och när den provar ett annat sätt att spela samma ström. På datorn delar paus, spolning bakåt och inspelning av kanalen du ser på samma enda anslutning.</p>
 <h3>En reserv som passar kanalen</h3>
-<p>Vissa servrar skickar jämnt, andra skickar flera sekunder på en gång och sedan ingenting. Spelarna mäter varje kanals rytm, så att en vanlig paus inte tas för ett avbrott. När tillräckligt är läst slutar spelaren läsa en stund, och då bromsar nätet självt servern.</p>
+<p>Vissa servrar skickar jämnt, andra skickar flera sekunder på en gång och sedan ingenting. dopeplayer mäter varje kanals rytm, så att en vanlig paus inte tas för ett avbrott. När tillräckligt är läst slutar spelaren läsa en stund, och då bromsar nätet självt servern.</p>
 <h3>En förlorad anslutning ersätts bakom bilden</h3>
 <p>Spelaren fortsätter visa det den har i reserv medan den ansluter igen. Många leverantörer skickar då sina senaste sekunder en gång till. Spelaren letar upp stället där den slutade och fortsätter därifrån, så att du inte ser samma sak två gånger.</p>
 <p>De första försöken kommer tätt, eftersom de flesta avbrott är korta. Sedan väntar spelaren längre, så att två enheter inte slåss om samma konto och leverantören inte dränks i frågor.</p>
@@ -46,7 +46,7 @@
 <h3>Inget utifrån är betrott</h3>
 <p>Det en leverantör skickar läses inom fasta gränser. Testerna matar läsarna med trasiga och påhittade data, för att se att inget stoppar appen.</p>
 
-<h2 id="tests">Så testas de</h2>
+<h2 id="tests">Så testas den</h2>
 <p>De flesta tester svarar ja eller nej: finns det en riktig bild, finns det ljud, fortsätter det efter ett avbrott, fanns det någonsin mer än en anslutning? De körs mot strömmar som vi gör själva och en låtsasleverantör som kan lägga på, tystna eller neka på beställning.</p>
 <!--pl:chart tests_pc-->
 <!--pl:chart tests_apple-->
