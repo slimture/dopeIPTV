@@ -78,8 +78,6 @@ def test_both_languages_say_the_same_things():
 def test_the_numbers_agree_and_say_where_they_come_from():
     d = _data()
     c = d["tech"]["charts"]
-    assert [r["value"] for r in c["first"]["rows"]] == \
-        [float(x) for x in re.findall(r'data-s="([0-9.]+)"', _read("templates", "player.html"))]
     assert d["dots"][:2] == [r["value"] // 100 for r in c["tests_pc"]["rows"]]
     assert d["dots"][2] == round(sum(r["value"] for r in c["tests_apple"]["rows"]) / 100)
     assert "{:,}".format(sum(d["dots"]) * 100) in d["text"]["en"]["t_h"]
@@ -121,10 +119,19 @@ def test_they_promise_nothing_the_apple_app_does_not_do():
     said = _read("player.json")
     for lang in ("en", "sv"):
         words = _read("player", f"{lang}.html")
-        for cell in re.findall(r'data-for="iPhone[^"]*">(.*?)</td>', words):
-            assert not re.search(r"record|download|inspel|ladda", cell, re.I)
         said += words
     assert not re.search(r"chromecast|\bmpv\b|\bvlc\b", said, re.I)
+
+
+def test_the_formats_are_ticks_and_dashes():
+    d = _data()
+    for lang in ("en", "sv"):
+        assert "<!--pl:formats-->" in _read("player", f"{lang}.html")
+    for rows in d["formats"].values():
+        assert len({x[0] for x in rows}) == len(rows)
+        assert all(x[1] in ("p", "a", "pa") and x[2:] in ([], ["more"]) for x in rows)
+    # What is not in a released player is not said to play.
+    assert not re.search(r"AC-4|H\.266|VVC|Atmos|Dolby Vision", json.dumps(d["formats"]))
 
 
 def test_the_front_page_leads_to_the_player():

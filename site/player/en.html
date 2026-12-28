@@ -6,7 +6,6 @@
 <li><a href="#plays">What they play</a></li>
 <li><a href="#network">The network</a></li>
 <li><a href="#tests">How they are tested</a></li>
-<li><a href="#numbers">What the measurements say</a></li>
 <li><a href="#ffmpeg">Against FFmpeg</a></li>
 <li><a href="#limits">What the numbers do not say</a></li>
 </ol>
@@ -30,18 +29,8 @@
 <p>What Apple's player cannot decode at all goes to a software player built on FFmpeg, the only third-party library in the app. FFmpeg never opens a connection there; the app does all the fetching itself. HEVC and 4K still go to the device's own decoder.</p>
 
 <h2 id="plays">What they play</h2>
-<div class="pl-table" tabindex="0" role="region" aria-label="What they play">
-<table>
-<thead><tr><th scope="col"></th><th scope="col">Computer</th><th scope="col">iPhone, iPad and Apple TV</th></tr></thead>
-<tbody>
-<tr><th scope="row">Picture</th><td data-for="Computer">H.264, HEVC, AV1, VP9, VP8, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td><td data-for="iPhone, iPad and Apple TV">H.264, HEVC with HDR10 and HLG, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td></tr>
-<tr><th scope="row">Sound</th><td data-for="Computer">AAC, AC-3, E-AC-3, DTS, TrueHD, MP2, MP3, Opus, Vorbis, FLAC, ALAC, WMA, PCM</td><td data-for="iPhone, iPad and Apple TV">AAC, AC-3, E-AC-3, DTS, TrueHD, MPEG audio, Opus, FLAC, PCM</td></tr>
-<tr><th scope="row">Containers</th><td data-for="Computer">MPEG-TS, HLS, DASH, MP4, Matroska, AVI, FLV, ASF, MPEG-PS</td><td data-for="iPhone, iPad and Apple TV">MPEG-TS, HLS, MP4, Matroska, AVI, FLV, MOV, MPEG-PS</td></tr>
-<tr><th scope="row">Subtitles</th><td data-for="Computer">Teletext, DVB, PGS, VobSub, SRT, ASS, WebVTT, CEA-608 and 708</td><td data-for="iPhone, iPad and Apple TV">Teletext, DVB, PGS, VobSub, text in Matroska</td></tr>
-<tr><th scope="row">Live</th><td data-for="Computer">Pause and go back, catch-up, recording from the same connection</td><td data-for="iPhone, iPad and Apple TV">Pause and go back, catch-up, a preview on Apple TV</td></tr>
-</tbody>
-</table>
-</div>
+<!--pl:formats-->
+<p>Apple is iPhone, iPad and Apple TV. Pausing, going back and catch-up work everywhere. The computer can also record from the same connection, and Apple TV has previews.</p>
 
 <h2 id="network">The network</h2>
 <h3>One connection</h3>
@@ -67,11 +56,6 @@
 <li><strong>A stand-in provider.</strong> It sends at the speed the stream plays, and does what bad servers do.</li>
 <li><strong>Damaged data.</strong> Lost and doubled packets, clocks that start over, files cut off in the middle.</li>
 </ul>
-
-<h2 id="numbers">What the measurements say</h2>
-<p>Some tests also measure. These two show what a change did in the Apple apps' player.</p>
-<!--pl:chart first-->
-<!--pl:chart bursts-->
 
 <h2 id="ffmpeg">Against FFmpeg</h2>
 <p>We let dopeplayer and FFmpeg 9.1 decode the same films as fast as they could, in software and without showing the picture. On FFmpeg's side AV1 was decoded by dav1d. FFmpeg is the engine in many players, so this says where our own decoding stands.</p>

@@ -96,36 +96,6 @@
     requestAnimationFrame(step);
   })();
 
-  /* -- the two starts, in real time --------------------------------------- */
-  (function () {
-    var sec = document.getElementById("pv-race"), lanes = all(".pv-lane", sec), run = 0;
-    var MOST = 9;
-    function start() {
-      var mine = run += 1, t0 = performance.now();
-      lanes.forEach(function (l) { l.classList.add("is-running"); l.classList.remove("is-there"); });
-      (function tick(now) {
-        if (mine !== run) { return; }
-        var t = Math.max(0, (now - t0) / 1000), on = false;
-        lanes.forEach(function (l) {
-          var s = Number(l.getAttribute("data-s")), at = Math.min(t, s);
-          l.querySelector("b").textContent = num(at, 1) + " s";
-          l.querySelector(".pv-bar i").style.transform = "scaleX(" + at / MOST + ")";
-          if (t >= s) { l.classList.add("is-there"); sun(l, 4 + t - s); }
-          on = on || t < MOST + 3;
-        });
-        if (on) { requestAnimationFrame(tick); } else { lanes.forEach(function (l) { l.classList.remove("is-running"); }); }
-      })(t0);
-    }
-    lanes.forEach(function (l) {
-      l.classList.add("is-there");
-      l.querySelector(".pv-bar i").style.transform = "scaleX(" + Number(l.getAttribute("data-s")) / MOST + ")";
-      sun(l, 8);
-    });
-    sec.querySelector(".pv-again").addEventListener("click", start);
-    var been = calm;
-    seen(sec.querySelector(".pv-two"), function (on) { if (on && !been) { been = true; start(); } }, 0.6);
-  })();
-
   /* -- tiles that come in as they are seen --------------------------------- */
   all(".pv-tile, .pv-field").forEach(function (el) {
     seen(el, function (on) { if (on) { el.classList.add("is-in"); } }, 0.3);

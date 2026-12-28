@@ -6,7 +6,6 @@
 <li><a href="#plays">Vad de spelar</a></li>
 <li><a href="#network">Nätverket</a></li>
 <li><a href="#tests">Så testas de</a></li>
-<li><a href="#numbers">Vad mätningarna säger</a></li>
 <li><a href="#ffmpeg">Mot FFmpeg</a></li>
 <li><a href="#limits">Vad siffrorna inte säger</a></li>
 </ol>
@@ -30,18 +29,8 @@
 <p>Det Apples spelare inte alls kan avkoda går till en programvaruspelare som bygger på FFmpeg, det enda biblioteket från någon annan i appen. FFmpeg öppnar aldrig någon anslutning där, utan appen hämtar allt själv. HEVC och 4K går ändå till enhetens egen avkodare.</p>
 
 <h2 id="plays">Vad de spelar</h2>
-<div class="pl-table" tabindex="0" role="region" aria-label="Vad de spelar">
-<table>
-<thead><tr><th scope="col"></th><th scope="col">Dator</th><th scope="col">iPhone, iPad och Apple TV</th></tr></thead>
-<tbody>
-<tr><th scope="row">Bild</th><td data-for="Dator">H.264, HEVC, AV1, VP9, VP8, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td><td data-for="iPhone, iPad och Apple TV">H.264, HEVC med HDR10 och HLG, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td></tr>
-<tr><th scope="row">Ljud</th><td data-for="Dator">AAC, AC-3, E-AC-3, DTS, TrueHD, MP2, MP3, Opus, Vorbis, FLAC, ALAC, WMA, PCM</td><td data-for="iPhone, iPad och Apple TV">AAC, AC-3, E-AC-3, DTS, TrueHD, MPEG-ljud, Opus, FLAC, PCM</td></tr>
-<tr><th scope="row">Format</th><td data-for="Dator">MPEG-TS, HLS, DASH, MP4, Matroska, AVI, FLV, ASF, MPEG-PS</td><td data-for="iPhone, iPad och Apple TV">MPEG-TS, HLS, MP4, Matroska, AVI, FLV, MOV, MPEG-PS</td></tr>
-<tr><th scope="row">Undertexter</th><td data-for="Dator">Text-tv, DVB, PGS, VobSub, SRT, ASS, WebVTT, CEA-608 och 708</td><td data-for="iPhone, iPad och Apple TV">Text-tv, DVB, PGS, VobSub, text i Matroska</td></tr>
-<tr><th scope="row">Direktsänt</th><td data-for="Dator">Pausa och gå bakåt, arkiv, inspelning från samma anslutning</td><td data-for="iPhone, iPad och Apple TV">Pausa och gå bakåt, arkiv, förhandsvisning på Apple TV</td></tr>
-</tbody>
-</table>
-</div>
+<!--pl:formats-->
+<p>Apple är iPhone, iPad och Apple TV. Pausa, gå bakåt och arkiv fungerar överallt. Datorn kan också spela in från samma anslutning, och Apple TV har förhandsvisning.</p>
 
 <h2 id="network">Nätverket</h2>
 <h3>En anslutning</h3>
@@ -67,11 +56,6 @@
 <li><strong>En låtsasleverantör.</strong> Den skickar i den takt strömmen spelas och gör det dåliga servrar gör.</li>
 <li><strong>Trasiga data.</strong> Paket som saknas eller kommer två gånger, klockor som börjar om, filer som är avklippta mitt i.</li>
 </ul>
-
-<h2 id="numbers">Vad mätningarna säger</h2>
-<p>En del tester mäter också. De här två visar vad en ändring gjorde i Apple-apparnas spelare.</p>
-<!--pl:chart first-->
-<!--pl:chart bursts-->
 
 <h2 id="ffmpeg">Mot FFmpeg</h2>
 <p>Vi lät dopeplayer och FFmpeg 9.1 avkoda samma filmer så fort de kunde, i programvara och utan att visa bilden. AV1 avkodades med dav1d på FFmpegs sida. FFmpeg är motorn i många spelare, så det säger var vår egen avkodning står.</p>
