@@ -72,6 +72,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   and a speaker in the corner, and the Up and Down keys.
 - Settings > Nerd > Player settings and Scripts, in place of mpv.conf and mpv
   scripts. Options from an mpv.conf can be pasted and are translated.
+- Download is on films, episodes and series in Search and on Home too, another
+  source's titles as well. Thanks to @lmerega (#84).
 - AirPlay: subtitles go with the picture to an Apple TV. Choose, change or turn
   them off while casting, as for a Chromecast; the one remembered for a film
   goes along by itself. One that is a picture (DVB, PGS, VobSub) is drawn in.

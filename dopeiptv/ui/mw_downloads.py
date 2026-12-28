@@ -904,6 +904,14 @@ class _DownloadsMixin:
             self._dl_tick()
         return made
 
+    def _dl_lock_may(self, kind: str, row: dict, series: Any, source: str) -> bool:
+        """The parental lock's door, as before anything plays: Home still
+        shows a locked category's title it has from before."""
+        other = source and source != self._dl_active()
+        pl = (self.playlist_store.get(source) or {"id": source}) if other else None
+        item = dict(row, _series_ctx=series) if isinstance(series, dict) else row
+        return self._lock_may(kind, item, source=pl)
+
     # -- asking for one ---------------------------------------------------------------------
 
     def _dl_meta(self, kind: str, row: dict, series: dict | None,
@@ -985,9 +993,9 @@ class _DownloadsMixin:
                        source: str = "") -> list[dl.Job]:
         """Films or episodes into the downloads, in order, of the source in
         use or of *source* (a title of another one, on Search or Home): never
-        while
-        viewing privately, for a kids profile only what its lists show, the
-        connection asked about first when the account has no room."""
+        while viewing privately, for a kids profile only what its lists show,
+        the PIN asked for a locked category's, the connection asked about
+        first when the account has no room."""
         if privacy.private():
             self._show_toast(tr("dl_private_no"), 5000)
             return []
@@ -1003,6 +1011,8 @@ class _DownloadsMixin:
             sid = self._dl_stream_id(kind, row)
             if not sid:
                 continue
+            if not self._dl_lock_may(kind, row, series, src):
+                return []               # asked once, whatever is left
             meta, title, poster, series_poster = self._dl_meta(kind, row, series, src)
             job = self.downloads.add(kind, src, sid, key=self._item_key(row), title=title,
                                      ext=str(row.get("container_extension") or ""), meta=meta,
@@ -1082,6 +1092,8 @@ class _DownloadsMixin:
             return
         if privacy.private():
             self._show_toast(tr("dl_private_no"), 5000)
+            return
+        if not self._dl_lock_may("episode", {}, series, source):
             return
         client = self.client
         series = dict(series)

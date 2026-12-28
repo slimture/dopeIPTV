@@ -92,6 +92,29 @@ for source, key in (("pa", 30), ("pb", 31)):
         w._mitt_menu("history", Card(card(kind, hist("T", word, key), source)), QPoint(0, 0))
         assert queued() == [(source, word, str(key))], (source, word)
 
+# -- a locked category's film Home still has from before: the PIN first ------------------
+asked, answer = [], [False]
+def unlock():
+    asked.append(1)
+    return answer[0]
+w._request_unlock = unlock
+w._lock_shut = lambda: {"vod": {"77"}, "series": {"78"}}
+w._mitt_shut = lambda source, unlocked: {"vod": {"77"}, "series": {"78"}}
+for source in ("pa", "pb"):
+    for given in (False, True):
+        answer[0] = given
+        del asked[:]
+        pick.append(tr("dl_download"))
+        row = dict(hist("Shut", "movie", 40), category_id="77")
+        w._mitt_menu("history", Card(card(mitt.FILM, row, source)), QPoint(0, 0))
+        assert asked == [1] and len(queued()) == given, (source, given, asked)
+del asked[:]
+answer[0] = False
+w._dl_queue_many("episode", [{"id": 1}, {"id": 2}], {"series_id": 5, "category_id": "78"})
+w._dl_series_all({"series_id": 5, "category_id": "78"}, None, "pb")
+assert asked == [1, 1] and not queued(), asked
+w._lock_shut = w._mitt_shut = lambda *a: {}
+
 # -- the column under the video: a film played from Search ------------------------------
 shown = []
 w._md_download = lambda kind, *a, **k: shown.append(kind)
