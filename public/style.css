@@ -3846,8 +3846,11 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 .own-bar.is-need rect { fill: var(--muted); }
 [dir="rtl"] .own-bar { transform: scaleX(-1); }
 /* What it plays: a tick or a dash, on the player's page and the one behind it. */
-.pf { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; gap: 20px; margin: 40px 0 28px; text-align: start; }
+.pf { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); align-items: start; gap: 20px; margin: 40px 0 28px; text-align: start; }
 .legal .pf { margin: 24px 0; }
+#pv-plays .pf { max-width: 900px; margin-inline: auto; }
+.pf .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pf td { position: relative; }
 .pf table { width: 100%; padding: 12px 22px 14px; border-collapse: separate; border-spacing: 0; border-radius: 22px; background: var(--surface); font-size: 17px; }
 .pf th, .pf td { padding: 11px 0; border-top: 1px solid var(--line); text-align: start; }
 .pf thead th { border: 0; color: var(--muted); font-size: 14px; font-weight: 600; }

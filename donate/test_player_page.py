@@ -177,3 +177,18 @@ def test_the_comparison_shows_every_case_with_its_runs():
     for lang in ("en", "sv"):
         words = (root / f"site/player/{lang}.html").read_text(encoding="utf-8")
         assert "Sveriges Television AB" in words and "licenses/by/4.0/" in words and "TTML" not in words
+
+
+@needs_jq
+@pytest.mark.parametrize("lang", ["en", "sv"])
+def test_the_difference_from_ffmpeg_is_said_both_ways(tmp_path, lang):
+    html = _render(tmp_path, "player", lang)
+    got = re.findall(r'pv-diff is-(up|down|same)">[^<\d]*(\d*)', html)
+    want = []
+    for on in ("pc", "mac"):
+        for view in ("all", "1", "2", "4k"):
+            for c in _data()["compare"]["cases"]:
+                if c["on"] == on and c["view"] == view:
+                    by = round((c["ours"]["fps"] / c["ffmpeg"]["fps"] - 1) * 100)
+                    want.append(("up" if by > 0 else "down" if by < 0 else "same", str(abs(by)) if by else ""))
+    assert got == want and {"up", "down"} <= {w for w, _ in got}
