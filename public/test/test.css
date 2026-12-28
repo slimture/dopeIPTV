@@ -1,5 +1,13 @@
 /* What the test pages have beside /style.css: the player's page, the page behind
    it and the front page's section (/test/), and the bar that leads between them. */
+/* The words after the pictures, but first on a narrow screen. */
+.apsec-phone-2 { inset-inline-end: 27%; }
+@media (min-width: 901px) { .apsec-text { order: 2; } .apsec .apsec-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); } }
+.apsec-rows { list-style: none; margin: 30px 0 0; padding: 0; }
+.apsec-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 20px 0; border-top: 1px solid var(--line-2); }
+.apsec-rows h3 { margin: 0; font-size: 19px; line-height: 1.3; letter-spacing: -.015em; }
+@media (max-width: 600px) { .apsec-rows li { flex-direction: column; justify-content: center; } }
+
 /* -- /player/: the player, to try (templates/player.html, player.js) ------ */
 .pv { --g1: #257de0; --g2: #f47230; --g3: #00b894; }
 @media (prefers-color-scheme: dark) { .pv { --g1: #338ced; --g2: #e76624; --g3: #00a888; } }
@@ -234,32 +242,31 @@
 @media (max-width: 1000px) { .own-facts { gap: 14px; } .own-fast { width: 100%; max-width: 620px; margin: 0 auto; box-sizing: border-box; } }
 
 /* -- the front page's blocks, each a tone of its own ---------------------- */
-/* Each begins in the tone of the block before it (--from) and turns slowly
-   into its own: no edge between two, and still a block each. The glows end
-   inside their block, so its last line is its flat tone. */
-.front { --t-tvm: #121d33; --t-own: #211834; --t-srv: #0f282e; --t-ap: #222226; --t-an: #13261c; --t-mus: #301a2c; --t-rev: #2a2219; --t-dl: #18233a; --t-card: #2e2447; --t-feat: #1b1b1e; }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .front { --t-tvm: #e3ecfa; --t-own: #f0eafc; --t-srv: #def1f2; --t-ap: #fbfbfd; --t-an: #e2f3e7; --t-mus: #fbe7f0; --t-rev: #fbf1dc; --t-dl: #e6eefb; --t-card: #ffffff; --t-feat: #fbfbfd; } }
-:root[data-theme="light"] .front { --t-tvm: #e3ecfa; --t-own: #f0eafc; --t-srv: #def1f2; --t-ap: #fbfbfd; --t-an: #e2f3e7; --t-mus: #fbe7f0; --t-rev: #fbf1dc; --t-dl: #e6eefb; --t-card: #ffffff; --t-feat: #fbfbfd; }
+/* A colour for three alone - dopeplayer, the home server, the music -, two
+   quiet greys for the rest. Each begins in the tone of the block before it
+   (--from) and turns slowly into its own: no edge between two, and still a
+   block each. The glows end inside their block: its last line is flat. */
+.front { --t-plain: #151517; --t-grey: #222226; --t-own: #211834; --t-srv: #0f282e; --t-mus: #301a2c; --t-card: #2e2447; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .front { --t-plain: #fbfbfd; --t-grey: #efeff3; --t-own: #f0eafc; --t-srv: #def1f2; --t-mus: #fbe7f0; --t-card: #ffffff; } }
+:root[data-theme="light"] .front { --t-plain: #fbfbfd; --t-grey: #efeff3; --t-own: #f0eafc; --t-srv: #def1f2; --t-mus: #fbe7f0; --t-card: #ffffff; }
 .front main > section { --turn: linear-gradient(var(--from, var(--bg)), transparent min(100%, clamp(180px, 26vw, 340px))); }
-.front #tvmode { background: var(--turn), radial-gradient(48% 48% at 24% 50%, color-mix(in srgb, var(--accent) 14%, var(--t-tvm)), var(--t-tvm)); }
-.front #features { --from: var(--t-tvm); background: var(--turn), var(--t-feat); }
-.front #own { --from: var(--t-feat); background: var(--turn), radial-gradient(48% 48% at 74% 50%, color-mix(in srgb, #b0568f 16%, var(--t-own)), var(--t-own)); }
+.front #tvmode { background: var(--turn), var(--t-grey); }
+.front #features { --from: var(--t-grey); background: var(--turn), var(--t-plain); }
+.front #own { --from: var(--t-plain); background: var(--turn), radial-gradient(48% 48% at 74% 50%, color-mix(in srgb, #b0568f 16%, var(--t-own)), var(--t-own)); }
 .front #own .own-fast { background: var(--t-card); }
 .front #server.srv { --from: var(--t-own); background: var(--turn), radial-gradient(62% 48% at 50% 48%, var(--srv-1), var(--t-srv)); }
-.front #apple { --from: var(--t-srv); background: var(--turn), var(--t-ap); }
-.front #android { --from: var(--t-ap); background: var(--turn), var(--t-an); }
-.front #music { --from: var(--t-an); background: var(--turn), radial-gradient(48% 48% at 74% 50%, var(--mus-1), var(--t-mus)); }
-.front #reviews { --from: var(--t-mus); background: var(--turn), var(--t-rev); }
-.front #download { --from: var(--t-mus); background: var(--turn), var(--t-dl); }
-.front #reviews ~ #download { --from: var(--t-rev); }
-.front #support { --from: var(--t-dl); background: var(--turn), var(--bg); }
-/* An iPhone or iPad has the Apple app's block first (app.js). */
-.front #apple:first-child { --from: var(--bg); }
-.front #apple + .hero { --from: var(--t-ap); background: var(--turn), var(--bg); }
-.front #server + #android { --from: var(--t-srv); }
+.front #apps { --from: var(--t-srv); background: var(--turn), var(--t-plain); }
+.front #music { --from: var(--t-plain); background: var(--turn), radial-gradient(48% 48% at 74% 50%, var(--mus-1), var(--t-mus)); }
+.front #reviews { --from: var(--t-mus); background: var(--turn), var(--t-plain); }
+.front #download { --from: var(--t-mus); background: var(--turn), var(--t-grey); }
+.front #reviews ~ #download { --from: var(--t-plain); }
+.front #support { --from: var(--t-grey); background: var(--turn), var(--bg); }
+/* An iPhone or iPad has the apps' block first (app.js). */
+.front #apps:first-child { --from: var(--t-plain); }
+.front #server + #music { --from: var(--t-srv); }
 /* A phone has the downloads last, after what the app is built on. */
 .is-phone .front #support { --from: var(--t-mus); }
-.is-phone .front #reviews ~ #support { --from: var(--t-rev); }
+.is-phone .front #reviews ~ #support { --from: var(--t-plain); }
 .is-phone .front #built, .is-phone .front #support + #built { background: var(--bg); }
 .is-phone .front #download { --from: var(--bg); }
 .tst { position: fixed; z-index: 60; inset-inline: 0; bottom: 14px; display: flex; justify-content: center; pointer-events: none; }

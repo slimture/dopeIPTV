@@ -15,7 +15,7 @@
 <link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <link rel="stylesheet" href="/style.css?v=34ae6d69e2">
-<link rel="stylesheet" href="/test/test.css?v=2e4be793cd">
+<link rel="stylesheet" href="/test/test.css?v=f2910a08e1">
 </head>
 <body class="front" data-copy="Copy" data-copied="Copied">
 <header class="bar">
@@ -219,47 +219,24 @@
     </div>
   </section>
 
-  <!-- dopeIPTV for iPhone, iPad and Apple TV, the app the home server is
-       best with: a section of its own with its pictures (render.jq
-       apple_section), right after it - never a line in the hero, which is
-       the computer app's, nor a second link at the server's foot. -->
-  <section id="apple" class="apsec" aria-labelledby="apsec-h">
+  <!-- The apps for a phone, a tablet and a TV (render.jq apps_section), right
+       after the home server - never a line in the hero, which is the
+       computer app's. -->
+  <section id="apps" class="apsec" aria-labelledby="apsec-h">
     <div class="wrap apsec-grid">
       <div class="apsec-text">
-        <h2 id="apsec-h">dopeIPTV for iPhone, iPad and Apple TV.</h2>
-        <p class="apsec-lede">Made for dopeIPTV&#039;s home server on your computer: channels, movies, series and your own files – at home and away</p>
-        <ul class="apsec-dev">
-          <li><svg class="apsec-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M10.8 18.6h2.4"/></svg>In your pocket.</li>
-          <li><svg class="apsec-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="3" width="16" height="18" rx="2.6"/><path d="M10.9 18.2h2.2"/></svg>On the sofa.</li>
-          <li><svg class="apsec-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.5" y="4.5" width="19" height="12.5" rx="2.2"/><path d="M8.5 20.5h7"/></svg>On the big screen.</li>
+        <h2 id="apsec-h">dopeIPTV for phone and TV.</h2>
+        <p class="apsec-lede">Apps of their own for the phone, the tablet and the big screen.</p>
+        <ul class="apsec-rows">
+          <li id="apple"><h3 id="apple-h">iPhone, iPad &amp; Apple TV</h3><a class="btn primary" id="apple-go" aria-labelledby="apple-go apple-h" href="/apple/">Try the app (beta)</a></li>
+          <li id="android"><h3 id="android-h">Android and Android TV</h3><a class="btn primary" id="android-go" aria-labelledby="android-go android-h" href="/android/">Try the app (beta)</a></li>
         </ul>
-        <p class="apsec-act"><a class="btn primary" href="/apple/">Try the app (beta)</a></p>
       </div>
       <div class="apsec-stage">
-        <img class="apsec-tv" src="/apple/shots/appletv-guide-dark.webp?v=c162f4adef" width="1920" height="1080" alt="dopeIPTV on Apple TV: the guide, every channel&#039;s programmes hour by hour" loading="lazy" decoding="async">
-        <picture class="apsec-ipad"><source srcset="/apple/shots/ipad-home-dark.webp?v=c162f4adef" media="(prefers-color-scheme: dark)"><img src="/apple/shots/ipad-home-light.webp?v=c162f4adef" width="1376" height="1032" alt="dopeIPTV on iPad: Home, with what is on now on your favourites" loading="lazy" decoding="async"></picture>
-        <picture class="apsec-phone"><source srcset="/apple/shots/iphone-channels-dark.webp?v=c162f4adef" media="(prefers-color-scheme: dark)"><img src="/apple/shots/iphone-channels-light.webp?v=c162f4adef" width="660" height="1428" alt="dopeIPTV on iPhone: the channel list with what is on now" loading="lazy" decoding="async"></picture>
-      </div>
-    </div>
-  </section>
-
-  <!-- dopeIPTV for Android (render.jq android_section). -->
-  <section id="android" class="apsec apsec-2" aria-labelledby="ansec-h">
-    <div class="wrap apsec-grid">
-      <div class="apsec-text">
-        <h2 id="ansec-h">dopeIPTV for Android.</h2>
-        <p class="apsec-lede">An app of its own for the IPTV service you already have – on your phone, your tablet and the big screen. It is in beta, and you can put yourself on the list to test it.</p>
-        <ul class="apsec-dev">
-          <li><svg class="apsec-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M10.8 18.6h2.4"/></svg>Phone</li>
-          <li><svg class="apsec-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="3" width="16" height="18" rx="2.6"/><path d="M10.9 18.2h2.2"/></svg>Tablet</li>
-          <li><svg class="apsec-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.5" y="4.5" width="19" height="12.5" rx="2.2"/><path d="M8.5 20.5h7"/></svg>Android TV</li>
-        </ul>
-        <p class="apsec-act"><a class="btn primary" href="/android/">Try the app (beta)</a></p>
-      </div>
-      <div class="apsec-stage">
-        <picture class="apsec-tv"><source srcset="/android/shots/tv-home-dark.webp?v=c162f4adef" media="(prefers-color-scheme: dark)"><img src="/android/shots/tv-home-dark.webp?v=c162f4adef" width="1920" height="1080" alt="dopeIPTV on Android TV: Home, with what is on now on your favourites" loading="lazy" decoding="async"></picture>
-        <picture class="apsec-ipad"><source srcset="/android/shots/tablet-guide-dark.webp?v=c162f4adef" media="(prefers-color-scheme: dark)"><img src="/android/shots/tablet-guide-light.webp?v=c162f4adef" width="1376" height="860" alt="dopeIPTV on Tablet: the guide, every channel&#039;s programmes hour by hour" loading="lazy" decoding="async"></picture>
-        <picture class="apsec-phone"><source srcset="/android/shots/phone-live-dark.webp?v=c162f4adef" media="(prefers-color-scheme: dark)"><img src="/android/shots/phone-live-light.webp?v=c162f4adef" width="660" height="1467" alt="dopeIPTV on Phone: the channel list with what is on now" loading="lazy" decoding="async"></picture>
+        <img class="apsec-tv" src="/apple/shots/appletv-guide-dark.webp?v=1d46da6783" width="1920" height="1080" alt="dopeIPTV on Apple TV: the guide, every channel&#039;s programmes hour by hour" loading="lazy" decoding="async">
+        <picture class="apsec-ipad"><source srcset="/apple/shots/ipad-home-dark.webp?v=fd6ba95d5f" media="(prefers-color-scheme: dark)"><img src="/apple/shots/ipad-home-light.webp?v=4aff974a3c" width="1376" height="1032" alt="dopeIPTV on iPad: Home, with what is on now on your favourites" loading="lazy" decoding="async"></picture>
+        <picture class="apsec-phone apsec-phone-2"><source srcset="/android/shots/phone-live-dark.webp?v=aef0a560f4" media="(prefers-color-scheme: dark)"><img src="/android/shots/phone-live-light.webp?v=928816dd81" width="660" height="1467" alt="dopeIPTV on Phone: the channel list with what is on now" loading="lazy" decoding="async"></picture>
+        <picture class="apsec-phone"><source srcset="/apple/shots/iphone-channels-dark.webp?v=2c960b76df" media="(prefers-color-scheme: dark)"><img src="/apple/shots/iphone-channels-light.webp?v=e5585d2bd0" width="660" height="1428" alt="dopeIPTV on iPhone: the channel list with what is on now" loading="lazy" decoding="async"></picture>
       </div>
     </div>
   </section>
@@ -506,7 +483,7 @@ flatpak install --user dopeIPTV-*.flatpak</code></pre><h4>Arch Linux</h4><p>It i
   </div>
 </footer>
 <script src="/nav.js?v=1a37fd9592" defer></script>
-<script src="/app.js?v=a646c6749b" defer></script>
+<script src="/test/app.js?v=0cad52437a" defer></script>
 <div class="tst"><nav aria-label="Test"><a href="/test/" aria-current="page">Front page</a><a href="/test/player/">dopeplayer</a><a href="/test/player/tech/">Inside</a><a href="/test/sv/" lang="sv" hreflang="sv">Svenska</a></nav></div>
 </body>
 </html>

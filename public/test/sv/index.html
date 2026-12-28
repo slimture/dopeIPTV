@@ -15,7 +15,7 @@
 <link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <link rel="stylesheet" href="/style.css?v=34ae6d69e2">
-<link rel="stylesheet" href="/test/test.css?v=2e4be793cd">
+<link rel="stylesheet" href="/test/test.css?v=f2910a08e1">
 </head>
 <body class="front" data-copy="Kopiera" data-copied="Kopierat">
 <header class="bar">
@@ -219,47 +219,24 @@
     </div>
   </section>
 
-  <!-- dopeIPTV for iPhone, iPad and Apple TV, the app the home server is
-       best with: a section of its own with its pictures (render.jq
-       apple_section), right after it - never a line in the hero, which is
-       the computer app's, nor a second link at the server's foot. -->
-  <section id="apple" class="apsec" aria-labelledby="apsec-h">
+  <!-- The apps for a phone, a tablet and a TV (render.jq apps_section), right
+       after the home server - never a line in the hero, which is the
+       computer app's. -->
+  <section id="apps" class="apsec" aria-labelledby="apsec-h">
     <div class="wrap apsec-grid">
       <div class="apsec-text">
-        <h2 id="apsec-h">dopeIPTV för iPhone, iPad och Apple TV.</h2>
-        <p class="apsec-lede">Gjord för dopeIPTV:s hemserver på din dator: kanaler, filmer, serier och dina egna filer – hemma och borta</p>
-        <ul class="apsec-dev">
-          <li><svg class="apsec-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M10.8 18.6h2.4"/></svg>I fickan.</li>
-          <li><svg class="apsec-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="3" width="16" height="18" rx="2.6"/><path d="M10.9 18.2h2.2"/></svg>I soffan.</li>
-          <li><svg class="apsec-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.5" y="4.5" width="19" height="12.5" rx="2.2"/><path d="M8.5 20.5h7"/></svg>På storbildsskärmen.</li>
+        <h2 id="apsec-h">dopeIPTV för mobil och tv.</h2>
+        <p class="apsec-lede">Egna appar för telefonen, surfplattan och storbildsskärmen.</p>
+        <ul class="apsec-rows">
+          <li id="apple"><h3 id="apple-h">iPhone, iPad och Apple TV</h3><a class="btn primary" id="apple-go" aria-labelledby="apple-go apple-h" href="/apple/">Testa appen (beta)</a></li>
+          <li id="android"><h3 id="android-h">Android och Android TV</h3><a class="btn primary" id="android-go" aria-labelledby="android-go android-h" href="/android/">Testa appen (beta)</a></li>
         </ul>
-        <p class="apsec-act"><a class="btn primary" href="/apple/">Testa appen (beta)</a></p>
       </div>
       <div class="apsec-stage">
-        <img class="apsec-tv" src="/apple/shots/appletv-guide-dark.webp?v=c162f4adef" width="1920" height="1080" alt="dopeIPTV på Apple TV: tablån med varje kanals program timme för timme" loading="lazy" decoding="async">
-        <picture class="apsec-ipad"><source srcset="/apple/shots/ipad-home-dark.webp?v=c162f4adef" media="(prefers-color-scheme: dark)"><img src="/apple/shots/ipad-home-light.webp?v=c162f4adef" width="1376" height="1032" alt="dopeIPTV på iPad: Hem, med vad som sänds nu på dina favoriter" loading="lazy" decoding="async"></picture>
-        <picture class="apsec-phone"><source srcset="/apple/shots/iphone-channels-dark.webp?v=c162f4adef" media="(prefers-color-scheme: dark)"><img src="/apple/shots/iphone-channels-light.webp?v=c162f4adef" width="660" height="1428" alt="dopeIPTV på iPhone: kanallistan med vad som sänds nu" loading="lazy" decoding="async"></picture>
-      </div>
-    </div>
-  </section>
-
-  <!-- dopeIPTV for Android (render.jq android_section). -->
-  <section id="android" class="apsec apsec-2" aria-labelledby="ansec-h">
-    <div class="wrap apsec-grid">
-      <div class="apsec-text">
-        <h2 id="ansec-h">dopeIPTV för Android.</h2>
-        <p class="apsec-lede">En egen app för den IPTV-tjänst du redan har – på telefonen, surfplattan och storbildsskärmen. Den är i beta, och du kan anmäla dig för att testa den.</p>
-        <ul class="apsec-dev">
-          <li><svg class="apsec-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M10.8 18.6h2.4"/></svg>Telefon</li>
-          <li><svg class="apsec-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="3" width="16" height="18" rx="2.6"/><path d="M10.9 18.2h2.2"/></svg>Surfplatta</li>
-          <li><svg class="apsec-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.5" y="4.5" width="19" height="12.5" rx="2.2"/><path d="M8.5 20.5h7"/></svg>Android TV</li>
-        </ul>
-        <p class="apsec-act"><a class="btn primary" href="/android/">Testa appen (beta)</a></p>
-      </div>
-      <div class="apsec-stage">
-        <picture class="apsec-tv"><source srcset="/android/shots/tv-home-dark.webp?v=c162f4adef" media="(prefers-color-scheme: dark)"><img src="/android/shots/tv-home-dark.webp?v=c162f4adef" width="1920" height="1080" alt="dopeIPTV på Android TV: Hem, med vad som sänds nu på dina favoriter" loading="lazy" decoding="async"></picture>
-        <picture class="apsec-ipad"><source srcset="/android/shots/tablet-guide-dark.webp?v=c162f4adef" media="(prefers-color-scheme: dark)"><img src="/android/shots/tablet-guide-light.webp?v=c162f4adef" width="1376" height="860" alt="dopeIPTV på Surfplatta: tablån med varje kanals program timme för timme" loading="lazy" decoding="async"></picture>
-        <picture class="apsec-phone"><source srcset="/android/shots/phone-live-dark.webp?v=c162f4adef" media="(prefers-color-scheme: dark)"><img src="/android/shots/phone-live-light.webp?v=c162f4adef" width="660" height="1467" alt="dopeIPTV på Telefon: kanallistan med vad som sänds nu" loading="lazy" decoding="async"></picture>
+        <img class="apsec-tv" src="/apple/shots/appletv-guide-dark.webp?v=1d46da6783" width="1920" height="1080" alt="dopeIPTV på Apple TV: tablån med varje kanals program timme för timme" loading="lazy" decoding="async">
+        <picture class="apsec-ipad"><source srcset="/apple/shots/ipad-home-dark.webp?v=fd6ba95d5f" media="(prefers-color-scheme: dark)"><img src="/apple/shots/ipad-home-light.webp?v=4aff974a3c" width="1376" height="1032" alt="dopeIPTV på iPad: Hem, med vad som sänds nu på dina favoriter" loading="lazy" decoding="async"></picture>
+        <picture class="apsec-phone apsec-phone-2"><source srcset="/android/shots/phone-live-dark.webp?v=aef0a560f4" media="(prefers-color-scheme: dark)"><img src="/android/shots/phone-live-light.webp?v=928816dd81" width="660" height="1467" alt="dopeIPTV på Telefon: kanallistan med vad som sänds nu" loading="lazy" decoding="async"></picture>
+        <picture class="apsec-phone"><source srcset="/apple/shots/iphone-channels-dark.webp?v=2c960b76df" media="(prefers-color-scheme: dark)"><img src="/apple/shots/iphone-channels-light.webp?v=e5585d2bd0" width="660" height="1428" alt="dopeIPTV på iPhone: kanallistan med vad som sänds nu" loading="lazy" decoding="async"></picture>
       </div>
     </div>
   </section>
@@ -506,7 +483,7 @@ flatpak install --user dopeIPTV-*.flatpak</code></pre><h4>Arch Linux</h4><p>Finn
   </div>
 </footer>
 <script src="/nav.js?v=1a37fd9592" defer></script>
-<script src="/app.js?v=a646c6749b" defer></script>
+<script src="/test/app.js?v=0cad52437a" defer></script>
 <div class="tst"><nav aria-label="Test"><a href="/test/sv/" aria-current="page">Framsidan</a><a href="/test/sv/player/">dopeplayer</a><a href="/test/sv/player/tech/">Tekniken</a><a href="/test/" lang="en" hreflang="en">English</a></nav></div>
 </body>
 </html>
