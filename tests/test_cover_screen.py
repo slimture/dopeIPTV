@@ -14,7 +14,7 @@ from types import SimpleNamespace
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 _CHILD = r"""
-import sys
+import sys, time
 import os, tempfile
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QPoint, QRect, QSettings
@@ -102,6 +102,30 @@ w.enter_tv_mode(); spin()
 assert not w._covers and asked == ["frame away", True, 15, False] and own, asked
 w.exit_tv_mode(); spin()
 assert like(w.geometry(), at) and not w._player_fs
+del own[:]
+
+# TV mode begun with something playing: the system's full screen too, which
+# stays as Back leaves the picture for the menu - TV mode with it.
+del w.showFullScreen, asked[:]
+w._tv_has_picture = lambda: True
+for begun_in_fullscreen in (False, True):
+    if begun_in_fullscreen:
+        toggle()
+        assert w._covers
+    w.enter_tv_mode(); spin()
+    assert w._tv_watching and w._player_fs and not w._covers and w.isFullScreen()
+    w._tv_browse()
+    end = time.monotonic() + 0.5
+    while time.monotonic() < end:
+        spin()
+    assert w._tv_on and w.isFullScreen(), "Back from the picture ended TV mode"
+    assert w._center_stack.currentWidget() is w._tv_page
+    w._tv_picture(); spin()                 # and to the picture again
+    assert w._tv_watching and w.isFullScreen() and not w._covers
+    w.exit_tv_mode(); spin()
+    assert not w._tv_on and not w._player_fs and not w.isFullScreen(), begun_in_fullscreen
+del w._tv_has_picture
+setattr(w, "showFullScreen", lambda: own.append(1))
 del own[:]
 
 # No AppKit to ask: the system's own full screen.

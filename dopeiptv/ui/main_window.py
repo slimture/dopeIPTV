@@ -1141,8 +1141,9 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # filling the still-normal-sized window for a frame - the "half,
             # then max" flash on macOS.
             # On macOS the window is the whole screen in one step (CoversScreen),
-            # except from its own full screen, where it is so already.
-            if sys.platform != "darwin" or self._was_fullscreen \
+            # except from its own full screen, where it is so already, and in
+            # TV mode, whose full screen stays when the picture is left.
+            if sys.platform != "darwin" or self._was_fullscreen or getattr(self, "_tv_on", False) \
                     or not self.cover_screen(self.screen()):
                 self.showFullScreen()
         finally:
