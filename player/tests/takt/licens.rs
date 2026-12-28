@@ -116,6 +116,36 @@ fn licens_i_film_och_sandning_en_gang() {
     });
 }
 
+/// Hela filmen är läst innan licensen har kommit. Början ska ändå vara med.
+#[test]
+fn kort_film_med_sen_licens_borjar_fran_borjan() {
+    fair(kort_film_med_sen_licens_borjar_fran_borjan_en_gang);
+}
+
+fn kort_film_med_sen_licens_borjar_fran_borjan_en_gang() {
+    let clear = film(4, &["-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-sc_threshold", "0", "-bf", "0", "-c:a", "aac", "-movflags", BITS.split_once(' ').unwrap().1, "-f", "mp4"]);
+    let data = Arc::new(repair(&lock(&Temp::with("takt-licens-kort.mp4", &clear), "takt-licens-kort-last.mp4", BITS).read()));
+    std::thread::scope(|scope| {
+        for (path, late) in [("/fil", 0), ("/fil", 700), ("/hel", 0), ("/hel", 700)] {
+            let data = data.clone();
+            scope.spawn(move || {
+                let server = Server::single(move |r, s| match &r.path[..] {
+                    "/licens" => {
+                        std::thread::sleep(Duration::from_millis(late));
+                        license(r, s)
+                    }
+                    "/fil" => file(r, s, &data),
+                    // Utan delar, så att allt måste läsas från början.
+                    _ => respond(s, "200 OK", "", &data),
+                });
+                let seen = watch_locked(net(&server.url(path)), line(&server), 1.0, Duration::MAX, |_, _| {});
+                println!("{path} {late} ms: {:?} blink {} pip {} {:?}", seen.stats, seen.flashes.len(), seen.beeps.len(), seen.error);
+                assert_eq!((seen.error.as_deref(), seen.flashes.len(), seen.beeps.len(), seen.stats.shown, seen.stats.dropped), (None, 4, 4, 100, 0), "{path} {late}");
+            });
+        }
+    });
+}
+
 /// Sändningen sparas, och den som spolar tillbaka över bytet behöver inte fråga igen.
 #[test]
 fn licens_nar_man_spolar_tillbaka() {

@@ -1477,6 +1477,9 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 Chunk::Lane(lane) => demuxer.lane(lane),
                 Chunk::Shift(by) => demuxer.shift(by),
                 Chunk::Key(secret) => demuxer.unlock(secret),
+                // Licensen har svarat. Det som väntade på den ska läsas nu, så att spåren är kända
+                // när det första paketet kommer.
+                Chunk::Nothing if keys.vault().outcome().is_some() => demuxer.push(&[]),
                 Chunk::Data(_) | Chunk::At(_) | Chunk::Title(_) | Chunk::Nothing => {}
             }
             Ok(kind)
@@ -1783,7 +1786,9 @@ fn read(shared: &Shared, input: Source, number: u64) {
             }
             if !state.has_video && !state.has_audio && state.error.is_none() {
                 let tracks: Vec<Codec> = demuxer.iter().flat_map(|d| d.tracks()).map(|t| t.codec).collect();
-                let error = format!("Inget att spela. Spår: {tracks:?}");
+                // Det låsta kan ha väntat på ett svar som kom först nu, efter att felet lästes ovan.
+                let known = demuxer.as_ref().and_then(|d| d.error()).map(str::to_owned);
+                let error = known.unwrap_or_else(|| format!("Inget att spela. Spår: {tracks:?}"));
                 state.journal.add(Event::Failed(error.clone()), Instant::now());
                 state.error = Some(error);
                 state.cause = Some(Cause::Format);
