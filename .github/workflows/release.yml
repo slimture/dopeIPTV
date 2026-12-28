@@ -602,6 +602,11 @@ jobs:
           echo "DOPEIPTV_WHISPER_DIR=$RUNNER_TEMP/whisper-prefix" >> "$GITHUB_ENV"
       - name: PyInstaller bundle
         run: pyinstaller --noconfirm dopeiptv.spec   # -> dist/dopeiptv/
+      - name: The bundle's Python without its debug information
+        run: |
+          # 23 of libpython's 30 MB, of no use to anyone who runs the app.
+          # Before the manifest is signed, which lists the file as it is here.
+          strip --strip-debug dist/dopeiptv/_internal/libpython3*.so.*
       - name: dopeiptv-wg is in the bundle
         run: |
           # core/wireguard.program() looks beside the package's own files.
@@ -730,7 +735,7 @@ jobs:
           fpm -s dir -t deb -n dopeiptv -v "$V" \
             --license GPL-3.0-or-later \
             --description "Modern IPTV player for Xtream Codes with EPG" \
-            --url https://dopeiptv.org/ \
+            --url https://dopeiptv.org/ --deb-compression xz \
             --depends libgl1 --depends libegl1 --depends libxcb-cursor0 \
             --depends libpulse0 --depends "libasound2t64 | libasound2" \
             --depends libwayland-client0 --depends libwayland-cursor0 \

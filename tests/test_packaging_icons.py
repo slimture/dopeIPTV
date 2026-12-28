@@ -139,3 +139,13 @@ def test_every_repo_file_a_workflow_names_actually_exists():
                             "%s:%d references %s, which does not exist"
                             % (os.path.basename(wf), lineno, hit))
     assert not missing, "\n".join(missing)
+
+
+def test_the_linux_bundle_is_stripped_before_its_manifest_and_the_deb_is_xz():
+    """libpython came with 23 MB of debug information. Stripped after the
+    manifest was signed, the official build would call itself modified."""
+    release = (Path(__file__).resolve().parent.parent / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    made = release.index("pyinstaller --noconfirm dopeiptv.spec   # -> dist/dopeiptv/")
+    strip = release.index("strip --strip-debug dist/dopeiptv/_internal/libpython3")
+    assert made < strip < release.index("tools/build_manifest.py frozen dist/dopeiptv/dopeiptv ", made)
+    assert "--deb-compression xz" in release[strip:]
