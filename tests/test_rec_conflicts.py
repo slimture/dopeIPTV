@@ -104,7 +104,12 @@ def test_a_shared_account_busy_only_for_the_padding_and_unknown_capacity():
 
 @pytest.fixture
 def app():
-    return QApplication.instance() or QApplication([])
+    app = QApplication.instance() or QApplication([])
+    # After many other tests in one process the dialogs here ended as they
+    # opened, until the application itself had run once.
+    QTimer.singleShot(0, app.quit)
+    app.exec()
+    return app
 
 
 @pytest.mark.parametrize("action", ["move", "close", "changed", "busy", "profile", "locked", "kids", "duplicate", "off"])
