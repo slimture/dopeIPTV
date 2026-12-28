@@ -21,6 +21,7 @@ pub mod scrambled;
 pub mod ts;
 pub mod ts_file;
 pub mod ts_write;
+pub mod ttml;
 mod vtt;
 pub(crate) mod windows;
 

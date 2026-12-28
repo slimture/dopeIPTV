@@ -3,7 +3,7 @@
 use super::keys::{Keys, Secret};
 use super::music::{flac, flac::FlacDemuxer, ogg, ogg::OggDemuxer, pcm, pcm::PcmDemuxer};
 use super::{Chapter, Codec, Demuxer, Packet, Tags, Track};
-use super::{asf, asf::AsfDemuxer, avi, avi::AviDemuxer, bare, bare::BareDemuxer, flv, flv::FlvDemuxer, mkv::MkvDemuxer, mp4, mp4::Mp4Demuxer, ps, ps::PsDemuxer, ts::TsDemuxer, ts_file::TsFile, vtt, vtt::VttDemuxer};
+use super::{asf, asf::AsfDemuxer, avi, avi::AviDemuxer, bare, bare::BareDemuxer, flv, flv::FlvDemuxer, mkv::MkvDemuxer, mp4, mp4::Mp4Demuxer, ps, ps::PsDemuxer, ts::TsDemuxer, ts_file::TsFile, ttml, ttml::TtmlDemuxer, vtt, vtt::VttDemuxer};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -38,6 +38,7 @@ enum Format {
     Flv,
     Bare,
     Vtt,
+    Ttml,
     Flac,
     Ogg,
     Wav,
@@ -46,7 +47,7 @@ enum Format {
 
 /// Går det att se på början att någon läsare kan det?
 pub fn knows(data: &[u8]) -> bool {
-    data.len() >= ENOUGH && format(data).is_some_and(|f| !matches!(f, Format::Ts | Format::Bare | Format::Vtt))
+    data.len() >= ENOUGH && format(data).is_some_and(|f| !matches!(f, Format::Ts | Format::Bare | Format::Vtt | Format::Ttml))
 }
 
 /// Har det TS-paketens takt, fast det börjar mitt i ett? Ljudet i dem ser annars ut som
@@ -74,6 +75,8 @@ fn format(data: &[u8]) -> Option<Format> {
         Some(Format::Ts)
     } else if vtt::looks_like(data) {
         Some(Format::Vtt)
+    } else if ttml::looks_like(data) {
+        Some(Format::Ttml)
     } else if flac::looks_like(data) {
         Some(Format::Flac)
     } else if ogg::looks_like(data) {
@@ -125,7 +128,7 @@ impl Lane {
         self.head.extend_from_slice(data);
         // Efter ett omslag kan det komma annat än MP3.
         let tag = bare::tag(&self.head).filter(|size| self.length.is_some() && *size <= bare::MOST_TAG);
-        if self.head.len() >= ENOUGH + tag.unwrap_or(0) {
+        if self.head.len() >= ENOUGH + tag.unwrap_or(0) && !ttml::is_unsure(&self.head) {
             self.begin();
         }
     }
@@ -176,6 +179,7 @@ impl Lane {
                 },
                 Format::Bare => Box::new(BareDemuxer::new(self.length)),
                 Format::Vtt => Box::new(VttDemuxer::new()),
+                Format::Ttml => Box::new(TtmlDemuxer::new()),
                 Format::Flac => Box::new(FlacDemuxer::new(self.length)),
                 Format::Ogg => Box::new(OggDemuxer::new(self.length)),
                 Format::Wav | Format::Aiff => Box::new(PcmDemuxer::new(self.length)),
@@ -286,7 +290,7 @@ impl Auto {
         self.at = lane;
         if !self.lanes.contains_key(&lane) {
             // Byter någon ljud är det förra borta, och börjar om när det väljs igen.
-            let text = |n: usize| self.listed.iter().any(|l| l.0 == n && l.1.codec == Codec::WebVtt);
+            let text = |n: usize| self.listed.iter().any(|l| l.0 == n && matches!(l.1.codec, Codec::WebVtt | Codec::Ttml));
             let new = text(lane);
             let gone: Vec<usize> = self.lanes.keys().copied().filter(|&n| n > 0 && n != PAIR && lane != PAIR && text(n) == new).collect();
             gone.iter().for_each(|n| drop(self.lanes.remove(n)));
@@ -321,6 +325,7 @@ impl Auto {
             Format::Ps => "MPEG-PS",
             Format::Flv => "FLV",
             Format::Vtt => "WebVTT",
+            Format::Ttml => "TTML",
             Format::Flac => "FLAC",
             Format::Ogg => "Ogg",
             Format::Wav => "WAV",

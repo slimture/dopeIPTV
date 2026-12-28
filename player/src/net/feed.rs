@@ -4,6 +4,7 @@ use super::cancel::Cancel;
 use super::error::{Cause, Error, Kind};
 use super::hls::{Hls, Listed, playlist};
 use super::http::{Client, Head, Note, Notes, Options, Trouble};
+use super::license;
 use super::line::Direct;
 use super::pair::Pair;
 use super::patience::{Patience, Supply, WORTH};
@@ -12,6 +13,7 @@ use super::url::Url;
 use super::{pointer, rtmp, rtsp, srt, udp};
 use super::{Chunk, Quiet};
 use crate::demux::{auto::PAIR, music};
+use crate::protect::Vault;
 use std::time::{Duration, Instant};
 
 /// Så många försök får en adress som aldrig har fungerat.
@@ -38,6 +40,8 @@ const KNOWN: usize = 4 << 10;
 const MORE_TIME: Duration = Duration::from_secs(2);
 /// Så mycket ska ha kommit innan en förbindelse räknas som en som fungerar.
 const PROGRESS: u64 = 64 << 10;
+/// Så länge i taget väntar vi på en nyckel som någon annan hämtar.
+const NAP: Duration = Duration::from_millis(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Format {
@@ -259,6 +263,7 @@ impl Feed {
         picture.client.options.timeshift = 0;
         sound.client.options.timeshift = 0;
         sound.client.join_notes(&client);
+        sound.client.vault = client.vault.clone();
         Self {
             url: picture.url.clone(), origin: None, client, head: Vec::new(), quiet: Quiet::new(&picture.client.options), backoff: Backoff::new(1.0), cause: None, title: None,
             patience: Patience { supply: picture.supply(), ..picture.patience }, source: Source::Pair(Box::new(Pair::new(picture, sound))),
@@ -324,6 +329,13 @@ impl Feed {
         if let Source::Pair(pair) = &mut self.source {
             pair.picture.expect(speed);
         }
+    }
+
+    /// Hur strömmen är låst, så långt den är läst. Den som läser härifrån kan vänta på
+    /// nycklar: de hämtas mellan läsningarna.
+    pub fn vault(&self) -> Vault {
+        self.client.vault.serve();
+        self.client.vault.clone()
     }
 
     pub fn trouble(&self) -> Trouble {
@@ -526,11 +538,13 @@ impl Feed {
             Source::ShiftedList(shift) => Kept::List(shift.tail()),
             _ => return None,
         };
-        Some(Tail { from, options: self.client.options.clone(), trouble: self.trouble() })
+        Some(Tail { from, options: self.client.options.clone(), trouble: self.trouble(), vault: self.vault() })
     }
 
-    pub(super) fn follow(follow: Follower, options: Options, cancel: Cancel) -> Self {
-        Self::with(udp::no_url(), Source::Follow(follow), options, cancel)
+    pub(super) fn follow(follow: Follower, options: Options, cancel: Cancel, vault: Vault) -> Self {
+        let mut this = Self::with(udp::no_url(), Source::Follow(follow), options, cancel);
+        this.client.vault = vault;
+        this
     }
 
     /// Paketet med tiden `raw` i strömmen visas vid `time`.
@@ -612,6 +626,9 @@ impl Feed {
                 _ => Source::Shifted(Shift::new(inner, options)),
             };
         }
+        if self.client.vault.is_waiting() && let Some(chunk) = self.unlock()? {
+            return Ok(chunk);
+        }
         if !self.head.is_empty() {
             let count = out.len().min(self.head.len());
             out[..count].copy_from_slice(&self.head[..count]);
@@ -639,6 +656,64 @@ impl Feed {
             Source::Follow(Follower::List(follow)) => follow.read(out),
             Source::File(_) => self.file(out),
             Source::Live { .. } => self.live(out),
+        }
+    }
+
+    /// Läsaren väntar på en nyckel. Den hämtas på strömmens egen förbindelse, som alltid är den
+    /// enda, och sedan går det vidare där det var. Inget när det är någon annans sak.
+    fn unlock(&mut self) -> Result<Option<Chunk>, Error> {
+        match &mut self.source {
+            Source::Hls(hls) => {
+                hls.let_go(&mut self.client);
+                license::fetch(&mut self.client)?;
+            }
+            Source::File(file) => {
+                self.client.close();
+                (file.open, file.skip, file.since) = (false, 0, 0);
+                license::fetch(&mut self.client)?;
+            }
+            Source::Live { open, finite, format: Format::Mp4, given } if *open => {
+                // Den går bara att läsa från början, så den börjar om.
+                let (finite, read) = (*finite, given.count - self.head.len() as u64);
+                self.client.close();
+                license::fetch(&mut self.client)?;
+                self.start()?;
+                if !finite {
+                    return Ok(Some(Chunk::Lost));
+                }
+                self.pass(read)?;
+            }
+            // En annan tråd har förbindelsen.
+            Source::Shifted(_) | Source::ShiftedList(_) | Source::Follow(_) => {}
+            _ => return Ok(None),
+        }
+        self.client.cancel().check()?;
+        self.client.vault.rest(NAP);
+        Ok(Some(Chunk::Nothing))
+    }
+
+    /// Fram till dit vi hade kommit i en fil som just har öppnats från början.
+    fn pass(&mut self, count: u64) -> Result<(), Error> {
+        if matches!(self.source, Source::File(_)) {
+            return self.seek(count);
+        }
+        let mut left = count;
+        let mut part = vec![0; LOOK];
+        loop {
+            let old = left.min(self.head.len() as u64);
+            self.head.drain(..old as usize);
+            left -= old;
+            if left == 0 {
+                return Ok(());
+            }
+            let read = self.quiet.read(&mut self.client, &mut part)?;
+            if read == 0 {
+                return Err(Error::from(Kind::Closed).at(&self.url));
+            }
+            self.head.extend_from_slice(&part[..read]);
+            if let Source::Live { given, .. } = &mut self.source {
+                given.add(&part[..read]);
+            }
         }
     }
 

@@ -13,6 +13,7 @@ use crate::net::tls::{self, Tls, host::{Functions, Host}};
 use crate::net::url::{Url, is_address};
 use crate::net::{Cause, Feed, Options};
 use crate::demux::{Codec, keys::Keys};
+use crate::protect::{Licensing, Outcome};
 use crate::draw::{figure::{self, Figure, Figures}, font::Fonts, fonts, still::Still, subtitles::Subtitles, view::{SHARPEST, Shape, View, Zoom}};
 use crate::player::memory::Memory;
 use crate::player::tracks::{Choice, Id, Kind, Pick, Wishes};
@@ -313,6 +314,14 @@ impl Inner {
                 self.player.iter().for_each(|p| p.only_forced_text(self.only_forced));
             }
             "clearkey" => self.keys = Keys::parse(value).ok_or(())?,
+            "license" => {
+                self.options.license = match value {
+                    "stream" | "" => Licensing::Stream,
+                    "given" => Licensing::Given,
+                    "no" => Licensing::No,
+                    _ => return Err(()),
+                }
+            }
             "deinterlace" => {
                 self.deinterlace = match value {
                     "yes" | "auto" | "" => Deinterlace::Auto,
@@ -1251,6 +1260,10 @@ pub struct Info {
     range: i32,
     dolby_vision: i32,
     atmos: i32,
+    protection: i32,
+    license: i32,
+    license_code: i32,
+    reserved2: i32,
 }
 
 /// Bilden i tal: bitar, färgens täthet, matris, grundfärger, överföring och räckvidd.
@@ -1300,6 +1313,15 @@ pub unsafe extern "C" fn dope_get_info(handle: *mut Handle, out: *mut Info, size
         let (info, picture, [dolby_vision, atmos]) = info.flatten().unwrap_or_default();
         let [depth, sampling, matrix, primaries, transfer, range] = picture.unwrap_or_default();
         let whole = |rate: u64| rate.min(i64::MAX as u64) as i64;
+        let (license, license_code) = match info.license {
+            None => (0, 0),
+            Some(Outcome::Granted) => (1, 0),
+            Some(Outcome::Unreadable) => (2, 0),
+            Some(Outcome::Refused(code)) => (3, i32::from(code)),
+            Some(Outcome::Silent(_)) => (4, 0),
+            Some(Outcome::Wrong) => (5, 0),
+            Some(Outcome::Missing) => (6, 0),
+        };
         let info = Info {
             av_sync: info.sync.unwrap_or(f64::NAN),
             video_bitrate: whole(info.video_rate.unwrap_or(0)),
@@ -1314,6 +1336,10 @@ pub unsafe extern "C" fn dope_get_info(handle: *mut Handle, out: *mut Info, size
             range,
             dolby_vision,
             atmos,
+            protection: info.systems.bits() as i32,
+            license,
+            license_code,
+            reserved2: 0,
         };
         if !out.is_null() {
             let known = size.min(size_of::<Info>());

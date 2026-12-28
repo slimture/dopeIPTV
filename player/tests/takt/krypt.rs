@@ -1,5 +1,5 @@
 //! Låsta filmer med nyckel: från fil, och med HLS och DASH.
-use super::cenc::{BITS, KEY, KID, OTHER, convert, lock, open_starts, rename, repair, turn};
+use super::cenc::{BITS, KEY, KID, OTHER, convert, lock, open_starts, pieces, rename, repair, turn};
 use super::common::Temp;
 use super::mp4::{Files, SECONDS, give, seeks, whole};
 use super::nat::{alone, net, server::{Server, respond}};
@@ -7,21 +7,6 @@ use super::common::fair;
 use super::{Keys, Seen, check, film, watch, watch_locked};
 use dopeplayer::net::Cause;
 use std::time::{Duration, Instant};
-
-/// Huvudets längd, och var varje bit ligger med sin längd i bytes.
-fn pieces(d: &[u8]) -> (usize, Vec<(usize, usize)>) {
-    let (mut at, mut found) = (0, Vec::new());
-    while at + 8 <= d.len() {
-        let size = u32::from_be_bytes(d[at..at + 4].try_into().unwrap()) as usize;
-        match &d[at + 4..at + 8] {
-            b"moof" => found.push((at, size)),
-            b"mdat" => found.last_mut().unwrap().1 += size,
-            _ => {}
-        }
-        at += size;
-    }
-    (found[0].0, found)
-}
 
 #[test]
 fn lasta_filmer_med_nyckel() {

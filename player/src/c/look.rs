@@ -61,7 +61,7 @@ fn rows(line: &Line, texts: &mut i32, sounds: &mut i32) -> Vec<Content> {
     let kind = match track.codec {
         c if c.is_video() => 0,
         Codec::Unknown(_) => return Vec::new(),
-        c if text::can_decode(c) || c == Codec::Ttml => 2,
+        c if text::can_decode(c) => 2,
         _ => 1,
     };
     let (video, audio) = (line.video, line.audio.filter(|_| kind == 1));
@@ -101,7 +101,7 @@ fn rows(line: &Line, texts: &mut i32, sounds: &mut i32) -> Vec<Content> {
     };
     // Numret som "record-text" vill ha. Det finns bara för det som är text.
     let mut number = || {
-        if matches!(track.codec, Codec::DvbSubtitle | Codec::Pgs | Codec::VobSub | Codec::Ttml) {
+        if matches!(track.codec, Codec::DvbSubtitle | Codec::Pgs | Codec::VobSub) {
             return -1;
         }
         *texts += 1;

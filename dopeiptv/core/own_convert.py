@@ -75,8 +75,12 @@ class Failed(Exception):
 
 
 def _player() -> Any:
+    """A player of its own, which asks no server a file or a stream names for
+    keys unless its way out is the app's bridge (``Conversion``)."""
     import dopeplayer
-    return dopeplayer.Player()
+    player = dopeplayer.Player()
+    player.set("license", "given")
+    return player
 
 
 def available() -> bool:
@@ -259,6 +263,8 @@ class Conversion:
             self._p.set("record-format", form)
             for name, value in (options or {}).items():
                 self._p.set(name, value)
+            if (options or {}).get("proxy"):
+                self._p.set("license", "stream")
             begun = self._p.convert(self._from(source), self._into(to), start)
             why = "" if begun else _plain(self._p.record_error) or "it could not begin"
         except Exception as e:  # noqa: BLE001 - said as one thing

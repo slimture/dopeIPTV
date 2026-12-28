@@ -129,6 +129,11 @@ fn kinds() -> Vec<(&'static str, Track, Page)> {
         }
         out
     };
+    let document: Page = |r| {
+        let text = ["<span style=\"a\" region=\"r\">hej</span>", "<br/> &amp; &#229;", "<span tts:color=\"red\" xml:space=\"preserve\"> du</span>"];
+        let rows: String = (0..3).map(|_| format!("<p>x{}</p>", text[r.below(3)])).collect();
+        format!("<tt ttp:frameRate=\"25\"><head><styling><style xml:id=\"a\" style=\"a\" tts:fontSize=\"2c\"/></styling><layout><region xml:id=\"r\" tts:origin=\"1% 2%\" tts:extent=\"9c 10px\"/></layout></head><body><div>{rows}</div></body></tt>").into_bytes()
+    };
     vec![
         ("text-tv", track(Codec::Teletext, b"", page(teletext)), teletext_page),
         ("dvb", track(Codec::DvbSubtitle, b"", page(dvb)), dvb_page),
@@ -136,6 +141,7 @@ fn kinds() -> Vec<(&'static str, Track, Page)> {
         ("vobsub", track(Codec::VobSub, b"palette: 0, ff, ff00, ff0000", Vec::new()), vobsub_page),
         ("srt", track(Codec::Text, b"", Vec::new()), words),
         ("webvtt", track(Codec::WebVtt, b"", Vec::new()), words),
+        ("ttml", track(Codec::Ttml, b"", Vec::new()), document),
         ("ass", track(Codec::Ass, ass, Vec::new()), words),
         ("tx3g", track(Codec::Tx3g, &[1; 30], Vec::new()), styled),
     ]
@@ -202,9 +208,10 @@ fn rent_brus() {
 fn trasiga_filer() {
     let mut r = Random(300);
     let source = files::source(&mut r, 12);
+    let ttml = files::ttml(&source);
     let (mut slowest, mut most, mut count) = (Duration::ZERO, 0.0f64, 0);
     for round in 0..3000 {
-        let mut data = [&source.srt, &source.vtt, &source.ass][round % 3].clone().into_bytes();
+        let mut data = [&source.srt, &source.vtt, &source.ass, &ttml][round % 4].clone().into_bytes();
         for _ in 0..1 + r.below(4) {
             damage(&mut r, &mut data);
         }
@@ -228,8 +235,9 @@ fn elaka_filer_tar_inte_lang_tid() {
     let srt = "1\n00:00:01,000 --> 00:00:02,000\n";
     let vtt = "WEBVTT\n\n00:01.000 --> 00:02.000\n";
     let ass = "[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,";
-    let pieces = ["<", "&", "{\\", "{", "<b>", "</b>", "<i>x</i>", "{\\t(", "(", "\\", "{\\i1}x", "<font color=", "\\N", "\n", "&#"];
-    for start in [srt, vtt, ass] {
+    let ttml = "<tt><body><div><p begin=\"1s\" end=\"2s\">";
+    let pieces = ["<br/>", "<span>", "<p>x</p>", "<!--", "<!DOCTYPE [", "<a b='", "<span begin=\"0.1s\">x</span>", "<", "&", "{\\", "{", "<b>", "</b>", "<i>x</i>", "{\\t(", "(", "\\", "{\\i1}x", "<font color=", "\\N", "\n", "&#"];
+    for start in [srt, vtt, ass, ttml] {
         for piece in pieces {
             let data = format!("{start}{}", many(piece));
             let begin = tid::busy();

@@ -11,7 +11,7 @@ use std::sync::Arc;
 /// Alla undertexter i strömmen, som spår och sida, i den ordning de räknas överallt.
 pub fn texts(tracks: &[Track]) -> Vec<(u32, usize)> {
     let mut all = Vec::new();
-    for track in tracks.iter().filter(|t| text::can_decode(t.codec) || t.codec == Codec::Ttml) {
+    for track in tracks.iter().filter(|t| text::can_decode(t.codec)) {
         let shown = |n: &usize| !matches!(track.pages[*n].kind, PageKind::Teletext { subtitle: false, .. });
         all.extend((0..track.pages.len()).filter(shown).map(|n| (track.id, n)));
         if track.pages.is_empty() && track.codec != Codec::Teletext {

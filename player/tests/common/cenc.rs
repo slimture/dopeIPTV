@@ -189,6 +189,21 @@ pub fn convert(data: &[u8], scheme: &[u8; 4], fixed: bool) -> Vec<u8> {
     d
 }
 
+/// Huvudets längd, och var varje bit ligger med sin längd i bytes.
+pub fn pieces(d: &[u8]) -> (usize, Vec<(usize, usize)>) {
+    let (mut at, mut found) = (0, Vec::new());
+    while at + 8 <= d.len() {
+        let size = number(d, at);
+        match &d[at + 4..at + 8] {
+            b"moof" => found.push((at, size)),
+            b"mdat" => found.last_mut().unwrap().1 += size,
+            _ => {}
+        }
+        at += size;
+    }
+    (found[0].0, found)
+}
+
 /// En annan nyckel än `KID`.
 pub const OTHER: &str = "ffeeddccbbaa99887766554433221100";
 
@@ -268,7 +283,25 @@ pub fn rename(data: &[u8], nth: usize, kid: &str) -> Vec<u8> {
     d
 }
 
-fn bytes(kid: &str) -> [u8; 16] {
+/// Lägger lådor sist i filens huvud, som `pssh`. Bara för filer i bitar, där inget pekar på
+/// platser efter huvudet.
+pub fn within_head(data: &[u8], boxes: &[u8]) -> Vec<u8> {
+    let mut d = data.to_vec();
+    let (at, end) = find(&d, (0, d.len()), b"moov")[0];
+    d[at..at + 4].copy_from_slice(&((end - at + boxes.len()) as u32).to_be_bytes());
+    d.splice(end..end, boxes.iter().copied());
+    d
+}
+
+pub const WIDEVINE: &str = "edef8ba979d64acea3c827dcd51d21ed";
+pub const PLAYREADY: &str = "9a04f07998404286ab92e65be0885f95";
+
+/// En `pssh` för ett system, med tre påhittade bytes i sig.
+pub fn pssh(system: &str) -> Vec<u8> {
+    [&[0, 0, 0, 35][..], b"pssh\0\0\0\0", &bytes(system), &[0, 0, 0, 3], b"abc"].concat()
+}
+
+pub fn bytes(kid: &str) -> [u8; 16] {
     std::array::from_fn(|i| u8::from_str_radix(&kid[2 * i..2 * i + 2], 16).unwrap())
 }
 

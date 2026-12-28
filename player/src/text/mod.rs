@@ -20,10 +20,12 @@ pub mod pgs;
 pub mod srt;
 pub mod teletext;
 mod timeline;
+pub mod ttml;
 pub mod tx3g;
 pub mod vobsub;
 mod xsub;
 pub mod vtt;
+mod xml;
 
 pub use encoding::{is_known, to_text, to_text_as};
 pub use look::Look;
@@ -234,6 +236,9 @@ impl Lines {
 pub enum Event {
     /// En text med egen början och eget slut. Flera får synas samtidigt.
     Cue(Cue),
+    /// Som `Cue`, men samma text en gång till, strax efter eller samtidigt, är samma: filen är
+    /// delad i bitar, och texten står i varje bit som den syns i.
+    Again(Cue),
     /// Allt som syns från och med nu: det som var före försvinner.
     Page(Cue),
     /// Inget syns från och med nu.
@@ -243,7 +248,7 @@ pub enum Event {
 /// Finns det en avkodare för spåret?
 pub fn can_decode(codec: Codec) -> bool {
     use Codec::*;
-    matches!(codec, Cea608 | Cea708 | Teletext | DvbSubtitle | Pgs | VobSub | Xsub | Text | WebVtt | Ass | Tx3g)
+    matches!(codec, Cea608 | Cea708 | Teletext | DvbSubtitle | Pgs | VobSub | Xsub | Text | WebVtt | Ttml | Ass | Tx3g)
 }
 
 /// Avkodaren för ett spår.
@@ -256,6 +261,7 @@ pub enum Decoder {
     Xsub(xsub::Xsub),
     Srt,
     Vtt,
+    Ttml,
     Ass(ass::Header),
     Tx3g(tx3g::Header),
 }
@@ -290,6 +296,7 @@ impl Decoder {
             Codec::Xsub => Self::Xsub(xsub::Xsub::new(&track.private)),
             Codec::Text => Self::Srt,
             Codec::WebVtt => Self::Vtt,
+            Codec::Ttml => Self::Ttml,
             Codec::Ass => Self::Ass(ass::Header::parse(&to_text(&track.private))),
             Codec::Tx3g => Self::Tx3g(tx3g::Header::new(&track.private)),
             _ => return None,
@@ -315,6 +322,11 @@ impl Decoder {
             Self::Pgs(d) => return d.decode(&packet.data, start, end),
             Self::VobSub(d) => return d.decode(&packet.data, start, end).into_iter().collect(),
             Self::Xsub(d) => return d.decode(&packet.data, start, end).into_iter().collect(),
+            Self::Ttml => {
+                // Var provet ligger i spåret, för tiderna i det räknas därifrån.
+                let at = std::str::from_utf8(&packet.settings).ok().and_then(|t| t.parse().ok()).unwrap_or(start);
+                return ttml::sample(&to_text(&packet.data), at, start, end).into_iter().map(Event::Again).collect();
+            }
             Self::Srt => srt::body(&to_text(&packet.data)),
             Self::Vtt => vtt::body(&to_text(&packet.data), &to_text(&packet.settings)),
             Self::Ass(header) => header.packet(&to_text(&packet.data)),
@@ -369,6 +381,9 @@ pub fn file_as(data: &[u8], charset: Option<&str>, language: Option<&str>) -> Ve
 pub fn file_at(data: &[u8], charset: Option<&str>, language: Option<&str>, rate: impl FnOnce() -> Option<f64>) -> Vec<Cue> {
     let text = to_text_as(data, charset, language);
     let start = text.trim_start();
+    if ttml::looks_like(start) {
+        return ttml::file(start);
+    }
     if start.starts_with("WEBVTT") {
         return vtt::file(&text);
     }

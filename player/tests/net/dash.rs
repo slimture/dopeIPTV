@@ -48,6 +48,8 @@ fn ljud_och_text_att_valja_pa() {
         &sound("syn", "lang='sv' codecs='mp4a.40.2'><Accessibility schemeIdUri='urn:tva:metadata:cs:AudioPurposeCS:2007' value='1'/>"),
         "<AdaptationSet mimeType='text/vtt' lang='sv'><Representation id='t'><BaseURL>text.vtt?a=1&amp;b=2</BaseURL></Representation></AdaptationSet>",
         "<AdaptationSet mimeType='application/ttml+xml' lang='fi'><Representation id='x'><BaseURL>x</BaseURL></Representation></AdaptationSet>",
+        // Bara bilder, och dem kan vi inte visa.
+        "<AdaptationSet mimeType='application/mp4' codecs='stpp.ttml.im1i' lang='da'><Representation id='y'><BaseURL>y</BaseURL></Representation></AdaptationSet>",
     ];
     let text = mpd("mediaPresentationDuration='PT3S'", &body.concat());
     let server = Server::single(move |r, s| match r.path.as_str() {
@@ -65,6 +67,7 @@ fn ljud_och_text_att_valja_pa() {
         row(Codec::Aac, "", "sv", false, false),
         row(Codec::Aac, "", "sv", true, false),
         row(Codec::WebVtt, "", "sv", false, false),
+        row(Codec::Ttml, "", "fi", false, false),
     ]);
     feed.choose(true, Some(4), None);
     everything(&mut feed).unwrap();

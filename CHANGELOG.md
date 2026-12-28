@@ -78,6 +78,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   values for each scene used where they can be; Stats for nerds says the profile, and
   Atmos where the sound has it. Atmos' objects are only heard when the sound goes
   untouched to an amplifier.
+- Encrypted channels whose stream itself names a ClearKey key server play: the player
+  asks that server for the keys. A channel only Widevine, PlayReady or FairPlay opens
+  says so by name, and a key server that gives no keys is told too.
+- TTML subtitles, in a stream and as a file of their own.
 - Old Windows formats play: Windows Media Video 8, the first MS-MPEG4, and Windows
   Media Audio Pro and Lossless.
 - A computer that cannot keep up with H.264 or HEVC shows a coarser picture for a

@@ -8,6 +8,7 @@ mod store;
 use super::error::{Error, Kind};
 use super::http::{Note, Options, Trouble};
 use super::{Chunk, Feed, cancel::Cancel};
+use crate::protect::Vault;
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -334,6 +335,7 @@ pub struct Tail {
     pub(super) from: Kept,
     pub(super) options: Options,
     pub(super) trouble: Trouble,
+    pub(super) vault: Vault,
 }
 
 #[derive(Clone)]
@@ -359,7 +361,7 @@ impl Tail {
             }
             Kept::List(shared) => Follower::List(list::Follow::new(shared, time, cancel.clone())?),
         };
-        Some((Feed::follow(source, self.options.clone(), cancel), self.trouble.clone()))
+        Some((Feed::follow(source, self.options.clone(), cancel, self.vault.clone()), self.trouble.clone()))
     }
 }
 

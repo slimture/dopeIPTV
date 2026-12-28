@@ -1,6 +1,8 @@
 //! Nätet mot servrar på den här datorn, snälla och elaka.
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../common/cenc.rs"]
+mod cenc;
 #[path = "../common/rtsp.rs"]
 mod rtsp_server;
 #[path = "../common/server.rs"]
@@ -17,6 +19,8 @@ mod hls;
 mod http;
 mod krypt;
 mod langdlos;
+mod licens;
+mod licensval;
 mod pekare;
 mod live;
 mod resa;

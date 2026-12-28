@@ -98,7 +98,30 @@ typedef struct dope_info {
     int32_t dolby_vision; /* profilen när den senaste bilden har Dolby Vision: 5, 7 eller 8. Annars 0 */
     int32_t atmos;      /* 1 när ljudet som spelas har Atmos. Kanalerna spelas, och objekten
                          * bara när ljudet skickas orört till en förstärkare ("passthrough") */
+    /* Hur strömmen är låst: DOPE_SYSTEM-bitar, för samma ström kan gå att öppna med flera.
+     * 0 är olåst eller okänt. Står kvar efter ett fel, så att programmet kan skriva sin egen
+     * text om vilket skydd det var. Här öppnas bara det som går med nycklar (ClearKey). */
+    int32_t protection;
+    int32_t license;      /* hur det gick att få en nyckel från licensservern: ett DOPE_LICENSE */
+    int32_t license_code; /* HTTP-koden när license är DOPE_LICENSE_REFUSED, annars 0 */
+    int32_t reserved2;
 } dope_info;
+
+#define DOPE_SYSTEM_CLEARKEY 1
+#define DOPE_SYSTEM_WIDEVINE 2
+#define DOPE_SYSTEM_PLAYREADY 4
+#define DOPE_SYSTEM_FAIRPLAY 8
+#define DOPE_SYSTEM_UNKNOWN 16
+#define DOPE_SYSTEM_COMMON 32     /* låst, och bara nycklarnas namn är kända */
+
+#define DOPE_LICENSE_NONE 0       /* ingen har behövts, det finns ingen att fråga, eller så får
+                                   * den inte frågas enligt "license" */
+#define DOPE_LICENSE_GRANTED 1
+#define DOPE_LICENSE_UNREADABLE 2 /* licensraden i "clearkey" ber om något som inte stöds */
+#define DOPE_LICENSE_REFUSED 3    /* servern nekade */
+#define DOPE_LICENSE_SILENT 4     /* servern gick inte att nå. dope_reason är då nätets orsak */
+#define DOPE_LICENSE_WRONG 5      /* svaret var ingen licens */
+#define DOPE_LICENSE_MISSING 6    /* svaret saknade nyckeln */
 
 #define DOPE_MATRIX_RGB 1
 #define DOPE_MATRIX_DOLBY 2 /* Dolby Vision profil 5. De andra profilerna har bilden i 2020 */
@@ -133,8 +156,18 @@ void dope_free(dope_player *player);
  * alla certifikat, "yes" är det vanliga.
  * "clearkey": nycklar användaren har fått till en krypterad kanal eller film,
  * som "kid:nyckel" med hexsiffror, flera med komma mellan, eller som JSON. Samma
- * som "license_key" i KODIPROP. De gäller tills de byts eller töms, och syns
- * aldrig i felmeddelanden.
+ * som "license_key" i KODIPROP. Det kan också vara en licensserver som ger nycklarna, enligt
+ * W3C:s format för ClearKey: bara adressen, Kodis "adress|rubriker|kropp|svar" eller Kodis
+ * "drm" och "drm_legacy" för org.w3.clearkey. Rubrikerna skickas bara till den adressen. Utan
+ * något här frågas den server som strömmen själv anger, om den gör det. De gäller tills de
+ * byts eller töms, och syns aldrig i felmeddelanden. Hur det gick står i dope_get_info.
+ * "license": vem som får frågas efter nycklar. "stream" är det vanliga: servern i "clearkey",
+ * och annars den som strömmen själv anger. "given" är bara servern i "clearkey", aldrig en
+ * som strömmen anger. "no" är ingen alls. Nycklar som står i "clearkey" fungerar alltid. En
+ * KODIPROP-rad i strömmens egen lista läses aldrig. Frågan går genom "proxy" som allt annat. Gäller
+ * uppspelning, inspelning, "timeshift", ljud från en egen adress, dope_look och dope_picture.
+ * Frågades ingen är license i dope_get_info DOPE_LICENSE_NONE. Nycklar till HLS med AES-128
+ * hör till strömmen och hämtas ändå.
  * "timeshift": så många MB av en sändning som sparas, så att den går att pausa
  * länge och spola i: se dope_get_window. 0 är av, och det vanliga. 8 Mbit/s är 60 MB
  * i minuten. Högst 8192 i minnet, som är det vanliga. Det är samma enda
@@ -583,14 +616,14 @@ int32_t dope_track_atmos(dope_player *player, int64_t id);
  * vara samma som den första, och i HLS och DASH går inte två som båda hör till
  * strömmen. */
 int32_t dope_choose(dope_player *player, int32_t kind, int64_t id);
-/* Lägger till en egen undertext (SRT, WebVTT, ASS eller SSA) från en fil, http://
+/* Lägger till en egen undertext (SRT, WebVTT, TTML, ASS eller SSA) från en fil, http://
  * eller https:// till det som är öppnat, tills nästa dope_open. Noll i filen är
  * filmens början. Ger ett id för dope_choose, som går att välja genast, eller -1.
  * Den läses i bakgrunden. Går det inte försvinner den ur dope_tracks, och varför
  * står i dope_error. En adress ger en förbindelse till medan den hämtas, som ett
  * konto med bara en kan neka. "header:Namn" skickas bara till samma dator som
  * filmen. language och name får vara NULL. Språket behövs också för att läsa
- * filer som inte är i UTF-8. SRT, WebVTT, ASS, SSA och MicroDVD (.sub med text), som
+ * filer som inte är i UTF-8. SRT, WebVTT, TTML, ASS, SSA och MicroDVD (.sub med text), som
  * räknar i bilder och följer filmens bildfrekvens om filen inte säger sin egen. */
 int64_t dope_add_text(dope_player *player, const char *address, const char *language, const char *name);
 

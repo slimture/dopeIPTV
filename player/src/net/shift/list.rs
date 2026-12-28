@@ -634,7 +634,8 @@ fn fetch(feed: &mut Feed, shared: &Shared) -> Result<Chunk, Error> {
             let mut ring = lock(&shared.ring);
             supply.keep(ring.unread());
             // Ligger det kvar hos servern hämtas det när någon snart behöver det.
-            if hls.spare() > HURRY * hls.target() && ring.open.is_none() && !ring.is_hungry() && !ring.quit {
+            let waits = client.vault.is_waiting();
+            if !waits && hls.spare() > HURRY * hls.target() && ring.open.is_none() && !ring.is_hungry() && !ring.quit {
                 if heard.elapsed() > Duration::from_secs(5) {
                     client.close(); // Förbindelsen gör ingen nytta, och servern stänger den ändå.
                 }

@@ -4,7 +4,7 @@ use super::container::Container;
 use super::disk::Patch;
 use super::timeline::SECOND;
 use crate::demux::{Codec, Packet, PageKind, Track};
-use crate::text::{Align, Content, Decoder, Event, Height, Span, Text};
+use crate::text::{Align, Content, Cue, Decoder, Event, Height, Span, Text};
 use std::fmt::Write;
 
 /// Så länge syns den sista texten, när inget säger när den ska bort.
@@ -18,6 +18,8 @@ struct Line {
     end: Option<i64>,
     /// Försvinner när nästa sida kommer.
     paged: bool,
+    /// Kan fortsätta i nästa bit.
+    split: bool,
     text: Text,
 }
 
@@ -55,6 +57,7 @@ impl Cues {
     fn event(&mut self, event: Event) {
         let (cue, paged) = match event {
             Event::Cue(cue) => (cue, false),
+            Event::Again(cue) => return self.again(cue),
             Event::Page(cue) => (cue, true),
             Event::Clear(time) => return self.clear(time),
         };
@@ -69,7 +72,17 @@ impl Cues {
             self.clear(cue.start);
         }
         if cue.end.is_none_or(|e| e > cue.start) {
-            self.lines.push(Line { start: cue.start, end: cue.end, paged, text });
+            self.lines.push(Line { start: cue.start, end: cue.end, paged, split: false, text });
+        }
+    }
+
+    /// En text som är delad mellan två bitar blir en.
+    fn again(&mut self, cue: Cue) {
+        let Content::Text(text) = cue.content else { return };
+        let same = self.lines.iter_mut().rfind(|l| !l.paged && l.text == text && l.start <= cue.start && l.end.is_none_or(|e| e >= cue.start));
+        match same {
+            Some(line) => line.end = line.end.zip(cue.end).map(|(a, b)| a.max(b)),
+            None => self.lines.push(Line { start: cue.start, end: cue.end, paged: false, split: true, text }),
         }
     }
 
@@ -102,7 +115,7 @@ impl Cues {
     /// Det som inte kan ändras mer. Med `all` kommer inget mer.
     fn settled(&mut self, all: bool) -> String {
         let mut out = String::new();
-        let ready = |l: &Line| all || l.end.is_some_and(|e| !l.paged || e <= self.front);
+        let ready = |l: &Line| all || l.end.is_some_and(|e| if l.split { e < self.front } else { !l.paged || e <= self.front });
         self.lines.sort_by_key(|l| l.start);
         let count = self.lines.iter().take_while(|l| ready(l)).count();
         for line in self.lines.drain(..count) {
@@ -235,5 +248,31 @@ impl Container for VttFile {
         self.cues.iter_mut().for_each(|c| c.1.finish());
         self.drain(true, out);
         Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Varje bit är en hel fil med det som syns i den, så samma text kommer flera gånger.
+    #[test]
+    fn en_delad_text_blir_en() {
+        let mut file = VttFile::new(0);
+        file.add(&Track::new(1, Codec::Ttml));
+        let mut out = Vec::new();
+        for n in 0..6i64 {
+            let words = [(1.0, 1.6, "ett"), (1.6, 4.2, "lång"), (4.2, 5.0, "sist")];
+            let rows: String = words.iter().filter(|w| w.0 < n as f64 + 1.0 && w.1 > n as f64).map(|(a, b, t)| format!("<p begin=\"{a}s\" end=\"{b}s\">{t}</p>")).collect();
+            let at = n * SECOND;
+            // Spelarens klocka visar tio sekunder mer än filens.
+            let unit = Unit {
+                pts: Some(at + 10 * SECOND), order: at + 10 * SECOND, duration: Some(SECOND), settings: at.to_string().into_bytes(),
+                data: format!("<tt><body><div>{rows}</div></body></tt>").into_bytes(), ..Unit::default()
+            };
+            file.write(0, unit, &mut out);
+        }
+        file.finish(&mut out);
+        assert_eq!(String::from_utf8(out).unwrap(), "WEBVTT\n\n00:00:11.000 --> 00:00:11.600\nett\n\n00:00:11.600 --> 00:00:14.200\nlång\n\n00:00:14.200 --> 00:00:15.000\nsist\n\n");
     }
 }

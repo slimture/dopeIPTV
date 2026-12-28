@@ -1,9 +1,10 @@
 //! ClearKey. ffmpegs egen upplåsning är facit för att filerna är rätt gjorda.
-use super::cenc::{BITS, KEY, KID, convert, lock, repair};
+use super::cenc::{BITS, KEY, KID, OTHER, PLAYREADY, WIDEVINE, bytes, convert, lock, pssh, rename, repair, within_head};
 use super::{film, play};
 use crate::common::{Temp, ffmpeg};
 use dopeplayer::demux::keys::Keys;
 use dopeplayer::demux::{Codec, Demuxer, Packet, mp4::Mp4Demuxer};
+use dopeplayer::protect::{System, Vault};
 
 fn open(data: &[u8], keys: &str) -> (Mp4Demuxer, Vec<Packet>) {
     let mut demuxer = Mp4Demuxer::new();
@@ -63,6 +64,22 @@ fn vanliga_filer_och_fel_nyckel() {
         assert!(demuxer.tracks().iter().all(|t| matches!(t.codec, Codec::Unknown(_))));
         assert!(!format!("{error}{:?}", Keys::parse(KEY)).contains(&KEY[..4]), "nyckeln syns");
     }
+}
+
+/// Skyddet syns utan att något går att låsa upp: systemen, och nycklarna spåren behöver.
+#[test]
+fn skydden_i_huvudet() {
+    let plain = film("krypt-pssh.mp4", &format!("-t 1 -map 0 -map 1 -c:v libx264 -preset veryfast -c:a aac {BITS}"));
+    let one = repair(&lock(&plain, "krypt-pssh-cenc.mp4", BITS).read());
+    let data = within_head(&rename(&one, 1, OTHER), &[pssh(WIDEVINE), pssh(PLAYREADY)].concat());
+    let vault = Vault::default();
+    let mut demuxer = Mp4Demuxer::new();
+    demuxer.keys(&Keys::default().within(&vault), None);
+    demuxer.push(&data);
+    let found = vault.protections();
+    let of = |system| found.iter().find(|p| p.system == system).unwrap();
+    assert_eq!((found.len(), of(System::Widevine).pssh.clone()), (3, pssh(WIDEVINE)));
+    assert_eq!(of(System::Common).ids, [bytes(KID), bytes(OTHER)]);
 }
 
 /// Trasiga lås får ge vad som helst utom en krasch eller mycket minne.

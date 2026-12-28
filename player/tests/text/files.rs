@@ -102,6 +102,30 @@ pub fn source(r: &mut Random, count: usize) -> Source {
     out
 }
 
+/// ffmpeg gör om till TTML. Stilarna tappar den.
+pub fn ttml(source: &Source) -> String {
+    let input = Temp::unique(".srt");
+    std::fs::write(&input.0, &source.srt).unwrap();
+    String::from_utf8(ffmpeg(&["-copyts", "-i", &input.0, "-c:s", "ttml", "-f", "ttml"], &[])).unwrap()
+}
+
+/// Samma tider och ord som SRT-filen, ur ffmpegs TTML som fil och i MP4.
+#[test]
+fn samma_texter_i_ttml() {
+    let source = source(&mut Random(34), 200);
+    let plain = |cues: &[Cue]| -> Vec<_> { cues.iter().map(|c| (c.start, c.end, text(c).plain())).collect() };
+    let right = plain(&file(source.srt.as_bytes()));
+    assert_eq!(plain(&file(ttml(&source).as_bytes())), right);
+    // Allt i MP4 blir ett enda prov, och hopp på flera minuter klarar ffmpeg inte att skriva där.
+    let clock = |s: usize| format!("00:{:02}:{:02},000", s / 60, s % 60);
+    let even: String = (1..100).map(|n| format!("{n}\n{} --> {}\nrad {n}\nåäö\n\n", clock(3 * n), clock(3 * n + 2))).collect();
+    let right = plain(&file(even.as_bytes()));
+    let (input, film) = (Temp::with("ttml.srt", even.as_bytes()), Temp::new("ttml.mp4"));
+    ffmpeg(&["-copyts", "-i", &input.0, "-c:s", "ttml", "-movflags", "faststart", "-y", &film.0, "-c:s", "srt", "-f", "srt"], &[]);
+    let cues: Vec<Cue> = decode(&film.read()).into_iter().map(|e| if let Event::Again(cue) = e { cue } else { panic!("{e:?}") }).collect();
+    assert_eq!(plain(&cues), right);
+}
+
 fn same(name: &str, ours: &[Cue], other: &[Cue], colors: bool) {
     assert_eq!(ours.len(), other.len(), "{name}");
     for (a, b) in ours.iter().zip(other) {

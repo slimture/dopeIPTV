@@ -509,7 +509,7 @@ fn webvtt_och_ttml() {
         let text = |d: &[u8]| String::from_utf8(d.to_vec()).unwrap();
         (p.track, p.pts.unwrap() / 90, p.duration.unwrap() / 90, text(&p.data), text(&p.settings))
     }).collect();
-    let want = [(1, 2000, 2000, "Hej", "line:0"), (1, 2000, 2000, "<i>då</i>", ""), (2, 0, 2000, "<tt/>", "")];
+    let want = [(1, 2000, 2000, "Hej", "line:0"), (1, 2000, 2000, "<i>då</i>", ""), (2, 0, 2000, "<tt/>", "0")];
     assert_eq!(texts, want.map(|(a, b, c, d, e)| (a, b, c, d.to_string(), e.to_string())));
 }
 

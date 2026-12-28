@@ -10,6 +10,13 @@ use std::time::Instant;
 
 /// Så gammal text sparas, så att en undertext som väljs syns genast.
 const HISTORY: i64 = 30 * SECOND;
+/// En hel fil med texter är ett enda paket, och får ligga kvar så här länge.
+const LONGEST: u64 = 24 * 3600 * SECOND as u64;
+
+/// Så länge efter sin början behövs ett paket med text.
+fn kept(packet: &Packet) -> i64 {
+    packet.duration.filter(|d| *d > HISTORY as u64).unwrap_or(0).min(LONGEST) as i64
+}
 /// Och så mycket som mest, för ljud och text var för sig.
 const MOST_BYTES: usize = 16 << 20;
 const MOST_PACKETS: usize = 50_000;
@@ -269,7 +276,7 @@ impl Texts {
         self.packets.push_back((track, time, packet));
         // Åldern räknas från det som visas: i en film med låg bithastighet är minuter lästa i förväg.
         let last = self.played.map(|played| played.min(time) - HISTORY);
-        while self.packets.front().is_some_and(|p| last.is_some_and(|last| p.1 < last)) || self.bytes > MOST_BYTES || self.packets.len() > MOST_PACKETS {
+        while self.packets.front().is_some_and(|p| last.is_some_and(|last| p.1.saturating_add(kept(&p.2)) < last)) || self.bytes > MOST_BYTES || self.packets.len() > MOST_PACKETS {
             let Some(old) = self.packets.pop_front() else { break };
             self.bytes -= old.2.data.len();
         }

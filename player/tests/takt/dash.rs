@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// En film gjord av ffmpeg, med beskrivningen i `/m`.
 pub fn dash(name: &str, film: &[u8], extra: &[&str]) -> Files {
-    let folder = Temp::new(name);
+    let folder = Temp::unique(name);
     std::fs::create_dir_all(&folder.0).unwrap();
     let list = format!("{}/m", folder.0);
     let args = ["-i", "pipe:0", "-map", "0:v", "-map", "0:a", "-c", "copy", "-f", "dash", "-seg_duration", "2"];
@@ -61,6 +61,32 @@ fn dash_filmer_gar_att_spola() {
             });
         }
     });
+}
+
+/// Gör första ljudet till AC-4, i beskrivningen och i filens huvud.
+fn unplayable_sound(mut files: Files) -> Files {
+    let text = String::from_utf8(files["/m"].clone()).unwrap();
+    files.insert("/m".into(), text.replacen("mp4a.40.2", "ac-4.02.01.03", 1).into_bytes());
+    let head = files.iter_mut().filter(|f| f.0.contains("init") && f.1.windows(4).any(|w| w == b"mp4a")).min_by_key(|f| f.0.clone()).unwrap().1;
+    let at = head.windows(4).position(|w| w == b"mp4a").unwrap();
+    head[at..at + 4].copy_from_slice(b"ac-4");
+    files
+}
+
+#[test]
+fn ac4_i_dash_sags_och_bilden_gar_vidare() {
+    let made = |name: &str, sounds: &[&str]| {
+        let film = film(4, &[&["-map", "0:v"], sounds, &SECONDS, &["-c:a", "aac", "-f", "matroska"]].concat());
+        let files = unplayable_sound(dash(name, &film, &[]));
+        let server = Server::single(move |r, s| give(&files, r, s));
+        watch(net(&server.url("/m")), 1.0, |_, _| {})
+    };
+    let only = made("dash-ac4", &["-map", "1:a"]);
+    assert_eq!((only.flashes.len(), only.stats.shown, only.beeps.len()), (4, 100, 0));
+    assert_eq!(only.error.as_deref(), Some("ljudet går inte att spela: AC-4 stöds inte"));
+    let both = made("dash-ac4-aac", &["-map", "1:a", "-map", "1:a"]);
+    assert_eq!((both.flashes.len(), both.stats.shown, both.beeps.len()), (4, 100, 4));
+    assert_eq!(both.error, None);
 }
 
 const HEAD: &str = "<?xml version=\"1.0\"?>\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\"";

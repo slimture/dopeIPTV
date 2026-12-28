@@ -28,7 +28,7 @@ from typing import Any
 
 import dopeplayer
 
-from ..core import commands, key_check, privacy, simulate
+from ..core import commands, key_check, net_bridge, privacy, simulate
 from ..core.log import log
 from ..core.platform_macos import thread_first
 from ..core.own_convert import why_key
@@ -40,6 +40,8 @@ from .play_log import PlayLog, clean
 _FORMAT = 6         # DOPE_REASON_FORMAT: what came cannot be played, however often it is asked for
 #: DOPE_REASON_KEY: what is encrypted, and its key missing or not the one.
 _KEY = 13
+#: The DRMs only a licensed player opens, by their DOPE_SYSTEM bit.
+_DRMS = ((2, "Widevine"), (4, "PlayReady"), (8, "FairPlay"))
 #: python-mpv's numbers for what the app listens to.
 _EVENTS = {"start-file": 6, "end-file": 7, "file-loaded": 8, "log-message": 2, "seek": 20, "playback-restart": 21}
 _TICK = 0.05
@@ -127,7 +129,7 @@ _PICTURE = frozenset((
 _LOOK = {"sub-scale": 1.0, "sub-pos": 100.0, "sub-color": "#FFFFFF", "sub-back-color": "#00000000",
          "sub-border-style": "outline-and-shadow"}
 #: The subtitle files the player reads, and the language a file's name says it is in.
-_TEXT_FILE = re.compile(r".*?(?:[._-]([a-z]{2,3}))?\.(?:srt|vtt|ass|ssa|sub)$", re.I | re.S)
+_TEXT_FILE = re.compile(r".*?(?:[._-]([a-z]{2,3}))?\.(?:srt|vtt|ass|ssa|sub|ttml|dfxp)$", re.I | re.S)
 #: The names mpv gives what a stream is packed in.
 _CONTAINERS = {"MPEG-TS": "mpegts", "Matroska": "matroska,webm", "MP4": "mov,mp4,m4a,3gp,3g2,mj2", "HLS": "hls",
                "DASH": "dash", "RTSP": "rtsp", "WebVTT": "webvtt", "MPEG": "mp3", "ADTS": "aac", "AC-3": "ac3",
@@ -230,6 +232,33 @@ def _keys(demuxer: Any) -> str:
     given = demuxer if isinstance(demuxer, dict) else {}
     many = str(given.get("decryption_keys") or "")
     return many.replace(":", ",").replace("=", ":") or str(given.get("decryption_key") or "")
+
+
+def _key_server(options: dict[str, Any]) -> str:
+    """Whom the player may ask for a locked stream's keys: a server the stream
+    itself names ("stream") only through the app's bridge, which judges where
+    that lands, and with none of the source's own headers that hold a login,
+    which would go there too. Else only one the app has given."""
+    fields = options["http-header-fields"]
+    lines = [fields] if isinstance(fields, str) else fields or []
+    headers = {name.strip(): value.strip() for name, _colon, value in (str(line).partition(":") for line in lines)}
+    if options["referrer"]:
+        headers["Referer"] = str(options["referrer"])
+    # The player keeps these two to the stream's own server.
+    others = {k: v for k, v in headers.items() if k.lower() not in ("authorization", "cookie")}
+    return "stream" if options["http-proxy"] and not net_bridge.split_headers(others)[1] else "given"
+
+
+def _lock_words(info: Any, reason: int) -> str:
+    """Why a locked stream does not play, in the app's words: "" where the
+    player's own reason says it better."""
+    if getattr(info, "license", 0) > dopeplayer.LICENSE_GRANTED:
+        return tr("diag_license_failed")
+    lock = getattr(info, "protection", 0)
+    names = [name for bit, name in _DRMS if lock & bit]
+    if reason == _KEY and names and not lock & dopeplayer.SYSTEM_CLEARKEY:
+        return tr("diag_protected", drm=" / ".join(names))
+    return ""
 
 
 def _most_bits(value: Any) -> str:
@@ -1068,7 +1097,7 @@ class MPV:
             # is told as ended: closed before it is said.
             self._player.stop()
         self._end(MpvEventEndFile.ABORTED)
-        self._path, self._file = url, options
+        self._path, self._file, self._info = url, options, dopeplayer.Info(av_sync=math.nan)
         self._playing, self._coming, self._title = entry, None, ""
         self._loaded = self._restarted = self._eof = self._idle = False
         self._sound_from, self._unseen = None, False
@@ -1177,6 +1206,7 @@ class MPV:
                                    f"{name.split(':')[0]} not taken: the stream is not opened") from None
                 self._network[name] = value
         self._set_newer("rtsp-transport", "udp" if options.get("rtsp-transport") == "udp" else "auto")
+        self._set_newer("license", _key_server(options))
         self._set_newer("follow-schemes", str(options.get("follow-schemes") or ""))
 
     def _stop(self) -> None:
@@ -1192,6 +1222,7 @@ class MPV:
         the app's language."""
         if reason == _KEY and self._locked and not self._misfit:
             self._no_fit()
+        words = words or _lock_words(self._info, reason)
         self._error = why
         self._diary.say(f"ERROR: {why}")
         if self._loud:

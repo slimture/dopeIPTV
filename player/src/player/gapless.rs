@@ -68,7 +68,7 @@ impl Item {
             feed.only_sound(only_sound);
             feed.prefer(&shared.wishes.lock().unwrap_or_else(|e| e.into_inner()).audio);
         }
-        let keys = shared.keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let keys = shared.keys.lock().unwrap_or_else(|e| e.into_inner()).within(&input.vault());
         Self {
             input, length, demuxer: None, waiting: VecDeque::new(), latest: None, counted: 0, join, video: None, asked: (None, None), keys,
             end: false, told: false, entering: false, only_sound, scrambled: scrambled::Wait::default(), seam: Seam::default(),

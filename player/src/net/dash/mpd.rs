@@ -2,7 +2,8 @@
 use super::xml::{Node, parse as xml};
 use crate::net::error::{Error, Kind};
 use crate::net::hls::playlist::date;
-use crate::net::url::Url;
+use crate::net::url::{Url, decode};
+use crate::protect::{Protection, System, id_of};
 use std::sync::Arc;
 
 const MOST_PERIODS: usize = 2000;
@@ -14,6 +15,8 @@ pub const MOST_PIECES: u64 = 100_000;
 const MOST_TEXT: usize = 64 << 20;
 /// En adress är aldrig längre än så.
 const MOST_ADDRESS: usize = 64 << 10;
+/// Så många sätt att låsa samma innehåll räknas.
+const MOST_PROTECTIONS: usize = 64;
 
 #[derive(Debug, Default)]
 pub struct Mpd {
@@ -61,6 +64,8 @@ pub struct Set {
     pub hearing_impaired: bool,
     /// Dold textning i bilden: om den är digital, numret och språket.
     pub captions: Vec<(bool, u8, Option<String>)>,
+    /// Hur innehållet är låst, i alla kvaliteter.
+    pub protections: Vec<Protection>,
     pub forms: Vec<Form>,
 }
 
@@ -418,6 +423,46 @@ fn captions(node: &Node) -> Vec<(bool, u8, Option<String>)> {
     found
 }
 
+/// `ContentProtection` hos något av elementen (ISO 23001-7, 11.2, och DASH-IF:s riktlinjer).
+/// Namnet på nyckeln står ofta bara i det allmänna, och gäller då alla system.
+fn protections<'n>(nodes: impl Iterator<Item = &'n Node<'n>>, known: &mut Known) -> Result<Vec<Protection>, Error> {
+    const GENERAL: &str = "urn:mpeg:dash:mp4protection:2011";
+    let mut out: Vec<Protection> = Vec::new();
+    for node in nodes {
+        let all = || node.all("ContentProtection").take(MOST_PROTECTIONS);
+        let ids = |n: &Node| n.get("default_KID").map(|v| v.split_whitespace().filter_map(id_of).collect::<Vec<_>>()).unwrap_or_default();
+        let general: Vec<_> = all().filter(|n| n.get("schemeIdUri").is_some_and(|s| s.eq_ignore_ascii_case(GENERAL))).flat_map(ids).collect();
+        for n in all() {
+            let scheme = n.get("schemeIdUri").unwrap_or_default();
+            let Some(system) = System::named(&scheme).filter(|_| scheme.contains(':')) else { continue };
+            let bytes = |name| n.child(name).map(|c| c.text()).and_then(|t| decode(&t.split_whitespace().collect::<String>()));
+            let pro = || {
+                let id = id_of(scheme.rsplit(':').next()?)?;
+                Some(Protection::from_data(system, id, &bytes("pro")?))
+            };
+            let mut found = bytes("pssh").and_then(|b| Protection::from_pssh(&b)).or_else(pro).unwrap_or(Protection::new(system));
+            found.system = system;
+            let own = ids(n);
+            for id in if own.is_empty() { &general } else { &own } {
+                if !found.ids.contains(id) {
+                    found.ids.push(*id);
+                }
+            }
+            // Dashif och ClearKey skriver adressen som text, Microsoft som attribut.
+            let address = n.children.iter().filter(|c| c.name.eq_ignore_ascii_case("laurl")).find_map(|c| {
+                let text = c.text();
+                Some(if text.is_empty() { c.get("licenseUrl")? } else { text }).filter(|t| !t.is_empty())
+            });
+            found.address = address.map(|a| a.into_owned());
+            known.take(found.pssh.len() + 16 * found.ids.len() + found.address.as_ref().map_or(0, String::len))?;
+            if out.len() < MOST_PROTECTIONS && !out.contains(&found) {
+                out.push(found);
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn set(node: &Node, period: &Node, from: &Arc<Url>, known: &mut Known) -> Result<Option<Set>, Error> {
     // Snabbspolningsbilder är inget att visa.
     if described(node, "EssentialProperty", "http://dashif.org/guidelines/trickmode", &[]) {
@@ -433,9 +478,9 @@ fn set(node: &Node, period: &Node, from: &Arc<Url>, known: &mut Known) -> Result
         let kind = node.get("contentType").unwrap_or_default().into_owned();
         let family = codecs.split('.').next().unwrap_or("");
         let found = match mime.split('/').next().unwrap_or("") {
-            _ if family == "wvtt" || mime == "text/vtt" => What::Text,
-            // Undertexter som XML kan vi inte läsa än.
-            _ if family == "stpp" || mime.contains("ttml") => continue,
+            // Texter som bara är bilder (IMSC Image) kan vi inte visa.
+            _ if family == "stpp" && ["im1i", "im2i"].iter().any(|i| codecs.contains(i)) => continue,
+            _ if matches!(family, "wvtt" | "stpp") || mime == "text/vtt" || mime.contains("ttml") => What::Text,
             "video" => What::Video,
             "audio" => What::Sound,
             _ if kind == "video" => What::Video,
@@ -445,6 +490,8 @@ fn set(node: &Node, period: &Node, from: &Arc<Url>, known: &mut Known) -> Result
         if *what.get_or_insert(found) != found {
             continue;
         }
+        // Som egen fil står det bara i sorten.
+        let codecs = if codecs.is_empty() && mime.contains("ttml") { "stpp".into() } else { codecs };
         let id = form.get("id").unwrap_or_default().into_owned();
         if forms.len() >= MOST_CHOICES {
             return Err(Kind::TooLarge("MPD").into());
@@ -479,6 +526,7 @@ fn set(node: &Node, period: &Node, from: &Arc<Url>, known: &mut Known) -> Result
         hearing_impaired: described(node, "Accessibility", PURPOSE, &["2"]) || described(node, "Role", ROLE, &["caption"])
             || described(node, "Accessibility", ROLE, &["caption"]),
         captions: if what == What::Video { captions(node) } else { Vec::new() },
+        protections: protections([period, node].into_iter().chain(node.all("Representation")), known)?,
         forms,
     }))
 }
@@ -551,6 +599,32 @@ mod tests {
 
     fn mpd(text: &str) -> Result<Mpd, Error> {
         parse(text.as_bytes(), &Url::parse("http://a/b/c.mpd?x=1").unwrap())
+    }
+
+    #[test]
+    fn skydden_med_nyckel_pssh_och_adress() {
+        // En pssh för Widevine med tre bytes i sig.
+        let pssh = "AAAAI3Bzc2gAAAAA7e+LqXnWSs6jyCfc1R0h7QAAAANhYmM=";
+        let text = format!(r#"<MPD xmlns:cenc="urn:mpeg:cenc:2013"><Period>
+            <AdaptationSet mimeType="video/mp4">
+              <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc" cenc:default_KID="01234567-89ab-cdef-0123-456789abcdef"/>
+              <ContentProtection schemeIdUri="urn:uuid:EDEF8BA9-79D6-4ACE-A3C8-27DCD51D21ED"><cenc:pssh> {pssh}
+              </cenc:pssh><ms:laurl licenseUrl="https://a/w?x=1&amp;y=2"/></ContentProtection>
+              <ContentProtection schemeIdUri="urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95"><mspr:pro>YWJj</mspr:pro></ContentProtection>
+              <ContentProtection schemeIdUri="urn:uuid:e2719d58-a985-b3c9-781a-b030af78d30e" value="ClearKey1.0"><dashif:Laurl licenseType="EME-1.0">https://a/c</dashif:Laurl></ContentProtection>
+              <Representation id="v"><BaseURL>v.mp4</BaseURL></Representation>
+              <Representation id="w"><BaseURL>w.mp4</BaseURL><ContentProtection schemeIdUri="urn:uuid:94ce86fb-07ff-4f43-adb8-93d2fa968ca2" cenc:default_KID="ffffffffffffffffffffffffffffffff trasig"/></Representation>
+            </AdaptationSet>
+            <AdaptationSet mimeType="audio/mp4"><Representation id="a"/></AdaptationSet></Period></MPD>"#);
+        let mpd = mpd(&text).unwrap();
+        assert!(mpd.periods[0].sets[1].protections.is_empty());
+        let [widevine, playready, clear, fairplay] = &mpd.periods[0].sets[0].protections[..] else { panic!() };
+        let id = id_of("0123456789abcdef0123456789abcdef").unwrap();
+        assert_eq!((widevine.system, &widevine.ids[..], widevine.pssh.len()), (System::Widevine, &[id][..], 35));
+        assert_eq!(widevine.address.as_deref(), Some("https://a/w?x=1&y=2"));
+        assert_eq!((playready.system, playready.pssh.len(), playready.ids[0]), (System::PlayReady, 35, id));
+        assert_eq!((clear.system, clear.address.as_deref(), clear.ids[0]), (System::ClearKey, Some("https://a/c"), id));
+        assert_eq!((fairplay.system, fairplay.ids[0]), (System::FairPlay, [255; 16]));
     }
 
     fn uris(mpd: &Mpd, from: f64, ready: Option<f64>) -> Vec<(String, u64, u64)> {

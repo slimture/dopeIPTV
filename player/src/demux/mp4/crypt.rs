@@ -2,9 +2,12 @@
 use super::boxes::{Boxes, Fields, Kind, find};
 use crate::demux::keys::Keys;
 use crate::net::aes::{Cbc, Ctr};
+use crate::protect::{Protection, System};
 use std::sync::Arc;
 
 const BLOCK: usize = 16;
+/// Så många `pssh` läses ur samma huvud.
+const MOST_BOXES: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scheme {
@@ -95,6 +98,59 @@ fn groups(data: &[u8]) -> Vec<Arc<Lock>> {
             let Some(entry) = length.and_then(|l| fields.take(l as usize)).and_then(lock) else { break };
             out.push(Arc::new(entry));
         }
+    }
+    out
+}
+
+/// Namnen på nycklarna till spåren i `moov`, efter `tenc`. Också för system vi inte kan.
+fn ids(moov: &[u8]) -> Vec<[u8; 16]> {
+    let mut out = Vec::new();
+    for (_, trak) in Boxes(moov).filter(|b| &b.0 == b"trak") {
+        let inside = |data, path: &[&Kind]| path.iter().try_fold(data, |d, kind| find(d, kind));
+        let Some(stsd) = inside(trak, &[b"mdia", b"minf", b"stbl", b"stsd"]).and_then(|s| s.get(8..)) else { continue };
+        for (kind, entry) in Boxes(stsd) {
+            // Så mycket ligger före lådorna i en beskrivning av bild, ljud och text.
+            let skip: &[usize] = if &kind == b"encv" { &[78] } else { &[28, 44, 64, 8] };
+            let sinf = skip.iter().find_map(|s| find(entry.get(*s..)?, b"sinf"));
+            let tenc = sinf.and_then(|s| inside(s, &[b"schi", b"tenc"])).and_then(|t| lock(t.get(4..)?));
+            if let Some(lock) = tenc.filter(|l| l.protected && !out.contains(&l.id)) {
+                out.push(lock.id);
+            }
+        }
+    }
+    out
+}
+
+/// Nycklarna som spåren i `moov` behöver, också dem som bara en del av proven pekar på.
+pub fn needs(moov: &[u8]) -> Vec<[u8; 16]> {
+    let mut out = ids(moov);
+    for (_, trak) in Boxes(moov).filter(|b| &b.0 == b"trak") {
+        let stbl = [b"mdia", b"minf", b"stbl"].iter().try_fold(trak, |d, kind| find(d, kind));
+        out.extend(stbl.iter().flat_map(|s| groups(s)).filter(|l| l.protected).map(|l| l.id));
+    }
+    out
+}
+
+/// Nycklarna som en bit behöver, när spåren är låsta så som `guards` säger.
+pub fn needs_here<'a>(moof: &[u8], guards: impl Iterator<Item = &'a Guard>) -> Vec<[u8; 16]> {
+    let groups = Boxes(moof).filter(|b| &b.0 == b"traf").flat_map(|(_, traf)| groups(traf));
+    let usual = guards.filter(|g| g.usual.protected).map(Guard::key);
+    groups.filter(|l| l.protected).map(|l| l.id).chain(usual).collect()
+}
+
+/// Skydden och nycklarna i början av en fil som ligger i bitar.
+pub fn of_head(head: &[u8]) -> (Vec<Protection>, Vec<[u8; 16]>) {
+    find(head, b"moov").map(|moov| (protections(moov), needs(moov))).unwrap_or_default()
+}
+
+/// Hur filen är låst: `pssh` för varje system, och nycklarna som spåren säger att de behöver.
+pub fn protections(data: &[u8]) -> Vec<Protection> {
+    let whole = |body: &[u8]| [&(body.len() as u32 + 8).to_be_bytes()[..], b"pssh", body].concat();
+    let boxes = Boxes(data).filter(|b| &b.0 == b"pssh").take(MOST_BOXES);
+    let mut out: Vec<_> = boxes.filter_map(|(_, body)| Protection::from_pssh(&whole(body))).collect();
+    let ids = ids(data);
+    if !ids.is_empty() {
+        out.push(Protection { ids, ..Protection::new(System::Common) });
     }
     out
 }
@@ -254,8 +310,8 @@ impl Secret {
             parts => &mut parts.iter().copied(),
         };
         let mut left = data;
-        let mut ctr = Ctr::new(key, self.iv);
-        let mut cbc = Cbc::new(key, self.iv);
+        let mut ctr = Ctr::new(&key, self.iv);
+        let mut cbc = Cbc::new(&key, self.iv);
         for (clear, locked) in parts {
             let Some((part, rest)) = left.split_at_mut_checked(usize::from(clear) + locked as usize) else { return false };
             let part = &mut part[usize::from(clear)..];

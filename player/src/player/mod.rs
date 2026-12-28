@@ -39,6 +39,7 @@ use crate::audio::{Sink, decoder, effects::Wanted, scope::Scope};
 use crate::demux::{chapters::{self, Chapter}, keys::Keys, Codec, ColourInfo, Demuxer, Lock, Packet, PageKind, TextPage, Track, auto::Auto};
 use crate::net::patience::{Supply, WORTH};
 use crate::net::{Cause, Chunk, Feed, Listed, cancel::Cancel, http::{Note, Notes, Trouble}, shift::Tail};
+use crate::protect::{Protection, Vault};
 use crate::record::{Recording, Tap};
 use crate::text::{self, Cue, Look};
 use crate::video::card::{self, Route};
@@ -176,6 +177,11 @@ impl Source {
         let pipe = crate::net::cancel::Pipe::new(input)?;
         let cancel = pipe.cancel();
         Ok(Self::Pipe(Box::new(pipe), cancel))
+    }
+
+    /// Där det samlas som är känt om hur strömmen är låst.
+    pub(crate) fn vault(&self) -> Vault {
+        if let Self::Net(feed) = self { feed.vault() } else { Vault::default() }
     }
 
     pub(crate) fn next(&mut self, out: &mut [u8]) -> Result<Chunk, Broken> {
@@ -417,6 +423,8 @@ struct State {
     behind_it: Option<Cause>,
     /// Bilden respektive ljudet är krypterat i filen, och öppnas med en nyckel.
     locks: (Option<[u8; 16]>, Option<[u8; 16]>),
+    /// Hur strömmen är låst.
+    vault: Vault,
     /// Bilden respektive ljudet kommer aldrig, trots att det finns.
     blind: bool,
     deaf: bool,
@@ -910,6 +918,13 @@ impl Player {
         let mut state = self.shared.lock();
         state.note(Young::Wait);
         state.journal.next(after).cloned()
+    }
+
+    /// Hur det som spelas är låst, så långt det är läst: alla system det går att öppna med,
+    /// med nycklarnas namn och det som behövs för att be om dem.
+    pub fn protections(&self) -> Vec<Protection> {
+        let vault = self.shared.lock().vault.clone();
+        vault.protections()
     }
 
     pub fn stats(&self) -> Stats {
@@ -1491,7 +1506,8 @@ fn read(shared: &Shared, input: Source, number: u64) {
             item.enter(from);
         }
         let end = item.end;
-        let Item { input, length, demuxer, waiting, latest, counted, join, video, told, seam, only_sound, scrambled, growth, .. } = &mut item;
+        let Item { input, length, demuxer, waiting, latest, counted, join, video, told, seam, only_sound, scrambled, growth, keys, .. } = &mut item;
+        state.vault = keys.vault().clone();
         if let Source::Net(feed) = &*input {
             *length = feed.length();
             growth.sized(*length, input.is_fresh());
@@ -1587,7 +1603,7 @@ fn read(shared: &Shared, input: Source, number: u64) {
             state.header(demuxer.error());
             if let Some(error) = demuxer.error() {
                 state.error = Some(error.into());
-                state.cause = state.cause.or(demuxer.lacks_key().then_some(Cause::Key));
+                state.cause = state.cause.or(demuxer.lacks_key().then(|| keys.vault().cause()));
             }
             state.locks = (demuxer.key(true), demuxer.key(false));
             let list = if let Source::Net(feed) = &*input { feed.list() } else { None };
@@ -1760,6 +1776,11 @@ fn read(shared: &Shared, input: Source, number: u64) {
         // Inget här går att spela, och det blir inte bättre av att läsa vidare.
         let hopeless = !state.has_video && !state.has_audio && demuxer.as_ref().is_some_and(|d| d.error().is_some());
         if end || hopeless {
+            // Medan filen läser klart det som väntade på en nyckel kan den ha märkt vad som är fel.
+            if let Some(error) = demuxer.as_ref().and_then(|d| d.error()).filter(|_| hopeless && state.error.is_none()) {
+                state.header(Some(error));
+                state.error = Some(error.into());
+            }
             if !state.has_video && !state.has_audio && state.error.is_none() {
                 let tracks: Vec<Codec> = demuxer.iter().flat_map(|d| d.tracks()).map(|t| t.codec).collect();
                 let error = format!("Inget att spela. Spår: {tracks:?}");
@@ -1770,7 +1791,7 @@ fn read(shared: &Shared, input: Source, number: u64) {
             }
             if hopeless {
                 let locked = demuxer.as_ref().is_some_and(|d| d.lacks_key());
-                (state.gave_up, state.cause) = (true, Some(if locked { Cause::Key } else { Cause::Format }));
+                (state.gave_up, state.cause) = (true, Some(if locked { keys.vault().cause() } else { Cause::Format }));
             }
             state.read = true;
         }

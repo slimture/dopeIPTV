@@ -68,6 +68,7 @@ impl Timeline {
     pub fn push(&mut self, event: Event) {
         match event {
             Event::Cue(cue) => self.add(cue),
+            Event::Again(cue) => self.join(cue),
             Event::Page(cue) => self.page(Page { start: cue.start, cue: Some(cue), passed: false }),
             Event::Clear(start) => self.page(Page { start, cue: None, passed: false }),
         }
@@ -96,6 +97,22 @@ impl Timeline {
             }
             self.cues.drain(..gone);
         }
+    }
+
+    /// Hänger ihop med samma text ur biten före eller efter, när den finns.
+    fn join(&mut self, mut cue: Cue) {
+        let end = |c: &Cue| c.end.unwrap_or(i64::MAX);
+        let from = self.cues.partition_point(|c| c.start < cue.start.saturating_sub(self.longest));
+        let to = self.cues.partition_point(|c| c.start <= end(&cue));
+        let near = (from.min(to)..to).rev().take(MAX_SAME);
+        let same: Vec<usize> = near.filter(|&n| end(&self.cues[n]) >= cue.start && self.cues[n].content == cue.content).collect();
+        for n in same {
+            let old = self.cues.remove(n);
+            self.bytes -= weight(&old);
+            cue.start = cue.start.min(old.start);
+            cue.end = Some(end(&cue).max(end(&old))).filter(|e| *e != i64::MAX);
+        }
+        self.add(cue);
     }
 
     fn page(&mut self, page: Page) {

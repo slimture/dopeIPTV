@@ -60,12 +60,18 @@ class Output(c.Structure):
 
 class Info(c.Structure):
     """Se dope_info. av_sync är NaN när det är okänt, och noll är okänt för de andra.
-    De sista är den senaste bilden, se dopeplayer.h."""
+    Sedan kommer den senaste bilden, och sist hur strömmen är låst, se dopeplayer.h."""
     _fields_ = [
         ("av_sync", c.c_double), ("video_bitrate", c.c_int64), ("net_speed", c.c_int64),
         ("container", c.c_char * 20), ("reserved", c.c_int32),
-        *[(name, c.c_int32) for name in ("depth", "sampling", "matrix", "primaries", "transfer", "range", "dolby_vision", "atmos")],
+        *[(name, c.c_int32) for name in ("depth", "sampling", "matrix", "primaries", "transfer", "range", "dolby_vision", "atmos",
+                                            "protection", "license", "license_code", "reserved2")],
     ]
+
+
+# protection i Info är bitar, och license är ett av de andra.
+SYSTEM_CLEARKEY, SYSTEM_WIDEVINE, SYSTEM_PLAYREADY, SYSTEM_FAIRPLAY, SYSTEM_UNKNOWN, SYSTEM_COMMON = (1 << n for n in range(6))
+LICENSE_NONE, LICENSE_GRANTED, LICENSE_UNREADABLE, LICENSE_REFUSED, LICENSE_SILENT, LICENSE_WRONG, LICENSE_MISSING = range(7)
 
 
 class Load(c.Structure):

@@ -57,6 +57,28 @@ def test_a_sound_that_cannot_be_played_is_named_until_the_next_stream():
         assert 'format!("ljudet går inte att spela: {format} stöds inte")' in fh.read()
 
 
+@pytest.mark.parametrize("proxy, headers, referrer, asks", [
+    ("http://u:k@127.0.0.1:1", [], "", "stream"),
+    ("http://u:k@127.0.0.1:1", ["Authorization: Bearer x", "Cookie: a=b"], "https://tv.example.com/", "stream"),
+    ("http://u:k@127.0.0.1:1", ["X-Token: abc"], "", "given"),
+    ("http://u:k@127.0.0.1:1", [], "https://tv.example.com/?token=0123456789abcdef", "given"),
+    ("", [], "", "given"),
+])
+def test_a_key_server_the_stream_names_is_asked_through_the_bridge_alone(proxy, headers, referrer, asks):
+    assert dope_core._key_server({"http-proxy": proxy, "http-header-fields": headers, "referrer": referrer}) == asks
+
+
+def test_a_locked_stream_says_what_locks_it():
+    from dopeiptv.i18n import tr
+    say = lambda lock=0, license=0, reason=dope_core._KEY: dope_core._lock_words(NS(protection=lock, license=license), reason)
+    assert say(2) == tr("diag_protected", drm="Widevine")
+    assert say(2 | 4 | 32) == tr("diag_protected", drm="Widevine / PlayReady")
+    assert say(1 | 2) == say(32) == say(16) == say(0) == say(2, reason=1) == ""
+    assert [say(1, n) for n in (0, 1)] == ["", ""]
+    assert {say(1, n, 7) for n in range(2, 7)} == {tr("diag_license_failed")}
+    assert dope_core._lock_words(None, dope_core._KEY) == ""
+
+
 def test_the_words_looked_for_are_the_players():
     source = os.path.join(os.path.dirname(__file__), "..", "player", "src", "audio", "output.rs")
     with open(source, encoding="utf-8") as fh:

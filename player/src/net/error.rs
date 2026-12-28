@@ -1,5 +1,6 @@
 //! Fel från nätet. Adresser innehåller lösenord, så ett fel visar aldrig mer
 //! än protokoll och dator.
+use crate::protect::Systems;
 use std::fmt;
 use std::io::ErrorKind;
 use std::time::Duration;
@@ -20,6 +21,8 @@ pub enum Kind {
     Malformed(&'static str),
     TooLarge(&'static str),
     Unsupported(&'static str),
+    /// Låst med system som vi inte kan öppna.
+    Locked(Systems),
     Redirects,
     /// Listan pekar på en adress med ett protokoll som appen inte tillåter.
     Denied(&'static str),
@@ -116,6 +119,11 @@ impl Error {
         self
     }
 
+    /// Samma fel, utan att säga var.
+    pub(super) fn nowhere(self) -> Self {
+        Self { place: None, ..self }
+    }
+
     /// Som `at`, för adresser som inte är HTTP. Bara protokoll och dator.
     pub(super) fn from_place(mut self, scheme: &str, host: &str) -> Self {
         self.place.get_or_insert_with(|| format!("{scheme}://{host}"));
@@ -145,6 +153,7 @@ impl Error {
             Kind::Timeout => Cause::Silent,
             Kind::Tls(_) => Cause::Insecure,
             Kind::Closed => Cause::Missing,
+            Kind::Locked(_) => Cause::Key,
             Kind::Denied(_) => Cause::Denied,
             Kind::Pointless => Cause::Format,
             Kind::NotMedia | Kind::Malformed(_) | Kind::TooLarge(_) | Kind::Unsupported(_) => self.hint.unwrap_or(Cause::Format),
@@ -169,6 +178,7 @@ impl Error {
                 | Kind::Address(_)
                 | Kind::Tls(_)
                 | Kind::Unsupported(_)
+                | Kind::Locked(_)
                 | Kind::Redirects
                 | Kind::Denied(_)
                 | Kind::Pointless
@@ -204,6 +214,7 @@ impl fmt::Display for Kind {
             Kind::Malformed(what) => write!(f, "obegripligt svar: {what}"),
             Kind::TooLarge(what) => write!(f, "orimligt stort: {what}"),
             Kind::Unsupported(what) => write!(f, "stöds inte än: {what}"),
+            Kind::Locked(systems) => write!(f, "strömmen är låst med {systems}, som inte stöds här"),
             Kind::Redirects => write!(f, "för många omdirigeringar"),
             Kind::Denied(what) => write!(f, "adressen i listan får inte följas: {what}"),
             Kind::Pointless => write!(f, "listan leder bara till andra listor, eller till inget"),

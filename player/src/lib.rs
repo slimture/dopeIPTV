@@ -24,6 +24,7 @@ pub mod look;
 pub mod metal;
 pub mod net;
 pub mod player;
+pub mod protect;
 pub mod record;
 #[doc(hidden)]
 pub mod show;

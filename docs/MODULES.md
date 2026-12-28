@@ -655,7 +655,7 @@ map and the one-way import rule.
 | `media/song_queue.py` | The music panel's upcoming songs and lyrics, with one delegate for all songs. |
 | `media/transport.py` | Centred playback controls. Only arrange existing widgets and actions. |
 | `media/channel_memory.py` | What the player has learnt of each channel, kept till the next time it plays. |
-| `media/dope_core.py` | The app's own player (dopeplayer) behind the names the app uses for a player core: ``MPV`` with its properties, commands and events, and ``MpvRenderContext``. mpv itself is not used, loaded or needed. |
+| `media/dope_core.py` | The app's own player (dopeplayer) behind the names the app uses for a player core: ``MPV`` with its properties, commands and events, and ``MpvRenderContext``. Whom it may ask for a locked stream's keys (`_key_server`: one the stream names only through the app's bridge and with no header that holds a login, else only one the app gave), and why a locked stream does not play (`_lock_words`). mpv itself is not used, loaded or needed. |
 | `media/own_player.py` | The person's own player settings (core/own_settings.py) onto the player. |
 | `media/play_log.py` | How the player does while a person watches, for whoever builds it to read. |
 | `media/simulate_badge.py` | What is simulated just now (core/simulate.py), small in the picture's upper middle: the network and the computer chosen, and how the network does - "Train: tunnel, 8 s left". Drawn into the picture by the player itself, so that it is there in full screen and the pop-out as well. Nothing is drawn while nothing is simulated. |

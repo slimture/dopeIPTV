@@ -22,7 +22,7 @@ use table::{Place, Sample, Table};
 pub(super) mod boxes;
 mod chapters;
 mod codec;
-mod crypt;
+pub(crate) mod crypt;
 mod fragment;
 mod header;
 mod length;
@@ -76,6 +76,8 @@ struct Stream {
     /// Vi vet vad det är.
     known: bool,
     webvtt: bool,
+    /// Tiderna i provet räknas från spårets början, så avkodaren måste veta var det ligger.
+    ttml: bool,
     /// Åtta bitar med tecken. Avkodaren vill ha dem utan.
     signed: bool,
     /// Spåret enligt varje beskrivning, och vilken som gäller. Tomt när det bara går att
@@ -164,6 +166,8 @@ pub struct Mp4Demuxer {
     error: Option<String>,
     /// Något spår är krypterat med en nyckel vi inte har.
     shut: bool,
+    /// Nästa huvud väntar på en nyckel från licensservern.
+    held: bool,
     /// Mer kommer inte, så ett byte av beskrivning kan inte vänta.
     last: bool,
     /// Ställen där något var trasigt.
@@ -182,6 +186,7 @@ impl Stream {
             readable,
             known: !matches!(track.codec, Codec::Unknown(_)),
             webvtt: track.codec == Codec::WebVtt,
+            ttml: track.codec == Codec::Ttml,
             signed: false,
             setups: Vec::new(),
             setup: 0,
@@ -214,6 +219,11 @@ impl Stream {
         let sum = i128::from(time - edit.media) * movie + i128::from(edit.out) * own;
         let (whole, half) = (own * movie, own * movie / 2);
         (sum * i128::from(TICKS) + half).div_euclid(whole).clamp(-(1 << 62), 1 << 62) as i64
+    }
+
+    /// Var provet ligger i spåret självt, i 90 kHz.
+    fn place_of(&self, sample: &Sample) -> i64 {
+        (i128::from(sample.show) * i128::from(TICKS)).div_euclid(i128::from(self.timescale.max(1))).clamp(0, 1 << 62) as i64
     }
 
     /// Tvärtom: var i spåret en tid ligger.
@@ -387,7 +397,7 @@ impl Stream {
             torn: false,
             lock,
             data: Vec::new(),
-            settings: Vec::new(),
+            settings: if self.ttml { self.place_of(&next.sample).to_string().into_bytes() } else { Vec::new() },
         };
         if !self.webvtt {
             return out.push_back(Packet { data, ..packet });
@@ -502,6 +512,10 @@ impl Mp4Demuxer {
         if self.data().len() < size {
             return false;
         }
+        if matches!(&kind, b"moov" | b"moof") && self.must_wait(&kind, header, size) {
+            self.held = true;
+            return false;
+        }
         // Lånas ut medan innehållet läses, utan att kopieras.
         let buffer = std::mem::take(&mut self.buffer);
         let data = &buffer[self.start + header..self.start + size];
@@ -519,6 +533,34 @@ impl Mp4Demuxer {
             self.buffer = buffer;
         }
         true
+    }
+
+    /// Finns nycklarna till det som följer hos en licensserver?
+    fn must_wait(&self, kind: &boxes::Kind, header: usize, size: usize) -> bool {
+        let data = &self.data()[header..size];
+        let ids = if kind == b"moov" {
+            crypt::needs(data)
+        } else if self.streams.iter().any(|s| s.guard.is_some()) {
+            crypt::needs_here(data, self.streams.iter().filter_map(|s| s.guard.as_ref()))
+        } else {
+            return false;
+        };
+        let ids: Vec<_> = ids.into_iter().filter(|id| self.keys.get(id).is_none()).collect();
+        if ids.is_empty() {
+            return false;
+        }
+        self.keys.vault().note(crypt::protections(data));
+        self.keys.vault().want(&ids)
+    }
+
+    /// Går vidare när svaret har kommit, vad det än blev.
+    fn resume_held(&mut self) {
+        if self.held && !self.keys.vault().is_waiting() {
+            self.held = false;
+            if self.seeking.jump.is_none() {
+                self.process();
+            }
+        }
     }
 
     fn lose(&mut self) -> bool {
@@ -569,14 +611,15 @@ impl Mp4Demuxer {
             self.error.get_or_insert("MP4: filens huvud är trasigt".into());
             return;
         };
+        self.keys.vault().note(crypt::protections(data));
         let again = self.movie.is_some();
         self.movie = sum;
-        let why = if self.keys.is_empty() { "nyckeln saknas" } else { "nyckeln passar inte" };
+        let why = |what, locked| Some(self.keys.vault().why(what, locked, !self.keys.is_empty()));
         self.error = match movie.encrypted[..] {
             [] => None,
-            [Medium::Video, ..] => Some(format!("bilden är krypterad och {why}")),
-            [Medium::Audio, ..] => Some(format!("ljudet är krypterat och {why}")),
-            _ => Some(format!("ett spår är krypterat och {why}")),
+            [Medium::Video, ..] => why("bilden", "krypterad"),
+            [Medium::Audio, ..] => why("ljudet", "krypterat"),
+            _ => why("ett spår", "krypterat"),
         };
         self.shut = self.error.is_some();
         let opened: Vec<_> = self.streams.iter().map(|s| (s.id, s.opened)).collect();
@@ -762,6 +805,9 @@ impl Mp4Demuxer {
 
     /// En bit av filmen: spara var proven ligger.
     fn fragment(&mut self, data: &[u8], at: u64) {
+        if self.streams.iter().any(|s| s.guard.is_some() || !s.readable) {
+            self.keys.vault().note(crypt::protections(data)); // En ny nyckel kan stå just före biten som behöver den.
+        }
         let parts = fragment::read(data, at, self.origin, |id| {
             let stream = self.streams.iter().find(|s| s.id == id)?;
             Some((stream.defaults, stream.clock, stream.group, stream.guard.as_ref()))
@@ -838,6 +884,7 @@ impl Demuxer for Mp4Demuxer {
 
     fn finish(&mut self) {
         self.last = self.forward;
+        self.resume_held();
         if self.seeking.jump.is_none() {
             self.process();
         }
@@ -847,6 +894,7 @@ impl Demuxer for Mp4Demuxer {
     }
 
     fn next_packet(&mut self) -> Option<Packet> {
+        self.resume_held();
         self.out.pop_front()
     }
 
@@ -855,12 +903,14 @@ impl Demuxer for Mp4Demuxer {
     }
 
     fn discontinuity(&mut self) {
+        self.resume_held();
         self.forget_data();
         self.mode = Mode::Walk;
         self.streams.iter_mut().for_each(|s| s.lost = true);
     }
 
     fn boundary(&mut self) {
+        self.resume_held();
         if self.mode == Mode::Walk {
             if !self.data().is_empty() || self.streams.iter().any(|s| s.next.is_some()) {
                 self.losses += 1;
@@ -882,7 +932,7 @@ impl Demuxer for Mp4Demuxer {
     }
 
     fn keys(&mut self, given: &Keys, listed: Option<keys::Secret>) {
-        self.keys = listed.map_or_else(|| given.clone(), |s| Keys::any(s.key));
+        self.keys = listed.map_or_else(|| given.clone(), |s| given.listed(s.key));
     }
 
     fn error(&self) -> Option<&str> {
@@ -909,10 +959,12 @@ impl Demuxer for Mp4Demuxer {
     }
 
     fn seek(&mut self, time: u64, length: Option<u64>) {
+        self.resume_held();
         self.start_seek(time, length, false);
     }
 
     fn seek_whole(&mut self, time: u64, length: Option<u64>) {
+        self.resume_held();
         self.start_seek(time, length, true);
     }
 

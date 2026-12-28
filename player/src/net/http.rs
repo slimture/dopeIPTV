@@ -9,6 +9,7 @@ use super::simulate::Simulation;
 use super::socket::{Socket, Stream};
 use super::tls::{self, Tls};
 use super::url::Url;
+use crate::protect::{Licensing, Vault};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -76,6 +77,8 @@ pub struct Options {
     pub tls: Arc<dyn Tls>,
     /// Går allt genom en proxy? Svarar den inte blir det ett fel, aldrig en väg förbi.
     pub proxy: Option<Url>,
+    /// Vem som får frågas efter nycklarna till en låst ström.
+    pub license: Licensing,
 }
 
 impl Default for Options {
@@ -103,6 +106,7 @@ impl Default for Options {
             languages: Vec::new(),
             tls: tls::system(),
             proxy: None,
+            license: Licensing::default(),
         }
     }
 }
@@ -199,6 +203,25 @@ const GOODBYE: Duration = Duration::from_millis(15);
 const SOON: Duration = Duration::from_millis(500);
 const PAUSE: Duration = Duration::from_millis(120);
 
+/// Det som skickas i stället för en vanlig fråga.
+struct Post {
+    /// Inget efter en omdirigering som säger att svaret hämtas på vanligt sätt.
+    body: Option<Vec<u8>>,
+    /// Går före de egna raderna, men bara till datorn som de är till.
+    headers: Vec<(String, String)>,
+    to: Url,
+    /// En omdirigering har lett till en annan server. Då följer inget hemligt med längre, inte
+    /// heller om den leder tillbaka.
+    astray: bool,
+}
+
+impl Post {
+    /// Ännu hos servern som frågan var till: samma schema, dator och port.
+    fn is_at_home(&self, url: &Url) -> bool {
+        !self.astray && self.to.same_place(url)
+    }
+}
+
 pub struct Client {
     pub options: Options,
     cancel: Cancel,
@@ -215,13 +238,19 @@ pub struct Client {
     /// Fråga efter titlar, och plockar ut dem.
     titles: bool,
     icy: Option<Icy>,
+    post: Option<Post>,
+    /// Hit men inte längre får det som hämtas ta, hur många steg det än är.
+    pub(super) limit: Option<Instant>,
     /// Serverns klocka i det senaste svaret, i sekunder från 1970.
     pub date: Option<(f64, Instant)>,
+    /// Hur strömmen är låst. Delas av alla som läser den.
+    pub vault: Vault,
 }
 
 impl Client {
     pub fn new(options: Options, cancel: Cancel) -> Self {
-        Self { options, cancel, trouble: Trouble::default(), notes: Notes::default(), waited: Waited::default(), connection: None, left: None, home: None, logins: Vec::new(), titles: false, icy: None, date: None }
+        let vault = Vault::new(options.license);
+        Self { options, cancel, trouble: Trouble::default(), notes: Notes::default(), waited: Waited::default(), connection: None, left: None, home: None, logins: Vec::new(), titles: false, icy: None, post: None, limit: None, date: None, vault }
     }
 
     /// Lämnar över förbindelsen till en ny, som berättar på samma ställe och
@@ -229,7 +258,7 @@ impl Client {
     pub fn split(&mut self) -> Self {
         Self {
             options: Options { timeshift: 0, ..self.options.clone() }, cancel: self.cancel.clone(), trouble: self.trouble.clone(), notes: self.notes.clone(), waited: self.waited.clone(),
-            connection: self.connection.take(), left: self.left, home: self.home.clone(), logins: std::mem::take(&mut self.logins), titles: false, icy: self.icy.take(), date: self.date,
+            connection: self.connection.take(), left: self.left, home: self.home.clone(), logins: std::mem::take(&mut self.logins), titles: false, icy: self.icy.take(), post: None, limit: None, date: self.date, vault: self.vault.clone(),
         }
     }
 
@@ -341,7 +370,9 @@ impl Client {
     fn follow(&mut self, url: &Url, range: Option<Range>) -> Result<(Head, Url), Error> {
         self.icy = None;
         let first = url;
-        self.home.get_or_insert_with(|| first.clone());
+        if self.post.is_none() {
+            self.home.get_or_insert_with(|| first.clone());
+        }
         let mut url = url.clone();
         for _ in 0..=MAX_REDIRECTS {
             let head = self.ask(&url, range, first).map_err(|e| {
@@ -352,8 +383,14 @@ impl Client {
             match head.status {
                 301 | 302 | 303 | 307 | 308 => {
                     self.settle();
+                    if let Some(post) = self.post.as_mut().filter(|_| head.status == 303) {
+                        post.body = None;
+                    }
                     let to = head.location.as_deref().ok_or(Kind::Malformed("omdirigering utan mål"));
                     url = to.map_err(Error::from).and_then(|to| url.join(to)).map_err(|e| e.at(&url))?;
+                    if let Some(post) = &mut self.post {
+                        post.astray = !post.is_at_home(&url);
+                    }
                 }
                 200..=299 => return Ok((head, url)),
                 code => {
@@ -404,7 +441,11 @@ impl Client {
 
     /// Inloggningen till en adress: dess egen, eller den som ledde dit om det är samma dator.
     fn auth<'a>(&'a self, url: &'a Url, first: &'a Url) -> Option<&'a Url> {
-        [Some(url), Some(first), self.home.as_ref()].into_iter().flatten().find(|from| from.auth.is_some() && from.trusts(url))
+        let trusted = |from: &&Url| from.auth.is_some() && match &self.post {
+            Some(post) => std::ptr::eq(*from, url) || post.is_at_home(url) && from.same_place(url),
+            None => from.trusts(url),
+        };
+        [Some(url), Some(first), self.home.as_ref()].into_iter().flatten().find(trusted)
     }
 
     /// Frågar, och en gång till när servern vill ha Digest eller tycker att den förra är för gammal.
@@ -440,10 +481,10 @@ impl Client {
     fn ask_once(&mut self, url: &Url, range: Option<Range>, first: &Url) -> Result<Head, Error> {
         self.settle();
         let request = self.request(url, range, first)?;
+        let deadline = self.within(self.options.response_timeout);
         if let Some(c) = &mut self.connection {
             let usable = c.keep && c.body == Body::Done && c.at == c.buffer.len() && c.url.same_place(url);
             if usable && c.stream.is_idle() {
-                let deadline = Instant::now() + self.options.response_timeout;
                 match c.exchange(&request, deadline) {
                     // Servern hann stänga: samma fråga på en ny förbindelse.
                     Err((error, false)) if !error.is_cancelled() && error.kind != Kind::Timeout => {}
@@ -456,7 +497,7 @@ impl Client {
         if let Some(rest) = self.left.and_then(|l| GOODBYE.checked_sub(l.elapsed())) {
             self.cancel.sleep(rest)?;
         }
-        let deadline = Instant::now() + self.options.connect_timeout;
+        let deadline = self.within(self.options.connect_timeout);
         let way = self.options.proxy.as_ref().unwrap_or(url);
         if !self.options.relay {
             self.options.simulate.connect(url.https, &self.cancel, deadline)?;
@@ -468,15 +509,22 @@ impl Client {
         let stream = if url.https { self.options.tls.connect(socket, &url.host, deadline)? } else { Box::new(socket) };
         let stream = if self.options.relay { stream } else { self.options.simulate.wrap(stream, &self.cancel) };
         let new = Connection { stream, url: url.clone(), buffer: Vec::new(), at: 0, body: Body::Done, keep: true };
-        let deadline = Instant::now() + self.options.response_timeout;
+        let deadline = self.within(self.options.response_timeout);
         self.connection.insert(new).exchange(&request, deadline).map_err(|e| e.0)
+    }
+
+    /// Så lång tid härifrån, men aldrig förbi `limit`.
+    fn within(&self, time: Duration) -> Instant {
+        let end = Instant::now() + time;
+        self.limit.map_or(end, |limit| limit.min(end))
     }
 
     fn request(&mut self, url: &Url, range: Option<Range>, first: &Url) -> Result<Vec<u8>, Error> {
         let host = url.host_line();
+        let method = if self.post.as_ref().is_some_and(|p| p.body.is_some()) { "POST" } else { "GET" };
         let mut text = match self.options.proxy.as_ref().filter(|_| !url.https) {
-            Some(proxy) => format!("GET http://{host}{} HTTP/1.1\r\nHost: {host}\r\n{}", url.target, login(proxy)),
-            None => format!("GET {} HTTP/1.1\r\nHost: {host}\r\n", url.target),
+            Some(proxy) => format!("{method} http://{host}{} HTTP/1.1\r\nHost: {host}\r\n{}", url.target, login(proxy)),
+            None => format!("{method} {} HTTP/1.1\r\nHost: {host}\r\n", url.target),
         };
         let mut add = |name: &str, value: &str| {
             let token = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b);
@@ -486,7 +534,11 @@ impl Client {
             text.push_str(&format!("{name}: {value}\r\n"));
             Ok(())
         };
-        let own = |name: &str| self.options.headers.iter().any(|h| h.0.eq_ignore_ascii_case(name));
+        // De rader vi själva räknar ut går inte att ange.
+        let fixed = |name: &str| ["Host", "Content-Length", "Transfer-Encoding", "Connection", "Accept-Encoding"].iter().any(|f| f.eq_ignore_ascii_case(name));
+        let extra: Vec<_> = self.post.iter().filter(|p| p.is_at_home(url)).flat_map(|p| &p.headers).filter(|h| !fixed(&h.0)).collect();
+        let sent = |name: &str| extra.iter().any(|h| h.0.eq_ignore_ascii_case(name));
+        let own = |name: &str| sent(name) || self.options.headers.iter().any(|h| h.0.eq_ignore_ascii_case(name));
         if !own("User-Agent") {
             add("User-Agent", &self.options.user_agent)?;
         }
@@ -497,17 +549,29 @@ impl Client {
         if self.titles && !own("Icy-MetaData") {
             add("Icy-MetaData", "1")?;
         }
-        let home = self.home.as_ref().is_none_or(|h| h.trusts(url));
-        for (name, value) in &self.options.headers {
+        for (name, value) in &extra {
+            add(name, value)?;
+        }
+        if let Some(body) = self.post.as_ref().and_then(|p| p.body.as_ref()) {
+            if !own("Content-Type") {
+                add("Content-Type", "application/json")?;
+            }
+            add("Content-Length", &body.len().to_string())?;
+        }
+        let home = match (&self.home, &self.post) {
+            (Some(home), Some(post)) => post.is_at_home(url) && home.same_place(url),
+            (home, post) => home.as_ref().map_or(post.is_none(), |h| h.trusts(url)),
+        };
+        for (name, value) in self.options.headers.iter().filter(|h| !sent(&h.0)) {
             let secret = ["Authorization", "Cookie"].iter().any(|s| s.eq_ignore_ascii_case(name));
             if !secret || home {
                 add(name, value)?;
             }
         }
-        if let Some(from) = self.auth(url, first).filter(|_| !own("Authorization")) {
+        if let Some(from) = self.auth(url, first).filter(|_| !own("Authorization") || self.post.is_some() && !home && !sent("Authorization")) {
             let (user, basic) = (from.user(), from.auth.as_ref().map(|a| format!("Basic {a}")));
             let login = self.logins.iter_mut().find(|l| l.0.same_place(url));
-            let digest = login.zip(user).map(|(l, (name, password))| l.1.line(&name, &password, "GET", &url.target));
+            let digest = login.zip(user).map(|(l, (name, password))| l.1.line(&name, &password, method, &url.target));
             add("Authorization", &digest.or(basic).unwrap_or_default())?;
         }
         match range {
@@ -516,7 +580,9 @@ impl Client {
             None => {}
         }
         text.push_str("\r\n");
-        Ok(text.into_bytes())
+        let mut request = text.into_bytes();
+        request.extend(self.post.iter().filter_map(|p| p.body.as_ref()).flatten());
+        Ok(request)
     }
 
     /// Nästa bit av kroppen. Noll betyder att allt har kommit.
@@ -561,11 +627,22 @@ impl Client {
         Ok((data, url))
     }
 
+    /// Skickar något, och får ett litet svar i ett stycke. `headers` är bara till datorn i `url`.
+    /// Felet säger inte vart det gick.
+    pub fn post(&mut self, url: &Url, body: &[u8], headers: &[(String, String)], most: usize, what: &'static str) -> Result<Vec<u8>, Error> {
+        let date = self.date;
+        self.post = Some(Post { body: Some(body.to_vec()), headers: headers.to_vec(), to: url.clone(), astray: false });
+        let result = self.small(url, most, what);
+        self.post = None;
+        self.date = date; // Klockan är sändningens, inte licensserverns.
+        result.map(|r| r.0).map_err(Error::nowhere)
+    }
+
     /// Resten av kroppen, efter det som redan är läst.
     pub fn rest(
         &mut self, head: &Head, mut data: Vec<u8>, most: usize, what: &'static str,
     ) -> Result<Vec<u8>, Error> {
-        let deadline = Instant::now() + self.options.response_timeout;
+        let deadline = self.within(self.options.response_timeout);
         let mut part = vec![0; BUFFER];
         if head.length.is_some_and(|l| l > most as u64) {
             self.close();
@@ -893,4 +970,30 @@ fn content_range(value: &str) -> Option<(u64, Option<u64>)> {
     let (from, to) = range.split_once('-')?;
     let (from, to) = (digits(from)?, digits(to)?);
     (from <= to).then_some((from, digits(total).filter(|t| *t > to)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Portarna 80 och 443 går inte att prova mot en egen server.
+    #[test]
+    fn det_som_skickas_haller_sig_till_en_och_samma_server() {
+        let url = |text: &str| Url::parse(text).unwrap();
+        let options = Options { headers: vec![("Authorization".into(), "strom".into()), ("X-Sida".into(), "ja".into())], ..Options::default() };
+        for (stream, first, to, own, streams) in [
+            ("http://a/", "http://a/l", "http://a/l", true, true),
+            ("http://a/", "https://a/l", "https://a/l", true, false), // Ett annat schema är en annan server.
+            ("http://a/", "http://a/l", "https://a/l", false, false),
+            ("https://a/", "https://a/l", "http://a/l", false, false),
+            ("http://a/", "http://a:81/l", "http://a:81/l", true, false),
+            ("http://a/", "http://b/l", "http://a/l", false, false),
+        ] {
+            let mut client = Client::new(options.clone(), Cancel::new().unwrap());
+            client.home = Some(url(stream));
+            client.post = Some(Post { body: Some(Vec::new()), headers: vec![("X-Rad".into(), "ja".into())], to: url(first), astray: false });
+            let text = String::from_utf8(client.request(&url(to), None, &url(first)).unwrap()).unwrap();
+            assert_eq!((text.contains("X-Rad"), text.contains("Authorization"), text.contains("X-Sida")), (own, streams, true), "{stream} {first} {to}");
+        }
+    }
 }

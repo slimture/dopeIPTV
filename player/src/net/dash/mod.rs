@@ -76,6 +76,7 @@ impl Dash {
         let mut this = Self {
             url, mpd, loaded, skew: 0.0, edge: None, origin: 0.0, seen: Vec::new(), gone: 0, choices: Vec::new(),
         };
+        this.tell_protections(client);
         if this.mpd.dynamic {
             this.set_clock(client)?;
         }
@@ -94,6 +95,12 @@ impl Dash {
         (self.url, self.mpd, self.loaded, self.skew) = (new.url, new.mpd, new.loaded, new.skew);
         self.settle();
         Ok(())
+    }
+
+    /// Hur strömmen är låst får alla veta som läser den.
+    fn tell_protections(&self, client: &Client) {
+        let sets = self.mpd.periods.iter().flat_map(|p| &p.sets);
+        client.vault.note(sets.flat_map(|s| &s.protections).cloned());
     }
 
     fn depth(&self) -> f64 {
@@ -186,6 +193,7 @@ impl Dash {
         let (text, found) = client.small(&url, playlist::MAX, "MPD")?;
         self.mpd = mpd::parse(&text, &found).map_err(|e| e.at(&found))?;
         self.loaded = started;
+        self.tell_protections(client);
         if self.mpd.location.is_some() {
             self.url = url;
         }
@@ -233,6 +241,9 @@ impl Dash {
             captions: None,
         };
         let picture = sets(What::Video).next().is_some();
+        // AC-4 går inte att spela, men finns inget annat ljud ska det följa med, så att spelaren
+        // kan säga varför det är tyst.
+        let silent = !sets(What::Sound).flat_map(|s| &s.forms).any(playable);
         for set in sets(What::Video) {
             // Andra kameror och teckentolkning är inte samma bild.
             if sets(What::Video).any(|s| s.main) && !set.main {
@@ -261,7 +272,7 @@ impl Dash {
                 }
                 continue;
             }
-            let best = set.forms.iter().filter(|f| !sound || playable(f)).max_by_key(|f| f.bandwidth);
+            let best = set.forms.iter().filter(|f| !sound || playable(f) || silent && family(&f.codecs) == "ac-4").max_by_key(|f| f.bandwidth);
             let Some(form) = best else { continue };
             master.renditions.push(Rendition {
                 text: !sound,

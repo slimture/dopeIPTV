@@ -126,7 +126,7 @@ pub type Files = HashMap<String, Vec<u8>>;
 
 /// HLS från ffmpeg, i bitar på en sekund, med en lista över listorna i `/m`.
 pub fn hls(name: &str, film: &[u8], extra: &[&str]) -> Files {
-    let folder = Temp::new(name);
+    let folder = Temp::unique(name);
     std::fs::create_dir_all(&folder.0).unwrap();
     let list = format!("{}/{}.m3u8", folder.0, if extra.contains(&APART[0]) { "%v" } else { "allt" });
     let args = ["-i", "pipe:0", "-c", "copy", "-map", "0:v", "-map", "0:a", "-master_pl_name", "m", "-f", "hls", "-hls_time", "1", "-hls_list_size", "0"];

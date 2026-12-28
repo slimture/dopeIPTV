@@ -1,6 +1,7 @@
 //! Spellistorna (RFC 8216).
 use crate::net::error::{Cause, Error, Kind};
-use crate::net::url::Url;
+use crate::net::url::{Url, decode};
+use crate::protect::{Protection, System, Systems, id_of};
 use std::sync::Arc;
 
 pub const MAX: usize = 8 << 20;
@@ -208,6 +209,51 @@ fn iv(text: &str) -> Option<[u8; 16]> {
     if ok { u128::from_str_radix(digits, 16).ok().map(u128::to_be_bytes) } else { None }
 }
 
+/// Så många olika skydd ur en lista. De sista gäller när en sändning byter.
+const MOST_PROTECTIONS: usize = 64;
+
+/// Hur strömmen är låst, enligt `EXT-X-KEY` och `EXT-X-SESSION-KEY` med ett annat system än
+/// HLS egna nycklar.
+pub fn protections(data: &[u8]) -> Vec<Protection> {
+    const NAME: &[u8] = b"KEYFORMAT=";
+    let mut out: Vec<Protection> = Vec::new();
+    let mut last: &[u8] = &[];
+    for line in data.split(|&b| b == b'\n') {
+        let line = line.trim_ascii();
+        let known = line.strip_prefix(b"#EXT-X-KEY:").or(line.strip_prefix(b"#EXT-X-SESSION-KEY:"));
+        // Samma rad kommer ofta igen och igen.
+        let Some(value) = known.filter(|v| *v != last && v.windows(NAME.len()).any(|w| w == NAME)) else { continue };
+        last = value;
+        let value = String::from_utf8_lossy(value);
+        let format = get(&value, "KEYFORMAT").unwrap_or("identity");
+        let Some(system) = System::named(format).filter(|_| get(&value, "METHOD") != Some("NONE")) else { continue };
+        let uri = get(&value, "URI").unwrap_or("");
+        let inside = uri.strip_prefix("data:").and_then(|d| d.split_once(";base64,")).and_then(|d| decode(d.1));
+        let mut found = match &inside {
+            Some(data) => Protection::from_pssh(data).or_else(|| {
+                // PlayReady ligger ofta utan låda.
+                let id = id_of(format.trim_start_matches("urn:uuid:")).or((system == System::PlayReady).then_some(PLAYREADY))?;
+                Some(Protection::from_data(system, id, data))
+            }),
+            None => None,
+        }.unwrap_or(Protection::new(system));
+        found.system = system;
+        if let Some(id) = get(&value, "KEYID").and_then(|k| id_of(k.trim_start_matches("0x").trim_start_matches("0X"))) && !found.ids.contains(&id) {
+            found.ids.push(id);
+        }
+        found.address = Some(uri).filter(|u| !u.is_empty() && !u.starts_with("data:")).map(str::to_owned);
+        if !out.contains(&found) {
+            if out.len() >= MOST_PROTECTIONS {
+                out.remove(0);
+            }
+            out.push(found);
+        }
+    }
+    out
+}
+
+const PLAYREADY: [u8; 16] = 0x9a04f079_9840_4286_ab92_e65be0885f95_u128.to_be_bytes();
+
 pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
     let bad = |what| Error::from(Kind::Malformed(what));
     let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
@@ -251,7 +297,7 @@ pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
             }
             // I fMP4 står det i filen vilken nyckel som behövs, och den kan vara given.
             if foreign && lock.is_none() && map.is_none() {
-                return Err(protected());
+                return Err(protected(data));
             }
             let range = match range.take() {
                 Some((length, from)) => {
@@ -310,7 +356,7 @@ pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
                         lock = Some(Arc::new(Lock { uri, iv, samples: method != "AES-128" }));
                     }
                     Some(_) if !ours => foreign = true,
-                    _ => return Err(protected()),
+                    _ => return Err(protected(data)),
                 }
             }
             "EXT-X-MAP" => {
@@ -387,7 +433,11 @@ fn caption(value: &str) -> Option<Caption> {
 }
 
 /// Ett lås vi inte kan, och ingen nyckel är given.
-fn protected() -> Error {
+fn protected(list: &[u8]) -> Error {
+    let systems: Systems = protections(list).iter().map(|p| p.system).collect();
+    if !systems.foreign().is_empty() && !systems.has(System::ClearKey) {
+        return Kind::Locked(systems.foreign()).into();
+    }
     Error::from(Kind::Unsupported("det här kopieringsskyddet")).because(Some(Cause::Key))
 }
 
@@ -400,6 +450,23 @@ mod tests {
             Playlist::Media(media) => media,
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn skydden_i_listan() {
+        let pssh = "AAAAI3Bzc2gAAAAA7e+LqXnWSs6jyCfc1R0h7QAAAANhYmM=";
+        let widevine = "urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed";
+        let text = format!("#EXTM3U\r\n#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,URI=\"data:text/plain;base64,{pssh}\",KEYID=0x0123456789ABCDEF0123456789ABCDEF,KEYFORMAT=\"{widevine}\"\r\n\
+             #EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://hemlig\",KEYFORMAT=\"com.apple.streamingkeydelivery\",KEYFORMATVERSIONS=\"1\"\r\n\
+             #EXT-X-SESSION-KEY:METHOD=SAMPLE-AES,URI=\"data:text/plain;charset=UTF-16;base64,YWJj\",KEYFORMAT=\"com.microsoft.playready\"\r\n\
+             #EXT-X-KEY:METHOD=AES-128,URI=\"k\"\r\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\",KEYFORMAT=\"identity\"\r\n");
+        let [widevine, fairplay, playready] = &protections(text.as_bytes())[..] else { panic!() };
+        assert_eq!((widevine.system, widevine.ids.len(), widevine.pssh.len(), &widevine.address), (System::Widevine, 1, 35, &None));
+        assert_eq!((fairplay.system, fairplay.address.as_deref()), (System::FairPlay, Some("skd://hemlig")));
+        assert_eq!((playready.system, playready.pssh.len()), (System::PlayReady, 35));
+        let many: String = (0..500).map(|n| format!("#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://{n}\",KEYFORMAT=\"com.apple.streamingkeydelivery\"\n")).collect();
+        let many = protections(many.as_bytes());
+        assert_eq!((many.len(), many[63].address.as_deref()), (64, Some("skd://499")));
     }
 
     #[test]

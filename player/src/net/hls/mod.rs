@@ -15,7 +15,7 @@ use super::http::{Client, Head, Note};
 use super::patience::Supply;
 use super::url::Url;
 use super::{Chunk, Quiet};
-use crate::demux::{Codec, bare, mp4};
+use crate::demux::{Codec, bare, mp4, ttml};
 use crate::player::tracks::same_language;
 use crate::video::Decoder;
 use playlist::{Caption, Lock, Map, Master, Media, Playlist, Rendition, Segment, Variant};
@@ -657,6 +657,7 @@ impl Hls {
             self.choices(client, master);
             return self.load_all(client);
         }
+        client.vault.note(playlist::protections(text));
         match playlist::parse(text).map_err(|e| e.at(&url))? {
             Playlist::Media(list) => {
                 self.lanes[0].take(list, url, loaded);
@@ -792,7 +793,11 @@ impl Hls {
             Listed {
                 lane: if apart { at + 1 } else { 0 },
                 codec: match &e.info.codecs[..] {
-                    _ if e.info.text => Codec::WebVtt,
+                    own if e.info.text => {
+                        // I HLS står det bara hos varianten. Det rätta syns när texten kommer.
+                        let own = if own.is_empty() { codecs } else { own };
+                        if own.contains("stpp") && !own.contains("wvtt") { Codec::Ttml } else { Codec::WebVtt }
+                    }
                     "" => sound,
                     own => sound_of(own),
                 },
@@ -934,6 +939,7 @@ impl Hls {
             None => lane.url.clone(),
         };
         let (text, url) = client.small(&url, playlist::MAX, "spellistan")?;
+        client.vault.note(playlist::protections(&text));
         let Playlist::Media(list) = playlist::parse(&text).map_err(|e| e.at(&url))? else {
             return Err(Error::from(Kind::Malformed("en lista över listor i en annan")).at(&url));
         };
@@ -1107,6 +1113,13 @@ impl Hls {
                 }
                 Err(error) => self.failed(client, error)?,
             }
+        }
+    }
+
+    /// Förbindelsen behövs till något annat. Biten hämtas om, från samma byte.
+    pub(super) fn let_go(&mut self, client: &mut Client) {
+        if self.open.take().is_some() {
+            client.close();
         }
     }
 
@@ -1341,6 +1354,14 @@ impl Hls {
             if let Some(init) = init.as_ref().filter(|_| self.must_look(client)) && self.is_turned_down(client, height::of(init, None)) {
                 return Ok(());
             }
+            // Nyckeln hämtas innan biten börjar, så att den inte behöver avbrytas.
+            if let Some(init) = init.as_ref().filter(|_| segment.lock.is_none()) {
+                let (found, needs) = crate::demux::mp4::crypt::of_head(init);
+                client.vault.note(found);
+                if client.vault.want(&needs) {
+                    super::license::fetch(client)?;
+                }
+            }
             let lane = self.lane();
             (lane.init, lane.map) = (init.unwrap_or_default(), segment.map.clone());
         }
@@ -1421,7 +1442,7 @@ impl Hls {
             // Några bytes räcker för att se vad det är.
             if !open.checked && (ready >= open.look.unwrap_or(8) || open.ended && (ready > 0 || open.look.is_some())) {
                 if ready > 0 {
-                    check(&open.plain, open.cbc.is_some(), open.segment.map.is_some())?;
+                    check(&open.plain, open.cbc.is_some(), open.segment.map.is_some(), self.lanes[self.at].role == Role::Text)?;
                 }
                 if open.look.is_some() {
                     let found = height::of(&open.plain, open.secret);
@@ -1677,7 +1698,7 @@ impl Hls {
         if gone && self.lane().list.ended && !client.gives_up(&error) {
             return self.lack(client, error);
         }
-        let hopeless = matches!(error.kind, Kind::Cancelled | Kind::Unsupported(_) | Kind::Address(_) | Kind::Tls(_));
+        let hopeless = matches!(error.kind, Kind::Cancelled | Kind::Unsupported(_) | Kind::Locked(_) | Kind::Address(_) | Kind::Tls(_));
         let may_give_up = self.lane().list.ended || !self.begun;
         if hopeless || client.gives_up(&error) || may_give_up && self.backoff.failures() + 1 >= GIVE_UP {
             return Err(error);
@@ -1780,13 +1801,14 @@ pub(super) fn ask(client: &mut Client, url: &Url, range: Option<(u64, u64)>) -> 
 }
 
 /// Är det här TS eller MP4? Annat ska sägas, i stället för att bli tyst.
-fn check(data: &[u8], locked: bool, headed: bool) -> Result<(), Error> {
+fn check(data: &[u8], locked: bool, headed: bool, text: bool) -> Result<(), Error> {
     let kind = match data {
         [0x47, ..] => return Ok(()),
         [_, _, _, _, b'f', b't', b'y', b'p', ..] | [_, _, _, _, b'm', b'o', b'o', b'v', ..] => return Ok(()),
         _ if mp4::looks_like(data) && headed => return Ok(()),
         _ if mp4::looks_like(data) => Kind::Malformed("fMP4 utan filhuvud"),
         _ if bare::looks_like(data) || data.starts_with(b"WEBVTT") || data.starts_with(b"\xef\xbb\xbfWEBVTT") => return Ok(()),
+        _ if text && (ttml::looks_like(data) || ttml::is_unsure(data)) => return Ok(()),
         _ if locked => return Err(Error::from(Kind::Malformed("nyckeln passar inte")).because(Some(Cause::Key))),
         [b'<' | b'{', ..] => Kind::NotMedia,
         // Skräp i början kan läsaren hoppa över.

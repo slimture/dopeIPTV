@@ -14,13 +14,15 @@ use std::sync::{Arc, Mutex};
 
 /// Det proxyn har gjort: portarna den ringt från, och de första raderna den fått.
 #[derive(Default)]
-struct Log {
-    ports: Mutex<Vec<u16>>,
-    asked: Mutex<Vec<String>>,
+pub struct Log {
+    pub ports: Mutex<Vec<u16>>,
+    pub asked: Mutex<Vec<String>>,
+    /// Porten som nekas, och svaret då.
+    pub refused: Option<(u16, &'static str)>,
 }
 
 /// En proxy där alla namn är den här datorn. Resten går rakt igenom, så servrarna ser hela adressen.
-fn proxy(log: Arc<Log>) -> u16 {
+pub fn proxy(log: Arc<Log>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -43,6 +45,14 @@ fn serve(mut client: TcpStream, log: &Log) -> Option<()> {
     assert!(text.contains("\r\nProxy-Authorization: Basic YTpi\r\n"), "{text}");
     let target = first.split(' ').nth(1).unwrap();
     let place = target.strip_prefix("http://").unwrap_or(target).split('/').next().unwrap();
+    if let Some((_, answer)) = log.refused.filter(|(port, _)| place.ends_with(&format!(":{port}"))) {
+        log.asked.lock().unwrap().push(first);
+        // Stängs den med något oläst bryter Windows, och då försvinner svaret.
+        let length = text.lines().find_map(|l| l.strip_prefix("Content-Length: ")).map_or(0, |l| l.parse().unwrap());
+        client.read_exact(&mut vec![0; length]).ok()?;
+        client.write_all(answer.as_bytes()).ok()?;
+        return client.shutdown(Shutdown::Both).ok();
+    }
     let mut server = TcpStream::connect(("127.0.0.1", place.rsplit_once(':').unwrap().1.parse::<u16>().unwrap())).ok()?;
     log.ports.lock().unwrap().push(server.local_addr().unwrap().port());
     if first.starts_with("CONNECT ") {
@@ -62,7 +72,7 @@ fn serve(mut client: TcpStream, log: &Log) -> Option<()> {
 }
 
 /// Vägen i adressen, som är hel när frågan kom genom proxyn.
-fn path(r: &Request) -> &str {
+pub fn path(r: &Request) -> &str {
     r.path.strip_prefix("http://").and_then(|p| p.find('/').map(|at| &p[at..])).unwrap_or(&r.path)
 }
 

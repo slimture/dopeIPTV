@@ -427,7 +427,7 @@ class TracksMixin:
         from ..ui import file_pick
         path = file_pick.open_file(
             self.window(), tr("subs_pick_title"), "",
-            tr("opt_subtitles") + " (*.srt *.ass *.ssa *.vtt)")
+            tr("opt_subtitles") + " (*.srt *.ass *.ssa *.vtt *.ttml *.dfxp)")
         if path and not self.add_subtitle(path):
             self.set_overlay_info(tr("subs_file_failed"))
 

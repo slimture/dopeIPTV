@@ -23,6 +23,10 @@ mod borja;
 mod av1;
 #[path = "takt/krypt.rs"]
 mod krypt;
+#[path = "takt/licens.rs"]
+mod licens;
+#[path = "takt/ttml.rs"]
+mod ttml;
 #[path = "takt/dash.rs"]
 mod dash;
 #[path = "takt/hal.rs"]

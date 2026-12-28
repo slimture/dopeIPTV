@@ -1,5 +1,6 @@
 //! Det som en ruta med uppgifter visar: mätt på det som hämtas och spelas.
 use super::{Player, SECOND, State};
+use crate::protect::{Outcome, Systems};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,9 @@ pub struct Info {
     pub received: u64,
     /// Vad strömmen är inpackad i. En spellista går före det som finns i den.
     pub container: Option<&'static str>,
+    /// Hur strömmen är låst, och hur det gick att få nyckeln från en licensserver.
+    pub systems: Systems,
+    pub license: Option<Outcome>,
 }
 
 #[derive(Default)]
@@ -106,8 +110,9 @@ impl Player {
     pub fn info(&self) -> Info {
         let mut s = self.shared.lock();
         let container = s.heard_container();
+        let vault = s.vault.clone();
         let m = &mut s.measured;
-        Info { sync: m.sync, video_rate: m.video_rate(), received: m.net_rate(Instant::now()), container }
+        Info { sync: m.sync, video_rate: m.video_rate(), received: m.net_rate(Instant::now()), container, systems: vault.systems(), license: vault.outcome() }
     }
 }
 

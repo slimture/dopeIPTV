@@ -196,6 +196,7 @@ pub(crate) fn start_with(
 pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> Result<(), Fail> {
     let mut inputs = VecDeque::from(inputs);
     let Some(mut input) = inputs.pop_front() else { return Err("det finns inget att läsa".into()) };
+    let mut own = keys.within(&input.vault());
     let mut length = input.length();
     // Längden på den första säger inget om alla.
     let mut expected = if inputs.is_empty() && !tap.measures() { seconds(&mut input, length)? } else { None };
@@ -233,7 +234,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
             Err(_) if input.cancel().is_some_and(|c| c.is_cancelled()) => return Ok(()),
             // Det som är läst är med, men det är felet som ska sägas.
             Err(error) => {
-                let _ = finish(demuxer, tap, &mut tracks);
+                let _ = finish(demuxer, &own, tap, &mut tracks);
                 return Err(error.fail());
             }
         };
@@ -255,10 +256,10 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
         match kind {
             // I TS finns inget längre fram att leta efter.
             Chunk::Data(_) if demuxer.is_none() => {
-                let new = Auto::new(length.filter(|_| measures || chunk[0] != 0x47), keys.clone());
+                let new = Auto::new(length.filter(|_| measures || chunk[0] != 0x47), own.clone());
                 demuxer = Some(if measures { new } else { new.straight() });
             }
-            Chunk::Lane(_) | Chunk::Shift(_) | Chunk::Key(_) | Chunk::Behind(_) if demuxer.is_none() => demuxer = Some(Auto::new(None, keys.clone())),
+            Chunk::Lane(_) | Chunk::Shift(_) | Chunk::Key(_) | Chunk::Behind(_) if demuxer.is_none() => demuxer = Some(Auto::new(None, own.clone())),
             _ => {}
         }
         if let Some(demuxer) = &mut demuxer {
@@ -276,7 +277,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
                 Chunk::Done | Chunk::Behind(_) => demuxer.finish_lane(),
                 Chunk::Lost | Chunk::Skipped => {
                     // Det som är helt hör till det förra.
-                    if start.is_none() && !hand_over(demuxer, tap, &mut tracks, late)? {
+                    if start.is_none() && !hand_over(demuxer, &own, tap, &mut tracks, late)? {
                         return Ok(());
                     }
                     demuxer.discontinuity();
@@ -353,7 +354,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
                     feed.choose(false, lane.filter(|l| *l != PAIR), begins);
                 }
             }
-            if start.is_none() && (picked || end) && !hand_over(demuxer, tap, &mut tracks, late)? {
+            if start.is_none() && (picked || end) && !hand_over(demuxer, &own, tap, &mut tracks, late)? {
                 return Ok(());
             }
             if shut.is_over(!tap.has_any() && demuxer.is_scrambled(), end, Instant::now()) {
@@ -369,10 +370,11 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
             }
         }
         if end {
-            let Some(next) = inputs.pop_front() else { return empty(tap, &tracks, demuxer.as_ref().and_then(|d| Some((unplayable(d), d.error()?)))) };
+            let Some(next) = inputs.pop_front() else { return empty(tap, &tracks, demuxer.as_ref().and_then(|d| Some((unplayable(d, &own), d.error()?)))) };
             input = next;
             (length, demuxer, told, picked) = (input.length(), None, false, tap.choice(&[]).is_none());
             begins = None;
+            own = keys.within(&input.vault());
             tap.new_part();
         }
     }
@@ -405,7 +407,7 @@ fn seconds(input: &mut Source, length: Option<u64>) -> Result<Option<f64>, Strin
 }
 
 /// Det som finns att spara lämnas vidare. Falskt när ingen tar emot det.
-fn hand_over(demuxer: &mut Auto, tap: &mut dyn Listener, tracks: &mut Vec<Track>, late: Option<usize>) -> Result<bool, Fail> {
+fn hand_over(demuxer: &mut Auto, keys: &Keys, tap: &mut dyn Listener, tracks: &mut Vec<Track>, late: Option<usize>) -> Result<bool, Fail> {
     if tracks != demuxer.tracks() {
         *tracks = demuxer.tracks().to_vec();
         if !tap.tracks(tracks) {
@@ -420,20 +422,20 @@ fn hand_over(demuxer: &mut Auto, tap: &mut dyn Listener, tracks: &mut Vec<Track>
     }
     // Till exempel en låst film utan nyckel.
     match demuxer.error().or(demuxer.shut_out()) {
-        Some(error) if !tap.is_worth(tracks) => Err(Fail::new(unplayable(demuxer), error)),
+        Some(error) if !tap.is_worth(tracks) => Err(Fail::new(unplayable(demuxer, keys), error)),
         _ => Ok(!tap.is_over()),
     }
 }
 
 /// Orsaken till läsarens fel.
-fn unplayable(demuxer: &Auto) -> Cause {
-    if demuxer.lacks_key() { Cause::Key } else { Cause::Format }
+fn unplayable(demuxer: &Auto, keys: &Keys) -> Cause {
+    if demuxer.lacks_key() { keys.vault().cause() } else { Cause::Format }
 }
 
-fn finish(demuxer: Option<Auto>, tap: &mut dyn Listener, tracks: &mut Vec<Track>) -> Result<(), Fail> {
+fn finish(demuxer: Option<Auto>, keys: &Keys, tap: &mut dyn Listener, tracks: &mut Vec<Track>) -> Result<(), Fail> {
     if let Some(mut demuxer) = demuxer {
         demuxer.finish();
-        hand_over(&mut demuxer, tap, tracks, None)?;
+        hand_over(&mut demuxer, keys, tap, tracks, None)?;
     }
     empty(tap, tracks, None)
 }

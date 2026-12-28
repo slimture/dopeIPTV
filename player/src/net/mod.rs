@@ -9,6 +9,7 @@ mod feed;
 pub mod hls;
 pub mod http;
 mod icy;
+mod license;
 mod line;
 mod login;
 mod pair;
