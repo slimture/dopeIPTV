@@ -87,3 +87,37 @@ def test_the_filter_brings_it_back_only_for_a_real_move_or_a_click(appkit, monke
     platform_macos.set_cursor_hidden(True)
     f.eventFilter(None, mouse(QEvent.Type.MouseButtonPress, QCursor.pos()))
     assert not platform_macos._cursor_hidden
+
+
+def test_a_hidden_pointer_that_moves_is_seen_though_macos_never_says_so(appkit, monkeypatch):
+    """Full screen on a Mac: the pointer went and only a click brought it
+    back, since the window was sent no moves."""
+    from PyQt6.QtCore import QObject
+    from dopeiptv.media import embedded
+
+    at, told = [QPoint(100, 100)], []
+    monkeypatch.setattr(embedded, "QCursor", types.SimpleNamespace(pos=lambda: at[0]))
+    player = QObject()
+    player._fs_ui = True
+    f = embedded._MacInputFilter(player)
+    monkeypatch.setattr(f, "_over_video", lambda: True)
+    front = [False]
+    monkeypatch.setattr(f, "_app_in_front", lambda: front[0])
+    f._maybe_hide_cursor()
+    assert not platform_macos.cursor_is_hidden()        # another app's window is on top
+    front[0] = True
+    monkeypatch.setattr(f, "_pointer_moved",
+                        lambda p: (told.append(p), setattr(f, "_last_at", p)))
+    f._maybe_hide_cursor()
+    assert platform_macos.cursor_is_hidden() and f._cursor_watch.isActive()
+    f._cursor_look()
+    assert platform_macos.cursor_is_hidden() and not told
+    at[0] = QPoint(110, 100)
+    f._cursor_look()
+    assert not platform_macos.cursor_is_hidden() and told == [at[0]]
+    assert f._cursor_timer.isActive()                   # and goes again
+    f._cursor_look()                                    # at rest: nothing more
+    assert len(told) == 1 and f._cursor_watch.isActive()
+    player._fs_ui = False
+    f._cursor_look()
+    assert not f._cursor_watch.isActive()

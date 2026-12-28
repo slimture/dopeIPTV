@@ -151,6 +151,9 @@ class _MacInputFilter(QObject):
         self._cursor_timer.setSingleShot(True)
         self._cursor_timer.setInterval(2000)
         self._cursor_timer.timeout.connect(self._maybe_hide_cursor)
+        self._cursor_watch = QTimer(self)       # while it is hidden: did it move?
+        self._cursor_watch.setInterval(self._CURSOR_WATCH_MS)
+        self._cursor_watch.timeout.connect(self._cursor_look)
         QApplication.instance().installEventFilter(self)
 
     def _over_video(self) -> bool:
@@ -170,8 +173,41 @@ class _MacInputFilter(QObject):
         if (QApplication.activePopupWidget() is not None
                 or QApplication.activeModalWidget() is not None):
             return
-        if self._over_video():
+        if self._app_in_front() and self._over_video():
             set_cursor_hidden(True)
+            self._cursor_watch.start()
+
+    @staticmethod
+    def _app_in_front() -> bool:
+        """The pointer over another app's window on top is not ours to hide."""
+        return QApplication.applicationState() == Qt.ApplicationState.ApplicationActive
+
+    #: How often a hidden pointer is asked where it is.
+    _CURSOR_WATCH_MS = 50
+
+    def _cursor_look(self) -> None:
+        """Where the pointer is, asked while it is hidden and as long as full
+        screen lasts: with the window the whole screen macOS stopped sending
+        moves, and it came back only with a click. A move seen here and not
+        sent does what a sent one does."""
+        from ..core import platform_macos as mac
+        at, hidden = QCursor.pos(), mac.cursor_is_hidden()
+        if not hidden and not getattr(self._player, "_fs_ui", False):
+            self._cursor_watch.stop()
+            return
+        last = self.__dict__.get("_last_at")
+        if last is None:
+            self._last_at = last = at
+        if (at - last).manhattanLength() <= 2:
+            return
+        if hidden:
+            log.info("video: the hidden pointer moved without the app being told")
+            mac.set_cursor_hidden(False)
+        if self._app_in_front():
+            self._cursor_timer.start()
+            self._pointer_moved(at)
+        else:
+            self._last_at = at
 
     # Application-level filter = called for EVERY event in the app, so the
     # dispatch must be as close to free as possible. Module-level frozensets
@@ -1674,12 +1710,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         return True
 
     def _mac_hide_cursor(self) -> None:
-        """Full screen on macOS: a widget's own blank cursor does not reach
-        the picture's native view (platform_macos.set_cursor_hidden). Only
-        while the pointer is over the player."""
-        if sys.platform == "darwin" and self.underMouse():
-            from ..core.platform_macos import set_cursor_hidden
-            set_cursor_hidden(True)
+        """Full screen on macOS: hidden with the controls, while it is over
+        the picture, the one way that reaches the picture's native view
+        (platform_macos.set_cursor_hidden)."""
+        self._mac_input_filter._maybe_hide_cursor()
 
     def _mac_show_cursor(self) -> None:
         """Un-hide the macOS override cursor (safety for when playback ends

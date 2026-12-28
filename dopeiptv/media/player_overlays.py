@@ -12,6 +12,7 @@ Mixed into EmbeddedPlayer; it reads the player's attributes.
 """
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
 from PyQt6.QtCore import QPoint, QSize, Qt, QTimer
@@ -414,9 +415,11 @@ class PlayerOverlaysMixin:
         self.fs_controls.hide()
         self._origin_sync()             # the origin's pill goes with them
         if self._fs_ui:
+            if sys.platform == "darwin":
+                self._mac_hide_cursor()     # one way alone: two had to agree
+                return                      # before it was seen again
             for w in self._cursor_surfaces():
                 w.setCursor(Qt.CursorShape.BlankCursor)
-            self._mac_hide_cursor()
 
     def tv_over(self, pointer: Callable[[], None] | None = None,
                 floor: Callable[[], int] | None = None) -> None:

@@ -131,7 +131,9 @@ def test_the_title_bar_goes_and_comes_back_with_title_keys_and_focus():
         styleMask=lambda: now[-1], setStyleMask_=now.append, title=lambda: "dopeIPTV",
         setTitle_=said.append, firstResponder=lambda: "view",
         makeFirstResponder_=said.append, isKeyWindow=lambda: True,
-        makeKeyWindow=lambda: said.append("key"))
+        makeKeyWindow=lambda: said.append("key"),
+        setAcceptsMouseMovedEvents_=lambda on: None,
+        contentView=lambda: SimpleNamespace(updateTrackingAreas=lambda: None))
     bridge = SimpleNamespace(objc_object=lambda c_void_p: SimpleNamespace(window=lambda: window))
     was = mac.frame_away(7, bridge)
     assert was == 15 and now == [15, 14]

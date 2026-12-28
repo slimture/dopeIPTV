@@ -93,6 +93,10 @@ def set_cursor_hidden(hidden: bool) -> None:
         _appkit_hidden(False)
 
 
+def cursor_is_hidden() -> bool:
+    return _cursor_hidden
+
+
 def cursor_moved(x: int, y: int) -> bool:
     """Whether a mouse move at (*x*, *y*) is the pointer really moving: a
     move Qt sends while the pointer rests where it was hidden (a widget
@@ -371,6 +375,9 @@ def _framed(view: int, mask: int | None, bridge: Any) -> int | None:
         window.setStyleMask_(was & ~_TITLED if mask is None else mask)
         window.setTitle_(title)
         window.makeFirstResponder_(first)
+        # Nor does it go on sending the pointer's moves by itself.
+        window.setAcceptsMouseMovedEvents_(True)
+        window.contentView().updateTrackingAreas()
         if key:
             window.makeKeyWindow()
         return was
