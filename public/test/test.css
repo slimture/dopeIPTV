@@ -256,6 +256,23 @@
 }
 @keyframes own-grow { from { transform: scaleX(0); } }
 @media (max-width: 1000px) { .own-facts { gap: 14px; } .own-fast { width: 100%; max-width: 620px; margin: 0 auto; box-sizing: border-box; } }
+
+/* -- the front page's blocks, each a tone of its own ---------------------- */
+/* A flat tone out to the section's edges, never faded into the next one, so
+   it shows where a block ends - in dark mode too, where all were near black. */
+.front { --t-tvm: #121d33; --t-own: #211834; --t-srv: #0f282e; --t-ap: #222226; --t-an: #13261c; --t-mus: #301a2c; --t-rev: #2a2219; --t-dl: #18233a; --t-card: #2e2447; --t-feat: #1b1b1e; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .front { --t-tvm: #e3ecfa; --t-own: #f0eafc; --t-srv: #def1f2; --t-ap: #fbfbfd; --t-an: #e2f3e7; --t-mus: #fbe7f0; --t-rev: #fbf1dc; --t-dl: #e6eefb; --t-card: #ffffff; --t-feat: #fbfbfd; } }
+:root[data-theme="light"] .front { --t-tvm: #e3ecfa; --t-own: #f0eafc; --t-srv: #def1f2; --t-ap: #fbfbfd; --t-an: #e2f3e7; --t-mus: #fbe7f0; --t-rev: #fbf1dc; --t-dl: #e6eefb; --t-card: #ffffff; --t-feat: #fbfbfd; }
+.front #tvmode { background: radial-gradient(ellipse at 22% 50%, color-mix(in srgb, var(--accent) 14%, var(--t-tvm)) 0%, var(--t-tvm) 64%); }
+.front #features { background: var(--t-feat); }
+.front #own { background: radial-gradient(ellipse at 78% 50%, color-mix(in srgb, #b0568f 16%, var(--t-own)) 0%, var(--t-own) 66%); }
+.front #own .own-fast { background: var(--t-card); }
+.front #server.srv { background: radial-gradient(ellipse at 50% 46%, var(--srv-1) 0%, var(--t-srv) 66%); }
+.front #apple { background: var(--t-ap); }
+.front #android { background: var(--t-an); }
+.front #music { background: radial-gradient(ellipse at 82% 62%, var(--mus-1) 0%, var(--t-mus) 66%); }
+.front #reviews { background: var(--t-rev); }
+.front #download { background: var(--t-dl); }
 .tst { position: fixed; z-index: 60; inset-inline: 0; bottom: 14px; display: flex; justify-content: center; pointer-events: none; }
 .tst nav { display: flex; gap: 4px; padding: 5px; border-radius: 24px; background: rgba(20, 20, 24, .92); box-shadow: 0 8px 30px rgba(0, 0, 0, .35); pointer-events: auto; }
 .tst a { padding: 10px 14px; border-radius: 20px; color: #fff; font: 600 14px/1.2 var(--sans); text-decoration: none; white-space: nowrap; }
