@@ -27,11 +27,8 @@ OTHERS = ("TiviMate", "Smarters", "Kodi", "VLC", "xTeVe", "Threadfin", "OTT Navi
 CASTING = ("feat_cast_p", "fl_dlna_h", "fl_dlna_p", "help_cast_dlna_a", "help_cast_dlna_q",
            "help_fix_vlan_a", "help_more_appletv_a", "help_more_cast_a", "help_more_castback_a",
            "help_cast_kodi_q", "help_cast_kodi_a", "help_cast_kodi_s", "help_cast_kind_a")
-#: "Open externally" starts mpv or vlc, so its fix names the package to install.
-EXTERNAL = ("help_fix_external_a",)
 #: A help answer's quick answer may name what its whole answer names.
 CASTING += tuple(k[:-2] + "_s" for k in CASTING if k.endswith("_a"))
-EXTERNAL += tuple(k[:-2] + "_s" for k in EXTERNAL if k.endswith("_a"))
 #: The words in the head alone, where a hyphen's break does not matter.
 HEAD = ("sp_meta_title", "sp_desc")
 
@@ -128,7 +125,7 @@ def test_no_word_of_the_site_names_one_either():
         for key, text in _words(code).items():
             if not isinstance(text, str):
                 continue
-            allowed = ("Kodi",) if key in CASTING else ("VLC",) if key in EXTERNAL else ()
+            allowed = ("Kodi",) if key in CASTING else ()
             found = [n for n in _names(text, OTHERS) if n not in allowed]
             assert not found, (code, key, found)
     with open(_f("templates", "server.html"), encoding="utf-8") as fh:
