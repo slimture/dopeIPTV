@@ -29,6 +29,7 @@ website/
 │   ├── screenshots/        the app's pictures, <lang>/<name>.webp (from the app's tools/site_screenshots.py):
 │   │                       hero-1 (the first view), hero-3 (the home server), feat-<key> (the other views,
 │   │                       the three tiles and /features/)
+│   ├── test/               the player's pages to try before they are live (en, and sv/): linked from nowhere, noindex
 │   ├── android/test/       the Android app's hidden test page (en, and sv/): linked from nowhere, noindex. open.txt holds
 │   │                       the test's last day, asked for by the test app at start and every hour: without the line or
 │   │                       the file every test app closes. The two .apk files are put there by hand (git-ignored)
