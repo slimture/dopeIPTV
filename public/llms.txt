@@ -14,7 +14,7 @@ Key facts:
 - **Downloads and offline:** download films and episodes to watch without the network - one at a time, at a calm pace that looks like watching to the provider; with no network the app goes into offline mode by itself, shows only what is downloaded and sends nothing to the internet.
 - **Multiview:** watch up to nine live channels at once in a grid, with per-window timeshift and subtitles.
 - **Home server:** the computer becomes the home's TV server: phones, other computers and the app for iPhone, iPad and Apple TV watch through it with the same sources, guide and recordings (two people on one channel take one connection to the provider); other IPTV apps sign in to it like an Xtream Codes provider, and Plex, Jellyfin and Emby see it as an HDHomeRun tuner; WireGuard is built in for watching away from home on mobile data; shared folders of films and series show up in those apps too. It also runs without a window on a NAS or a Raspberry Pi.
-- **Extras:** built-in mpv player; TV mode run from a game controller (its own buttons named on screen, the shoulder buttons switch tabs, Steam Deck's Gaming Mode included); casting to Chromecast, DLNA/UPnP smart TVs and Kodi, and to an Apple TV through AirPlay on macOS; a profile for each person in the household, with kids profiles; TV mode for the sofa and the phone as a remote; watching together in step; encrypted settings sync between computers; subtitles from OpenSubtitles.com; the desktop's media controls and media keys on Linux, macOS and Windows; new-episode alerts for followed series; Trakt and Simkl watched-history sync; TMDB metadata and artwork, 27 themes (dark, light, and some with a colour of their own) with accent colours, test builds for early adopters, full keyboard control, and an interface available in 26 languages besides English (with right-to-left support for Arabic, Hebrew, Persian and Urdu).
+- **Extras:** a player of its own, dopeplayer; TV mode run from a game controller (its own buttons named on screen, the shoulder buttons switch tabs, Steam Deck's Gaming Mode included); casting to Chromecast, DLNA/UPnP smart TVs and Kodi, and to an Apple TV through AirPlay on macOS; a profile for each person in the household, with kids profiles; TV mode for the sofa and the phone as a remote; watching together in step; encrypted settings sync between computers; subtitles from OpenSubtitles.com; the desktop's media controls and media keys on Linux, macOS and Windows; new-episode alerts for followed series; Trakt and Simkl watched-history sync; TMDB metadata and artwork, 27 themes (dark, light, and some with a colour of their own) with accent colours, test builds for early adopters, full keyboard control, and an interface available in 26 languages besides English (with right-to-left support for Arabic, Hebrew, Persian and Urdu).
 - **iPhone, iPad and Apple TV:** an app of its own, in beta: a player for the IPTV service you already have, with no channels of its own; a waiting list for its test is open at [dopeiptv.org/apple](https://dopeiptv.org/apple/).
 - **Android:** an app of its own for phones, tablets and Android TV, in beta: a player for the IPTV service you already have, with no channels of its own; a waiting list for its test is open at [dopeiptv.org/android](https://dopeiptv.org/android/).
 - **Privacy you can check:** the [Behind the scenes](https://dopeiptv.org/transparency/) page shows the app's and the website's own code for each privacy promise, with real examples and links to the exact lines.
@@ -49,9 +49,10 @@ Key facts:
 
 ## Credits (third-party projects)
 
-- Playback: [mpv](https://mpv.io) and [FFmpeg](https://ffmpeg.org).
-- Interface: Qt and [PyQt6](https://www.riverbankcomputing.com/software/pyqt/).
-- Casting: [PyChromecast](https://github.com/home-assistant-libs/pychromecast) (Google Cast); DLNA/UPnP TVs with the Python standard library.
-- Subtitles: [OpenSubtitles.com](https://www.opensubtitles.com) REST API.
+- Playback: dopeplayer, dopeIPTV's own player, written in [Rust](https://www.rust-lang.org).
+- Interface: [Python](https://www.python.org), [Qt](https://www.qt.io) and [PyQt6](https://www.riverbankcomputing.com/software/pyqt/).
+- Subtitles: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [OpenSubtitles.com](https://www.opensubtitles.com)'s REST API.
+- The home server while away: [WireGuard](https://www.wireguard.com).
+- Internet radio: [radio-browser.info](https://www.radio-browser.info).
 - Metadata & artwork: [The Movie Database (TMDB)](https://www.themoviedb.org).
-- Watched sync: [Trakt](https://trakt.tv).
+- Watched sync: [Trakt](https://trakt.tv) and [Simkl](https://simkl.com).

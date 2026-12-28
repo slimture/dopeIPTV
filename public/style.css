@@ -2419,6 +2419,9 @@ footer { background: var(--bg); border-top: 1px solid var(--line); margin-top: 0
 .built-body .credit:nth-child(4) { --d: .63s; }
 .built-body .credit:nth-child(5) { --d: .7s; }
 .built-body .credit:nth-child(6) { --d: .77s; }
+.built-body .credit:nth-child(7) { --d: .84s; }
+.built-body .credit:nth-child(8) { --d: .91s; }
+@media (min-width: 900px) { .built-body .credits-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .built-more[open] .built-tv { animation: built-tv-in .62s cubic-bezier(.34, 1.56, .64, 1) both; }
 @keyframes built-tv-in { from { opacity: 0; transform: translateY(-28px) scale(.82); } }
 .built-tv { width: 112px; margin: -4px auto 12px; }
