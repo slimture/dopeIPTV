@@ -30,9 +30,9 @@ website/
 │   │                       hero-1 (the first view), hero-3 (the home server), feat-<key> (the other views,
 │   │                       the three tiles and /features/)
 │   ├── test/               the player's pages to try before they are live (en, and sv/): linked from nowhere, noindex
-│   ├── android/test/       the Android app's hidden test page (en, and sv/): linked from nowhere, noindex. open.txt holds
-│   │                       the test's last day, asked for by the test app at start and every hour: without the line or
-│   │                       the file every test app closes. The two .apk files are put there by hand (git-ignored)
+│   ├── android/privacy/    the Android app's privacy page (en), the address Google Play and the app open
+│   ├── android/test/       open.txt alone: the test build's last day, asked for by the test apps already installed at
+│   │                       start and every hour: without the line or the file every one of them closes
 │   ├── android/shots/      the Android app's pictures (site/android.json), as apple/shots/ has the Apple app's
 │   └── apple/source/       FFmpeg's source for the Apple app, as the LGPL asks: per release <version>/ with the
 │                           source from ffmpeg.org, its signature, the build script and the licence (/apple/source/)

@@ -1,6 +1,6 @@
-"""The Android app's hidden test page (public/android/test/): two languages
-of one page, found by its address alone, and open.txt as the test app reads
-it - one line, the last day."""
+"""What is left of the Android app's test build (public/android/test/): open.txt,
+which the test apps already installed read - one line, the last day. Without it
+they close; it goes when the maintainer says so. And the Android page's pictures."""
 import datetime as dt
 import os
 import re
@@ -15,25 +15,12 @@ def _read(*names):
         return f.read()
 
 
-def test_open_txt_is_one_day_and_the_pages_say_the_same():
+def test_open_txt_is_one_day_and_alone():
     said = _read(HERE, "open.txt")
     assert re.fullmatch(r"\d{4}-\d\d-\d\d\n", said)
-    day = dt.date.fromisoformat(said.strip())
-    assert f"{day.day} January {day.year}" in _read(HERE, "index.html")
-    assert f"{day.day} januari {day.year}" in _read(HERE, "sv", "index.html")
-
-
-def test_both_languages_are_the_same_page_and_hold_nothing_a_csp_stops():
-    pages = [_read(HERE, "index.html"), _read(HERE, "sv", "index.html")]
-    tags = [re.findall(r"<(\w+)(?: class=\"([^\"]*)\")?", p) for p in pages]
-    assert tags[0] == tags[1]
-    for page in pages:
-        assert '<meta name="robots" content="noindex,nofollow">' in page
-        assert "<script" not in page and "<style" not in page and "style=" not in page
-        for apk in ("dopeiptv-test-tv.apk", "dopeiptv-test-phone.apk"):
-            assert f'href="/android/test/{apk}"' in page
-        for where in re.findall(r'(?:href|src)="([^"]+)"', page):
-            assert where.startswith("/"), where
+    dt.date.fromisoformat(said.strip())
+    kept = subprocess.run(["git", "ls-files", "public/android/test"], cwd=ROOT, capture_output=True, text=True).stdout
+    assert kept.split() == ["public/android/test/open.txt"]
 
 
 def test_nothing_on_the_site_points_there():
