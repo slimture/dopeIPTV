@@ -139,6 +139,24 @@ def test_the_front_page_leads_to_the_player():
         assert f'"{key}"' in said, key
 
 
+def test_the_front_pages_speed_is_the_measured_one():
+    root = Path(__file__).resolve().parent.parent
+    cases = json.loads((root / "site/player.json").read_text(encoding="utf-8"))["compare"]["cases"]
+    fps = {c["view"]: c["ours"]["fps"] for c in cases if c["on"] == "pc" and c["format"] == "H.264"}
+    page = (root / "site/templates/index.html").read_text(encoding="utf-8")
+    own = page.split('<section id="own"', 1)[1].split("</section>", 1)[0]
+    widths = [float(x) for x in re.findall(r'<rect width="([\d.]+)%"', own)]
+    for shown, real in zip(widths, (50, fps["all"], fps["4k"]), strict=True):
+        assert abs(shown - real / fps["all"] * 100) < 0.05
+    for lang in ("en", "sv"):
+        t = json.loads((root / f"site/lang/{lang}.json").read_text(encoding="utf-8"))
+        words = json.dumps(t, ensure_ascii=False)
+        said = {k: int(re.sub(r"\D", "", re.search(rf'"{k}": "([^"]*)"', words)[1]))
+                for k in ("own_tvn", "own_hdn", "own_uhdn", "own_xn")}
+        assert said == {"own_tvn": 50, "own_hdn": round(fps["all"]), "own_uhdn": round(fps["4k"]),
+                        "own_xn": round(fps["all"] / 50)}
+
+
 def test_the_comparison_shows_every_case_with_its_runs():
     root = Path(__file__).resolve().parent.parent
     cases = json.loads((root / "site/player.json").read_text(encoding="utf-8"))["compare"]["cases"]
