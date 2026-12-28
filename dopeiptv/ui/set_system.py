@@ -501,9 +501,13 @@ def build_appearance(ctx: SettingsContext) -> None:
     c.row(tr("setting_list_size"), density_box)
     c.row(tr("setting_sort_by"), sort_box)
     c.row(tr("setting_cat_sort_by"), cat_sort_box)
-    from .channel_list import CHANNEL_NUMBERS_KEY, channel_numbers_shown
+    from .channel_list import (
+        CHANNEL_NUMBERS_KEY, GRID_NOW_KEY, channel_numbers_shown, grid_now_shown,
+    )
     numbers_box = c.toggle(tr("setting_channel_numbers"), channel_numbers_shown(win.settings),
                            tr("setting_channel_numbers_hint"))
+    grid_now_box = c.toggle(tr("setting_grid_now"), grid_now_shown(win.settings),
+                            tr("setting_grid_now_hint"))
     from . import category_flags
     flags_box = c.toggle(tr("setting_category_flags"), category_flags.shown_in(win.settings),
                          tr("setting_category_flags_hint"))
@@ -577,6 +581,7 @@ def build_appearance(ctx: SettingsContext) -> None:
         win.settings.value(category_order.KEY, "")), category_order.KEY)
     for toggle, read, key in (
             (numbers_box, channel_numbers_shown, CHANNEL_NUMBERS_KEY),
+            (grid_now_box, grid_now_shown, GRID_NOW_KEY),
             (flags_box, category_flags.shown_in, category_flags.SHOW_KEY),
             (protected_box, stream_extras.shown_in, stream_extras.SHOW_KEY),
             (just_box, _places.just_list, _places.JUST_LIST_KEY),
@@ -604,6 +609,8 @@ def build_appearance(ctx: SettingsContext) -> None:
             put(category_order.KEY, cat_sort_box.currentData())
         if numbers_box.isChecked() != channel_numbers_shown(win.settings):
             put(CHANNEL_NUMBERS_KEY, flag(numbers_box))
+        if grid_now_box.isChecked() != grid_now_shown(win.settings):
+            put(GRID_NOW_KEY, flag(grid_now_box))
         if flags_box.isChecked() != category_flags.shown_in(win.settings):
             put(category_flags.SHOW_KEY, flag(flags_box))
         if protected_box.isChecked() != stream_extras.shown_in(win.settings):

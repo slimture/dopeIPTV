@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Programmes à venir affichés",
   "setting_sort_by": "Trier les listes par",
   "setting_cat_sort_by": "Trier les catégories par",
+  "setting_grid_now": "Afficher le programme en cours dans la grille",
+  "setting_grid_now_hint": "Sous chaque chaîne dans la grille TV et dans les dossiers de favoris de l'accueil : le programme en cours et où il en est.",
   "setting_channel_numbers": "Afficher les numéros de chaîne",
   "setting_channel_numbers_hint": "Le numéro devant chaque chaîne dans la liste TV. Taper un numéro passe à sa chaîne dans tous les cas.",
   "setting_category_flags": "Afficher les drapeaux dans les catégories",

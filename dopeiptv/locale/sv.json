@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Antal kommande program",
   "setting_sort_by": "Sortera listor efter",
   "setting_cat_sort_by": "Sortera kategorier efter",
+  "setting_grid_now": "Visa vad som sänds i rutnätet",
+  "setting_grid_now_hint": "Under varje kanal i TV:s rutnät och i favoritmapparna på Hem: programmet som sänds nu och hur långt det har kommit.",
   "setting_channel_numbers": "Visa kanalnummer",
   "setting_channel_numbers_hint": "Numret före varje kanal i TV-listan. Att knappa in ett nummer byter till kanalen oavsett.",
   "setting_category_flags": "Visa flaggor i kategorierna",

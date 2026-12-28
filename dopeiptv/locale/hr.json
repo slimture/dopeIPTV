@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Prikazane nadolazeće emisije",
   "setting_sort_by": "Sortiraj popise prema",
   "setting_cat_sort_by": "Sortiraj kategorije prema",
+  "setting_grid_now": "Prikaži što je na programu u mreži",
+  "setting_grid_now_hint": "Ispod svakog kanala u TV mreži i u mapama favorita na Početnoj: emisija koja je sada na programu i dokle je stigla.",
   "setting_channel_numbers": "Prikaži brojeve kanala",
   "setting_channel_numbers_hint": "Broj ispred svakog kanala na TV popisu. Upisani broj ionako prebacuje na njegov kanal.",
   "setting_category_flags": "Prikaži zastave u kategorijama",

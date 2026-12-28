@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Programmi in arrivo mostrati",
   "setting_sort_by": "Ordina elenchi per",
   "setting_cat_sort_by": "Ordina categorie per",
+  "setting_grid_now": "Mostra cosa c'è in onda nella griglia",
+  "setting_grid_now_hint": "Sotto ogni canale nella griglia TV e nelle cartelle dei preferiti della Home: il programma in onda e a che punto è.",
   "setting_channel_numbers": "Mostra i numeri dei canali",
   "setting_channel_numbers_hint": "Il numero davanti a ogni canale nell'elenco TV. Digitare un numero passa comunque al suo canale.",
   "setting_category_flags": "Mostra le bandiere nelle categorie",

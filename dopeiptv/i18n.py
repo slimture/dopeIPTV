@@ -391,6 +391,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "setting_upcoming_count": {"en": "Upcoming programmes shown"},
     "setting_sort_by": {"en": "Sort lists by"},
     "setting_cat_sort_by": {"en": "Sort categories by"},
+    "setting_grid_now": {"en": "Show what is on in the grid"},
+    "setting_grid_now_hint": {"en": "Under each channel in TV's grid and in Home's favorite folders: the programme on now and how far it has got."},
     "setting_channel_numbers": {"en": "Show channel numbers"},
     "setting_channel_numbers_hint": {"en": "The number before each channel in the TV list. Typing a number zaps to its channel either way."},
     "setting_category_flags": {"en": "Show flags in the categories"},

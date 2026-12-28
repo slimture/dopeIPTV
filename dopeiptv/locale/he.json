@@ -92,6 +92,8 @@
   "setting_upcoming_count": "תוכניות עתידיות מוצגות",
   "setting_sort_by": "מיין רשימות לפי",
   "setting_cat_sort_by": "מיין קטגוריות לפי",
+  "setting_grid_now": "הצגת מה שמשודר עכשיו בתצוגת הרשת",
+  "setting_grid_now_hint": "מתחת לכל ערוץ ברשת של הטלוויזיה ובתיקיות המועדפים בבית: התוכנית המשודרת עכשיו וכמה ממנה כבר עבר.",
   "setting_channel_numbers": "הצגת מספרי ערוצים",
   "setting_channel_numbers_hint": "המספר שלפני כל ערוץ ברשימת הטלוויזיה. הקלדת מספר עוברת לערוץ שלו בכל מקרה.",
   "setting_category_flags": "הצג דגלים בקטגוריות",

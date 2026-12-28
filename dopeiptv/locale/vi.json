@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Số chương trình sắp tới hiển thị",
   "setting_sort_by": "Sắp xếp danh sách theo",
   "setting_cat_sort_by": "Sắp xếp danh mục theo",
+  "setting_grid_now": "Hiện chương trình đang phát trong lưới",
+  "setting_grid_now_hint": "Dưới mỗi kênh trong lưới TV và trong các thư mục yêu thích ở Trang chủ: chương trình đang phát và đã phát đến đâu.",
   "setting_channel_numbers": "Hiện số kênh",
   "setting_channel_numbers_hint": "Số trước mỗi kênh trong danh sách TV. Gõ một số vẫn chuyển sang kênh đó dù có hiện hay không.",
   "setting_category_flags": "Hiện cờ trong danh mục",

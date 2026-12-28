@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Programas próximos mostrados",
   "setting_sort_by": "Ordenar listas por",
   "setting_cat_sort_by": "Ordenar categorías por",
+  "setting_grid_now": "Mostrar lo que se emite en la cuadrícula",
+  "setting_grid_now_hint": "Debajo de cada canal en la cuadrícula de TV y en las carpetas de favoritos de Inicio: el programa que se emite ahora y cuánto lleva.",
   "setting_channel_numbers": "Mostrar números de canal",
   "setting_channel_numbers_hint": "El número delante de cada canal en la lista de TV. Escribir un número cambia a su canal de todos modos.",
   "setting_category_flags": "Mostrar banderas en las categorías",

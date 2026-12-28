@@ -92,6 +92,8 @@
   "setting_upcoming_count": "显示的即将播出节目数",
   "setting_sort_by": "列表排序方式",
   "setting_cat_sort_by": "分类排序方式",
+  "setting_grid_now": "在网格中显示正在播出的节目",
+  "setting_grid_now_hint": "在电视网格和主页的收藏文件夹中，每个频道下方显示正在播出的节目及其进度。",
   "setting_channel_numbers": "显示频道编号",
   "setting_channel_numbers_hint": "电视列表中每个频道前的编号。无论是否显示，输入编号都会切换到该频道。",
   "setting_category_flags": "在分类中显示国旗",

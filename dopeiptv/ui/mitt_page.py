@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import sys
 import time
+from dataclasses import replace
 from typing import Any, Callable, Iterable, Sequence
 
 from PyQt6 import sip
@@ -1419,6 +1420,24 @@ class FolderPosterDelegate(mc.CardDelegate):
     def centres_text(self, card: Card) -> bool:
         return getattr(self._view, "layout_kind", "") == "square"
 
+    def _paint_card(self, p, slot, card, rtl, playing, hover, selected, focus) -> None:
+        """A channel's tile says what is on in place of its kind, with how
+        far it got at the tile's foot - as TV's grid does."""
+        v = self._view
+        nn = v.now_next(card)
+        if nn is not None:
+            card = replace(card, line=v.line_of(card))
+        super()._paint_card(p, slot, card, rtl, playing, hover, selected, focus)
+        frac = nn.fraction() if nn is not None else None
+        if frac is None:
+            return
+        m = v.metrics
+        box = mc.card_in_slot(slot, m, mc.left_column(slot.x(), m, v.viewport().width(), rtl))
+        parts = mc.card_parts(box, m, *v.text_heights())
+        side = min(grid_logo_px(view_size.tv_grid_level(v.size)), parts["picture"].width())
+        mc.paint_bar(p, QRectF(box.x() + (box.width() - side) / 2, parts["line"].bottom() + 3,
+                               side, 3), frac, rtl)
+
     def paint_card_picture(self, p, pic, pm, own, card, radius) -> None:
         if card.rank != FolderItemsView.LOGO:
             super().paint_card_picture(p, pic, pm, own, card, radius)
@@ -1456,7 +1475,11 @@ class FolderPosterView(mc.CardView):
         self._dragging: list[Card] = []
         self._span: tuple[int, int] | None = None
         self._press: tuple[int, QPoint] | None = None
+        #: What is on on a card's channel, asked as it is painted (the page's
+        #: owner: mw_mitt); None: a card says its kind.
+        self.now_for: Any = None
         super().__init__(loader, layout, parent)
+        self.model_.line_for = self.line_of
         self.setItemDelegate(FolderPosterDelegate(self))
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setAcceptDrops(True)
@@ -1524,6 +1547,20 @@ class FolderPosterView(mc.CardView):
             self._dragging, self._span = [], None
             self.drop_at = None
             self.viewport().update()
+
+    def now_next(self, card: Card) -> NowNext | None:
+        nn = self.now_for(card) if self.now_for is not None and card.rank == FolderItemsView.LOGO \
+            else None
+        return nn if nn is not None and nn.title else None
+
+    def line_of(self, card: Card) -> str:
+        """What a card's line says: what is on, and which source of several
+        it is of; its kind without a guide."""
+        nn = self.now_next(card)
+        if nn is None:
+            return card.line
+        _kind, _sep, source = card.line.partition(" · ")
+        return f"{nn.title} · {source}" if source else nn.title
 
     def grid_place(self, pos: QPoint) -> int:
         """Where a card dropped at *pos* goes: before the card under it, or

@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Weergegeven komende programma's",
   "setting_sort_by": "Lijsten sorteren op",
   "setting_cat_sort_by": "Categorieën sorteren op",
+  "setting_grid_now": "Tonen wat er nu is in het raster",
+  "setting_grid_now_hint": "Onder elke zender in het tv-raster en in de favorietenmappen op Home: het programma van nu en hoe ver het is.",
   "setting_channel_numbers": "Zendernummers tonen",
   "setting_channel_numbers_hint": "Het nummer voor elke zender in de tv-lijst. Een getypt nummer zapt hoe dan ook naar die zender.",
   "setting_category_flags": "Vlaggen tonen in de categorieën",

@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Gösterilen yaklaşan programlar",
   "setting_sort_by": "Listeleri sıralama ölçütü",
   "setting_cat_sort_by": "Kategorileri sıralama ölçütü",
+  "setting_grid_now": "Izgarada yayındaki programı göster",
+  "setting_grid_now_hint": "TV ızgarasında ve Ana Sayfa'daki favori klasörlerinde her kanalın altında: şu an yayındaki program ve ne kadarının geçtiği.",
   "setting_channel_numbers": "Kanal numaralarını göster",
   "setting_channel_numbers_hint": "TV listesinde her kanalın önündeki numara. Bir numara yazmak her durumda o kanala geçer.",
   "setting_category_flags": "Kategorilerde bayrakları göster",

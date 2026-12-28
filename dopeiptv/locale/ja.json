@@ -92,6 +92,8 @@
   "setting_upcoming_count": "表示する今後の番組数",
   "setting_sort_by": "リストの並べ替え基準",
   "setting_cat_sort_by": "カテゴリーの並べ替え基準",
+  "setting_grid_now": "グリッドに放送中の番組を表示",
+  "setting_grid_now_hint": "テレビのグリッドとホームのお気に入りフォルダーで、各チャンネルの下に放送中の番組とその進み具合を表示します。",
   "setting_channel_numbers": "チャンネル番号を表示",
   "setting_channel_numbers_hint": "テレビ一覧の各チャンネルの前に付く番号です。番号を入力すれば、表示しなくてもそのチャンネルに切り替わります。",
   "setting_category_flags": "カテゴリーに国旗を表示",

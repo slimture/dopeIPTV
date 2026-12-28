@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Programas seguintes exibidos",
   "setting_sort_by": "Ordenar listas por",
   "setting_cat_sort_by": "Ordenar categorias por",
+  "setting_grid_now": "Mostrar o que está passando na grade",
+  "setting_grid_now_hint": "Abaixo de cada canal na grade da TV e nas pastas de favoritos do Início: o programa que está passando e quanto já passou.",
   "setting_channel_numbers": "Mostrar números dos canais",
   "setting_channel_numbers_hint": "O número antes de cada canal na lista de TV. Digitar um número muda para o canal de qualquer jeito.",
   "setting_category_flags": "Mostrar bandeiras nas categorias",

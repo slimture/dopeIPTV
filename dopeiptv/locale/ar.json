@@ -92,6 +92,8 @@
   "setting_upcoming_count": "البرامج القادمة المعروضة",
   "setting_sort_by": "فرز القوائم حسب",
   "setting_cat_sort_by": "فرز الفئات حسب",
+  "setting_grid_now": "إظهار ما يُعرض الآن في الشبكة",
+  "setting_grid_now_hint": "تحت كل قناة في شبكة التلفاز وفي مجلدات المفضلة في الرئيسية: البرنامج المعروض الآن وإلى أين وصل.",
   "setting_channel_numbers": "إظهار أرقام القنوات",
   "setting_channel_numbers_hint": "الرقم قبل كل قناة في قائمة التلفاز. كتابة رقم تنقلك إلى قناته في كل الأحوال.",
   "setting_category_flags": "إظهار الأعلام في الفئات",

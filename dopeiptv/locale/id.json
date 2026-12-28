@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Acara mendatang yang ditampilkan",
   "setting_sort_by": "Urutkan daftar berdasarkan",
   "setting_cat_sort_by": "Urutkan kategori berdasarkan",
+  "setting_grid_now": "Tampilkan acara yang sedang tayang di kisi",
+  "setting_grid_now_hint": "Di bawah setiap saluran di kisi TV dan di folder favorit di Beranda: acara yang sedang tayang dan sudah sejauh mana.",
   "setting_channel_numbers": "Tampilkan nomor saluran",
   "setting_channel_numbers_hint": "Nomor di depan setiap saluran di daftar TV. Mengetik nomor tetap berpindah ke salurannya.",
   "setting_category_flags": "Tampilkan bendera di kategori",

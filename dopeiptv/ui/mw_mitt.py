@@ -497,6 +497,11 @@ class _MittMixin:
     _mitt_timer: QTimer | None = None
     _mitt_refresh_timer: QTimer | None = None
     _mitt_playing: frozenset = frozenset()
+    # What is on on the folders' tiles: whether it shows, kept for the minute.
+    _mitt_grid_now = True
+    _mitt_fnow: dict = {}
+    _mitt_fnow_stamp: tuple | None = None
+    _mitt_fnow_look: tuple | None = None
     _mitt_live_all = False
     _mitt_history_n = mitt.HISTORY_PAGE
     _mitt_off: dict | None = None
@@ -568,6 +573,7 @@ class _MittMixin:
             page.tiles.guide = self._mitt_guide
             page.tiles.line_for = self._mitt_tile_line
             page.timeline.words_for = self._mitt_row_words
+            page.folder_logos.now_for = self._mitt_folder_now
             page.folder_tiles.swatch_for = self._mitt_swatch
             page.folder_tiles.look_for = self._mitt_look
             # New episodes only open a series' page: one click there; the rest
@@ -1322,6 +1328,41 @@ class _MittMixin:
                        float(now.get("stop_timestamp") or 0), str(nxt.get("title") or ""),
                        float(nxt.get("start_timestamp") or 0))
 
+    def _mitt_folder_now(self, card: Card) -> NowNext | None:
+        """What is on on a folder's channel, for its tile (Settings >
+        Appearance turns it off): from the guide in memory, asked once a
+        minute for each tile that paints."""
+        e = card.data
+        if not self._mitt_grid_now or not isinstance(e, mitt.Entry) or e.kind != mitt.CHANNEL:
+            return None
+        guide = getattr(self, "xmltv", None)
+        try:
+            ready = guide is not None and bool(guide.is_loaded())
+        except Exception:
+            ready = False
+        stamp = (int(time.time() // 60), id(guide), ready)
+        if stamp != self._mitt_fnow_stamp:
+            self._mitt_fnow_stamp = stamp
+            self._mitt_fnow = {}
+        if card.key not in self._mitt_fnow:
+            self._mitt_fnow[card.key] = self._mitt_now(e) if ready else None
+        return self._mitt_fnow[card.key]
+
+    def _mitt_folder_now_look(self) -> None:
+        """(each second, on the folders' tab) The tiles drawn again as the
+        minute turns, the guide comes in or the setting changes."""
+        from .channel_list import grid_now_shown
+        on = grid_now_shown(self.settings)
+        try:
+            ready = bool(self.xmltv.is_loaded())
+        except Exception:
+            ready = False
+        look = (on, ready, int(time.time() // 60))
+        if look != self._mitt_fnow_look:
+            self._mitt_fnow_look = look
+            self._mitt_grid_now = on
+            self._mitt_page.folder_logos.viewport().update()
+
     def _mitt_guide(self, row: ChannelRow) -> NowNext | None:
         e = row.data
         return self._mitt_now(e) if isinstance(e, mitt.Entry) else None
@@ -1498,6 +1539,7 @@ class _MittMixin:
             return
         if page.tab() == "folders":
             self._mitt_folders_stale()
+            self._mitt_folder_now_look()
         keys = self._mitt_keys()
         if keys == self._mitt_playing:
             return

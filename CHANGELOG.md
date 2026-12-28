@@ -68,6 +68,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- The grid says what is on: the programme now and how far it has got, under each
+  channel in TV's grid and in Home's favorite folders. Settings → Appearance →
+  *Show what is on in the grid* turns it off. Thanks to ruddur for the idea (#85).
 - Multiview follows the app's volume and has a control of its own for it: a slider
   and a speaker in the corner, and the Up and Down keys.
 - Settings > Nerd > Player settings and Scripts, in place of mpv.conf and mpv

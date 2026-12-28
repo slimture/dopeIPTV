@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Vipindi vijavyo vinavyoonyeshwa",
   "setting_sort_by": "Panga orodha kulingana na",
   "setting_cat_sort_by": "Panga kategoria kulingana na",
+  "setting_grid_now": "Onyesha kinachoendelea kwenye gridi",
+  "setting_grid_now_hint": "Chini ya kila chaneli kwenye gridi ya TV na kwenye folda za vipendwa za Mwanzo: kipindi kinachoendelea sasa na kimefika wapi.",
   "setting_channel_numbers": "Onyesha nambari za chaneli",
   "setting_channel_numbers_hint": "Nambari kabla ya kila chaneli kwenye orodha ya TV. Kuandika nambari hubadili kwenda chaneli yake kwa vyovyote.",
   "setting_category_flags": "Onyesha bendera katika kategoria",

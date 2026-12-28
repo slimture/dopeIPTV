@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Iterable, Sequence
 
 from PyQt6 import sip
@@ -1066,6 +1066,8 @@ class CardModel(QAbstractListModel):
         #: The key that plays - the view's, for the screen reader's words.
         self.playing_key = ""
         self.nownext: Callable[[Any], NowNext | None] | None = None
+        #: A card's line as its view paints it, where that is not its own.
+        self.line_for: Callable[[Any], str] | None = None
 
     def rowCount(self, parent=QModelIndex()) -> int:
         return 0 if parent.isValid() else len(self._items)
@@ -1088,6 +1090,8 @@ class CardModel(QAbstractListModel):
                 nn = it.now if it.now is not None else (
                     self.nownext(it) if self.nownext is not None else None)
                 return channel_a11y(it, nn, playing)
+            if self.line_for is not None:
+                it = replace(it, line=self.line_for(it))
             return card_a11y(it, playing)
         return None
 

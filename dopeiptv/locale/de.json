@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Angezeigte kommende Sendungen",
   "setting_sort_by": "Listen sortieren nach",
   "setting_cat_sort_by": "Kategorien sortieren nach",
+  "setting_grid_now": "Laufendes Programm im Raster zeigen",
+  "setting_grid_now_hint": "Unter jedem Sender im TV-Raster und in den Favoritenordnern auf der Startseite: die laufende Sendung und wie weit sie ist.",
   "setting_channel_numbers": "Sendernummern zeigen",
   "setting_channel_numbers_hint": "Die Nummer vor jedem Sender in der TV-Liste. Eine eingetippte Nummer schaltet so oder so auf den Sender.",
   "setting_category_flags": "Flaggen in den Kategorien anzeigen",

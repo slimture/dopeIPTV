@@ -1701,7 +1701,7 @@ class _SettingsMixin:
         if "show_stream_info" in changed and self.player:
             self.player._read_stream_info()
         if changed & {"view_density", "sort_order", "show_stream_info",
-                      "list_channel_numbers"}:
+                      "list_channel_numbers", "grid_on_now"}:
             self._apply_view_settings()
             self.list_model.refresh_all()
         if "category_order" in changed:

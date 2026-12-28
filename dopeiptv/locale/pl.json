@@ -92,6 +92,8 @@
   "setting_upcoming_count": "Liczba pokazywanych kolejnych programów",
   "setting_sort_by": "Sortuj listy według",
   "setting_cat_sort_by": "Sortuj kategorie według",
+  "setting_grid_now": "Pokazuj w siatce, co jest nadawane",
+  "setting_grid_now_hint": "Pod każdym kanałem w siatce TV i w folderach ulubionych na Starcie: program nadawany teraz i jak daleko już jest.",
   "setting_channel_numbers": "Pokazuj numery kanałów",
   "setting_channel_numbers_hint": "Numer przed każdym kanałem na liście TV. Wpisanie numeru i tak przełącza na jego kanał.",
   "setting_category_flags": "Pokazuj flagi w kategoriach",

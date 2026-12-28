@@ -197,8 +197,8 @@ class _PlaceTvMixin:
         level = self._list_density()
         if level != getattr(self.delegate, "level", level):
             self.delegate.set_density(level)
-            if grid:
-                self.listw.set_grid_cell(self.delegate.grid_size())
+        if grid:                # TV's tiles have what is on under the name
+            self.listw.set_grid_cell(self.delegate.grid_size())
         timer = self._place_tv_timer
         if timer is not None:
             if not on:

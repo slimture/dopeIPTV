@@ -26,7 +26,7 @@ from .theme import P, corner_radius, on_accent
 from .widgets import plain_text
 from .category_flags import category_flag, flag_icon
 from .media_cards import (
-    BADGE_STAR, Pictures, badge_disc, bar_room, fav_mark_width, flat, paint_fav_mark,
+    BADGE_STAR, Pictures, badge_disc, bar_room, fav_mark_width, flat, paint_bar, paint_fav_mark,
     shared_pictures, then_text,
 )
 from .tv_place import (
@@ -48,6 +48,18 @@ def channel_numbers_shown(settings) -> bool:
     if settings is None:
         return False
     return str(settings.value(CHANNEL_NUMBERS_KEY, "false")).lower() in ("true", "1")
+
+
+#: Settings > Appearance, "Show what is on in the grid": the programme under
+#: a channel's name - TV's grid and Home's favourite folders.
+GRID_NOW_KEY = "grid_on_now"
+
+
+def grid_now_shown(settings) -> bool:
+    """Whether a channel's tile says what is on - it does unless turned off."""
+    if settings is None:
+        return True
+    return str(settings.value(GRID_NOW_KEY, "true")).lower() in ("true", "1")
 
 
 def _is_fav_drag(e) -> bool:
@@ -954,6 +966,10 @@ class ChannelDelegate(QStyledItemDelegate):
         #: The TV list's channel numbers shown (Settings > Appearance; off
         #: by default - zapping by number works either way).
         self.tv_numbers = False
+        #: What is on under a channel's name in the grid (grid_now_shown).
+        self.grid_now = True
+        self._now_type: tuple | None = None
+        self._now_cut: dict[tuple[str, int], str] = {}
         self._tv_pics: Pictures | None = None
         self._nn: dict = {}
         self._nn_stamp: tuple | None = None
@@ -969,6 +985,7 @@ class ChannelDelegate(QStyledItemDelegate):
         settings = getattr(self.window, "settings", None)
         self._tv_info = bool(enabled(settings))
         self.tv_numbers = channel_numbers_shown(settings)
+        self.grid_now = grid_now_shown(settings)
         if self._tv_info:
             self.row_h += self.sub_pt + 10
         self.cell_w, self.cell_h, self.grid_logo, self.grid_name_pt = \
@@ -1101,6 +1118,10 @@ class ChannelDelegate(QStyledItemDelegate):
             info_get = getattr(w, "channel_stream_info", None)
             if self._tv_info and info_get is not None:
                 parts.append(info_get(it, kind) or "")
+        elif kind == "live" and self._now_room():
+            nn = self._now_next(it)[0]
+            if nn is not None and nn.title:
+                parts.append(tr("epg_now_prefix", title=nn.title))
         elif kind in ("live", "fav") and not self.grid:
             now = w.xmltv.now_for(it)
             if now:
@@ -1246,8 +1267,26 @@ class ChannelDelegate(QStyledItemDelegate):
         painter.drawPixmap(QPointF(x, y), scaled)
 
 
+    def _now_font(self) -> tuple[QFont, QFontMetrics]:
+        """The line's font and its measures, made once for a size (every
+        tile asks, at every frame of a scroll)."""
+        app = QFont()
+        key = (self.grid_name_pt, app.key())
+        if self._now_type is None or self._now_type[0] != key:
+            app.setPointSize(max(8, self.grid_name_pt - 1))
+            self._now_type = (key, app, QFontMetrics(app))
+            self._now_cut.clear()
+        return self._now_type[1], self._now_type[2]
+
+    def _now_room(self) -> int:
+        """A tile's room for what is on: its line and the bar under it, in
+        TV's grid alone (its cells are all as tall as each other)."""
+        if not self.grid_now or getattr(self.window, "mode", "") != "live":
+            return 0
+        return self._now_font()[1].height() + 11
+
     def grid_size(self) -> QSize:
-        return QSize(self.cell_w, self.cell_h)
+        return QSize(self.cell_w, self.cell_h + self._now_room())
 
     def _header_h(self) -> int:
         # Scale the section header with the density so it stays legible next
@@ -1265,7 +1304,7 @@ class ChannelDelegate(QStyledItemDelegate):
                 return QSize(0, self.tv_row_h())
             return QSize(0, self._header_h())
         if self.grid:
-            return QSize(self.cell_w, self.cell_h)
+            return self.grid_size()
         if self.tv_rows(index.model()):
             return QSize(0, self.tv_row_h())
         return QSize(0, self.row_h)
@@ -1610,7 +1649,35 @@ class ChannelDelegate(QStyledItemDelegate):
             Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
             fm.elidedText(
                 name, Qt.TextElideMode.ElideRight, text_rect.width()))
+        if kind == "live" and self._now_room():
+            self._paint_grid_now(painter, it, QRect(
+                text_rect.x(), text_rect.y() + fm.height() + 1, text_rect.width(),
+                self._now_room()), logo_rect, option.direction)
         painter.restore()
+
+    def _paint_grid_now(self, painter, it: dict, box: QRect, logo: QRect, direction) -> None:
+        """What is on under a tile's name, from the guide in memory, and how
+        far it got, as wide as the logo; nothing for a channel with no
+        guide."""
+        nn, now = self._now_next(it)
+        if nn is None or not nn.title:
+            return
+        f, fm = self._now_font()
+        cut = self._now_cut.get((nn.title, box.width()))
+        if cut is None:
+            if len(self._now_cut) > 4000:
+                self._now_cut.clear()
+            cut = fm.elidedText(nn.title, Qt.TextElideMode.ElideRight, box.width())
+            self._now_cut[(nn.title, box.width())] = cut
+        painter.setFont(f)
+        painter.setPen(QColor(P["muted"]))
+        painter.drawText(QRect(box.x(), box.y(), box.width(), fm.height()),
+                         Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
+                         cut)
+        frac = nn.fraction(now)
+        if frac is not None:
+            paint_bar(painter, QRectF(logo.x(), box.y() + fm.height() + 3, logo.width(), 3), frac,
+                      direction == Qt.LayoutDirection.RightToLeft)
 
     def _paint_list(self, painter, option, index) -> None:
         it = index.data(Qt.ItemDataRole.UserRole) or {}
