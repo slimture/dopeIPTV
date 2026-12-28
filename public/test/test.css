@@ -1,5 +1,6 @@
 /* What the test pages have beside /style.css: the player's page, the page behind
    it and the front page's section (/test/), and the bar that leads between them. */
+.textlink .arr, .hv-tab { transition: none; }
 .built-body .credit:nth-child(7) { --d: .84s; }
 .built-body .credit:nth-child(8) { --d: .91s; }
 @media (min-width: 900px) { .built-body .credits-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
@@ -243,6 +244,28 @@
 }
 @keyframes own-grow { from { transform: scaleX(0); } }
 @media (max-width: 1000px) { .own-facts { gap: 14px; } .own-fast { width: 100%; max-width: 620px; margin: 0 auto; box-sizing: border-box; } }
+
+/* Three things it does, each drawn (render.jq tiles). */
+.tls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.tl { display: block; padding: 34px 24px 36px; border-radius: 26px; background: var(--t-grey); text-align: center; transition: transform .25s ease; }
+.tl:hover { transform: translateY(-3px); }
+.tl:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.tl-art { display: block; width: 100%; max-width: 270px; height: auto; margin: 0 auto; }
+.tl-art .off { fill: var(--line-2); }
+.tl-art .on { fill: var(--accent); }
+.tl-art .knob { fill: var(--text); }
+.tl-art .ln { fill: none; stroke: var(--text); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.tl-art .ring { fill: none; stroke: var(--line-2); stroke-width: 8; }
+.tl-art .rec { fill: var(--live); }
+.tl-text { display: block; margin-top: 22px; }
+.tl h3 { margin: 0; font-family: var(--display); font-size: 1.4rem; letter-spacing: -.025em; line-height: 1.2; }
+.tl p { margin: 6px 0 0; color: var(--muted); font-size: 17px; line-height: 1.45; }
+@media (max-width: 860px) {
+  .tls { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .tl { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 18px; align-items: center; padding: 18px 20px 18px 14px; border-radius: 20px; text-align: start; }
+  .tl-text { margin: 0; } .tl h3 { font-size: 1.15rem; } .tl p { margin-top: 3px; font-size: 15.5px; }
+}
+@media (prefers-reduced-motion: reduce) { .tl { transition: none; } .tl:hover { transform: none; } }
 
 /* -- the front page's blocks, each a tone of its own ---------------------- */
 /* A colour for three alone - dopeplayer, the home server, the music -, two
