@@ -10,6 +10,7 @@ produces today, and a mismatch says which file to regenerate.
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
