@@ -1,0 +1,80 @@
+<nav class="legal-toc" aria-label="Innehåll">
+<ol>
+<li><a href="#two">Två spelare, en idé</a></li>
+<li><a href="#computer">På datorn</a></li>
+<li><a href="#apple">På iPhone, iPad och Apple TV</a></li>
+<li><a href="#plays">Vad de spelar</a></li>
+<li><a href="#network">Nätverket</a></li>
+<li><a href="#tests">Så testas de</a></li>
+<li><a href="#numbers">Vad mätningarna säger</a></li>
+<li><a href="#limits">Vad siffrorna inte säger</a></li>
+</ol>
+</nav>
+
+<h2 id="two">Två spelare, en idé</h2>
+<p>En tv-kanal över internet är ojämnare än den ser ut. Data kommer i klumpar, anslutningen bryts, och de flesta konton tillåter bara en anslutning åt gången. En spelare som är gjord för filer ger upp eller börjar om. Våra är gjorda för just det här.</p>
+<p>De är två, eftersom enheterna är olika. Datorappen har en spelare som är skriven från grunden. Apparna för iPhone, iPad och Apple TV använder så mycket som möjligt av det Apple har byggt in, med vår egen motor framför. Idén är densamma: en anslutning, och en bild som fortsätter.</p>
+
+<h2 id="computer">På datorn</h2>
+<p>Spelaren för Linux, macOS och Windows är skriven i Rust och använder bara Rusts eget standardbibliotek. Den läser strömmen, avkodar bild och ljud, ritar undertexter och spelar in. Från systemet tar den ljudutgången, krypteringen och grafikkortet.</p>
+<ol class="tp-flow">
+<li><b>Läsa</b> En tråd håller den enda anslutningen och delar upp strömmen i bild, ljud och text.</li>
+<li><b>Avkoda</b> Grafikkortet gör det när det kan: Vulkan Video eller VA-API på Linux, VideoToolbox på Mac, Direct3D 11 eller Vulkan Video på Windows. Annars gör processorn det.</li>
+<li><b>Visa</b> En egen tråd lägger upp bilden på skärmen, så att en upptagen app inte håller upp bilden.</li>
+</ol>
+<p>Källkoden är öppen, under GPL-3, tillsammans med resten av datorappen.</p>
+
+<h2 id="apple">På iPhone, iPad och Apple TV</h2>
+<p>Här visar Apples egen spelare bilden när den kan. Då behåller vi hårdvaruavkodning, HDR, bild i bild, AirPlay och låg strömförbrukning. Det den inte kan läsa som det är packar vår motor om i enheten, utan att koda om: bild och ljud är leverantörens egna.</p>
+<p>Det Apples spelare inte alls kan avkoda går till en programvaruspelare som bygger på FFmpeg, det enda biblioteket från någon annan i appen. FFmpeg öppnar aldrig någon anslutning där, utan appen hämtar allt själv. HEVC och 4K går ändå till enhetens egen avkodare.</p>
+
+<h2 id="plays">Vad de spelar</h2>
+<div class="pl-table" tabindex="0" role="region" aria-label="Vad de spelar">
+<table>
+<thead><tr><th scope="col"></th><th scope="col">Dator</th><th scope="col">iPhone, iPad och Apple TV</th></tr></thead>
+<tbody>
+<tr><th scope="row">Bild</th><td data-for="Dator">H.264, HEVC, AV1, VP9, VP8, MPEG-2, MPEG-4, VC-1, WMV</td><td data-for="iPhone, iPad och Apple TV">H.264, HEVC med HDR10 och HLG, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td></tr>
+<tr><th scope="row">Ljud</th><td data-for="Dator">AAC, AC-3, E-AC-3, DTS, TrueHD, MP2, MP3, Opus, Vorbis, FLAC, ALAC, WMA, PCM</td><td data-for="iPhone, iPad och Apple TV">AAC, AC-3, E-AC-3, DTS, TrueHD, MPEG-ljud, Opus, FLAC, PCM</td></tr>
+<tr><th scope="row">Format</th><td data-for="Dator">MPEG-TS, HLS, DASH, MP4, Matroska, AVI, FLV, ASF, MPEG-PS</td><td data-for="iPhone, iPad och Apple TV">MPEG-TS, HLS, MP4, Matroska, AVI, FLV, MOV, MPEG-PS</td></tr>
+<tr><th scope="row">Undertexter</th><td data-for="Dator">Text-tv, DVB, PGS, VobSub, SRT, ASS, WebVTT, TTML, CEA-608 och 708</td><td data-for="iPhone, iPad och Apple TV">Text-tv, DVB, PGS, VobSub, text i Matroska</td></tr>
+<tr><th scope="row">Direktsänt</th><td data-for="Dator">Pausa och gå bakåt, arkiv, inspelning från samma anslutning</td><td data-for="iPhone, iPad och Apple TV">Pausa och gå bakåt, arkiv, förhandsvisning på Apple TV</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="network">Nätverket</h2>
+<h3>En anslutning</h3>
+<p>Den anslutning som var öppen stängs innan nästa öppnas: när du byter kanal, när spelaren försöker igen och när den provar ett annat sätt att spela samma ström. På datorn delar paus, spolning bakåt och inspelning av kanalen du ser på samma enda anslutning.</p>
+<h3>En reserv som passar kanalen</h3>
+<p>Vissa servrar skickar jämnt, andra skickar flera sekunder på en gång och sedan ingenting. Spelarna mäter varje kanals rytm, så att en vanlig paus inte tas för ett avbrott. När tillräckligt är läst slutar spelaren läsa en stund, och då bromsar nätet självt servern.</p>
+<h3>En förlorad anslutning ersätts bakom bilden</h3>
+<p>Spelaren fortsätter visa det den har i reserv medan den ansluter igen. Många leverantörer skickar då sina senaste sekunder en gång till. Spelaren letar upp stället där den slutade och fortsätter därifrån, så att du inte ser samma sak två gånger.</p>
+<p>De första försöken kommer tätt, eftersom de flesta avbrott är korta. Sedan väntar spelaren längre, så att två enheter inte slåss om samma konto och leverantören inte dränks i frågor.</p>
+<!--pl:chart again-->
+<h3>Filmer</h3>
+<p>För en film läser spelaren först innehållsförteckningen och sedan bara de delar den behöver. Ett hopp framåt laddar inte ner det som ligger emellan.</p>
+<h3>Inget utifrån är betrott</h3>
+<p>Det en leverantör skickar läses inom fasta gränser. Testerna matar läsarna med trasiga och påhittade data, för att se att inget stoppar appen.</p>
+
+<h2 id="tests">Så testas de</h2>
+<p>De flesta tester svarar ja eller nej: finns det en riktig bild, finns det ljud, fortsätter det efter ett avbrott, fanns det någonsin mer än en anslutning? De körs mot strömmar som vi gör själva och en låtsasleverantör som kan lägga på, tystna eller neka på beställning.</p>
+<!--pl:chart tests_pc-->
+<!--pl:chart tests_apple-->
+<h3>Vad vi testar med</h3>
+<ul>
+<li><strong>Påhittade strömmar.</strong> En testbild och en ton, en fil för varje kombination av bild och ljud.</li>
+<li><strong>En låtsasleverantör.</strong> Den skickar i den takt strömmen spelas och gör det dåliga servrar gör.</li>
+<li><strong>Trasiga data.</strong> Paket som saknas eller kommer två gånger, klockor som börjar om, filer som är avklippta mitt i.</li>
+</ul>
+
+<h2 id="numbers">Vad mätningarna säger</h2>
+<p>En del tester mäter också. De här två visar vad en ändring gjorde i Apple-apparnas spelare.</p>
+<!--pl:chart first-->
+<!--pl:chart bursts-->
+
+<h2 id="limits">Vad siffrorna inte säger</h2>
+<ul>
+<li>De kommer från våra egna testströmmar och våra egna maskiner. Dina kanaler, ditt nät och din enhet kan ge andra.</li>
+<li>Simulatorer och datorer spelar en del format som en riktig enhet inte gör, så ett godkänt test där är inget löfte för varje enhet.</li>
+<li>Inget här jämför oss med en annan spelare.</li>
+</ul>

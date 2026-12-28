@@ -50,7 +50,7 @@ def test_the_order_of_the_front_page(release):
     page = front_server._front(release, "en")
     sections = re.findall(r'<section(?: id="([^"]+)")?(?: class="([^"]+)")?', page)
     order = [i or c for i, c in sections]
-    assert order[:4] == ["hero", "tvmode", "features", "server"], order
+    assert order[:5] == ["hero", "tvmode", "features", "own", "server"], order
     assert order.index("server") < order.index("music") < order.index("download"), order
     assert page.index('id="apple"') < page.index('id="music"')
 

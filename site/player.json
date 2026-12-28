@@ -1,0 +1,640 @@
+{
+ "_": "/player/ (templates/player.html, render.jq page_player, public/player.js): its words in English and Swedish, what the numbers come from (about) and the formats (p the computer's player, a the Apple apps'). Only what was measured is a number here. dots: one a hundred tests, per part. tech: /player/tech/ (page_player_tech; its words site/player/<lang>.html, a chart where they say <!--pl:chart ID-->, each with how it was measured).",
+ "updated": "2026-12-28",
+ "dots": [
+  91,
+  17,
+  19
+ ],
+ "formats": {
+  "g_pic": [
+   [
+    "H.264",
+    "pa"
+   ],
+   [
+    "HEVC",
+    "pa"
+   ],
+   [
+    "HDR10",
+    "pa"
+   ],
+   [
+    "HLG",
+    "pa"
+   ],
+   [
+    "AV1",
+    "p"
+   ],
+   [
+    "VP9",
+    "p"
+   ],
+   [
+    "VP8",
+    "p"
+   ],
+   [
+    "MPEG-2",
+    "pa"
+   ],
+   [
+    "MPEG-4",
+    "pa"
+   ],
+   [
+    "VC-1",
+    "pa"
+   ],
+   [
+    "WMV",
+    "pa"
+   ]
+  ],
+  "g_snd": [
+   [
+    "AAC",
+    "pa"
+   ],
+   [
+    "AC-3",
+    "pa"
+   ],
+   [
+    "E-AC-3",
+    "pa"
+   ],
+   [
+    "DTS",
+    "pa"
+   ],
+   [
+    "TrueHD",
+    "pa"
+   ],
+   [
+    "MP3",
+    "pa"
+   ],
+   [
+    "Opus",
+    "pa"
+   ],
+   [
+    "FLAC",
+    "pa"
+   ],
+   [
+    "Vorbis",
+    "p"
+   ],
+   [
+    "ALAC",
+    "p"
+   ],
+   [
+    "WMA",
+    "p"
+   ]
+  ],
+  "g_box": [
+   [
+    "MPEG-TS",
+    "pa"
+   ],
+   [
+    "HLS",
+    "pa"
+   ],
+   [
+    "DASH",
+    "p"
+   ],
+   [
+    "MP4",
+    "pa"
+   ],
+   [
+    "MKV",
+    "pa"
+   ],
+   [
+    "AVI",
+    "pa"
+   ],
+   [
+    "FLV",
+    "pa"
+   ]
+  ],
+  "g_sub": [
+   [
+    "Teletext",
+    "pa"
+   ],
+   [
+    "DVB",
+    "pa"
+   ],
+   [
+    "PGS",
+    "pa"
+   ],
+   [
+    "VobSub",
+    "pa"
+   ],
+   [
+    "SRT",
+    "pa"
+   ],
+   [
+    "ASS",
+    "p"
+   ],
+   [
+    "WebVTT",
+    "p"
+   ],
+   [
+    "CEA-608",
+    "p"
+   ]
+  ]
+ },
+ "text": {
+  "en": {
+   "title": "The player",
+   "desc": "How the players in dopeIPTV keep the picture going on one connection. Pull the plug and see.",
+   "h1a": "Pull the plug.",
+   "h1b": "The picture goes on.",
+   "lede": "Our own player, made for TV over the internet.",
+   "demo_go": "Pull the plug",
+   "demo_len": "The provider is gone for",
+   "sec": "%N% s",
+   "demo_reserve": "In reserve",
+   "demo_try": "New tries",
+   "demo_provider": "Provider",
+   "demo_you": "Your screen",
+   "m_on": "Connected. A few seconds are always read ahead.",
+   "m_off": "The connection is gone. The picture plays from the reserve.",
+   "m_empty": "The reserve is empty. The picture waits.",
+   "m_back": "Back after %N% s. The picture never stopped.",
+   "m_back2": "Back after %N% s. The picture stood still for %M% s.",
+   "demo_note": "A simplified picture of how it works, with 10 seconds in reserve.",
+   "race_h": "From 9 seconds to 4.3.",
+   "race_p": "Time to the first picture, in real time.",
+   "before": "Before",
+   "after": "After",
+   "again": "Run it again",
+   "race_note": "HEVC in a provider's HLS, in the player for iPhone, iPad and Apple TV.",
+   "st50": "of 50 pictures shown, every second",
+   "st50n": "50",
+   "st0": "pictures dropped",
+   "st1": "to the first picture, from a file",
+   "st1n": "0.1 s",
+   "st_one": "connection is enough.",
+   "burst_h": "Needless reconnections in a minute",
+   "burst_p": "With a provider that sends in bursts.",
+   "how_h": "Three steps. Nothing in the way.",
+   "dev": "Device",
+   "pc": "Computer",
+   "apple": "iPhone, iPad, Apple TV",
+   "s1": "Read",
+   "s2": "Decode",
+   "s3": "Show",
+   "pc1": "Our own reader, written in Rust",
+   "pc2": "The graphics card, or our own decoders",
+   "pc3": "A thread that does nothing else",
+   "ap1": "Our own engine, one connection",
+   "ap2": "The device's own chip, or software",
+   "ap3": "Apple's player, with AirPlay and HDR",
+   "fmt_h": "It plays that, too.",
+   "g_pic": "Picture",
+   "g_snd": "Sound",
+   "g_box": "Containers",
+   "g_sub": "Subtitles",
+   "t_h": "About 12,700 tests.",
+   "t_p": "Each dot is a hundred. Tap a colour.",
+   "t1": "The computer app",
+   "t2": "The computer's player",
+   "t3": "The Apple apps and their player",
+   "n1": "9,100",
+   "n2": "1,700",
+   "n3": "1,900",
+   "d_h": "About the numbers",
+   "more": "How it works inside",
+   "more_net": "More about the network",
+   "more_fmt": "Everything they play",
+   "more_test": "How we test"
+  },
+  "sv": {
+   "title": "Spelaren",
+   "desc": "Så håller spelarna i dopeIPTV bilden i gång på en enda anslutning. Dra ur sladden och se.",
+   "h1a": "Dra ur sladden.",
+   "h1b": "Bilden fortsätter.",
+   "lede": "Vår egen spelare, gjord för tv över internet.",
+   "demo_go": "Dra ur sladden",
+   "demo_len": "Leverantören är borta i",
+   "sec": "%N% s",
+   "demo_reserve": "I reserv",
+   "demo_try": "Nya försök",
+   "demo_provider": "Leverantör",
+   "demo_you": "Din skärm",
+   "m_on": "Ansluten. Några sekunder är alltid lästa i förväg.",
+   "m_off": "Anslutningen är borta. Bilden spelas ur reserven.",
+   "m_empty": "Reserven är slut. Bilden väntar.",
+   "m_back": "Tillbaka efter %N% s. Bilden stannade aldrig.",
+   "m_back2": "Tillbaka efter %N% s. Bilden stod still i %M% s.",
+   "demo_note": "En förenklad bild av hur det fungerar, med 10 sekunder i reserv.",
+   "race_h": "Från 9 sekunder till 4,3.",
+   "race_p": "Tid till första bilden, i verklig tid.",
+   "before": "Före",
+   "after": "Efter",
+   "again": "Kör igen",
+   "race_note": "HEVC i en leverantörs HLS, i spelaren för iPhone, iPad och Apple TV.",
+   "st50": "av 50 bilder visade, varje sekund",
+   "st50n": "50",
+   "st0": "tappade bilder",
+   "st1": "till första bilden, från en fil",
+   "st1n": "0,1 s",
+   "st_one": "anslutning räcker.",
+   "burst_h": "Onödiga återanslutningar på en minut",
+   "burst_p": "Med en leverantör som skickar ryckigt.",
+   "how_h": "Tre steg. Inget i vägen.",
+   "dev": "Enhet",
+   "pc": "Dator",
+   "apple": "iPhone, iPad, Apple TV",
+   "s1": "Läsa",
+   "s2": "Avkoda",
+   "s3": "Visa",
+   "pc1": "Vår egen läsare, skriven i Rust",
+   "pc2": "Grafikkortet, eller våra egna avkodare",
+   "pc3": "En tråd som inte gör något annat",
+   "ap1": "Vår egen motor, en anslutning",
+   "ap2": "Enhetens eget chip, eller programvara",
+   "ap3": "Apples spelare, med AirPlay och HDR",
+   "fmt_h": "Den spelar det också.",
+   "g_pic": "Bild",
+   "g_snd": "Ljud",
+   "g_box": "Format",
+   "g_sub": "Undertexter",
+   "t_h": "Ungefär 12 700 tester.",
+   "t_p": "Varje prick är hundra. Tryck på en färg.",
+   "t1": "Datorappen",
+   "t2": "Datorns spelare",
+   "t3": "Apple-apparna och deras spelare",
+   "n1": "9 100",
+   "n2": "1 700",
+   "n3": "1 900",
+   "d_h": "Om siffrorna",
+   "more": "Så fungerar det inuti",
+   "more_net": "Mer om nätverket",
+   "more_fmt": "Allt de spelar",
+   "more_test": "Så testar vi"
+  }
+ },
+ "about": {
+  "en": [
+   "Time to the first picture: one measurement before and one after a change in the Apple apps' player, with a synthetic stream, 6 December 2026.",
+   "Reconnections: one measurement before and one after, with a stand-in provider that sends six seconds at a time, on a Mac, 29 November 2026. Nine became none.",
+   "50 pictures a second, none dropped: three rounds of 10 seconds each in the mini player, the pop-out and full screen, 28 December 2026. The test version of 2.1.0 on Linux, AMD Ryzen 9 5900X, NVIDIA RTX 4070 SUPER, a synthetic H.264 file in 1920 by 1080. The first picture came after 0.09 to 0.17 s; up to two pictures were skipped as it began.",
+   "Tests: test functions counted in the source code, 28 December 2026, rounded.",
+   "The numbers come from our own test streams and machines. Your channels, network and device may give others. Nothing here compares us with another player."
+  ],
+  "sv": [
+   "Tid till första bilden: en mätning före och en efter en ändring i Apple-apparnas spelare, med en konstgjord ström, 6 december 2026.",
+   "Återanslutningar: en mätning före och en efter, med en låtsasleverantör som skickar sex sekunder åt gången, på en Mac, 29 november 2026. Nio blev noll.",
+   "50 bilder i sekunden, ingen tappad: tre omgångar på 10 sekunder var i minispelaren, det fristående fönstret och helskärm, 28 december 2026. Testversionen av 2.1.0 på Linux, AMD Ryzen 9 5900X, NVIDIA RTX 4070 SUPER, en konstgjord H.264-fil i 1920 gånger 1080. Den första bilden kom efter 0,09 till 0,17 s, och upp till två bilder hoppades över när det började.",
+   "Tester: testfunktioner räknade i källkoden, 28 december 2026, avrundat.",
+   "Siffrorna kommer från våra egna testströmmar och maskiner. Dina kanaler, ditt nät och din enhet kan ge andra. Inget här jämför oss med en annan spelare."
+  ]
+ },
+ "tech": {
+  "en": {
+   "title": "The player, inside",
+   "desc": "How the players in dopeIPTV are built, how they keep one connection alive, and what their tests measure.",
+   "lede": "For those who want to know how it works.",
+   "how": "About these numbers",
+   "back": "The player"
+  },
+  "sv": {
+   "title": "Spelaren, inifrån",
+   "desc": "Så är spelarna i dopeIPTV byggda, så håller de liv i en enda anslutning, och det här mäter testerna.",
+   "lede": "För den som vill veta hur det fungerar.",
+   "how": "Om siffrorna",
+   "back": "Spelaren"
+  },
+  "charts": {
+   "first": {
+    "kind": "bars",
+    "max": 10,
+    "en": {
+     "title": "Time to the first picture",
+     "sub": "Seconds, HEVC in a provider's HLS, in the Apple apps' player. Shorter is better.",
+     "how": "One measurement before and one after the change, with a synthetic stream, on 6 December 2026. It shows what the change did; it is no promise for every channel."
+    },
+    "sv": {
+     "title": "Tid till första bilden",
+     "sub": "Sekunder, HEVC i en leverantörs HLS, i Apple-apparnas spelare. Kortare är bättre.",
+     "how": "En mätning före och en efter ändringen, med en konstgjord ström, den 6 december 2026. Den visar vad ändringen gjorde och är inget löfte för varje kanal."
+    },
+    "rows": [
+     {
+      "value": 9.0,
+      "muted": true,
+      "en": [
+       "Before",
+       "9.0 s"
+      ],
+      "sv": [
+       "Före",
+       "9,0 s"
+      ]
+     },
+     {
+      "value": 4.3,
+      "en": [
+       "After",
+       "4.3 s"
+      ],
+      "sv": [
+       "Efter",
+       "4,3 s"
+      ]
+     }
+    ]
+   },
+   "bursts": {
+    "kind": "bars",
+    "max": 10,
+    "en": {
+     "title": "Needless reconnections in a minute",
+     "sub": "A provider that sends six seconds at once and then goes quiet. Fewer is better.",
+     "how": "One measurement before and one after the change, with a stand-in provider and the Apple player running on a Mac, on 29 November 2026. Before, the picture stood still for 2.4 to 4.3 seconds again and again; after, at most once, for 2.8 to 4.1 seconds."
+    },
+    "sv": {
+     "title": "Onödiga återanslutningar på en minut",
+     "sub": "En leverantör som skickar sex sekunder på en gång och sedan är tyst. Färre är bättre.",
+     "how": "En mätning före och en efter ändringen, med en låtsasleverantör och Apple-spelaren på en Mac, den 29 november 2026. Före stod bilden still i 2,4 till 4,3 sekunder gång på gång, efter högst en gång, i 2,8 till 4,1 sekunder."
+    },
+    "rows": [
+     {
+      "value": 9,
+      "muted": true,
+      "en": [
+       "Before",
+       "9"
+      ],
+      "sv": [
+       "Före",
+       "9"
+      ]
+     },
+     {
+      "value": 0,
+      "en": [
+       "After",
+       "0"
+      ],
+      "sv": [
+       "Efter",
+       "0"
+      ]
+     }
+    ]
+   },
+   "again": {
+    "kind": "times",
+    "max": 60,
+    "en": {
+     "title": "When the player asks again",
+     "sub": "Each dot is one new try, in seconds from the moment the connection was lost or refused.",
+     "how": "Read from the players' code, not measured: the shortest waits there are. A try that takes time to fail moves the later ones on. A server that says how long to wait is given up to 30 seconds."
+    },
+    "sv": {
+     "title": "När spelaren frågar igen",
+     "sub": "Varje prick är ett nytt försök, i sekunder från det att anslutningen försvann eller nekades.",
+     "how": "Läst ur spelarnas kod, inte uppmätt: det är de kortaste väntetiderna. Ett försök som tar tid att misslyckas flyttar fram de senare. En server som säger hur länge man ska vänta får upp till 30 sekunder."
+    },
+    "rows": [
+     {
+      "at": [
+       0,
+       1,
+       3,
+       5,
+       7,
+       9,
+       11,
+       14,
+       20,
+       32,
+       44,
+       56
+      ],
+      "en": [
+       "Computer: connection lost"
+      ],
+      "sv": [
+       "Dator: anslutningen försvann"
+      ]
+     },
+     {
+      "at": [
+       2,
+       6,
+       14,
+       29,
+       59
+      ],
+      "en": [
+       "Computer: account in use"
+      ],
+      "sv": [
+       "Dator: kontot används redan"
+      ]
+     },
+     {
+      "at": [
+       0,
+       1,
+       3,
+       5
+      ],
+      "en": [
+       "Apple: behind the picture"
+      ],
+      "sv": [
+       "Apple: bakom bilden"
+      ]
+     },
+     {
+      "at": [
+       0,
+       1,
+       3,
+       7,
+       15,
+       30,
+       45,
+       60
+      ],
+      "en": [
+       "Apple: if that was not enough"
+      ],
+      "sv": [
+       "Apple: om det inte räckte"
+      ]
+     },
+     {
+      "at": [
+       5,
+       15,
+       35
+      ],
+      "en": [
+       "Apple: refused by the provider"
+      ],
+      "sv": [
+       "Apple: nekad av leverantören"
+      ]
+     }
+    ]
+   },
+   "tests_pc": {
+    "kind": "bars",
+    "max": 10000,
+    "en": {
+     "title": "Tests on the computer",
+     "sub": "Number of test functions, rounded.",
+     "how": "Counted in the source code on 28 December 2026. One function may run many times with different input."
+    },
+    "sv": {
+     "title": "Tester på datorn",
+     "sub": "Antal testfunktioner, avrundat.",
+     "how": "Räknat i källkoden den 28 december 2026. En funktion kan köras många gånger med olika indata."
+    },
+    "rows": [
+     {
+      "value": 9100,
+      "en": [
+       "The app",
+       "9,100"
+      ],
+      "sv": [
+       "Appen",
+       "9 100"
+      ]
+     },
+     {
+      "value": 1700,
+      "en": [
+       "The player",
+       "1,700"
+      ],
+      "sv": [
+       "Spelaren",
+       "1 700"
+      ]
+     }
+    ]
+   },
+   "tests_apple": {
+    "kind": "bars",
+    "max": 700,
+    "en": {
+     "title": "Tests on iPhone, iPad and Apple TV",
+     "sub": "Number of test functions, approximate.",
+     "how": "Counted in the source code on 28 December 2026. Not every test runs on every device."
+    },
+    "sv": {
+     "title": "Tester på iPhone, iPad och Apple TV",
+     "sub": "Antal testfunktioner, ungefär.",
+     "how": "Räknat i källkoden den 28 december 2026. Alla tester körs inte på alla enheter."
+    },
+    "rows": [
+     {
+      "value": 633,
+      "en": [
+       "The player",
+       "633"
+      ],
+      "sv": [
+       "Spelaren",
+       "633"
+      ]
+     },
+     {
+      "value": 365,
+      "en": [
+       "Home server",
+       "365"
+      ],
+      "sv": [
+       "Hemservern",
+       "365"
+      ]
+     },
+     {
+      "value": 287,
+      "en": [
+       "Storage",
+       "287"
+      ],
+      "sv": [
+       "Lagring",
+       "287"
+      ]
+     },
+     {
+      "value": 243,
+      "en": [
+       "Providers and guide",
+       "243"
+      ],
+      "sv": [
+       "Leverantörer och guide",
+       "243"
+      ]
+     },
+     {
+      "value": 198,
+      "en": [
+       "App logic",
+       "198"
+      ],
+      "sv": [
+       "Appens logik",
+       "198"
+      ]
+     },
+     {
+      "value": 98,
+      "en": [
+       "iPhone and iPad screens",
+       "98"
+      ],
+      "sv": [
+       "Vyer på iPhone och iPad",
+       "98"
+      ]
+     },
+     {
+      "value": 69,
+      "en": [
+       "Apple TV with the remote",
+       "69"
+      ],
+      "sv": [
+       "Apple TV med fjärrkontrollen",
+       "69"
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

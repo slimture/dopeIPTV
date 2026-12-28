@@ -99,7 +99,7 @@ def test_the_section_comes_after_the_player_itself(release):
     page = _front(release, "en")
     sections = re.findall(r'<section(?: id="([^"]+)")?(?: class="([^"]+)")?', page)
     order = [i or c for i, c in sections]
-    assert order[:4] == ["hero", "tvmode", "features", "server"], order
+    assert order[:5] == ["hero", "tvmode", "features", "own", "server"], order
     # Not in the header's bar - dopeIPTV is a player first - but the
     # menu's last row, the menu every page has.
     bar = re.search(r'<nav class="links"[^>]*>(.*?)</nav>', page, re.S).group(1)

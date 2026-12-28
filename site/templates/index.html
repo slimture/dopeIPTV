@@ -92,6 +92,30 @@
     </div>
   </section>
 
+  <!-- The app's own player: a small picture of what it does when the
+       connection goes, moved by style.css alone; the whole story is /player/. -->
+  <section id="own" class="own">
+    <div class="wrap split split-flip">
+      <div class="split-text">
+        <p class="eyebrow">{{h:own_eyebrow}}</p>
+        <h2>{{h:own_h1}} <span class="pv-grad">{{h:own_h2}}</span></h2>
+        <p class="split-lede">{{h:own_p}}</p>
+        <ul class="own-facts">
+          <li><b>1</b><span>{{h:own_f1}}</span></li>
+          <li><b>0</b><span>{{h:own_f2}}</span></li>
+          <li><b>{{h:own_f3n}}</b><span>{{h:own_f3}}</span></li>
+        </ul>
+        <p class="split-more"><a class="textlink" href="/player/">{{h:own_link}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
+      </div>
+      <div class="own-demo" aria-hidden="true">
+        <svg class="pv-defs" focusable="false"><defs><linearGradient id="own-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27306e"/><stop offset=".55" stop-color="#b0568f"/><stop offset="1" stop-color="#ff9d6b"/></linearGradient></defs></svg>
+        <div class="pv-tv"><svg class="pv-scene" viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><rect width="640" height="360" fill="url(#own-sky)"/><circle class="pv-sun" cx="120" cy="150" r="34" fill="#ffd27a"/><path d="M0 250 Q110 150 230 235 T470 215 T640 240 V360 H0Z" fill="#4a3a86"/><path d="M0 295 Q150 215 300 285 T640 270 V360 H0Z" fill="#2c2560"/><path d="M0 330 Q200 285 380 325 T640 315 V360 H0Z" fill="#171638"/></svg></div>
+        <div class="own-line"><span class="own-wire"><i></i><i></i><i></i><i></i></span><span class="own-cut"></span></div>
+        <div class="own-res"><span>{{h:own_reserve}}</span><span class="pv-bar"><i></i></span></div>
+      </div>
+    </div>
+  </section>
+
   <!-- Home server: the computer as the home's TV server, high on the page -
        the app on the computer and on an iPhone, then what it does. -->
   <section id="server" class="srv">

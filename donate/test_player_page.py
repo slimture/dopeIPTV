@@ -1,0 +1,139 @@
+"""/player/ (to try) and /player/tech/ (to read): render.jq page_player and
+page_player_tech, site/player.json, site/player/, public/player.js.
+
+- both are there in English and Swedish, with the same words, charts and
+  headings, and every link from the first to the second lands on a heading;
+- the numbers are the same on both, a bar is as long as its number says and
+  every chart says where its numbers come from;
+- no inline style (the site's CSP), and player.js fetches and keeps nothing;
+- they promise nothing the Apple app does not do and name no other player.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SITE = os.path.join(ROOT, "site")
+CHART = re.compile(r"<!--pl:chart ([a-z_]+)-->")
+needs_jq = pytest.mark.skipif(not shutil.which("jq"), reason="jq renders the pages")
+
+
+def _read(*parts):
+    with open(os.path.join(SITE, *parts), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _data():
+    return json.loads(_read("player.json"))
+
+
+def _render(tmp_path, page, lang):
+    words = "sv" if lang == "sv" else "en"
+    files = {n: os.path.join(SITE, f) for n, f in {
+        "site": "i18n.json", "helpfile": "help.json", "featfile": "features.json", "fmt": "formats.json",
+        "legal": "legal.json", "en": "lang/en.json", "tr": f"lang/{lang}.json", "spots": "spots.json",
+        "plfile": "player.json", "apple": "apple.json", "android": "android.json"}.items()}
+    rel = tmp_path / "rel.json"
+    rel.write_text('{"version": "2.1.0", "published_at": "2026-12-24T22:34:54Z", "notes": "", "assets": []}')
+    files["rel"] = str(rel)
+    files.update(dict.fromkeys(("dl", "tpfile", "reviews"), os.devnull))
+    args = ["jq", "-n", "-j", "-f", os.path.join(SITE, "render.jq")]
+    for k, v in {"page": page, "lang": lang, "year": "2026", "sums": "", "pics_v": "x", "tips": "",
+                 "tip_url": "", "tip_hint": "", "blang": words}.items():
+        args += ["--arg", k, v]
+    for k, v in {"avail": '["en","sv","ar"]', "asset_urls": "{}", "screenshots": "[]", "help_mtime": "0",
+                 "tplangs": "[]"}.items():
+        args += ["--argjson", k, v]
+    for k, v in files.items():
+        args += ["--slurpfile", k, v]
+    for k, v in {"tpl": f"templates/{page}.html", "navtpl": "templates/nav.html",
+                 "body": f"player/{words}.html"}.items():
+        args += ["--rawfile", k, os.path.join(SITE, v)]
+    done = subprocess.run(args, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def test_both_languages_say_the_same_things():
+    d = _data()
+    assert set(d["text"]["en"]) == set(d["text"]["sv"]) and all(all(v.values()) for v in d["text"].values())
+    assert len(d["about"]["en"]) == len(d["about"]["sv"])
+    en, sv = _read("player", "en.html"), _read("player", "sv.html")
+    assert CHART.findall(en) == CHART.findall(sv)
+    assert set(CHART.findall(en)) == set(d["tech"]["charts"])
+    heads = re.findall(r'<h2 id="([a-z]+)">', en)
+    for words in (en, sv):
+        assert re.findall(r'<h2 id="([a-z]+)">', words) == heads
+        assert re.findall(r'<li><a href="#([a-z]+)">', words) == heads
+    links = re.findall(r'href="/player/tech/(?:#([a-z]+))?"', _read("templates", "player.html"))
+    assert "" in links and {x for x in links if x} <= set(heads)
+
+
+def test_the_numbers_agree_and_say_where_they_come_from():
+    d = _data()
+    c = d["tech"]["charts"]
+    assert [r["value"] for r in c["first"]["rows"]] == \
+        [float(x) for x in re.findall(r'data-s="([0-9.]+)"', _read("templates", "player.html"))]
+    assert d["dots"][:2] == [r["value"] // 100 for r in c["tests_pc"]["rows"]]
+    assert d["dots"][2] == round(sum(r["value"] for r in c["tests_apple"]["rows"]) / 100)
+    assert "{:,}".format(sum(d["dots"]) * 100) in d["text"]["en"]["t_h"]
+    for name, x in c.items():
+        for lang in ("en", "sv"):
+            assert all(x[lang][k].strip() for k in ("title", "sub", "how")), name
+        for r in x["rows"]:
+            assert all(0 <= v <= x["max"] for v in ([r["value"]] if "value" in r else r["at"])), (name, r)
+
+
+@needs_jq
+@pytest.mark.parametrize("page", ["player", "player-tech"])
+@pytest.mark.parametrize("lang", ["en", "sv", "ar"])
+def test_the_pages_as_they_are_served(tmp_path, page, lang):
+    html = _render(tmp_path, page, lang)
+    assert "<!--pl:" not in html and "{{" not in html
+    assert ("legal-note" in html) == (lang == "ar")
+    doc = html[html.index("<main"):html.index("</main>")]
+    assert " style=" not in doc and "<script" not in doc
+    ids = re.findall(r' id="([^"]+)"', html)
+    assert len(ids) == len(set(ids))
+    if page == "player":
+        assert doc.count('<i class="g') == sum(_data()["dots"])
+        return
+    want = [r["value"] / c["max"] * 100 for n in CHART.findall(_read("player", "en.html"))
+            for c in [_data()["tech"]["charts"][n]] if c["kind"] == "bars" for r in c["rows"] if r["value"]]
+    got = [float(x) for x in re.findall(r'<rect x="0" y="4" width="([0-9.]+)%" height="16" rx="4"/>', doc)]
+    assert got == pytest.approx([max(w, 0.8) for w in want])
+
+
+def test_the_script_fetches_and_keeps_nothing():
+    with open(os.path.join(ROOT, "public", "player.js"), encoding="utf-8") as fh:
+        js = fh.read()
+    assert not re.search(r"fetch\(|XMLHttp|sendBeacon|localStorage|sessionStorage|cookie|innerHTML|eval\(", js)
+    assert "prefers-reduced-motion" in js
+
+
+def test_they_promise_nothing_the_apple_app_does_not_do():
+    said = _read("player.json")
+    for lang in ("en", "sv"):
+        words = _read("player", f"{lang}.html")
+        for cell in re.findall(r'data-for="iPhone[^"]*">(.*?)</td>', words):
+            assert not re.search(r"record|download|inspel|ladda", cell, re.I)
+        said += words
+    assert not re.search(r"chromecast|\bmpv\b|\bvlc\b", said, re.I)
+
+
+def test_the_front_page_leads_to_the_player():
+    root = Path(__file__).resolve().parent.parent
+    page = (root / "site/templates/index.html").read_text(encoding="utf-8")
+    own = page.split('<section id="own"', 1)[1].split("</section>", 1)[0]
+    assert 'href="/player/"' in own
+    assert "style=" not in own
+    english = json.loads((root / "site/lang/en.json").read_text(encoding="utf-8"))
+    said = json.dumps(english)
+    for key in re.findall(r"\{\{h:(own_\w+)\}\}", own):
+        assert f'"{key}"' in said, key

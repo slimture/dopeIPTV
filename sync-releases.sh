@@ -562,7 +562,7 @@ snapshot() {  # snapshot /name.ext: the copy's address, made if it is new
     if [ -f "$ASSETS/$name" ]; then rm -f "$tmp"; else mv -f "$tmp" "$ASSETS/$name"; fi
     printf '/assets/%s' "$name"
 }
-asset_urls=$(for p in /style.css /nav.js /app.js /help.js /features.js /events.js /transparency.js /apple-way.js; do
+asset_urls=$(for p in /style.css /nav.js /app.js /help.js /features.js /events.js /transparency.js /player.js /apple-way.js; do
     printf '%s\t%s\n' "$p" "$(snapshot "$p")"
 done | jq -R 'split("\t") | {key: .[0], value: .[1]}' | jq -cs from_entries)
 # The app's pictures, per language: public/screenshots/<lang>/<name>.webp,
@@ -641,7 +641,7 @@ render() {  # render PAGE LANG TEMPLATE OUTFILE [BODY [BODY_LANG]]
         --slurpfile fmt "$SITE/formats.json" --slurpfile legal "$SITE/legal.json" \
         --slurpfile en "$SITE/lang/en.json" --slurpfile tr "$tr" \
         --slurpfile rel "$rel" --slurpfile dl "$counts" --slurpfile spots "$spots" \
-        --slurpfile tpfile "$tpfile" --argjson tplangs "$tplangs" --arg blang "${6:-}" \
+        --slurpfile plfile "$SITE/player.json" --slurpfile tpfile "$tpfile" --argjson tplangs "$tplangs" --arg blang "${6:-}" \
         --slurpfile apple "$SITE/apple.json" --slurpfile android "$SITE/android.json" --slurpfile reviews "$reviews" \
         --rawfile tpl "$3" --rawfile navtpl "$SITE/templates/nav.html" \
         --rawfile body "${5:-/dev/null}" > "$4"
@@ -669,6 +669,12 @@ for c in $codes; do
     # FFmpeg's source as the LGPL asks, the address its acknowledgements
     # link to (its files in public/apple/source/<version>/, apple.json's source).
     render apple-source "$c" "$SITE/templates/apple-source.html" "$OUT/i18n/$c/apple/source/index.html"
+    # The player, to try and in numbers (site/player.json).
+    render player "$c" "$SITE/templates/player.html" "$OUT/i18n/$c/player/index.html"
+    b=en
+    [ -f "$SITE/player/$c.html" ] && b=$c
+    render player-tech "$c" "$SITE/templates/player-tech.html" \
+        "$OUT/i18n/$c/player/tech/index.html" "$SITE/player/$b.html" "$b"
     render 404 "$c" "$SITE/templates/404.html" "$OUT/i18n/$c/404.html"
     if [ "$tpfile" != /dev/null ] && [ -f "$SITE/transparency/en.html" ]; then
         b=en

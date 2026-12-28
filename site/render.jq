@@ -369,6 +369,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
        elif $current == "transparency" then "/transparency/"
        elif $current == "apple" then "/apple/"
        elif $current == "android" then "/android/"
+       elif $current == "player" then "/player/"
+       elif $current == "player-tech" then "/player/tech/"
        elif $current == "server" then "/server/"
        elif $current == "apple-support" then "/apple/support/"
        elif $current == "apple-source" then "/apple/source/"
@@ -1713,6 +1715,74 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          meta: (t("tp_meta") | h | gsub("%VERSION%"; $TP.version | h) | gsub("%DATE%"; fmt_date_in($TP.made; $bl) | h)),
          toc: $parts.toc, body: $parts.body});
 
+# -- /player/: the player, to try ---------------------------------------------------
+# Its words (English where a language has none), its numbers and where they
+# come from are site/player.json; templates/player.html draws them and
+# public/player.js moves them. A picture a decimal comma is written with is
+# the language's own words' business, never the script's alone (data-end).
+  def page_player:
+    ($ARGS.named.plfile[0] // error("render.jq: no player.json")) as $P
+    | (if $lang == "sv" then "sv" else "en" end) as $bl
+    | $P.text[$bl] as $w
+    | "/player/" as $path
+    | ($tpl | if $bl == "sv" then gsub(">9\\.0 s<"; ">9,0 s<") | gsub(">4\\.3 s<"; ">4,3 s<") else . end)
+    | expand(common + ($w | with_entries(.key |= "p_" + . | .value |= h))
+             + {blang: $bl, bdir: "ltr", canonical: (url($path; $bl) | h),
+                pljs: ($asset_urls["/player.js"] // "/player.js" | h)};
+        {hreflang: (([("en", "sv") as $c
+           | "<link rel=\"alternate\" hreflang=\"\($c)\" href=\"\(url($path; $c) | h)\">\n"] | add)
+           + "<link rel=\"alternate\" hreflang=\"x-default\" href=\"\($SITE + $path | h)\">\n"),
+         nav: nav("player"),
+         note: (if $bl == $lang then "" else "      <p class=\"legal-note\">\(t("tp_only_en") | h)</p>\n" end),
+         lens: ([(3, 8, 12) | "            <button type=\"button\" data-n=\"\(.)\" aria-pressed=\"\(. == 8)\">\(. as $n | $w.sec | gsub("%N%"; "\($n)") | h)</button>\n"] | add),
+         formats: ([$P.formats | to_entries[]
+           | "        <div><h3>\($w[.key] | h)</h3><p>"
+             + ([.value[] | "<span class=\"pv-f\(if .[1] == "p" then " only-pc" else "" end)\">\(.[0] | h)</span>"] | join(" ")) + "</p></div>\n"] | add),
+         dots: ([$P.dots | to_entries[] | . as $g | range($g.value) | "<i class=\"g\($g.key + 1)\"></i>"] | add),
+         about: ("        <ul>\n" + ([$P.about[$bl][] | "          <li>\(h)</li>\n"] | add) + "        </ul>\n")});
+
+# /player/tech/: the same, to read. A chart is rows of plain HTML with an SVG
+# mark each in percent: it fits a phone, needs no script and no inline style,
+# and every value stands beside its mark.
+  def pl_bar($r; $top):
+    (if $r.value <= 0 then 0 else ([$r.value / $top * 100, 0.8] | max) end) as $w
+    | "<svg class=\"pl-mark\(if $r.muted then " pl-was" else "" end)\" aria-hidden=\"true\" focusable=\"false\"><line class=\"pl-base\" x1=\"0.5\" x2=\"0.5\" y1=\"0\" y2=\"100%\"/>"
+      + (if $w == 0 then "" else "<rect x=\"0\" y=\"4\" width=\"\($w)%\" height=\"16\" rx=\"4\"/><rect x=\"0\" y=\"4\" width=\"\([$w / 2, 1] | min)%\" height=\"16\"/>" end)
+      + "</svg>";
+  def pl_chart($P; $id; $bl):
+    ($P.tech.charts[$id] // error("render.jq: no chart \($id) in player.json")) as $c
+    | $c[$bl] as $w | $P.tech[$bl] as $tx
+    | "<figure class=\"pl-fig\">\n<figcaption><b>\($w.title | h)</b> <span>\($w.sub | h)</span></figcaption>\n"
+      + (if $c.kind == "times" then
+           "<ul class=\"pl-rows pl-times\">\n"
+           + ([$c.rows[] | .[$bl][0] as $x
+               | "<li><span class=\"pl-name\">\($x | h)<span class=\"sr-only\">: \([.at[] | tostring] | join(", ")) s</span></span><svg class=\"pl-mark\" aria-hidden=\"true\" focusable=\"false\"><line class=\"pl-line\" x1=\"0\" x2=\"100%\" y1=\"12\" y2=\"12\"/>"
+                 + ([.at[] | "<circle cx=\"\(1.5 + . / $c.max * 97)%\" cy=\"12\" r=\"5\"><title>\(.) s</title></circle>"] | add) + "</svg></li>\n"] | add)
+           + "<li class=\"pl-axis\" aria-hidden=\"true\"><span class=\"pl-name\"></span><svg class=\"pl-mark\" focusable=\"false\">"
+           + ([range(0; $c.max + 1; 15) | "<text x=\"\(1.5 + . / $c.max * 97)%\" y=\"14\" text-anchor=\"\(if . == 0 then "start" elif . == $c.max then "end" else "middle" end)\">\(.) s</text>"] | add)
+           + "</svg></li>\n</ul>\n"
+         else
+           "<ul class=\"pl-rows\">\n"
+           + ([$c.rows[] | . as $r | .[$bl] as $x
+               | "<li><span class=\"pl-name\">\($x[0] | h)</span>\(pl_bar($r; $c.max))<span class=\"pl-val\">\($x[1] | h)</span></li>\n"] | add) + "</ul>\n" end)
+      + "<details class=\"pl-how\"><summary>\($tx.how | h)</summary><p>\($w.how | h)</p></details>\n</figure>";
+  def page_player_tech:
+    ($ARGS.named.plfile[0] // error("render.jq: no player.json")) as $P
+    | (if $ARGS.named.blang == "sv" then "sv" else "en" end) as $bl
+    | $P.tech[$bl] as $w
+    | "/player/tech/" as $path
+    | ($body | gsub("<!--pl:chart (?<i>[a-z_]+)-->"; pl_chart($P; .i; $bl)) | legal_toc(t("tp_toc"))) as $parts
+    | $tpl
+    | expand(common + {title: ($w.title | h), desc: ($w.desc | h), back: ($w.back | h), blang: $bl, bdir: "ltr",
+                       canonical: (url($path; $bl) | h), grid: $parts.grid};
+        {hreflang: (([("en", "sv") as $c
+           | "<link rel=\"alternate\" hreflang=\"\($c)\" href=\"\(url($path; $c) | h)\">\n"] | add)
+           + "<link rel=\"alternate\" hreflang=\"x-default\" href=\"\($SITE + $path | h)\">\n"),
+         nav: nav("player-tech"),
+         note: (if $bl == $lang then "" else "      <p class=\"legal-note\">\(t("tp_only_en") | h)</p>\n" end),
+         lede: "        <p class=\"legal-lede\">\($w.lede | h)</p>\n",
+         toc: $parts.toc, body: $parts.body});
+
 # -- sitemap.php ------------------------------------------------------------------
 
   def page_sitemap:
@@ -1763,6 +1833,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   elif $page == "404" then page_404
   elif $page == "sitemap" then page_sitemap
   elif $page == "transparency" then page_transparency
+  elif $page == "player" then page_player
+  elif $page == "player-tech" then page_player_tech
   elif $page == "apple" then page_apple
   elif $page == "android" then page_android
   elif $page == "apple-support" then page_apple_support
