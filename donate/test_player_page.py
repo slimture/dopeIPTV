@@ -189,7 +189,7 @@ def test_the_difference_from_ffmpeg_is_said_both_ways(tmp_path, lang):
             for c in _data()["compare"]["cases"]:
                 if c["on"] == on and c["view"] == view:
                     by = round((c["ours"]["fps"] / c["ffmpeg"]["fps"] - 1) * 100)
-                    want.append(("up" if by > 0 else "down" if by < 0 else "same", str(abs(by)) if by else ""))
+                    want.append(("up", str(by)) if by >= 10 else ("down" if by <= -10 else "same", ""))
     assert got == want and {"up", "down"} <= {w for w, _ in got}
 
 

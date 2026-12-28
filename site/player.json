@@ -163,8 +163,8 @@
    "yes": "Yes",
    "no": "No",
    "d_up": "%N%% faster",
-   "d_down": "%N%% slower",
-   "d_same": "Equally fast"
+   "d_down": "FFmpeg is faster here",
+   "d_same": "On a par"
   },
   "sv": {
    "title": "dopeplayer, vår egen spelare",
@@ -268,8 +268,8 @@
    "yes": "Ja",
    "no": "Nej",
    "d_up": "%N% % snabbare",
-   "d_down": "%N% % långsammare",
-   "d_same": "Lika snabba"
+   "d_down": "FFmpeg är snabbare här",
+   "d_same": "I nivå"
   }
  },
  "about": {

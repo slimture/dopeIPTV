@@ -1727,10 +1727,10 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | if $bl == "sv" then gsub("\\."; ",") else . end;
   def pl_cmp_bar($x; $top; $was):
     "<svg class=\"pv-cb\(if $was then " is-ff" else "" end)\" aria-hidden=\"true\" focusable=\"false\"><rect width=\"\($x.fps / $top * 10000 | round / 100)%\" height=\"16\" y=\"2\" rx=\"4\"/></svg>";
-  # How far the player is from FFmpeg, in words: whole percent, under one is equal.
+  # How far the player is from FFmpeg, in words: under ten percent either way is on a par.
   def pl_diff($c; $w):
     (($c.ours.fps / $c.ffmpeg.fps - 1) * 100 | round) as $d
-    | (if $d > 0 then ["is-up", $w.d_up] elif $d < 0 then ["is-down", $w.d_down] else ["is-same", $w.d_same] end) as $s
+    | (if $d >= 10 then ["is-up", $w.d_up] elif $d <= -10 then ["is-down", $w.d_down] else ["is-same", $w.d_same] end) as $s
     | "<span class=\"pv-diff \($s[0])\">\($s[1] | gsub("%N%"; "\($d | fabs)") | h)</span>";
   # What it plays, to look at: a card a group, its number and its formats as
   # tiles; player.js picks the device and fades what that one does not play.
