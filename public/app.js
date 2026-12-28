@@ -100,16 +100,17 @@
 
   function phonePage() {
     document.documentElement.classList.add("is-phone");
-    // An iPhone or iPad: dopeIPTV's own apps come first, before the
-    // computer app it cannot run. Moved in the page itself, so a screen
-    // reader and the keyboard meet it first too; Android and search
-    // engines keep the page's own order.
-    var apple = document.getElementById("apps");
+    // A phone or tablet: dopeIPTV's apps come first, before the computer
+    // app it cannot run, its own system's app on top. Moved in the page
+    // itself, so a screen reader and the keyboard meet them first too;
+    // search engines keep the page's own order.
+    var ios = /iPhone|iPad|iPod|Macintosh/.test(ua);
+    var apps = document.getElementById("apps");
     var hero = document.querySelector("main > .hero");
-    if ((/iPhone|iPad|iPod/.test(ua) || /Macintosh/.test(ua)) && apple && hero &&
-        apple.parentNode === hero.parentNode) {
-      hero.parentNode.insertBefore(apple, hero);
-      document.documentElement.classList.add("is-ios");
+    if ((ios || /Android/.test(ua)) && apps && hero && apps.parentNode === hero.parentNode) {
+      hero.parentNode.insertBefore(apps, hero);
+      var row = document.getElementById("android");
+      if (!ios && row) { row.parentNode.insertBefore(row, row.parentNode.firstChild); }
     }
     var share = document.getElementById("dlShare");
     var show = document.getElementById("dlShow");

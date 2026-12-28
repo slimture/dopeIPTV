@@ -3601,7 +3601,9 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 .pv section { text-align: center; }
 .pv-hero { padding: 64px 0 72px; }
 .pv-sec { padding: 104px 0; }
-.pv-alt { background: var(--surface); }
+/* Every other block is a shade lighter, turning slowly from the one before. */
+.pv-alt { background: linear-gradient(var(--bg), var(--surface) clamp(70px, 12vw, 170px)); }
+.pv-alt + .pv-sec { background: linear-gradient(var(--surface), var(--bg) clamp(70px, 12vw, 170px)); }
 .pv h1 { margin: 0 auto; max-width: none; font-size: clamp(40px, 7.4vw, 88px); line-height: 1.02; letter-spacing: -.035em; font-weight: 700; }
 .pv h1 { font-size: clamp(56px, 13vw, 168px); letter-spacing: -.06em; line-height: 1; }
 .pv-tag { margin: 10px 0 0; font-size: clamp(24px, 3.6vw, 44px); font-weight: 700; letter-spacing: -.03em; line-height: 1.15; }
@@ -3666,8 +3668,9 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
   .pv-steps li + li::before { inset-inline-start: 50%; top: -14px; margin: -5px 0 0 -16px; transform: rotate(90deg); }
   .pv-field { gap: 7px; }
   .pv-field i { width: 16px; height: 16px; }
-  .pv-legend button { width: 100%; }
-  .pv-legend b { margin-inline-start: auto; }
+  .pv-legend button { width: 100%; text-align: start; }
+  .pv-legend i { flex: none; }
+  .pv-legend b { margin-inline-start: auto; white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pv .pv-tile { opacity: 1; transform: none; transition: none; }
@@ -3847,6 +3850,9 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .tl { transition: none; } .tl:hover { transform: none; } }
 
+/* A link alone on its line is as high as a finger on a phone. */
+@media (max-width: 760px) { .textlink { min-height: 44px; } }
+
 /* -- the front page's blocks, each a tone of its own ---------------------- */
 /* A colour for three alone - dopeplayer, the home server, the music -, two
    quiet greys for the rest. Each begins in the tone of the block before it
@@ -3867,7 +3873,7 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 .front #download { --from: var(--t-mus); background: var(--turn), var(--t-grey); }
 .front #reviews ~ #download { --from: var(--t-plain); }
 .front #support { --from: var(--t-grey); background: var(--turn), var(--bg); }
-/* An iPhone or iPad has the apps' block first (app.js). */
+/* A phone or tablet has the apps' block first (app.js). */
 .front #apps:first-child { --from: var(--t-plain); }
 .front #server + #music { --from: var(--t-srv); }
 /* A phone has the downloads last, after what the app is built on. */
