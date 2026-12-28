@@ -111,26 +111,24 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
     en = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
     for apple in (None, {"app_store": ""}):
         front = _render(release, "index", apple=apple, tmp=str(tmp_path))
-        sec = re.search(r'<section id="apple" class="apsec".*?</section>', front, re.S).group(0)
-        # A section of its own right after the home server, which it is made
-        # for - never a line in the hero, which is the computer app's.
+        sec = re.search(r'<section id="apps" class="apsec".*?</section>', front, re.S).group(0)
+        # The apps' section right after the home server - never a line in the hero, which is the computer app's.
         assert "hero-news" not in front and "hn-tag" not in front
-        assert front.index('id="download"') > front.index('id="music"') > front.index('id="apple"') > front.index('id="server"')
+        assert front.index('id="download"') > front.index('id="music"') > front.index('id="apps"') > front.index('id="server"')
         hero = front[front.index('<section class="hero">'):front.index('<section id="tvmode"')]
         # and its one button is there: none in the hero, on an iPhone either
         assert "/apple/" not in hero and "hero-apple" not in front
-        # the app's name as a sentence of its own, as the page's other headings
-        assert f'<h2 id="apsec-h">{en["apple_sec_h"]}</h2>' in sec
-        assert en["apple_sec_h"] == en["apple_h"] + "."
-        assert f'<a class="btn primary" href="/apple/">{_beta(en["apple_news_go"])}</a>' in sec
+        assert f'<h2 id="apsec-h">{en["apps_h"]}</h2>' in sec and en["apps_p"] in sec
+        # a row each, first Apple's, and each button says whose it is
+        rows = re.findall(r'<li id="(\w+)"><h3 id="\1-h">(.*?)</h3><a class="btn primary" id="\1-go" '
+                          r'aria-labelledby="\1-go \1-h" href="(.*?)">(.*?)</a></li>', sec)
+        assert rows == [("apple", en["apple_short"].replace("&", "&amp;"), "/apple/", _beta(en["apple_news_go"])),
+                        ("android", en["apps_android"], "/android/", _beta(en["android_go"]))]
         assert "Coming soon" not in sec and "In beta" not in sec
-        for k in ("apple_does_home", "apple_iphone_p", "apple_ipad_p", "apple_tv_p"):
-            words = en[k].replace("&", "&amp;").replace("'", "&#039;")
-            assert words in sec, k
         # its own pictures, each with words for a screen reader
         for dev in ("appletv-guide-dark", "ipad-home-light", "iphone-channels-light"):
             assert f'/apple/shots/{dev}.webp' in sec
-        assert sec.count('alt="dopeIPTV on ') == 3 and "%DEVICE%" not in sec
+        assert sec.count('alt="dopeIPTV on ') in (3, 4) and "%DEVICE%" not in sec
         assert 'class="navmenu-item" href="/apple/"' in front
         page = _render(release, "apple", apple=apple, tmp=str(tmp_path))
         assert f"<h1>{en['apple_h']}</h1>" in page
@@ -159,10 +157,10 @@ def test_coming_soon_on_the_front_page_its_page_and_the_menu(release, tmp_path):
 def test_with_its_store_address_the_same_places_point_there(release, tmp_path):
     store = "https://apps.apple.com/app/dopeiptv/id1234567890"
     front = _render(release, "index", apple={"app_store": store}, tmp=str(tmp_path))
-    sec = re.search(r'<section id="apple" class="apsec".*?</section>', front, re.S).group(0)
+    sec = re.search(r'<section id="apps" class="apsec".*?</section>', front, re.S).group(0)
     en0 = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
-    assert f'<a class="btn primary" href="{store}" rel="noopener">{en0["apple_store_btn"]}</a>' in sec
-    assert _beta(en0["apple_news_go"]) not in sec
+    assert f'href="{store}" rel="noopener">{en0["apple_store_btn"]}</a>' in sec
+    assert 'href="/apple/"' not in sec and 'href="/android/"' in sec
     en = json.load(open(_f("lang", "en.json"), encoding="utf-8"))
     page = _render(release, "apple", apple={"app_store": store}, tmp=str(tmp_path))
     assert f'href="{store}" rel="noopener">{en["apple_store_btn"]}</a>' in page
@@ -414,7 +412,7 @@ def test_every_page_goes_from_the_beta_to_the_store_by_itself(release, tmp_path,
         was = _render(release, page, lang, {"app_store": ""}, str(tmp_path))
         now = _render(release, page, lang, {"app_store": store, "app_id": "1234567890"}, str(tmp_path))
         # The Android app's section says its own beta on.
-        was, now = (re.sub(r'<section id="android".*?</section>', "", out, flags=re.S) for out in (was, now))
+        was, now = (re.sub(r'<li id="android">.*?</li>', "", out, flags=re.S) for out in (was, now))
         for out in (was, now):
             assert "[beta]" not in out and "[/beta]" not in out and "[store]" not in out, page
         for part in parts:

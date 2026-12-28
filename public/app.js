@@ -100,11 +100,11 @@
 
   function phonePage() {
     document.documentElement.classList.add("is-phone");
-    // An iPhone or iPad: dopeIPTV's own app for it comes first, before the
+    // An iPhone or iPad: dopeIPTV's own apps come first, before the
     // computer app it cannot run. Moved in the page itself, so a screen
     // reader and the keyboard meet it first too; Android and search
     // engines keep the page's own order.
-    var apple = document.getElementById("apple");
+    var apple = document.getElementById("apps");
     var hero = document.querySelector("main > .hero");
     if ((/iPhone|iPad|iPod/.test(ua) || /Macintosh/.test(ua)) && apple && hero &&
         apple.parentNode === hero.parentNode) {

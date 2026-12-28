@@ -496,8 +496,6 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   .front .fl-more { margin-top: 28px; }
   .front .apsec-text { text-align: center; }
   .front .apsec-lede { margin-inline: auto; }
-  .front .apsec-dev { justify-content: center; }
-  .front .apsec-act { margin-top: 28px; }
   .front .apsec .apsec-grid { gap: 36px; }
   .front #server .srv-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; margin-top: 36px; }
   .front #server .srv-list li { justify-items: center; text-align: center; gap: 10px; }
@@ -3140,12 +3138,6 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
   gap: 56px; align-items: center; }
 .apsec h2 { margin: 0; font-size: clamp(2rem, 3.6vw, 3rem); line-height: 1.08; letter-spacing: -.035em; }
 .apsec-lede { margin: 18px 0 0; max-width: 34em; color: var(--muted); font-size: 1.15rem; line-height: 1.6; }
-.apsec-dev { list-style: none; display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 26px 0 0; padding: 0;
-  font-weight: 550; }
-.apsec-dev li { display: flex; align-items: center; gap: 9px; }
-.apsec-ico { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8;
-  stroke-linecap: round; stroke-linejoin: round; }
-.apsec-act { margin: 34px 0 0; }
 .apsec-stage { position: relative; aspect-ratio: 16 / 11; }
 .apsec-stage img { display: block; width: 100%; height: auto; }
 .apsec-tv, .apsec-ipad, .apsec-phone { position: absolute; overflow: hidden; background: #000;
@@ -3153,16 +3145,12 @@ html:has(.legal-tabbar) { scroll-padding-top: 0; }
 .apsec-tv { inset-block-start: 0; inset-inline-end: 0; width: 94%; border-radius: 14px; }
 .apsec-ipad { inset-block-end: 2%; inset-inline-start: 0; width: 46%; border-width: 7px; border-radius: 18px; }
 .apsec-phone { inset-block-end: 0; inset-inline-end: 4%; width: 20%; border-radius: 26px; }
-/* The Android app's section after it: the words on the other side, or alone
-   in the middle while it has no pictures. */
-.apsec-2 { background: linear-gradient(180deg, var(--band-ap), var(--bg)); }
-.apsec-2 .apsec-text { order: 2; }
-@media (min-width: 901px) { .apsec-2:not(.apsec-words) .apsec-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); } }
-.apsec-words .apsec-grid { grid-template-columns: minmax(0, 1fr); }
-.apsec-words .apsec-text { text-align: center; }
-.apsec-words .apsec-lede { margin-inline: auto; text-wrap: balance; }
-.apsec-words .apsec-dev { justify-content: center; }
-@media (max-width: 900px) { .apsec-2 .apsec-text { order: 0; } }
+/* The words after the pictures, but first on a narrow screen. */
+.apsec-phone-2 { inset-inline-end: 27%; }
+@media (min-width: 901px) { .apsec-text { order: 2; } .apsec .apsec-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); } }
+.apsec-rows { list-style: none; margin: 30px 0 0; padding: 0; }
+.apsec-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 20px 0; border-top: 1px solid var(--line-2); }
+.apsec-rows h3 { margin: 0; font-size: 19px; line-height: 1.3; letter-spacing: -.015em; }
 @media (max-width: 900px) {
   .apsec { padding: 72px 0 64px; }
   .apsec .apsec-grid { grid-template-columns: minmax(0, 1fr); gap: 40px; }
@@ -3865,31 +3853,30 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 @media (max-width: 1000px) { .own-facts { gap: 14px; } .own-fast { width: 100%; max-width: 620px; margin: 0 auto; box-sizing: border-box; } }
 
 /* -- the front page's blocks, each a tone of its own ---------------------- */
-/* Each begins in the tone of the block before it (--from) and turns slowly
-   into its own: no edge between two, and still a block each. The glows end
-   inside their block, so its last line is its flat tone. */
-.front { --t-tvm: #121d33; --t-own: #211834; --t-srv: #0f282e; --t-ap: #222226; --t-an: #13261c; --t-mus: #301a2c; --t-rev: #2a2219; --t-dl: #18233a; --t-card: #2e2447; --t-feat: #1b1b1e; }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .front { --t-tvm: #e3ecfa; --t-own: #f0eafc; --t-srv: #def1f2; --t-ap: #fbfbfd; --t-an: #e2f3e7; --t-mus: #fbe7f0; --t-rev: #fbf1dc; --t-dl: #e6eefb; --t-card: #ffffff; --t-feat: #fbfbfd; } }
-:root[data-theme="light"] .front { --t-tvm: #e3ecfa; --t-own: #f0eafc; --t-srv: #def1f2; --t-ap: #fbfbfd; --t-an: #e2f3e7; --t-mus: #fbe7f0; --t-rev: #fbf1dc; --t-dl: #e6eefb; --t-card: #ffffff; --t-feat: #fbfbfd; }
+/* A colour for three alone - dopeplayer, the home server, the music -, two
+   quiet greys for the rest. Each begins in the tone of the block before it
+   (--from) and turns slowly into its own: no edge between two, and still a
+   block each. The glows end inside their block: its last line is flat. */
+.front { --t-plain: #151517; --t-grey: #222226; --t-own: #211834; --t-srv: #0f282e; --t-mus: #301a2c; --t-card: #2e2447; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .front { --t-plain: #fbfbfd; --t-grey: #efeff3; --t-own: #f0eafc; --t-srv: #def1f2; --t-mus: #fbe7f0; --t-card: #ffffff; } }
+:root[data-theme="light"] .front { --t-plain: #fbfbfd; --t-grey: #efeff3; --t-own: #f0eafc; --t-srv: #def1f2; --t-mus: #fbe7f0; --t-card: #ffffff; }
 .front main > section { --turn: linear-gradient(var(--from, var(--bg)), transparent min(100%, clamp(180px, 26vw, 340px))); }
-.front #tvmode { background: var(--turn), radial-gradient(48% 48% at 24% 50%, color-mix(in srgb, var(--accent) 14%, var(--t-tvm)), var(--t-tvm)); }
-.front #features { --from: var(--t-tvm); background: var(--turn), var(--t-feat); }
-.front #own { --from: var(--t-feat); background: var(--turn), radial-gradient(48% 48% at 74% 50%, color-mix(in srgb, #b0568f 16%, var(--t-own)), var(--t-own)); }
+.front #tvmode { background: var(--turn), var(--t-grey); }
+.front #features { --from: var(--t-grey); background: var(--turn), var(--t-plain); }
+.front #own { --from: var(--t-plain); background: var(--turn), radial-gradient(48% 48% at 74% 50%, color-mix(in srgb, #b0568f 16%, var(--t-own)), var(--t-own)); }
 .front #own .own-fast { background: var(--t-card); }
 .front #server.srv { --from: var(--t-own); background: var(--turn), radial-gradient(62% 48% at 50% 48%, var(--srv-1), var(--t-srv)); }
-.front #apple { --from: var(--t-srv); background: var(--turn), var(--t-ap); }
-.front #android { --from: var(--t-ap); background: var(--turn), var(--t-an); }
-.front #music { --from: var(--t-an); background: var(--turn), radial-gradient(48% 48% at 74% 50%, var(--mus-1), var(--t-mus)); }
-.front #reviews { --from: var(--t-mus); background: var(--turn), var(--t-rev); }
-.front #download { --from: var(--t-mus); background: var(--turn), var(--t-dl); }
-.front #reviews ~ #download { --from: var(--t-rev); }
-.front #support { --from: var(--t-dl); background: var(--turn), var(--bg); }
-/* An iPhone or iPad has the Apple app's block first (app.js). */
-.front #apple:first-child { --from: var(--bg); }
-.front #apple + .hero { --from: var(--t-ap); background: var(--turn), var(--bg); }
-.front #server + #android { --from: var(--t-srv); }
+.front #apps { --from: var(--t-srv); background: var(--turn), var(--t-plain); }
+.front #music { --from: var(--t-plain); background: var(--turn), radial-gradient(48% 48% at 74% 50%, var(--mus-1), var(--t-mus)); }
+.front #reviews { --from: var(--t-mus); background: var(--turn), var(--t-plain); }
+.front #download { --from: var(--t-mus); background: var(--turn), var(--t-grey); }
+.front #reviews ~ #download { --from: var(--t-plain); }
+.front #support { --from: var(--t-grey); background: var(--turn), var(--bg); }
+/* An iPhone or iPad has the apps' block first (app.js). */
+.front #apps:first-child { --from: var(--t-plain); }
+.front #server + #music { --from: var(--t-srv); }
 /* A phone has the downloads last, after what the app is built on. */
 .is-phone .front #support { --from: var(--t-mus); }
-.is-phone .front #reviews ~ #support { --from: var(--t-rev); }
+.is-phone .front #reviews ~ #support { --from: var(--t-plain); }
 .is-phone .front #built, .is-phone .front #support + #built { background: var(--bg); }
 .is-phone .front #download { --from: var(--bg); }

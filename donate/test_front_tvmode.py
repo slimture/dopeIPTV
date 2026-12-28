@@ -52,7 +52,7 @@ def test_the_order_of_the_front_page(release):
     order = [i or c for i, c in sections]
     assert order[:5] == ["hero", "tvmode", "features", "own", "server"], order
     assert order.index("server") < order.index("music") < order.index("download"), order
-    assert page.index('id="apple"') < page.index('id="music"')
+    assert page.index('id="apps"') < page.index('id="music"')
 
 
 @pytest.mark.parametrize("lang", ["en", "sv", "ar", "ja"])
@@ -108,7 +108,7 @@ def test_the_big_headings_end_as_sentences():
         w = front_server._words(code)
         srv = w["srv_h2"].rstrip()
         stop = srv[-1] if srv[-1] in ".。।۔" else ""
-        for k in ("tvm_h", "apple_sec_h", "android_sec_h", "feat_h2", "dl_h2"):
+        for k in ("tvm_h", "feat_h2", "dl_h2"):
             assert w[k].endswith(stop) if stop else w[k][-1] not in ".。।۔", (code, k, w[k])
 
 

@@ -297,68 +297,40 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # the App Store (apple.json app_id); nothing before.
   def apple_banner:
     if $APPLE_ID == "" then "" else "<meta name=\"apple-itunes-app\" content=\"app-id=\($APPLE_ID | h)\">\n" end;
-  # The Apple app on the front page: a section of its own right after the
-  # home server, which it is made for - its own pictures on an Apple TV, an
-  # iPad and an iPhone, where each is used, and one button: the test while
-  # it is in beta, the App Store once it is there. Nothing about it in the
-  # hero: that is the computer app's, and the menu names the Apple app.
-  def apple_section:
+  # The apps for a phone, a tablet and a TV, one section after the home
+  # server: their own pictures together, then a row each - the devices and
+  # one button, the test while it is in beta, its store once it is there. The
+  # rows keep the names #apple and #android, for the links there are.
+  # Nothing about them in the hero: that is the computer app's.
+  def apps_section:
     (($ARGS.named.pics_v // "") | if test("^[A-Za-z0-9]{1,32}$") then "?v=" + . else "" end) as $q
-    | def shot($name; $dev; $alt; $cls; $w; $hh; $both):
-        (if $both then "<picture class=\"\($cls)\"><source srcset=\"/apple/shots/\($name)-dark.webp\($q)\" media=\"(prefers-color-scheme: dark)\">"
-           + "<img src=\"/apple/shots/\($name)-light.webp\($q)\"" else "<img class=\"\($cls)\" src=\"/apple/shots/\($name)-dark.webp\($q)\"" end)
+    | def pic($light; $dark; $dev; $alt; $cls; $w; $hh):
+        "        " + (if $light then "<picture class=\"\($cls)\"><source srcset=\"\($dark)\($q)\" media=\"(prefers-color-scheme: dark)\"><img src=\"\($light)\($q)\""
+           else "<img class=\"\($cls)\" src=\"\($dark)\($q)\"" end)
         + " width=\"\($w)\" height=\"\($hh)\" alt=\"\(t($alt) | gsub("%DEVICE%"; $dev) | h)\" loading=\"lazy\" decoding=\"async\">"
-        + (if $both then "</picture>" else "" end);
-      "  <section id=\"apple\" class=\"apsec\" aria-labelledby=\"apsec-h\">\n"
+        + (if $light then "</picture>" else "" end) + "\n";
+      def row($id; $name; $store; $page; $try; $get):
+        "          <li id=\"\($id)\"><h3 id=\"\($id)-h\">\(t($name) | h)</h3><a class=\"btn primary\" id=\"\($id)-go\" aria-labelledby=\"\($id)-go \($id)-h\" "
+        + (if $store == "" then "href=\"\($page)\">\(t($try) | h)" else "href=\"\($store | h)\" rel=\"noopener\">\(t($get) | h)" end) + "</a></li>\n";
+      (($ANDROID.front // {}).phone
+        | if type == "object" and ([.light, .dark] | all(type == "string" and test("^/android/shots/[A-Za-z0-9_-]{1,80}\\.webp$")))
+          then pic(.light; .dark; t("android_phone"); (.alt // "apple_alt_home"); "apsec-phone apsec-phone-2"; 660; 1467) else "" end) as $phone
+    | "  <section id=\"apps\" class=\"apsec\" aria-labelledby=\"apsec-h\">\n"
       + "    <div class=\"wrap apsec-grid\">\n"
       + "      <div class=\"apsec-text\">\n"
-      + "        <h2 id=\"apsec-h\">\(t("apple_sec_h") | h)</h2>\n"
-      + "        <p class=\"apsec-lede\">\(t("apple_does_home") | h)</p>\n"
-      + "        <ul class=\"apsec-dev\">\n"
-      + ([[["phone", "apple_iphone_p"], ["tablet", "apple_ipad_p"], ["tv", "apple_tv_p"]][] | . as [$k, $w]
-          | "          <li>\(apple_svg($k; "apsec-ico"))\(t($w) | h)</li>\n"] | add)
+      + "        <h2 id=\"apsec-h\">\(t("apps_h") | h)</h2>\n"
+      + "        <p class=\"apsec-lede\">\(t("apps_p") | h)</p>\n"
+      + "        <ul class=\"apsec-rows\">\n"
+      + row("apple"; "apple_short"; $APPLE_STORE; "/apple/"; "apple_news_go"; "apple_store_btn")
+      + row("android"; "apps_android"; $PLAY_STORE; "/android/"; "android_go"; "android_play_btn")
       + "        </ul>\n"
-      + (if $APPLE_STORE == "" then
-           "        <p class=\"apsec-act\"><a class=\"btn primary\" href=\"/apple/\">\(t("apple_news_go") | h)</a></p>\n"
-         else
-           "        <p class=\"apsec-act\"><a class=\"btn primary\" href=\"\($APPLE_STORE | h)\" rel=\"noopener\">\(t("apple_store_btn") | h)</a></p>\n"
-         end)
       + "      </div>\n"
       + "      <div class=\"apsec-stage\">\n"
-      + "        " + shot("appletv-guide"; "Apple TV"; "apple_alt_guide"; "apsec-tv"; 1920; 1080; false) + "\n"
-      + "        " + shot("ipad-home"; "iPad"; "apple_alt_home"; "apsec-ipad"; 1376; 1032; true) + "\n"
-      + "        " + shot("iphone-channels"; "iPhone"; "apple_alt_channels"; "apsec-phone"; 660; 1428; true) + "\n"
+      + pic(null; "/apple/shots/appletv-guide-dark.webp"; "Apple TV"; "apple_alt_guide"; "apsec-tv"; 1920; 1080)
+      + pic("/apple/shots/ipad-home-light.webp"; "/apple/shots/ipad-home-dark.webp"; "iPad"; "apple_alt_home"; "apsec-ipad"; 1376; 1032)
+      + $phone
+      + pic("/apple/shots/iphone-channels-light.webp"; "/apple/shots/iphone-channels-dark.webp"; "iPhone"; "apple_alt_channels"; "apsec-phone"; 660; 1428)
       + "      </div>\n"
-      + "    </div>\n"
-      + "  </section>\n\n";
-  # The Android app's, right after it and in its looks, the words on the
-  # other side: its own pictures once android.json has them (front: tv,
-  # tablet and phone, each a file under /android/shots/), the words alone in
-  # the middle until then.
-  def android_section:
-    (($ARGS.named.pics_v // "") | if test("^[A-Za-z0-9]{1,32}$") then "?v=" + . else "" end) as $q
-    | ([[["tv", "apsec-tv", 1920, 1080, "android_tv"], ["tablet", "apsec-ipad", 1376, 860, "android_tablet"],
-         ["phone", "apsec-phone", 660, 1467, "android_phone"]][] as [$k, $cls, $w, $hh, $dev]
-        | ($ANDROID.front // {})[$k] as $s
-        | select(($s | type) == "object" and ([$s.light, $s.dark] | all(type == "string" and test("^/android/shots/[A-Za-z0-9_-]{1,80}\\.webp$"))))
-        | "        <picture class=\"\($cls)\"><source srcset=\"\($s.dark)\($q)\" media=\"(prefers-color-scheme: dark)\">"
-          + "<img src=\"\($s.light)\($q)\" width=\"\($w)\" height=\"\($hh)\" alt=\"\(t($s.alt // "apple_alt_home") | gsub("%DEVICE%"; t($dev)) | h)\" loading=\"lazy\" decoding=\"async\"></picture>\n"]) as $pics
-    | "  <section id=\"android\" class=\"apsec apsec-2\(if ($pics | length) == 3 then "" else " apsec-words" end)\" aria-labelledby=\"ansec-h\">\n"
-      + "    <div class=\"wrap apsec-grid\">\n"
-      + "      <div class=\"apsec-text\">\n"
-      + "        <h2 id=\"ansec-h\">\(t("android_sec_h") | h)</h2>\n"
-      + "        <p class=\"apsec-lede\">\(t("android_sec_p") | h)</p>\n"
-      + "        <ul class=\"apsec-dev\">\n"
-      + ([[["phone", "android_phone"], ["tablet", "android_tablet"], ["tv", "android_tv"]][] | . as [$k, $w]
-          | "          <li>\(apple_svg($k; "apsec-ico"))\(t($w) | h)</li>\n"] | add)
-      + "        </ul>\n"
-      + (if $PLAY_STORE == "" then
-           "        <p class=\"apsec-act\"><a class=\"btn primary\" href=\"/android/\">\(t("android_go") | h)</a></p>\n"
-         else
-           "        <p class=\"apsec-act\"><a class=\"btn primary\" href=\"\($PLAY_STORE | h)\" rel=\"noopener\">\(t("android_play_btn") | h)</a></p>\n"
-         end)
-      + "      </div>\n"
-      + (if ($pics | length) == 3 then "      <div class=\"apsec-stage\">\n" + ($pics | add) + "      </div>\n" else "" end)
       + "    </div>\n"
       + "  </section>\n\n";
   def nav($current):
@@ -1052,7 +1024,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
            + (if $notes == "" then "" else
                 " · <a class=\"wn-link\" href=\"\($REPO | h)/releases/tag/v\($version | h)\" rel=\"nofollow\" data-wn>\(t("wn_h2") | h)</a>" end)),
          downloads: downloads($version; $reldate), dl_oses: dl_oses,
-         apple_sec: apple_section, android_sec: android_section, reviews: reviews_section,
+         apps_sec: apps_section, reviews: reviews_section,
          support: (if $SUPPORT_ON then support_band else "" end),
          verify: (if $sums == "1" then "      <p class=\"autonote\">\(t("note_verify"))</p>\n" else "" end),
          # What's new: the notes in a <template>, opened in a dialog from the
