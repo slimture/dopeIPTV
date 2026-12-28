@@ -82,7 +82,8 @@ class SoundOutputMixin:
             log.debug("sound output not set: %s", e)
 
     def _hear_soundless(self, m) -> None:
-        """Told once by each core when no output at all could be opened."""
+        """Told once by each core when no output at all could be opened, and for
+        each stream whose sound is of a format the player has not."""
         observe = getattr(m, "observe_property", None)
         if not callable(observe) or getattr(self, "_soundless_core", lambda: None)() is m:
             return
@@ -97,8 +98,17 @@ class SoundOutputMixin:
                     player.sound_missing.emit()
                 except (RuntimeError, AttributeError):
                     pass
+
+        def unplayable(_name, value) -> None:       # the player's thread
+            player = me()
+            if value and player is not None:
+                try:
+                    player.sound_unplayable.emit(str(value))
+                except (RuntimeError, AttributeError):
+                    pass
         try:
             observe("dope-soundless", changed)
+            observe("dope-mute-format", unplayable)
             self._soundless_core = weakref.ref(m)
         except Exception as e:
             log.debug("a missing sound output is not followed: %s", e)

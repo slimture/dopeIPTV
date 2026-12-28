@@ -31,6 +31,7 @@ unsafe extern "C" {
     fn dope_show_window(show: *mut Show, window: u64, timeout_ms: i32) -> i32;
     fn dope_show_player(show: *mut Show, player: *mut c_void);
     fn dope_show_size(show: *mut Show, framebuffer: u32, w: i32, h: i32, turned: i32);
+    fn dope_show_hdr(show: *mut Show, on: i32);
     fn dope_show_get(show: *mut Show, out: *mut Numbers, size: usize);
     fn dope_show_free(show: *mut Show);
 }
@@ -100,5 +101,40 @@ fn spelar_i_ett_fonster_som_byts_och_slapps() {
         dope_free(player);
         DestroyWindow(three);
         assert!(dope_show_windows(null_mut(), text.as_mut_ptr(), text.len()).is_null());
+    }
+}
+
+/// Skärmen under Wine är inte i HDR-läge, och tillägget i OpenGL finns inte. Då ska filmen gå precis
+/// som förut, hur ofta programmet än säger till och fönstret än byts.
+#[test]
+fn en_film_i_hdr_gar_vidare_nar_skarmen_inte_kan() {
+    if std::env::var_os("PROVA_MED").is_some() && std::env::var_os("DISPLAY").is_none_or(|d| d.is_empty()) {
+        println!("ingen skärm, så inget provades");
+        return;
+    }
+    let tags = "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:log-level=error";
+    let film = Temp::with("visning-w-hdr.ts", &ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=320x180:r=25,format=yuv420p10le", "-t", "20", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", tags, "-f", "mpegts"], &[]));
+    let address = CString::new(film.0.clone()).unwrap();
+    let (one, two, mut text) = (window(0), window(330), [0 as c_char; 200]);
+    // SAFETY: som ovan.
+    unsafe {
+        let show = dope_show_windows(one, text.as_mut_ptr(), text.len());
+        assert!(!show.is_null(), "{}", CStr::from_ptr(text.as_ptr()).to_string_lossy());
+        let player = dope_new(c"finnsinte".as_ptr());
+        dope_show_hdr(show, 1);
+        dope_show_size(show, 0, 320, 180, 1);
+        dope_show_player(show, player);
+        assert_eq!(dope_open(player, address.as_ptr()), 0);
+        wait("påslagen", show, 25);
+        dope_show_hdr(show, 0);
+        wait("avslagen", show, 25);
+        dope_show_hdr(show, 1);
+        assert_eq!(dope_show_window(show, two as u64, 5000), 1);
+        DestroyWindow(one);
+        dope_show_size(show, 0, 200, 120, 1);
+        wait("nytt fönster", show, 25);
+        dope_show_free(show);
+        dope_free(player);
+        DestroyWindow(two);
     }
 }

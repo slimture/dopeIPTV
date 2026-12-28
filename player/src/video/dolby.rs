@@ -1,14 +1,18 @@
-//! Dolby Vision profil 5: ett enda lager i en egen färgrymd (IPT med PQ), som
-//! blir lila och grön utan den här omräkningen. Uppgifterna (RPU) följer med
-//! varje bild. Kurvorna är ur ETSI GS CCM 001, avsnitt 5.4.2. Resten av vägen
-//! står i uppgifterna, utom ljusets väg från ögats tre färger till BT.2020.
+//! Dolby Vision. Uppgifterna (RPU) följer med varje bild, och kurvorna i dem är
+//! ur ETSI GS CCM 001, avsnitt 5.4.2. Resten av vägen står i uppgifterna, utom
+//! ljusets väg från ögats tre färger till BT.2020.
+//!
+//! Profil 5 är ett enda lager i en egen färgrymd (IPT med PQ), som blir lila och
+//! grön utan omräkningen. Profil 7 och 8 är en vanlig bild i HDR med uppgifter till:
+//! då är kurvorna Dolbys egen färgsättning, och bilden är rätt också utan dem.
 //!
 //! Det som kommer ut är som en vanlig HDR10-bild: rött, grönt och blått i PQ
 //! och BT.2020. Tonkurvan för skärmen kommer efteråt, i `light`.
 use super::hevc::bits::{Bits, Fault, Res, unescape};
-use super::light::{Grid, from_pq, inverse, times, to_pq, to_xyz};
-use super::{Colour, Matrix, Picture, Pixels, Plane, Primaries, Sampling, Samples, Transfer};
+use super::light::{Grid, from_pq, inverse, times, to_pq, to_rgb, to_xyz};
+use super::{Colour, Matrix, Picture, Pixels, Plane, Primaries, Sampling, Samples, Transfer, Vision};
 use crate::demux::{Mastering, ts::crc32};
+use std::sync::Arc;
 
 /// Från XYZ till ögats tre sorters tappar (Hunt, Pointer och Estevez, för D65).
 const EYE: Grid = [[0.400_24, 0.707_60, -0.080_81], [-0.226_30, 1.165_32, 0.045_70], [0.0, 0.0, 0.918_22]];
@@ -43,11 +47,54 @@ pub struct Dolby {
     pub linear: Grid,
     /// Ljusaste punkten på skärmen den gjordes för, i cd/m².
     pub brightest: Option<f64>,
+    /// Bilden är en vanlig bild i HDR också utan det här (profil 7 och 8).
+    pub over: bool,
 }
 
-/// En NAL-enhet av typ 62, med huvudet. Inget när uppgifterna är till för något
-/// annat än profil 5: då är bilden redan en vanlig, och ska visas som den är.
-pub fn parse(nal: &[u8]) -> Res<Option<Dolby>> {
+/// Vad bilden bär för Dolby Vision, efter det som RPU:n säger. Kompatibiliteten i
+/// profil 8 (HDR10 eller HLG) står inte där, utan i bildens egna färguppgifter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Profile {
+    /// Ett lager i egna färger.
+    Five,
+    /// HDR10 och ett lager till, som bara har kvar det RPU:n redan säger (MEL).
+    Minimal,
+    /// HDR10 och ett lager till med riktig bild (FEL).
+    Full,
+    /// En vanlig bild i HDR, med uppgifter till.
+    Eight,
+}
+
+impl Profile {
+    pub fn number(self) -> u8 {
+        match self {
+            Self::Five => 5,
+            Self::Minimal | Self::Full => 7,
+            Self::Eight => 8,
+        }
+    }
+}
+
+/// Kurvorna och numret som senare bilder pekar på dem med.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bend {
+    id: u32,
+    curves: [Curve; 3],
+}
+
+/// Uppgifterna om en bild.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rpu {
+    pub profile: Profile,
+    pub bend: Bend,
+    /// Vägen till HDR. Saknas när uppgifterna inte har någon.
+    pub dolby: Option<Dolby>,
+    /// Ljusaste punkten i scenen, i PQ (0 till 1), när den är uppmätt.
+    pub brightest: Option<f64>,
+}
+
+/// En NAL-enhet av typ 62, med huvudet. `before` är kurvorna från en tidigare bild i samma sekvens.
+pub fn parse(nal: &[u8], before: Option<&Bend>) -> Res<Rpu> {
     let mut data = Vec::new();
     unescape(nal.get(2..).unwrap_or(&[]), &mut data, None);
     while data.pop_if(|b| *b == 0).is_some() {}
@@ -56,10 +103,10 @@ pub fn parse(nal: &[u8]) -> Res<Option<Dolby>> {
     if crc32(&data[1..data.len() - 1]) != 0 {
         return Err(Fault::Invalid("kontrollsumman i RPU"));
     }
-    read(inside)
+    read(inside, before)
 }
 
-fn read(data: &[u8]) -> Res<Option<Dolby>> {
+fn read(data: &[u8], before: Option<&Bend>) -> Res<Rpu> {
     let mut b = Bits::plain(data);
     if b.bits(6)? != 2 {
         return Err(Fault::Unsupported("rpu_type"));
@@ -80,68 +127,39 @@ fn read(data: &[u8]) -> Res<Option<Dolby>> {
     b.skip(2)?;
     let full = b.flag()?;
     // Bara profil 5 använder både den första sortens uppgifter och hela skalan.
-    if profile != 0 || !full {
-        return Ok(None);
-    }
+    let five = match (profile, full) {
+        (0, true) => true,
+        (1, false) => false,
+        _ => return Err(Fault::Unsupported("vdr_rpu_profile")),
+    };
     let depth = b.ue_max(4, "BL_bit_depth_minus8")? + 8;
-    b.ue_max(8, "EL_bit_depth_minus8")?;
+    // De övre åtta bitarna är något annat (ext_mapping_idc).
+    let second = b.ue_max(0xffff, "EL_bit_depth_minus8")? & 0xff;
+    if second > 8 {
+        return Err(Fault::Invalid("EL_bit_depth_minus8"));
+    }
     b.ue_max(8, "vdr_bit_depth_minus8")?;
     b.skip(5)?;
     let alone = b.flag()?;
     let (told, reused) = (b.flag()?, b.flag()?);
-    if reused || !told || !alone {
-        return Err(Fault::Unsupported("RPU som bygger på något annat"));
+    if five && !alone {
+        return Err(Fault::Unsupported("profil 5 med två lager"));
     }
-    if b.ue()? != 0 {
-        return Err(Fault::Unsupported("vdr_rpu_id"));
-    }
-    b.ue()?;
-    b.ue()?;
-    // Ett är ett steg över det högsta, även i standardens egen uträkning.
-    let most = f64::from(1u32 << depth);
-    let mut curves = [(); 3].map(|()| Curve { from: Vec::new(), last: 0.0, pieces: Vec::new() });
-    for curve in &mut curves {
-        let mut at = 0;
-        for _ in 0..b.ue_max(PIECES as u32 - 1, "num_pivots_minus2")? + 2 {
-            at += b.bits(depth)?;
-            curve.from.push(f64::from(at) / most);
+    let mut profile = if five { Profile::Five } else if alone { Profile::Eight } else { Profile::Full };
+    let bend = if reused {
+        let id = b.ue()?;
+        // Vilket lager det var står bara där kurvorna står.
+        let same = before.filter(|bend| bend.id == id && alone);
+        same.cloned().ok_or(Fault::Unsupported("RPU som bygger på något som saknas"))?
+    } else {
+        let (bend, minimal) = bend(&mut b, floats.is_some(), denominator, depth, (!alone).then_some(second + 8))?;
+        if minimal {
+            profile = Profile::Minimal;
         }
-        curve.last = curve.from.pop().unwrap();
-    }
-    if b.ue()? != 0 || b.ue()? != 0 {
-        return Err(Fault::Unsupported("RPU i flera rutor"));
-    }
-    // Heltalet för sig och delen efter kommat för sig, eller ett flyttal.
-    let number = |b: &mut Bits| match floats {
-        Some(()) => Ok(f64::from(f32::from_bits(b.bits(32)?))).and_then(|v| if v.is_finite() { Ok(v) } else { Err(Fault::Invalid("tal i RPU")) }),
-        None => Ok(f64::from(b.se()?) + f64::from(b.bits(denominator)?) / 2f64.powi(denominator as i32)),
+        bend
     };
-    for (n, curve) in curves.iter_mut().enumerate() {
-        for _ in 0..curve.from.len() {
-            curve.pieces.push(match b.ue_max(1, "mapping_idc")? {
-                0 => {
-                    let order = b.ue_max(1, "poly_order_minus1")? + 1;
-                    if order == 1 && b.flag()? {
-                        return Err(Fault::Unsupported("linear_interp_flag"));
-                    }
-                    let mut parts = [0.0; 3];
-                    for part in &mut parts[..=order as usize] {
-                        *part = number(&mut b)?;
-                    }
-                    Piece::Curve(parts)
-                }
-                _ if n == 0 => return Err(Fault::Invalid("mapping_idc")),
-                _ => {
-                    let order = b.bits(2)? as usize + 1;
-                    let constant = number(&mut b)?;
-                    let mut parts = [[0.0; 7]; 3];
-                    for part in parts.get_mut(..order).ok_or(Fault::Invalid("mmr_order_minus1"))?.iter_mut().flatten() {
-                        *part = number(&mut b)?;
-                    }
-                    Piece::Mixed(constant, parts)
-                }
-            });
-        }
+    if !told {
+        return Ok(Rpu { profile, bend, dolby: None, brightest: None });
     }
     for _ in 0..3 {
         b.ue()?; // Numren på uppgifterna, och om scenen är ny.
@@ -163,8 +181,158 @@ fn read(data: &[u8]) -> Res<Option<Dolby>> {
         *v = f64::from(b.bits(16)? as u16 as i16) / 16384.0;
     }
     b.skip(16 * 3 + 32 + 5 + 2 + 2 + 2 + 12)?;
-    let brightest = from_pq(f64::from(b.bits(12)?) / 4095.0);
-    Ok(Some(Dolby { curves, offset, matrix, linear: times(from_eye(), eye), brightest: (brightest >= 100.0).then_some(brightest) }))
+    let screen = from_pq(f64::from(b.bits(12)?) / 4095.0);
+    b.skip(10)?;
+    let dolby = Dolby {
+        curves: bend.curves.clone(), offset, matrix, linear: times(from_eye(), eye), brightest: (screen >= 100.0).then_some(screen), over: !five,
+    };
+    // Det som följer är till för att ljuset ska bli bättre. Går det inte att läsa klarar vi oss utan.
+    Ok(Rpu { profile, bend, dolby: Some(dolby), brightest: brightest(&mut b).ok().flatten() })
+}
+
+/// Kurvorna, och om lagret ovanpå är tomt (MEL). `second` är det lagrets bitar.
+fn bend(b: &mut Bits, floats: bool, denominator: u32, depth: u32, second: Option<u32>) -> Res<(Bend, bool)> {
+    let id = b.ue_max(15, "vdr_rpu_id")?;
+    b.ue()?;
+    b.ue()?;
+    // Ett är ett steg över det högsta, även i standardens egen uträkning.
+    let most = f64::from(1u32 << depth);
+    let mut curves = [(); 3].map(|()| Curve { from: Vec::new(), last: 0.0, pieces: Vec::new() });
+    for curve in &mut curves {
+        let mut at = 0;
+        for _ in 0..b.ue_max(PIECES as u32 - 1, "num_pivots_minus2")? + 2 {
+            at += b.bits(depth)?;
+            curve.from.push(f64::from(at) / most);
+        }
+        curve.last = curve.from.pop().unwrap();
+    }
+    if second.is_some() {
+        if b.bits(3)? != 0 {
+            return Err(Fault::Unsupported("NLQ_method_idc"));
+        }
+        b.skip(2 * depth)?;
+    }
+    if b.ue()? != 0 || b.ue()? != 0 {
+        return Err(Fault::Unsupported("RPU i flera rutor"));
+    }
+    // Heltalet för sig och delen efter kommat för sig, eller ett flyttal.
+    let single = |b: &mut Bits| b.bits(32).map(|v| f64::from(f32::from_bits(v))).and_then(|v| if v.is_finite() { Ok(v) } else { Err(Fault::Invalid("tal i RPU")) });
+    let part = |b: &mut Bits| Ok(f64::from(b.bits(denominator)?) / 2f64.powi(denominator as i32));
+    let number = |b: &mut Bits| if floats { single(b) } else { Ok(f64::from(b.se()?) + part(b)?) };
+    for (n, curve) in curves.iter_mut().enumerate() {
+        for _ in 0..curve.from.len() {
+            curve.pieces.push(match b.ue_max(1, "mapping_idc")? {
+                0 => {
+                    let order = b.ue_max(1, "poly_order_minus1")? + 1;
+                    if order == 1 && b.flag()? {
+                        return Err(Fault::Unsupported("linear_interp_flag"));
+                    }
+                    let mut parts = [0.0; 3];
+                    for part in &mut parts[..=order as usize] {
+                        *part = number(b)?;
+                    }
+                    Piece::Curve(parts)
+                }
+                _ if n == 0 => return Err(Fault::Invalid("mapping_idc")),
+                _ => {
+                    let order = b.bits(2)? as usize + 1;
+                    let constant = number(b)?;
+                    let mut parts = [[0.0; 7]; 3];
+                    for part in parts.get_mut(..order).ok_or(Fault::Invalid("mmr_order_minus1"))?.iter_mut().flatten() {
+                        *part = number(b)?;
+                    }
+                    Piece::Mixed(constant, parts)
+                }
+            });
+        }
+    }
+    let mut minimal = second.is_some();
+    if let Some(bits) = second {
+        for _ in 0..3 {
+            let middle = b.bits(bits)?;
+            let mut all = [0.0; 3]; // Största värdet, lutningen och tröskeln.
+            for v in &mut all {
+                *v = if floats { single(b)? } else { f64::from(b.ue()?) + part(b)? };
+            }
+            minimal &= middle == 0 && all == [1.0, 0.0, 0.0];
+        }
+    }
+    Ok((Bend { id, curves }, minimal))
+}
+
+/// Scenens ljusaste punkt ur nivå 1 (max_pq). De andra nivåerna är för skärmar med Dolbys egen omräkning.
+fn brightest(b: &mut Bits) -> Res<Option<f64>> {
+    let count = b.ue_max(255, "num_ext_blocks")?;
+    if count == 0 {
+        return Ok(None);
+    }
+    while !b.aligned() {
+        b.skip(1)?;
+    }
+    for _ in 0..count {
+        let bits = b.ue_max(1024, "ext_block_length")? * 8;
+        if b.bits(8)? == 1 && bits >= 36 {
+            let [least, most, mean] = [b.bits(12)?, b.bits(12)?, b.bits(12)?];
+            // Noll är inte uppmätt, och andra ordningar är nonsens.
+            return Ok((most > 0 && least <= mean && mean <= most).then(|| f64::from(most) / 4095.0));
+        }
+        b.skip(bits)?;
+    }
+    Ok(None)
+}
+
+/// Så mycket av en PQ-skala i ett steg när scenens ljus avrundas uppåt, så att tonkurvan inte räknas
+/// om för varje bild som skiljer obetydligt.
+const LIGHT_STEP: f64 = 1.0 / 256.0;
+
+/// Det som gäller en bild.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Told {
+    pub vision: Vision,
+    pub dolby: Option<Arc<Dolby>>,
+}
+
+/// Följer uppgifterna från bild till bild i en ström.
+#[derive(Debug, Default)]
+pub struct Follower {
+    bend: Option<Bend>,
+    /// Den senaste vägen till HDR, och om den går att använda.
+    last: Option<(Arc<Dolby>, bool)>,
+    vision: Option<Vision>,
+}
+
+impl Follower {
+    /// Det som gäller en bild som inte har sagt något än. Profil 5 går inte att visa utan kurvorna, så
+    /// där gäller de förra. Annars är basbilden rätt som den är, och bara ljuset står kvar.
+    pub fn before(&self) -> Option<Told> {
+        let dolby = self.last.as_ref().filter(|(dolby, used)| *used && !dolby.over).map(|l| l.0.clone());
+        self.vision.map(|vision| Told { vision, dolby })
+    }
+
+    /// `ten` är att bilden är HDR10 (PQ och BT.2020) med tio bitar, som kurvorna i profil 7 och 8 här räknar med.
+    /// Går uppgifterna inte att lita på blir det som i `before`.
+    pub fn next(&mut self, nal: &[u8], ten: bool) -> Option<Told> {
+        let Ok(rpu) = parse(nal, self.bend.as_ref()) else { return self.before() };
+        // En bild i profil 5 utan färguppgifter får de förra.
+        if rpu.profile == Profile::Five && rpu.dolby.is_none() {
+            return self.before();
+        }
+        let light = rpu.brightest.map_or(0.0, |b| from_pq((b / LIGHT_STEP).ceil() * LIGHT_STEP).ceil());
+        let vision = Vision { profile: rpu.profile.number(), brightest: light as u16 };
+        self.bend = Some(rpu.bend);
+        self.vision = Some(vision);
+        // I FEL räknar kurvorna med att lagret ovanpå läggs till efteråt. Utan det är basbilden bättre.
+        let mut dolby = None;
+        if let Some(new) = rpu.dolby.filter(|_| rpu.profile != Profile::Full) {
+            // Oftast är det samma som sist, och då slipper grafikkortet en ny tabell.
+            if self.last.as_ref().is_none_or(|(old, _)| **old != new) {
+                let used = !new.over || new.suits();
+                self.last = Some((Arc::new(new), used));
+            }
+            dolby = self.last.as_ref().filter(|(d, used)| *used && (ten || !d.over)).map(|l| l.0.clone());
+        }
+        Some(Told { vision, dolby })
+    }
 }
 
 fn from_eye() -> Grid {
@@ -185,7 +353,47 @@ impl Curve {
     }
 }
 
+/// Så långt från basbilden får kurvorna hamna, i PQ, när de läggs på en vanlig HDR10-bild. Dolbys
+/// egen färgsättning får vara en annan, men färgtonen ska gå att känna igen.
+const FURTHEST: f64 = 0.2;
+/// Så långt från grått får det grå bli.
+const MOST_TINT: f64 = 0.05;
+/// Skillnader under ett halvt steg i tio bitar syns inte.
+const NOTHING: f64 = 0.5 / 1023.0;
+
 impl Dolby {
+    /// Så långt från basbilden (HDR10 med tio bitar) som mest hamnar färgerna, och så långt från grått
+    /// det grå, i PQ. Provat på grått och på sex färger i fyra styrkor.
+    pub fn distance(&self) -> (f64, f64) {
+        let grid = to_rgb(Matrix::Bt2020);
+        let back = inverse(grid);
+        let (mut far, mut tinted) = (0f64, 0f64);
+        for n in 0..17 + 24 {
+            let wanted: [f64; 3] = if n < 17 {
+                [0.05 * n as f64; 3]
+            } else {
+                let (mix, level) = ((n - 17) % 6 + 1, 0.2 + 0.15 * ((n - 17) / 6) as f64);
+                std::array::from_fn(|i| if mix >> i & 1 == 1 { level } else { 0.6 * level })
+            };
+            let [y, b, r] = apply(&back, wanted);
+            let signal = [64.0 + 876.0 * y, 512.0 + 896.0 * b, 512.0 + 896.0 * r].map(|v| v.round() / 1024.0);
+            let plain = apply(&grid, [(signal[0] * 1024.0 - 64.0) / 876.0, (signal[1] * 1024.0 - 512.0) / 896.0, (signal[2] * 1024.0 - 512.0) / 896.0]);
+            let shown = self.show(signal);
+            far = (0..3).map(|i| (shown[i] - plain[i].clamp(0.0, 1.0)).abs()).fold(far, f64::max);
+            if n < 17 {
+                tinted = tinted.max(shown.into_iter().fold(0.0, f64::max) - shown.into_iter().fold(1.0, f64::min));
+            }
+        }
+        (far, tinted)
+    }
+
+    /// Ska kurvorna läggas på en HDR10-bild? Inte när de inte ändrar något, och inte när de hamnar så
+    /// långt bort att de hör till något annat.
+    fn suits(&self) -> bool {
+        let (far, tinted) = self.distance();
+        (NOTHING..FURTHEST).contains(&far) && tinted < MOST_TINT
+    }
+
     /// Hela vägen från bildens tre värden, i delar av 2 upphöjt till antalet bitar, till rött, grönt och blått
     /// i PQ. Det är så här grafikkortet ska räkna, fast med `table`.
     pub fn show(&self, signal: [f64; 3]) -> [f64; 3] {
@@ -248,6 +456,9 @@ impl Dolby {
 
     /// Vad bilden är när den är omräknad.
     pub fn colour(&self, told: Colour) -> Colour {
+        if self.over {
+            return told;
+        }
         let mastering = self.brightest.map(|b| Mastering { primaries: [(0, 0); 3], white: (0, 0), brightest: (b * 10_000.0) as u32, darkest: 0 });
         Colour {
             matrix: Matrix::Ipt, full_range: true, primaries: Primaries::Bt2020, transfer: Transfer::Pq,

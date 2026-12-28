@@ -517,13 +517,14 @@ pub struct Flat {
 
 impl Flat {
     /// Bilden i ytans storlek, med första raden sist när `upwards`. `None` när
-    /// OpenGL behövs: vriden bild och Dolby Vision.
+    /// OpenGL behövs: vriden bild och Dolby Vision profil 5. De andra profilerna visas utan sina kurvor här,
+    /// för processorn hinner inte med dem.
     pub fn paint(&mut self, picture: &Picture, recipe: &Recipe, tone: Option<Tone>, place: &Place, placing: &Placing, upwards: bool, blue_first: bool) -> Option<&[[u8; 4]]> {
         let format = &picture.format;
         let bits = [0, 1, 2].map(|n| format.bits(n).max(8));
         let map = place.map;
         let straight = map[1] == 0.0 && map[3] == 0.0 && map[0] > 0.0 && map[4] > 0.0;
-        if picture.dolby.is_some() || !straight || bits.iter().any(|&b| b > 14) {
+        if picture.is_odd() || !straight || bits.iter().any(|&b| b > 14) {
             return None;
         }
         let colours = Colours::new(recipe, bits)?;

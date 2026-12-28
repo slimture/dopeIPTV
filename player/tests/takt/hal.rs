@@ -144,6 +144,43 @@ fn byter_ljud_i_tystnaden() {
     });
 }
 
+/// Ett ljud som inte går att spela säger varför. Byter man till ett som går är felet borta.
+#[test]
+fn felet_forsvinner_med_ljudet_som_hade_det() {
+    fair(|| {
+        let args = ["-i", "pipe:0", "-map", "0:v", "-map", "0:a", "-map", "0:a", "-c", "copy", "-f", "matroska"];
+        let mut data = ffmpeg(&args, &film(12, &["-c:a", "aac", "-f", "matroska"]));
+        // Beskrivningen av andra spårets AAC görs om till en sort som ingen spelar (typ 3, SSR).
+        let found: Vec<usize> = (0..data.len() - 8).filter(|&i| data[i..].starts_with(b"\x63\xa2") && data[i + 3] >> 3 == 2).collect();
+        let [_, second] = found[..] else { panic!("{found:?}") };
+        data[second + 3] = 3 << 3 | data[second + 3] & 7;
+        let (mut step, mut told) = (0, None);
+        let seen = watch(whole(&data), 1.0, |player, _| {
+            let at = player.position().unwrap_or(0.0);
+            let choose = |n: usize| {
+                let sounds: Vec<_> = player.choices().into_iter().filter(|c| c.kind == Kind::Audio).collect();
+                assert!(player.choose_audio(Some(sounds[n].id)));
+            };
+            if step == 0 && at > 2.3 {
+                assert_eq!(player.error(), None);
+                choose(1);
+                step = 1;
+            } else if step == 1 && at > 5.3 {
+                told = player.error();
+                choose(0);
+                step = 2;
+            } else if step == 2 && at > 8.0 {
+                assert_eq!(player.error(), None, "felet var {told:?}");
+                step = 3;
+            }
+        });
+        println!("{told:?}, {} pip, {:?}", seen.beeps.len(), seen.stats);
+        assert!(step == 3 && told.is_some_and(|t| t.starts_with("Ljudet: ")));
+        assert!(seen.error.is_none() && (7..=10).contains(&seen.beeps.len()), "{:?} {}", seen.error, seen.beeps.len());
+        assert_eq!((seen.stats.shown, seen.stats.stalls), (300, 0));
+    });
+}
+
 /// In i hålet, ut ur det medan det är tyst, och paus i tystnaden.
 #[test]
 fn spolar_och_pausar_i_tystnaden() {

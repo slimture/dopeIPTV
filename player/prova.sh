@@ -68,7 +68,9 @@ run() {
 # Varje prov av takten spelar flera filmer på en gång, i verklig tid.
 # På en dator med få kärnor får de gå två och två, ett program i taget.
 cores=$(getconf _NPROCESSORS_ONLN)
-live() { if [ "$cores" -lt 12 ]; then (export RUST_TEST_THREADS="${PROVA_TRADAR:-2}"; run "$@"); else run "$@" & fi; }
+# I Wine går de också ett i taget: samtidigt med kortprov tappade takten 7 till 19 bilder i samma sex
+# prov två gånger av två, och två prov av kortet föll. Ensamma gick alla igenom.
+live() { if [ "$cores" -lt 12 ] || [ "$PROVA_MED" = wine ]; then (export RUST_TEST_THREADS="${PROVA_TRADAR:-2}"; run "$@"); else run "$@" & fi; }
 for test in $tests; do
     case $test in
     */takt-* | */net-* | */kortprov-* | */text-* | */vpx-* | */kort-* | */c-* | */python-* | */inspelning-* | */bibliotek-* | */visning_mac-*) ;;

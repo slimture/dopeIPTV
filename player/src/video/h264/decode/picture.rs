@@ -86,6 +86,8 @@ pub struct Entry {
 /// Det som är lika för alla skivor i bilden.
 pub struct Frame<P: Pixel> {
     pub picture: Box<Picture>,
+    /// Kanterna filtreras inte, se `Decoder::set_coarse`.
+    pub coarse: bool,
     pub geometry: Geometry,
     pub mbw: usize,
     /// Makroblockrader i det som avkodas: hela bilden eller ett fält.
@@ -171,6 +173,7 @@ impl<P: Pixel> Frame<P> {
         }
         let poc = [picture.poc[0], picture.poc[1], if field.is_some() { 0 } else { picture.poc[0].min(picture.poc[1]) }];
         Self {
+            coarse: false,
             geometry,
             mbw: geometry.mbw,
             rows: if field.is_some() { geometry.mbh / 2 } else { geometry.mbh },

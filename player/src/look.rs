@@ -34,6 +34,8 @@ pub struct Line {
     pub format: Option<String>,
     /// 1, 2 eller 3 i ljud från MPEG, annars 0.
     pub layer: u8,
+    /// Ljud med objekt (Atmos).
+    pub atmos: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -54,7 +56,7 @@ struct Known {
 
 impl Known {
     fn new(track: &Track) -> Self {
-        let line = Line { track: track.clone(), video: track.video, colour: track.colour, audio: track.audio, rate: 0.0, format: None, layer: 0 };
+        let line = Line { track: track.clone(), video: track.video, colour: track.colour, audio: track.audio, rate: 0.0, format: None, layer: 0, atmos: track.atmos };
         let sound = if can_play(track.codec) { Sound::new(track.codec, &track.private).ok() } else { None };
         let sound = sound.map(|mut s| {
             s.set(Settings { channels: 8, ..Settings::default() });
@@ -82,6 +84,7 @@ impl Known {
         if self.is_done() {
             return;
         }
+        self.line.atmos |= crate::audio::atmos::seen(self.line.track.codec, &packet.data) == Some(true);
         self.times.extend(packet.pts.filter(|_| self.times.len() < 4 * PICTURES));
         if self.line.audio.is_none() && let Some(sound) = &mut self.sound {
             sound.push(&packet.data);

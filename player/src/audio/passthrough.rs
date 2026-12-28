@@ -234,15 +234,19 @@ impl Packer {
             let Input::Dolby(input) = &mut self.input else { return None };
             let parts = input.next_parts(end)?;
             let (position, header) = (input.position, parts[0].0);
+            // På Blu-ray ligger kanaler utöver 5.1, och Atmos, som E-AC-3 efter en ram AC-3. De går bara fram som
+            // E-AC-3. Tar mottagaren inte det får den ramen i AC-3 för sig.
+            let mixed = header.kind == Part::Ac3 && parts.len() > 1;
+            let first = parts[0].1.len();
             let raw: Vec<u8> = parts.into_iter().flat_map(|p| p.1).collect();
-            let kind = if header.kind == Part::Ac3 { Ac3 } else { Eac3 };
+            let kind = if header.kind != Part::Ac3 || mixed && self.allowed.has(Eac3) { Eac3 } else { Ac3 };
             if header.unsupported.is_some() || !self.allowed.has(kind) {
                 return self.unsuited(position, raw);
             }
             if kind == Ac3 {
                 let line = Line::new(Ac3, header.rate, 1);
                 let code = 1 | u16::from(raw[5] & 7) << 8;
-                let data = wrap(code, 8 * raw.len(), &[&raw], BLOCKS * SAMPLES * PAIR);
+                let data = wrap(code, 8 * first, &[&raw[..first]], BLOCKS * SAMPLES * PAIR);
                 self.held.clear();
                 return Some(data.map(|data| Burst { line, position, data, raw }).ok_or(Unsuited));
             }

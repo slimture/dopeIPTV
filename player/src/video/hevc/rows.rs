@@ -58,10 +58,12 @@ impl<P: Pixel> Dec<'_, P> {
     /// alla rader som färdiga.
     fn filter_rows(&mut self, all: bool) {
         let (wctb, hctb) = (self.info.wctb, self.info.hctb);
-        let sao = self.sps.sample_adaptive_offset_enabled;
+        let sao = self.sps.sample_adaptive_offset_enabled && !self.coarse;
         while self.info.rows_filtered < hctb && (all || self.info.row_count[self.info.rows_filtered] as usize >= wctb) {
             let row = self.info.rows_filtered;
-            self.deblock_row(row);
+            if !self.coarse {
+                self.deblock_row(row);
+            }
             if sao && row > 0 {
                 self.sao_row(row - 1);
             }
@@ -128,8 +130,8 @@ impl<P: Pixel> Dec<'_, P> {
 }
 
 /// Avkodar en bild till `frame`. `refs` är bilderna i `Picture::refs`, i
-/// samma ordning.
-pub(super) fn decode<P: Pixel>(pic: &Picture, frame: &FrameBuf, refs: &[&FrameBuf], info: &mut Info, cabac: &mut Cabac) {
+/// samma ordning. Med `coarse` går den varken genom kantfiltret eller SAO.
+pub(super) fn decode<P: Pixel>(pic: &Picture, coarse: bool, frame: &FrameBuf, refs: &[&FrameBuf], info: &mut Info, cabac: &mut Cabac) {
     let _step = step::enter(Step::Syntax);
     {
         let _step = step::enter(Step::Reset);
@@ -138,6 +140,7 @@ pub(super) fn decode<P: Pixel>(pic: &Picture, frame: &FrameBuf, refs: &[&FrameBu
     }
     let refs = refs.iter().map(|&frame| Reference { frame, planes: [0, 1, 2].map(|i| frame.plane::<P>(i)) }).collect();
     let mut dec = Dec::<P>::new(pic, frame, refs, info, cabac);
+    dec.coarse = coarse;
     for segment in 0..pic.slices.len() {
         if dec.slice_segment(segment).is_err() {
             dec.damaged = true;

@@ -1,8 +1,12 @@
 //! Visningen i Windows, med ett eget sammanhang från WGL på programmets fönster.
-use super::Screen;
+use super::dxgi::Wide;
+use super::{Screen, Shared};
+use crate::gl::Renderer;
+use crate::video::Picture;
 use crate::library::system32;
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::{null, null_mut};
+use std::sync::Arc;
 
 type Handle = *mut c_void;
 
@@ -103,6 +107,9 @@ pub struct Wgl {
     current: bool,
     /// Vårt eget dolda fönster, när inget annat finns kvar i slutet.
     last: Handle,
+    size: [i32; 2],
+    /// Visar HDR ovanpå fönstret, när programmet säger att det går.
+    wide: Wide,
 }
 
 // SAFETY: allt används i en tråd i taget, och sammanhanget är inte aktivt när det flyttas.
@@ -125,7 +132,7 @@ impl Wgl {
             }
             // Annars vaknar trådar bara var femtonde millisekund.
             timeBeginPeriod(1);
-            Ok(Self { context, window: null_mut(), dc: null_mut(), current: false, last: null_mut() })
+            Ok(Self { context, window: null_mut(), dc: null_mut(), current: false, last: null_mut(), size: [0; 2], wide: Wide::default() })
         }
     }
 
@@ -163,9 +170,30 @@ impl Wgl {
 
 impl Screen for Wgl {
     fn window(&mut self, window: usize) {
+        self.wide.close(self.current);
         // SAFETY: det förra lever ännu.
         unsafe { self.release(self.window) };
         self.window = window as Handle;
+        self.wide.window(window);
+    }
+
+    fn meet(&mut self, shared: &Arc<Shared>) {
+        self.wide.meet(shared);
+    }
+
+    fn hdr(&mut self, on: bool) {
+        self.wide.hdr(on);
+    }
+
+    fn size(&mut self, size: [i32; 2]) {
+        self.size = size;
+    }
+
+    fn aim(&mut self, renderer: &mut Renderer, picture: Option<&Picture>, at: (u32, bool)) -> (u32, bool) {
+        let mut wide = std::mem::take(&mut self.wide);
+        let at = wide.aim(&|name| self.address(name), renderer, picture, at, self.size);
+        self.wide = wide;
+        at
     }
 
     fn raise(&self) {
@@ -202,13 +230,15 @@ impl Screen for Wgl {
     }
 
     fn swap(&mut self) -> bool {
+        let dc = self.dc;
         // SAFETY: som ovan.
-        unsafe { SwapBuffers(self.dc) != 0 }
+        self.wide.swap(|| unsafe { SwapBuffers(dc) != 0 })
     }
 
     fn end(&mut self) {}
 
     fn leave(&mut self) {
+        self.wide.close(self.current);
         // SAFETY: som ovan.
         unsafe {
             if self.last.is_null() {

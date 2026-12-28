@@ -758,6 +758,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # (the player's thread) No sound output could be opened: the picture plays
     # without its sound.
     sound_missing = pyqtSignal()
+    # (the player's thread) The stream's sound is of a format that cannot be
+    # played, by its name: the picture plays without it.
+    sound_unplayable = pyqtSignal(str)
 
     OVERLAY_HIDE_MS = 3000
     VIDEO_BOX_HEIGHT = 260

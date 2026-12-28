@@ -109,6 +109,8 @@ pub struct Info {
     pub dialogue: u8,
     /// Delströmmen är gjord från AC-3 och har inga fält för att göras om dit.
     pub from_ac3: bool,
+    /// Objekt i Atmos följer med (JOC, ETSI TS 103 420). Då är det hur många de räknas som.
+    pub objects: Option<u8>,
 }
 
 // Standarden skriver dem med tre decimaler, men de är steg om en fjärdedels halvering.
@@ -173,6 +175,7 @@ impl Info {
             mix: Mix::default(),
             dialogue: 0,
             from_ac3: false,
+            objects: None,
         }
     }
 
@@ -272,7 +275,7 @@ impl Info {
         if from_ac3 && (h.blocks == 6 || bits.flag()) {
             bits.skip(6);
         }
-        extra(bits);
+        info.objects = extra(bits);
         Ok(info)
     }
 
@@ -327,9 +330,19 @@ impl Info {
     }
 }
 
-fn extra(bits: &mut Bits) {
-    if bits.flag() {
-        let bytes = bits.take(6) as usize + 1;
-        bits.skip(8 * bytes);
+/// Extra uppgifter sist i huvudet. I E-AC-3 säger de om det finns objekt: sju lediga bitar, ett märke
+/// och hur många det är.
+fn extra(bits: &mut Bits) -> Option<u8> {
+    if !bits.flag() {
+        return None;
     }
+    let bytes = bits.take(6) as usize + 1;
+    if bytes < 2 {
+        bits.skip(8 * bytes);
+        return None;
+    }
+    let marked = bits.take(8) & 1 == 1;
+    let count = bits.take(8) as u8;
+    bits.skip(8 * (bytes - 2));
+    marked.then_some(count)
 }

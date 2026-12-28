@@ -3,7 +3,7 @@
 use super::layout::Levels;
 use super::mix::{self, Joint, Place, Settings};
 use super::mp2::Format;
-use super::{aac, ac3, alac, dts, flac, mlp, mp2, opus, pcm, vorbis, wma};
+use super::{aac, ac3, alac, dts, flac, mlp, mp2, opus, pcm, vorbis, wma, wmalossless, wmapro};
 use crate::demux::Codec;
 use std::collections::VecDeque;
 
@@ -16,7 +16,7 @@ pub struct Sound {
 
 pub fn can_play(codec: Codec) -> bool {
     use Codec::*;
-    matches!(codec, MpegAudio | Aac | AacLatm | Ac3 | Eac3 | Dts | TrueHd | Flac | Alac | Opus | Vorbis | Wma(1 | 2) | Pcm { .. })
+    matches!(codec, MpegAudio | Aac | AacLatm | Ac3 | Eac3 | Dts | TrueHd | Flac | Alac | Opus | Vorbis | Wma(1..=4) | Pcm { .. })
 }
 
 /// En ram så som strömmen har den.
@@ -43,6 +43,7 @@ trait Packets: Send {
     fn decode(&mut self, packet: &[u8]) -> Option<Result<Raw, String>>;
     /// Något gick förlorat.
     fn reset(&mut self) {}
+    fn set(&mut self, _settings: Settings) {}
     fn damaged(&self) -> u64 {
         0
     }
@@ -127,6 +128,36 @@ impl Packets for wma::Decoder {
     }
 }
 
+impl Packets for wmapro::Decoder {
+    fn decode(&mut self, packet: &[u8]) -> Option<Result<Raw, String>> {
+        let pcm = wmapro::Decoder::decode(self, packet);
+        Some(Ok(Raw::new(self.format, self.speakers(), pcm)))
+    }
+
+    fn reset(&mut self) {
+        wmapro::Decoder::reset(self);
+    }
+
+    fn damaged(&self) -> u64 {
+        self.damaged
+    }
+}
+
+impl Packets for wmalossless::Decoder {
+    fn decode(&mut self, packet: &[u8]) -> Option<Result<Raw, String>> {
+        let pcm = wmalossless::Decoder::decode(self, packet);
+        Some(Ok(Raw::new(self.format, self.speakers(), pcm)))
+    }
+
+    fn reset(&mut self) {
+        wmalossless::Decoder::reset(self);
+    }
+
+    fn damaged(&self) -> u64 {
+        self.damaged
+    }
+}
+
 /// Takter som finns. En påhittad i ett filhuvud skulle annars styra hur mycket minne
 /// allt efter avkodaren tar, och ingen utgång kan spela den.
 const RATES: std::ops::RangeInclusive<u32> = 1_000..=768_000;
@@ -196,6 +227,8 @@ impl Decoder {
             Codec::Opus => packets(Box::new(opus::Decoder::new(private)?)),
             Codec::Vorbis => packets(Box::new(vorbis::Decoder::new(private)?)),
             Codec::Wma(1 | 2) => packets(Box::new(wma::Decoder::new(private)?)),
+            Codec::Wma(4) => packets(Box::new(wmalossless::Decoder::new(private)?)),
+            Codec::Wma(3) => packets(Box::new(wmapro::Decoder::new(private)?)),
             Codec::Flac => packets(Box::new(flac::Decoder::new(private))),
             Codec::Alac => packets(Box::new(alac::Decoder::new(private)?)),
             _ => return Err(format!("{codec:?} stöds inte")),
@@ -219,6 +252,7 @@ impl Decoder {
             }
             Kind::TrueHd(d) => d.six = settings.channels == 6,
             Kind::Aac(d, _) => d.compression = settings.compression.unwrap_or(settings.loudness),
+            Kind::Packets(q) => q.decoder.set(settings),
             _ => {}
         }
     }

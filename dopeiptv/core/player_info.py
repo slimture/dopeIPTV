@@ -13,7 +13,8 @@ and the error report's versions (core/report.system_lines).
   it adds grain to compressed TV, so a report of a grainy picture says it;
 - ``pixels`` and ``colour`` - how the picture's points and colours are kept,
   as the app's own player says it (its ``figures``): bits and 4:2:0, SDR or
-  HDR, the matrix and the range;
+  HDR, Dolby Vision's profile, the matrix and the range; ``sound`` - its
+  codec, and Atmos;
 - ``lines`` - all of it as Diagnostics and the report say them, of the
   docked player's core: the player is handed in as it is made (``watch``),
   held weakly, and its core read only when the lines are asked.
@@ -126,12 +127,21 @@ def figures(core: Any) -> dict | None:
 
 def colour(own: dict) -> str:
     """The picture's colour: "HDR10 (PQ) · BT.2020 · limited range"; the
-    primaries too where they are others than the matrix's."""
+    primaries too where they are others than the matrix's, and Dolby Vision
+    with its profile first."""
     matrix, primaries = _MATRIX.get(own.get("matrix")), _PRIMARIES.get(own.get("primaries"))
     same = own.get("matrix") == own.get("primaries") or (own.get("matrix"), own.get("primaries")) == (601, 709)
-    said = [_HDR.get(own["hdr"]), matrix, None if same or not primaries else f"primaries {primaries}",
+    dolby = own.get("dolby_vision")
+    if dolby:
+        matrix = None if own.get("matrix") == 2 else matrix     # said once
+    said = [f"Dolby Vision {dolby}" if dolby else None, _HDR.get(own["hdr"]), matrix, None if same or not primaries else f"primaries {primaries}",
             _RANGE.get(own.get("range"))]
     return " · ".join(x for x in said if x) or "—"
+
+
+def sound(own: dict, codec: str) -> str:
+    """The sound that plays, with Atmos where it has it: "eac3 · Atmos"."""
+    return f"{codec} · Atmos" if own.get("atmos") and codec not in ("", "—") else codec
 
 
 def pixels(own: dict) -> str:

@@ -115,6 +115,9 @@ pub fn describe(track: &mut Track, medium: Medium, (stsd, which): (&[u8], usize)
         },
         Medium::Other => {}
     }
+    if medium == Medium::Video && [b"dvcC", b"dvvC"].into_iter().filter_map(|k| inside.get(k)).any(crate::demux::only_enhances) {
+        track.enhance();
+    }
     if &kind == b"mp4s"
         && let Some((Codec::VobSub, palette)) = stream(inside.get(b"esds"))
     {
@@ -206,7 +209,10 @@ fn audio(track: &mut Track, kind: &Kind, inside: &Inside, body: &[u8], notes: &m
         b".mp3" | b"mp3 " | b".mp2" | b".mp1" => (Codec::MpegAudio, Vec::new()),
         [b'm', b's', 0, 0x50 | 0x55] => (Codec::MpegAudio, Vec::new()),
         b"ac-3" | b"sac3" => (Codec::Ac3, copy(b"dac3")),
-        b"ec-3" => (Codec::Eac3, copy(b"dec3")),
+        b"ec-3" => {
+            track.atmos = inside.get(b"dec3").is_some_and(crate::audio::atmos::told);
+            (Codec::Eac3, copy(b"dec3"))
+        }
         b"dtsc" | b"dtse" | b"dtsh" | b"dtsl" | b"dtsx" => (Codec::Dts, copy(b"ddts")),
         b"mlpa" => (Codec::TrueHd, copy(b"dmlp")),
         b"Opus" => {

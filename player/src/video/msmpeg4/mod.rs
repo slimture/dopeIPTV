@@ -1,8 +1,12 @@
 //! Microsofts MPEG-4 före standarden: version 3 (DivX 3, "DIV3" och "MP43"),
-//! version 2 ("MP42") och Windows Media Video 7 ("WMV1"). Bygger på samma
-//! tabeller för koefficienter och likström som VC-1, och på MPEG-4 för resten.
+//! version 2 ("MP42") och 1 ("MPG4"), och Windows Media Video 7 och 8 ("WMV1" och "WMV2").
+//! Bygger på samma tabeller för koefficienter och likström som VC-1, och på
+//! MPEG-4 för resten.
+mod edges;
+mod eight;
 mod picture;
 mod tables;
+mod x8;
 
 use super::mpeg2::bits::Bits;
 use super::mpeg2::tables::zigzag;
@@ -14,6 +18,7 @@ use super::vpx::Pace;
 use super::{budget, Colour, Kind, Picture, Pixels, Plain, Plane, VideoFormat};
 use crate::demux::windows::sized;
 use crate::demux::{Codec, ColourInfo, Packet};
+use eight::{Film, Moving};
 use picture::Work;
 use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock};
@@ -29,6 +34,8 @@ struct Tables {
     sizes: [Vlc; 2],
     still: Vlc,
     sorts: Vlc,
+    /// Detsamma i version 1.
+    first: [Vlc; 2],
 }
 
 /// Kodorden när bara längderna är kända och de står i ordning.
@@ -58,16 +65,25 @@ impl Tables {
             }),
             still: Vlc::text(tables::STILL),
             sorts: Vlc::text(tables::SORTS),
+            first: [tables::FIRST_STILL, tables::FIRST_SORTS].map(Vlc::text),
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Version {
+    One,
     Two,
     Three,
     /// WMV7.
     Seven,
+    /// WMV8.
+    Eight,
+}
+
+/// Om makroblocket rör sig, och vilka block som har något.
+fn pattern(sort: u8) -> (bool, usize) {
+    (sort & 64 != 0, usize::from(sort & 63))
 }
 
 /// Noll, ett eller två.
@@ -76,6 +92,8 @@ fn three(bits: &mut Bits) -> usize {
 }
 
 pub struct Header {
+    /// Den synliga bilden.
+    size: [usize; 2],
     still: bool,
     quant: i32,
     /// Antalet rader av makroblock i varje del.
@@ -90,6 +108,12 @@ pub struct Header {
     rounding: i32,
     /// Makroblock intra säger åt vilket håll de gissas.
     own_way: bool,
+    /// Utan rörelse, och kodad på det andra sättet i WMV8.
+    other: bool,
+    /// Det som bara WMV8 har i bilder med rörelse.
+    moving: Option<Moving>,
+    /// Vektorn kan peka ut den granne den gissas efter.
+    choice: bool,
 }
 
 impl Header {
@@ -99,28 +123,38 @@ impl Header {
 }
 
 impl Version {
+    /// Windows Media, där mer skiljer från MPEG-4.
+    fn windows(self) -> bool {
+        matches!(self, Self::Seven | Self::Eight)
+    }
+
+    /// Version 1 och 2 har det mesta från H.263 och MPEG-4.
+    fn early(self) -> bool {
+        matches!(self, Self::One | Self::Two)
+    }
+
     /// Vad ett steg i likströmmen är värt.
     fn scale(self, quant: i32, light: bool) -> i32 {
         match (self, light, quant) {
-            (Self::Two, ..) | (_, _, ..=4) => 8,
+            (Self::One | Self::Two, ..) | (_, _, ..=4) => 8,
             (Self::Three, true, 5..=8) => 2 * quant,
             (Self::Three, true, _) => quant + 8,
-            (Self::Seven, true, _) => (quant + 12) / 2,
+            (_, true, _) => (quant + 12) / 2,
             (_, false, _) => (quant + 13) / 2,
         }
     }
 
     fn from_above(self, across: i32, down: i32) -> bool {
-        if self == Self::Seven { across < down } else { across <= down }
+        if self.windows() { across < down } else { across <= down }
     }
 
     /// Hur mycket längre det andra sättet når än den längsta raden av nollor.
     fn more(self, still: bool) -> u8 {
-        u8::from(self == Self::Seven || !still && self == Self::Three)
+        u8::from(self.windows() || !still && self == Self::Three)
     }
 
     fn dc(self, bits: &mut Bits, table: usize, light: bool) -> Option<i32> {
-        if self == Self::Two {
+        if self.early() {
             let size = TABLES.sizes[usize::from(!light)].read(bits)? as u32;
             if size == 0 {
                 return Some(0);
@@ -142,23 +176,22 @@ impl Version {
     /// Om makroblocket rör sig, och vilka block som har något. I version 2 bara
     /// färgens, för ljusets kommer senare.
     fn sort(self, bits: &mut Bits) -> Option<(bool, usize)> {
-        if self == Self::Two {
-            let sort = TABLES.sorts.read(bits)?;
+        if self.early() {
+            let sort = if self == Self::One { &TABLES.first[1] } else { &TABLES.sorts }.read(bits)?;
             return Some((sort < 4, sort & 3));
         }
-        let sort = tables::MACROBLOCKS[TABLES.macroblocks.read(bits)?].1;
-        Some((sort & 64 != 0, usize::from(sort & 63)))
+        Some(pattern(tables::MACROBLOCKS[TABLES.macroblocks.read(bits)?].1))
     }
 
-    /// Vilka av ljusets block som har något, i version 2.
+    /// Vilka av ljusets block som har något, i version 1 och 2.
     fn light(self, bits: &mut Bits, inter: bool, colour: usize) -> Option<usize> {
         let light = usize::from(mpeg4::TABLES.light.read(bits)?);
-        let turned = inter && colour != 3;
+        let turned = inter && (self == Self::One || colour != 3);
         Some(colour | if turned { 15 - light } else { light } << 2)
     }
 
     fn motion(self, bits: &mut Bits, table: usize) -> Option<Vector> {
-        if self == Self::Two {
+        if self.early() {
             let mut one = || {
                 let size = i32::from(mpeg4::TABLES.motion.read(bits)?);
                 Some(if size > 0 && bits.flag() { -size } else { size })
@@ -182,6 +215,7 @@ pub struct Decoder {
     flips: bool,
     rounding: i32,
     last: Option<Arc<[Plane; 3]>>,
+    film: Film,
     damaged: bool,
     pace: Pace,
     out: VecDeque<Arc<Picture>>,
@@ -189,14 +223,17 @@ pub struct Decoder {
 
 impl Decoder {
     pub fn new(codec: Codec, private: &[u8]) -> Option<Self> {
-        let (width, height, _) = sized(private).filter(|s| s.0 <= 8192 && s.1 <= 8192 && budget::is_size(s.0, s.1))?;
+        let (width, height, rest) = sized(private).filter(|s| s.0 <= 8192 && s.1 <= 8192 && budget::is_size(s.0, s.1))?;
         let version = match codec {
+            Codec::MsMpeg4(1) => Version::One,
             Codec::MsMpeg4(2) => Version::Two,
             Codec::MsMpeg4(_) => Version::Three,
+            Codec::Wmv(2) => Version::Eight,
             _ => Version::Seven,
         };
+        let film = if version == Version::Eight { Film::new(rest)? } else { Film::default() };
         Some(Self {
-            version, width, height, described: None, slice: height.div_ceil(16), rate: 0, flips: false, rounding: 0, last: None, damaged: false,
+            version, width, height, described: None, slice: height.div_ceil(16), rate: 0, flips: false, rounding: 0, last: None, film, damaged: false,
             pace: Pace::default(), out: VecDeque::new(),
         })
     }
@@ -205,35 +242,88 @@ impl Decoder {
     fn about(&mut self, bits: &mut Bits) {
         bits.skip(5);
         self.rate = bits.take(11);
-        self.flips = self.version != Version::Two && bits.flag();
+        self.flips = !self.version.early() && bits.flag();
     }
 
     fn header(&mut self, bits: &mut Bits) -> Option<Header> {
+        if self.version == Version::Eight {
+            return self.eight(bits);
+        }
+        if self.version == Version::One {
+            // En startkod, och bildens nummer.
+            if bits.take(32) != 0x100 {
+                return None;
+            }
+            bits.skip(5);
+        }
         let kind = bits.take(2);
         let quant = bits.take(5) as i32;
         if kind > 1 || quant == 0 {
             return None;
         }
         let still = kind == 0;
-        let mut head = Header { still, quant, slice: self.slice, skips: true, sets: [2; 2], each: false, dc: 0, vectors: 0, rounding: 0, own_way: false };
+        let size = [self.width, self.height];
+        let mut head = Header { size, still, quant, slice: self.slice, skips: true, sets: [2; 2], each: false, dc: 0, vectors: 0, rounding: 0, own_way: false, other: false, moving: None, choice: false };
         let seven = self.version == Version::Seven;
         if still {
-            let slices = (bits.take(5) as usize).checked_sub(0x16).filter(|&n| n > 0)?;
-            self.slice = (self.height.div_ceil(16) / slices).max(1);
+            let told = bits.take(5) as usize;
+            // Version 1 säger hur hög en del är, och de andra hur många de är.
+            self.slice = match self.version {
+                Version::One => Some(told),
+                _ => told.checked_sub(0x16).and_then(|n| (self.height.div_ceil(16)).checked_div(n)).map(|n| n.max(1)),
+            }.filter(|&n| n > 0)?;
             head.slice = self.slice;
             if seven {
                 self.about(bits);
             }
             self.rounding = 1;
         } else {
-            head.skips = bits.flag();
+            head.skips = self.version == Version::One || bits.flag();
             self.rounding = if self.flips { 1 - self.rounding } else { 0 };
         }
         head.rounding = self.rounding;
-        if self.version == Version::Two {
+        if self.version.early() {
             return Some(head);
         }
         head.each = seven && self.rate > 50 && bits.flag();
+        self.sets(bits, &mut head);
+        Some(head)
+    }
+
+    /// Bildens huvud i WMV8.
+    fn eight(&mut self, bits: &mut Bits) -> Option<Header> {
+        let still = !bits.flag();
+        if still {
+            bits.skip(7);
+        }
+        let quant = bits.take(5) as i32;
+        if quant == 0 {
+            return None;
+        }
+        self.rate = self.film.rate;
+        let mbs = (self.width.div_ceil(16), self.height.div_ceil(16));
+        let slice = (mbs.1 / self.film.slices).max(1);
+        let mut head = Header {
+            size: [self.width, self.height], still, quant, slice, skips: false, sets: [2; 2], each: false, dc: 0, vectors: 0, rounding: 1, own_way: false, other: false, moving: None, choice: self.film.choice,
+        };
+        if still {
+            head.other = self.film.other && bits.flag();
+        } else {
+            head.moving = Some(Moving::read(bits, &self.film, quant, mbs));
+            head.rounding = 1 - self.rounding;
+        }
+        self.rounding = head.rounding;
+        if head.other {
+            return Some(head);
+        }
+        head.each = self.film.each && bits.flag();
+        self.sets(bits, &mut head);
+        Some(head)
+    }
+
+    /// Kodtabellerna som bilden använder.
+    fn sets(&self, bits: &mut Bits, head: &mut Header) {
+        let still = head.still;
         if !head.each {
             let first = three(bits);
             head.sets = if still { [three(bits), first] } else { [first; 2] };
@@ -241,9 +331,8 @@ impl Decoder {
         head.dc = bits.take(1) as usize;
         if !still {
             head.vectors = bits.take(1) as usize;
-            head.own_way = seven && self.rate <= 128 && self.width * self.height < 320 * 240;
+            head.own_way = self.version == Version::Seven && self.rate <= 128 && self.width * self.height < 320 * 240;
         }
-        Some(head)
     }
 
     fn picture(&mut self, data: &[u8], pts: Option<u64>) {
@@ -262,13 +351,21 @@ impl Decoder {
             None => [(16, 16), (8, 128), (8, 128)].map(|(size, value)| Plane { data: vec![value; mbs.0 * mbs.1 * size * size], stride: mbs.0 * size }),
         };
         let from = self.last.clone().filter(|_| !head.still);
-        let whole = Work::new(self.version, &head, mbs, &mut planes, from.as_deref()).decode(bits);
+        let whole = if head.other {
+            x8::decode(bits, head.quant, self.film.smooth, mbs, &mut planes)
+        } else {
+            Work::new(self.version, &head, mbs, &mut planes, from.as_deref()).decode(bits)
+        };
+        if self.film.smooth && !head.other {
+            let none = vec![false; mbs.0 * mbs.1];
+            edges::smooth(&mut planes, mbs, head.quant, head.moving.as_ref().map_or(&none, |m| &m.skipped));
+        }
         if head.still {
             self.damaged = false;
-            // Resten står sist i version 2 och 3, och saknas ibland.
+            // Resten står sist i version 1 till 3, och saknas ibland.
             let left = (data.len() * 8).saturating_sub(bits.position());
             let size = if self.version == Version::Three { 17 } else { 16 };
-            if whole && self.version != Version::Seven {
+            if whole && !self.version.windows() {
                 if (size..size + 8).contains(&left) { self.about(bits) } else { self.flips = false }
             }
         }

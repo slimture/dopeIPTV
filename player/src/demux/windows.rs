@@ -117,6 +117,8 @@ impl Wave {
             0x160 => Codec::Wma(1),
             0x161 => Codec::Wma(2),
             0x162 => Codec::Wma(3),
+            0x163 => Codec::Wma(4),
+            0x0a => Codec::Wma(5),
             _ => Codec::Unknown(0),
         };
         let private = match codec {

@@ -1,4 +1,4 @@
-//! Dolby Vision profil 5: uppgifterna som FFmpeg läser dem, färgerna som de var
+//! Dolby Vision: uppgifterna som FFmpeg läser dem, färgerna som de var
 //! från början, och samma bild ur alla behållare.
 #[path = "../common/mod.rs"]
 #[allow(dead_code)]
@@ -7,10 +7,10 @@ mod files;
 mod rpu;
 use files::{Temp, ffmpeg};
 use dopeplayer::demux::{Codec, Demuxer, auto::Auto, keys::Keys};
-use dopeplayer::video::dolby::{self, Dolby, Piece};
-use dopeplayer::video::light::{from_pq, to_pq};
-use dopeplayer::video::{Decoder, Matrix, Picture, Primaries, Samples, Transfer};
-use rpu::{ONE, Told};
+use dopeplayer::video::dolby::{self, Dolby, Follower, Piece, Profile};
+use dopeplayer::video::light::{Plan, from_pq, to_pq};
+use dopeplayer::video::{Colour, Decoder, Matrix, Picture, Primaries, Samples, Transfer};
+use rpu::{FULL, MINIMAL, ONE, Part, Told};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -29,6 +29,13 @@ fn random(mut seed: u64) -> impl FnMut(usize) -> usize {
 
 /// En förlustfri ström med rutor i `colour(bild, ruta)`, och `told` efter varje bild.
 fn stream(count: usize, colour: impl Fn(usize, usize) -> [u16; 3], told: impl Fn(usize) -> Vec<u8>) -> Vec<u8> {
+    marked("range=full", count, colour, told)
+}
+
+/// Så är en HDR10-bild märkt.
+const HDR10: &str = "range=limited:colorprim=9:transfer=16:colormatrix=9";
+
+fn marked(marks: &str, count: usize, colour: impl Fn(usize, usize) -> [u16; 3], told: impl Fn(usize) -> Vec<u8>) -> Vec<u8> {
     let (w, h) = SIZE;
     let mut raw = Vec::new();
     for picture in 0..count {
@@ -40,8 +47,8 @@ fn stream(count: usize, colour: impl Fn(usize, usize) -> [u16; 3], told: impl Fn
     }
     let size = format!("{w}x{h}");
     let plain = ffmpeg(
-        &["-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-color_range", "pc", "-s", &size, "-r", "25", "-i", "-", "-c:v", "libx265",
-          "-x265-params", "lossless=1:bframes=0:log-level=none:range=full:aud=1:slices=1", "-f", "hevc"],
+        &["-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-color_range", if marks == "range=full" { "pc" } else { "tv" }, "-s", &size, "-r", "25", "-i", "-", "-c:v", "libx265",
+          "-x265-params", &format!("lossless=1:bframes=0:log-level=none:{marks}:aud=1:slices=1"), "-f", "hevc"],
         &raw,
     );
     // Uppgifterna ligger sist i varje bild, före nästa avgränsare.
@@ -52,6 +59,10 @@ fn stream(count: usize, colour: impl Fn(usize, usize) -> [u16; 3], told: impl Fn
         out.extend(&plain[part[0]..part[1]]);
         out.extend([0, 0, 0, 1]);
         out.extend(told(n));
+        // Utan uppgifter alls blir det inget kvar av NAL-enheten.
+        if out.ends_with(&[0, 0, 0, 1]) {
+            out.truncate(out.len() - 4);
+        }
     }
     out
 }
@@ -170,7 +181,7 @@ fn uppgifterna_som_ffprobe_laser_dem() {
     assert_eq!(frames.len(), all.len());
     let mut mixed = 0;
     for (told, frame) in all.iter().zip(&frames) {
-        let ours = dolby::parse(&told.nal()).unwrap().unwrap();
+        let ours = dolby::parse(&told.nal(), None).unwrap().dolby.unwrap();
         let values = |key: &str| frame.lines().filter_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(ints).collect::<Vec<_>>();
         let limits: Vec<Vec<f64>> = ours.curves.iter().map(|c| c.from.iter().chain([&c.last]).map(|v| v * 1024.0).collect()).collect();
         assert_eq!(limits, values("pivots"));
@@ -205,7 +216,7 @@ fn samma_ur_alla_behallare() {
     let mut next = random(3);
     let all: Vec<Told> = (0..6).map(|_| Told::random(&mut next)).collect();
     let data = stream(6, colours(2), |n| all[n].nal());
-    let right: Vec<Dolby> = all.iter().map(|t| dolby::parse(&t.nal()).unwrap().unwrap()).collect();
+    let right: Vec<Dolby> = all.iter().map(|t| dolby::parse(&t.nal(), None).unwrap().dolby.unwrap()).collect();
     for (name, options) in [("ts", &["-f", "mpegts"][..]), ("mkv", &["-f", "matroska"]), ("mp4", &["-tag:v", "hvc1", "-movflags", "faststart", "-f", "mp4"]),
         ("mp4 i delar", &["-movflags", "frag_keyframe+empty_moov", "-f", "mp4"])] {
         let mut data = pack(&data, options);
@@ -226,15 +237,189 @@ fn samma_ur_alla_behallare() {
     }
 }
 
-/// De andra profilerna har en vanlig bild i botten, som visas som den är.
+/// Bilderna i en HDR10-ström med de här uppgifterna, och samma ström utan.
+fn over(all: &[Vec<u8>]) -> (Vec<Arc<Picture>>, Vec<Arc<Picture>>) {
+    // Inom det tillåtna, från 64 till 940.
+    let safe = |n: usize, t: usize| colours(4)(n, t).map(|v| (64 + u32::from(v) * 876 / 1023) as u16);
+    let with = play(&pack(&marked(HDR10, all.len(), safe, |n| all[n].clone()), &MKV));
+    let without = play(&pack(&marked(HDR10, all.len(), safe, |_| Vec::new()), &MKV));
+    assert!(with.len() == all.len() && without.len() == all.len());
+    for (a, b) in with.iter().zip(&without) {
+        assert!(tiles(a) == tiles(b), "själva bilden ska aldrig ändras");
+        // Det enda nya i formatet är det som gäller scenen.
+        let mut format = a.format;
+        format.colour.vision = None;
+        assert_eq!(format, b.format);
+        assert!(!a.is_odd() && b.dolby.is_none() && b.format.colour.vision.is_none());
+    }
+    (with, without)
+}
+
+/// Profil 7 och 8 har en HDR10-bild i botten. Kurvorna läggs bara på när de säger något rimligt.
 #[test]
-fn andra_profiler_ror_inte_bilden() {
-    let mut other = Told::usual();
-    other.five = false;
-    assert_eq!(dolby::parse(&other.nal()), Ok(None));
-    let pictures = play(&pack(&stream(2, colours(4), |_| other.nal()), &MKV));
-    assert_eq!(pictures.len(), 2);
-    assert!(pictures.iter().all(|p| p.dolby.is_none() && p.format.colour.matrix != Matrix::Ipt));
+fn kurvor_ovanpa_hdr10() {
+    let bent = Told::eight(true);
+    let minimal = Told { second: Some(MINIMAL), ..Told::eight(true) };
+    let full = Told { second: Some(FULL), ..Told::eight(true) };
+    // Grönt i stället för grått, mycket ljusare, och profil 5:s egna tal på en vanlig bild.
+    let mut green = Told::eight(true);
+    green.offset[1] += 1 << 25;
+    let mut bright = Told::eight(true);
+    bright.curves[0] = (vec![0, 1023], vec![Part::Curve(vec![0, 3 * ONE / 2])]);
+    let odd = Told { five: false, ..Told::usual() };
+    let cases = [
+        ("kurvor", &bent, 8, true), ("inga kurvor", &Told::eight(false), 8, false), ("MEL", &minimal, 7, true), ("FEL", &full, 7, false),
+        ("grönt", &green, 8, false), ("ljust", &bright, 8, false), ("fel färgrymd", &odd, 8, false),
+    ];
+    let (with, _) = over(&cases.iter().map(|c| c.1.nal()).collect::<Vec<_>>());
+    for (picture, (name, told, profile, used)) in with.iter().zip(cases) {
+        let own = dolby::parse(&told.nal(), None).unwrap().dolby.unwrap();
+        println!("{name}: längst från basen {:.4}, längst från grått {:.4} i PQ", own.distance().0, own.distance().1);
+        assert_eq!(picture.format.colour.vision.unwrap().profile, profile, "{name}");
+        assert_eq!(picture.dolby.is_some(), used, "{name}");
+    }
+    // Räknat för sig: mitten blir ljusare, grått är grått, och svart och vitt ligger kvar.
+    let own = with[0].dolby.as_ref().unwrap();
+    for n in 0..=20 {
+        let y = 64.0 + 876.0 * f64::from(n) / 20.0;
+        let s = y / 1024.0;
+        let wanted = ((s * (1.06 - 0.06 * s)) * 1024.0 - 64.0) / 876.0;
+        let shown = own.show([s, 0.5, 0.5]);
+        // Talen i matrisen är avrundade till 8192-delar.
+        assert!(shown.iter().all(|v| (v - wanted.clamp(0.0, 1.0)).abs() < 0.002), "{n}: {shown:?} mot {wanted}");
+    }
+    // I åtta bitar är det basbilden som gäller, och den är redan rätt.
+    assert_eq!(with[0].plain().format.colour.transfer, Transfer::Pq);
+}
+
+/// Är bilden inte den HDR10 som kurvorna är gjorda för visas den som den är.
+#[test]
+fn bara_pa_hdr10() {
+    for marks in ["range=limited:colorprim=9:transfer=18:colormatrix=9", "range=limited:colorprim=1:transfer=1:colormatrix=1", "range=limited"] {
+        let told = Told { light: Some([0, 2000, 900]), ..Told::eight(true) };
+        let pictures = play(&pack(&marked(marks, 2, colours(4), |_| told.nal()), &MKV));
+        assert!(pictures.len() == 2 && pictures.iter().all(|p| p.dolby.is_none() && p.format.colour.vision.is_some()), "{marks}");
+    }
+}
+
+/// Skadade uppgifter mitt i: då visas basbilden, och ljuset i scenen står kvar.
+#[test]
+fn skadade_uppgifter_ger_basbilden() {
+    let good = Told { light: Some([10, 2500, 1200]), ..Told::eight(true) }.nal();
+    let mut next = random(5);
+    let all: Vec<Vec<u8>> = (0..12).map(|n| match n {
+        0 | 4 | 8 | 11 => good.clone(),
+        // Ingen alls, avhuggen, fel byte, och fel byte med rätt summa.
+        1 => Vec::new(),
+        2 | 5 => good[..10 + next(40)].to_vec(),
+        _ => {
+            let mut bad = good.clone();
+            bad[4 + next(20)] ^= 0x15;
+            if n % 2 == 0 { bad } else { resummed(&bad) }
+        }
+    }).collect();
+    let (with, _) = over(&all);
+    for (n, picture) in with.iter().enumerate() {
+        match n {
+            0 | 4 | 8 | 11 => assert!(picture.dolby.is_some(), "bild {n}"),
+            // Rätt summa: kurvorna får användas, men bara nära basen.
+            3 | 7 | 9 => assert!(picture.dolby.as_ref().is_none_or(|own| own.distance().0 < 0.2), "bild {n}"),
+            _ => assert!(picture.dolby.is_none(), "bild {n}"),
+        }
+        assert!(n > 2 || picture.format.colour.vision.unwrap().brightest > 200, "bild {n}");
+    }
+    // Vad som helst: aldrig något som ligger långt från basen.
+    let (mut used, mut refused) = (0, 0);
+    for _ in 0..20_000 {
+        let mut nal = good.clone();
+        for _ in 0..1 + next(4) {
+            let at = 2 + next(nal.len() - 2);
+            nal[at] = next(256) as u8;
+        }
+        let told = Follower::default().next(&resummed(&nal), true).and_then(|t| t.dolby);
+        match told {
+            Some(own) if own.over => {
+                used += 1;
+                let (far, tinted) = own.distance();
+                assert!(far < 0.2 && tinted < 0.05);
+                assert!(own.table().iter().flatten().all(|v| v.is_finite()));
+            }
+            // Talen som skiljer profil 5 från de andra är två. Slår båda om är det profil 5.
+            Some(_) => {}
+            None => refused += 1,
+        }
+    }
+    println!("20000 skadade med rätt summa: {refused} gav basbilden, {used} var nära den");
+    assert!(refused > 5000 && used > 1000);
+}
+
+/// Kurvor som pekar på en tidigare bild, och lagren.
+#[test]
+fn uppgifter_som_bygger_pa_de_forra() {
+    let first = dolby::parse(&Told::eight(true).nal(), None).unwrap();
+    let again = Told { reuse: Some(0), ..Told::eight(true) }.nal();
+    assert!(dolby::parse(&again, None).is_err());
+    assert_eq!(dolby::parse(&again, Some(&first.bend)).unwrap(), first);
+    assert!(dolby::parse(&Told { reuse: Some(3), ..Told::eight(true) }.nal(), Some(&first.bend)).is_err());
+    let profile = |second| dolby::parse(&Told { second, ..Told::eight(true) }.nal(), None).unwrap().profile;
+    assert_eq!([None, Some(MINIMAL), Some(FULL)].map(profile), [Profile::Eight, Profile::Minimal, Profile::Full]);
+    // Ett lager med bara en färg i är inte tomt.
+    assert_eq!(profile(Some((0, [ONE, 5, 0]))), Profile::Full);
+}
+
+/// Scenens ljus styr tonkurvan på en vanlig skärm, men aldrig en skärm för HDR.
+#[test]
+fn ljuset_i_scenen() {
+    let light = |most: u64| Told { light: Some([0, most, most / 2]), ..Told::eight(false) }.nal();
+    // 0 är inte uppmätt. 1500 är 14 cd/m², 2500 är 243, 3079 är 1000 och 4095 är 10 000.
+    let (with, without) = over(&[light(0), light(1500), light(2500), light(3079), light(4095)]);
+    let grey = to_pq(150.0);
+    let old = Plan::new(&without[0].format.colours(), false).unwrap().show([grey; 3])[0];
+    let mut shown = Vec::new();
+    for picture in &with {
+        let colour = picture.format.colours();
+        shown.push(Plan::new(&colour, false).unwrap().show([grey; 3])[0]);
+        println!("{:?}: 150 cd/m² visas som {:.3} (utan uppgifter {old:.3})", colour.vision, shown[shown.len() - 1]);
+        assert!(Plan::new(&colour, true).is_none());
+    }
+    assert_eq!(shown[0], old);
+    // Ryms scenen på skärmen ändras inget ljus: 150 av 203.
+    let right = (150.0f64 / 203.0).powf(1.0 / 2.4);
+    assert!((shown[1] - right).abs() < 1e-3);
+    assert!(shown[1] >= shown[2] && shown[2] > shown[3] && shown[3] > shown[4], "{shown:?}");
+    // Säger filen själv vad som är ljusast går uppgifterna aldrig över det.
+    let mut colour = with[4].format.colours();
+    colour.light = Some((1000, 200));
+    let most = Plan::new(&colour, false).unwrap().show([grey; 3])[0];
+    colour.vision = None;
+    assert_eq!(most, Plan::new(&colour, false).unwrap().show([grey; 3])[0]);
+}
+
+/// Lagret ovanpå i egna NAL-enheter (typ 63) och i ett eget spår: bilden är basen i båda.
+#[test]
+fn lagret_ovanpa_stor_inte_bilden() {
+    let told = Told { second: Some(FULL), light: Some([0, 3000, 1000]), ..Told::eight(true) }.nal();
+    let safe = |n: usize, t: usize| colours(4)(n, t).map(|v| (64 + u32::from(v) * 876 / 1023) as u16);
+    let plain = play(&pack(&marked(HDR10, 3, safe, |_| told.clone()), &MKV));
+    // En hel bild till, i förpackningen, före uppgifterna.
+    let layer = marked(HDR10, 3, |_, _| [512; 3], |_| Vec::new());
+    let units: Vec<&[u8]> = split(&layer);
+    let wrapped: Vec<u8> = units.iter().flat_map(|u| [&[0x7e, 1], *u, &[0, 0, 0, 1]].concat()).collect();
+    let both = marked(HDR10, 3, safe, |_| [&wrapped[..], &told].concat());
+    for (name, options) in [("mkv", &MKV[..]), ("ts", &["-f", "mpegts"]), ("mp4", &["-tag:v", "hvc1", "-movflags", "faststart", "-f", "mp4"])] {
+        let pictures = play(&pack(&both, options));
+        assert_eq!(pictures.len(), 3, "{name}");
+        for (a, b) in pictures.iter().zip(&plain) {
+            assert!(tiles(a) == tiles(b) && a.format.colour == b.format.colour && !a.damaged, "{name}");
+        }
+    }
+}
+
+/// NAL-enheterna i en byteström.
+fn split(data: &[u8]) -> Vec<&[u8]> {
+    let starts: Vec<usize> = (0..data.len() - 3).filter(|&n| data[n..].starts_with(&[0, 0, 1])).collect();
+    let ends = starts.iter().skip(1).map(|&n| if data[n - 1] == 0 { n - 1 } else { n }).chain([data.len()]);
+    starts.iter().zip(ends).map(|(&a, b)| &data[a + 3..b]).collect()
 }
 
 #[test]
@@ -254,7 +439,7 @@ fn trasiga_uppgifter() {
         if round % 2 == 0 && nal.len() > 10 {
             nal = resummed(&nal);
         }
-        match dolby::parse(&nal) {
+        match dolby::parse(&nal, None).map(|r| r.dolby) {
             Ok(Some(own)) => {
                 fine += 1;
                 assert!(own.table().iter().flatten().all(|v| v.is_finite()));
@@ -275,8 +460,9 @@ fn trasiga_uppgifter() {
 
 fn resummed(nal: &[u8]) -> Vec<u8> {
     let mut plain = Vec::new();
-    for &byte in &nal[2..] {
-        if !(byte == 3 && plain.ends_with(&[0, 0])) {
+    for (n, &byte) in nal.iter().enumerate().skip(2) {
+        // En trea efter två nollor är bara till för förpackningen. Kommer det en till är den på riktigt.
+        if !nal[2..=n].ends_with(&[0, 0, 3]) {
             plain.push(byte);
         }
     }
@@ -338,7 +524,8 @@ fn riktiga_filer() {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let pictures = play(&pack_file(&path.to_string_lossy()));
         let own = pictures.iter().filter(|p| p.dolby.is_some()).count();
-        println!("{name}: {} bilder, {own} i profil 5, {} skadade, {:?}", pictures.len(), pictures.iter().filter(|p| p.damaged).count(), pictures.first().map(|p| p.format.colour));
+        let light: Vec<u16> = pictures.iter().filter_map(|p| p.format.colour.vision).map(|v| v.brightest).collect();
+        println!("{name}: {} bilder, {own} med kurvor, ljus från {:?} till {:?}, {} skadade, {:?}", pictures.len(), light.iter().min(), light.iter().max(), pictures.iter().filter(|p| p.damaged).count(), pictures.first().map(|p| p.format.colour));
     }
 }
 
@@ -348,6 +535,37 @@ fn pack_file(path: &str) -> Vec<u8> {
         return std::fs::read(path).unwrap();
     }
     let to = Temp::new("dolby-riktig.mp4");
-    ffmpeg(&["-i", path, "-c", "copy", "-map", "0", "-movflags", "faststart", "-y", &to.0, "-t", "0", "-f", "null"], &[]);
+    ffmpeg(&["-i", path, "-c", "copy", "-map", "0:v", "-movflags", "faststart", "-y", &to.0, "-t", "0", "-f", "null"], &[]);
     to.read()
+}
+
+/// Alla RPU-filer i mappen PROVA_RPU, så som dovi_tool sparar dem: en startkod före varje.
+#[test]
+fn riktiga_uppgifter() {
+    let Ok(folder) = std::env::var("PROVA_RPU") else { return println!("PROVA_RPU är inte satt: inget provat") };
+    let mut all: Vec<_> = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()).collect();
+    all.sort();
+    for path in all {
+        let data = std::fs::read(&path).unwrap();
+        let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let units = split(&data);
+        for unit in units.iter().take(3) {
+            match dolby::parse(&[&[0x7c, 1], *unit].concat(), None) {
+                Ok(r) => {
+                    let own = r.dolby.as_ref();
+                    println!("{name} ({}): {:?}, scenen {:.0} cd/m², skärmen {:.0}, från basen och från grått {:.4?}", units.len(), r.profile, r.brightest.map_or(0.0, from_pq), own.and_then(|d| d.brightest).unwrap_or(0.0), own.map(|d| d.distance()));
+                }
+                Err(e) => println!("{name}: {e:?}"),
+            }
+            // Profil 8.4 har HLG i botten. Så långt ifrån kurvorna hamnar vår egen omräkning av den.
+            if name.contains("84") && let Some(own) = dolby::parse(&[&[0x7c, 1], *unit].concat(), None).ok().and_then(|r| r.dolby) {
+                let hlg = Colour { matrix: Matrix::Bt2020, primaries: Primaries::Bt2020, transfer: Transfer::Hlg, ..Colour::default() };
+                let plan = Plan::new(&hlg, true).unwrap();
+                for grey in [0.1, 0.25, 0.5, 0.75, 0.9, 1.0] {
+                    let theirs = own.show([(64.0 + 876.0 * grey) / 1024.0, 0.5, 0.5]);
+                    println!("  grått {grey} i HLG: vi {:.1} cd/m², kurvorna {:.1?}", from_pq(plan.show([grey; 3])[0]), theirs.map(from_pq));
+                }
+            }
+        }
+    }
 }

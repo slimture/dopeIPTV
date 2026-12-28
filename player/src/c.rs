@@ -1249,6 +1249,8 @@ pub struct Info {
     primaries: i32,
     transfer: i32,
     range: i32,
+    dolby_vision: i32,
+    atmos: i32,
 }
 
 /// Bilden i tal: bitar, färgens täthet, matris, grundfärger, överföring och räckvidd.
@@ -1289,8 +1291,13 @@ fn colours(picture: &Picture) -> [i32; 6] {
 pub unsafe extern "C" fn dope_get_info(handle: *mut Handle, out: *mut Info, size: usize) {
     // SAFETY: enligt huvudfilen.
     unsafe {
-        let info = with(handle, None, |p| Some((p.player.as_ref()?.info(), p.picture.as_deref().map(colours)))).flatten();
-        let (info, picture) = info.unwrap_or_default();
+        let info = with(handle, None, |p| {
+            let player = p.player.as_ref()?;
+            let vision = p.picture.as_ref().and_then(|p| p.format.colour.vision).map_or(0, |v| v.profile);
+            let atmos = player.choices().iter().any(|c| c.kind == Kind::Audio && c.selected && c.atmos);
+            Some((player.info(), p.picture.as_deref().map(colours), [i32::from(vision), i32::from(atmos)]))
+        });
+        let (info, picture, [dolby_vision, atmos]) = info.flatten().unwrap_or_default();
         let [depth, sampling, matrix, primaries, transfer, range] = picture.unwrap_or_default();
         let whole = |rate: u64| rate.min(i64::MAX as u64) as i64;
         let info = Info {
@@ -1305,6 +1312,8 @@ pub unsafe extern "C" fn dope_get_info(handle: *mut Handle, out: *mut Info, size
             primaries,
             transfer,
             range,
+            dolby_vision,
+            atmos,
         };
         if !out.is_null() {
             let known = size.min(size_of::<Info>());
@@ -1388,6 +1397,15 @@ pub unsafe extern "C" fn dope_tracks(handle: *mut Handle, out: *mut Track, count
         }
         all.len() as i32
     }
+}
+
+/// # Safety
+/// Som `dope_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dope_track_atmos(handle: *mut Handle, id: i64) -> i32 {
+    let find = |p: &mut Inner| p.player.as_ref()?.choices().into_iter().find(|c| c.kind == Kind::Audio && number(c.id) == id);
+    // SAFETY: enligt huvudfilen.
+    unsafe { with(handle, None, find) }.flatten().is_some_and(|c| c.atmos).into()
 }
 
 /// # Safety
@@ -1584,9 +1602,13 @@ pub struct Showing {
     missed: Option<(u64, f64)>,
 }
 
-#[cfg(target_vendor = "apple")]
 impl Showing {
+    pub(crate) fn picture(&self) -> Option<&Picture> {
+        self.picture.as_deref()
+    }
+
     /// Ställer in ritaren, och ger bilden och undertexten.
+    #[cfg(target_vendor = "apple")]
     pub(crate) fn set_up(self, metal: &mut Metal) -> (Option<Arc<Picture>>, Option<Arc<Vec<Cue>>>) {
         metal.set_view(self.view.0, self.view.1);
         metal.set_overlays(self.overlays);

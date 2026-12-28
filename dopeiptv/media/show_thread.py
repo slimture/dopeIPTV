@@ -13,6 +13,9 @@ puts on its view while the thread is held still.
 answers to the same calls, all from the window's thread. Where the player
 cannot do it (`OSError`: no EGL, a Wayland older than 1.23...) that one draws
 as before; `DOPEIPTV_VIDEO_SHOW=0` asks for it.
+
+HDR is made over to an ordinary picture. `DOPEIPTV_HDR=1` sends it to an HDR
+screen as it is, to be tried: nobody has seen it on one yet, so it is off.
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ from PyQt6.QtGui import QGuiApplication, QSurface, QSurfaceFormat, QWindow
 from ..core.log import log
 
 ENV = "DOPEIPTV_VIDEO_SHOW"
+HDR_ENV = "DOPEIPTV_HDR"
 #: How long a window that is going waits for the frame being drawn into it.
 LET_GO_MS = 1000
 #: How long the end waits for a frame that does not end.
@@ -43,6 +47,10 @@ BACK_S = 10.0
 
 def wanted() -> bool:
     return os.environ.get(ENV, "").strip().lower() not in ("0", "no", "off", "false")
+
+
+def hdr_wanted() -> bool:
+    return os.environ.get(HDR_ENV, "").strip().lower() in ("1", "yes", "on", "true")
 
 
 class ShowRenderer(QObject):
@@ -63,6 +71,8 @@ class ShowRenderer(QObject):
         self._first = self._failed = self._stopping = False
         self._entry: Any = None
         self._show: Any = self._make(gl, fmt)
+        if hdr_wanted():
+            self._hdr(self._show, gl)
         if gl is not None:
             gl.shown_by(self._show)
         core.picture_to(self._show)
@@ -71,6 +81,26 @@ class ShowRenderer(QObject):
         self._timer.timeout.connect(self._look)
         self._timer.start()
         self.ready.set()
+
+    @staticmethod
+    def _hdr(show: Any, gl: Any) -> None:
+        """HDR to the screen as it is. On Wayland and Windows the player sees
+        for itself whether the screen is in HDR; on a Mac it is told."""
+        room = 0.0
+        if sys.platform == "darwin":
+            if not getattr(gl, "metal", False):
+                return
+            try:
+                from AppKit import NSScreen
+                room = max(float(s.maximumPotentialExtendedDynamicRangeColorComponentValue())
+                           for s in NSScreen.screens())
+            except Exception as e:
+                log.info("HDR: the screens were not asked (%s)", type(e).__name__)
+            if room <= 1.0:
+                log.info("HDR: no screen here shows it")
+                return
+        show.hdr(True)
+        log.info("HDR: on, to be tried%s", f" (the screen goes to {room:.1f} times white)" if room else "")
 
     @staticmethod
     def _make(gl: Any, fmt: QSurfaceFormat | None) -> Any:

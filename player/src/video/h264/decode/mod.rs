@@ -328,7 +328,7 @@ impl<P: Pixel> Core<P> {
         }
     }
 
-    fn decode(&mut self, picture: Box<Picture>, ticket: Ticket, threads: &Threads) {
+    fn decode(&mut self, picture: Box<Picture>, coarse: bool, ticket: Ticket, threads: &Threads) {
         let id = picture.id;
         let second = self.completes(&picture);
         if !second {
@@ -341,7 +341,8 @@ impl<P: Pixel> Core<P> {
         }
         let surfaces = picture.refs.iter().map(|r| self.surfaces.get(&r.id).cloned()).collect();
         let first = picture.structure != Structure::Frame && !second;
-        let frame = Frame::new(picture, surfaces, if second { self.older.clone() } else { self.previous.clone() });
+        let mut frame = Frame::new(picture, surfaces, if second { self.older.clone() } else { self.previous.clone() });
+        frame.coarse = coarse;
         if second {
             let Some((_, handoff)) = self.open.take() else { return };
             let mut state = lock(&handoff);
@@ -556,6 +557,9 @@ pub struct Decoder {
     /// Strömmen är slut, och det sista öppna fältet ska stängas när
     /// allt inmatat är tolkat.
     finishing: bool,
+    coarse: bool,
+    /// Bilder och fält som inte filtrerades, se `set_coarse`.
+    pub coarsened: u64,
     /// För proven: makroblocken hittas på.
     rewrite: Option<Arc<Rewrite>>,
     // Sist, så att trådarna slutar först när inget mer lämnas in.
@@ -597,6 +601,8 @@ impl Decoder {
             promised: None,
             limit: threads.max(1),
             finishing: false,
+            coarse: false,
+            coarsened: 0,
             rewrite: None,
             threads: Threads::new(threads),
         }
@@ -686,6 +692,12 @@ impl Decoder {
     /// Tar hand om det som förledet har fått.
     pub(in crate::video) fn advance(&mut self) {
         self.drain();
+    }
+
+    /// Från och med nästa bild som avkodas hoppas kantfiltret över i bilder som
+    /// inga andra bygger på. Det går fortare, och felet syns bara i de bilderna.
+    pub fn set_coarse(&mut self, coarse: bool) {
+        self.coarse = coarse;
     }
 
     /// Strömtolkningen, för den som vill se dess räknare.
@@ -869,14 +881,16 @@ impl Decoder {
             Some((from, bound)) if poc >= from => self.healed.max(bound),
             _ => self.healed,
         };
+        let coarse = self.coarse && picture.is_alone();
+        self.coarsened += u64::from(coarse);
         let ticket = Ticket { counter: self.counter, heal_before, stats: self.stats.clone(), rewrite: self.rewrite.clone() };
         self.threads.wait_below(self.limit);
         if picture.sps.bit_depth_luma > 8 {
             self.eight.close();
-            self.deep.decode(picture, ticket, &self.threads);
+            self.deep.decode(picture, coarse, ticket, &self.threads);
         } else {
             self.deep.close();
-            self.eight.decode(picture, ticket, &self.threads);
+            self.eight.decode(picture, coarse, ticket, &self.threads);
         }
         None
     }

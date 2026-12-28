@@ -140,6 +140,12 @@ impl Coefficients {
         })
     }
 
+    /// Som `with`, men det som inte finns i tabellen står alltid för sig.
+    pub fn bare(&self, bits: &mut Bits, whole: impl FnOnce(&mut Bits) -> Option<Coefficient>) -> Option<Coefficient> {
+        let Some(&value) = self.values.get(self.vlc.read(bits)?) else { return whole(bits) };
+        Some(Coefficient { level: if bits.flag() { -value.level } else { value.level }, ..value })
+    }
+
     /// Så som de läses också i Microsofts äldre format. `more` är hur mycket
     /// längre än den längsta raden av nollor det andra sättet når, och
     /// `whole` läser det tredje, där allt står för sig.

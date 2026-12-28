@@ -136,6 +136,10 @@ int main(int argc, char **argv) {
         memset(&info, 1, sizeof info);
         dope_get_info(p, &info, offsetof(dope_info, depth)); /* Den som är från före bildens tal. */
         assert(!strcmp(info.container, "MPEG-TS") && info.reserved == 0 && info.depth == 0x01010101 && info.range == 0x01010101);
+        dope_get_info(p, &info, offsetof(dope_info, dolby_vision));
+        assert(info.depth == 8 && info.dolby_vision == 0x01010101 && info.atmos == 0x01010101);
+        dope_get_info(p, &info, sizeof info);
+        assert(info.dolby_vision == 0 && info.atmos == 0);
         assert(is_picture(p, 8, 420, big ? 709 : 601, 709, DOPE_TRANSFER_SDR, DOPE_RANGE_LIMITED));
         dope_get_info(p, &info, sizeof info);
         assert(!strcmp(info.container, "MPEG-TS") && info.video_bitrate > 1000000 && info.video_bitrate < 8000000);
@@ -231,6 +235,7 @@ int main(int argc, char **argv) {
     assert(dope_tracks(p, NULL, 0) == 2 && dope_tracks(p, tracks, 4) == 2);
     dope_track sound = tracks[0].kind == DOPE_AUDIO ? tracks[0] : tracks[1], words = tracks[0].kind == DOPE_TEXT ? tracks[0] : tracks[1];
     assert(sound.selected && !strcmp(sound.codec, "MPEG") && !words.selected && !strcmp(words.codec, "SRT") && !strcmp(words.language, "swe"));
+    assert(dope_track_atmos(p, sound.id) == 0 && dope_track_atmos(p, -5) == 0 && dope_track_atmos(NULL, 0) == 0);
     assert(dope_set(p, "text-language", "en, sv") == 0 && dope_tracks(p, tracks, 4) == 2 && tracks[0].selected && tracks[1].selected);
     assert(dope_choose(p, DOPE_TEXT, DOPE_OFF) == 0 && dope_tracks(p, tracks, 4) == 2 && !(tracks[0].selected && tracks[1].selected));
     assert(dope_choose(p, DOPE_TEXT, words.id) == 0 && dope_choose(p, DOPE_AUDIO, words.id) == -1 && dope_choose(p, 7, 0) == -1);

@@ -316,7 +316,7 @@ class StatsOverlayMixin:
         ]
         out += [
             ("Deinterlace", self.deint_words()),
-            ("Audio out", prop('audio-codec-name') if own is not None else
+            ("Audio out", player_info.sound(own, prop('audio-codec-name')) if own is not None else
                 f"{prop('audio-codec-name')} · {prop('audio-out-params', lambda v: (v or {}).get('format', '—'))}"),
             ("Passthrough", " · ".join(x for x in (n.get('nerd_spdif'), prop('dope-untouched', lambda v: v or '')) if x and x != '—') or 'off'),
             ("Container", prop('file-format') if own is not None else

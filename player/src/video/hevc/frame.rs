@@ -629,7 +629,9 @@ impl FrameInfo {
         };
         let place = self.colour.chroma_loc.map_or(0, |loc| loc.0);
         let colour = shared::Colour::new(self.colour_info().or(file), place);
-        let dolby = self.colour.dolby.clone().filter(|_| sampling != Sampling::Mono);
+        let told = self.colour.dolby.as_ref();
+        let colour = shared::Colour { vision: told.map(|t| t.vision), ..colour };
+        let dolby = told.and_then(|t| t.dolby.clone()).filter(|_| sampling != Sampling::Mono);
         let structure = self.pic_timing.map(|timing| timing.pic_struct);
         shared::Picture {
             format: shared::VideoFormat {

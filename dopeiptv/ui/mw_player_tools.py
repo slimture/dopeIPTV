@@ -75,6 +75,7 @@ class _PlayerToolsMixin:
         p.clip_key = lambda: self._tool_key_text("clip")
         p.sound_device_gone.connect(self._sound_device_gone)
         p.sound_missing.connect(self._sound_missing)
+        p.sound_unplayable.connect(self._sound_unplayable)
 
     def _tool_key_text(self, sid: str) -> str:
         """The key in force for *sid* as this system writes it, for the
@@ -315,6 +316,9 @@ class _PlayerToolsMixin:
 
     def _sound_missing(self) -> None:
         _PlayerToolsMixin._say_of_sound(self, tr("sound_missing"))
+
+    def _sound_unplayable(self, name: str) -> None:
+        _PlayerToolsMixin._say_of_sound(self, tr("sound_unplayable", format=name))
 
     def _say_of_sound(self, text: str) -> None:
         p = getattr(self, "player", None)

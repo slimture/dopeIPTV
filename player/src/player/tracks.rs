@@ -1,4 +1,5 @@
 //! Vilket ljud och vilken undertext som spelas, och byte mellan dem.
+use crate::audio::atmos;
 use super::{Format, SECOND, State, Timed, decoder};
 use crate::demux::{auto::lane_of, bare};
 use crate::demux::{Codec, Packet, PageKind, Track};
@@ -30,6 +31,8 @@ pub struct Choice {
     pub codec: Codec,
     /// 1, 2 eller 3 i ljud från MPEG när det är känt, annars 0.
     pub layer: u8,
+    /// Ljud med objekt (Atmos). Vi spelar kanalerna under dem.
+    pub atmos: bool,
     pub language: Option<String>,
     pub name: Option<String>,
     pub default: bool,
@@ -104,6 +107,7 @@ fn choices(tracks: &[Track]) -> Vec<Choice> {
                 _ => t.codec,
             },
             layer: 0,
+            atmos: t.atmos,
             language: t.pages.get(page).and_then(|p| p.language.clone()).or(t.language.clone()),
             name: t.name.clone().or(match t.pages.get(page).map(|p| p.kind) {
                 Some(PageKind::Teletext { magazine, page, .. }) => Some(format!("{magazine}{page:02x}")),
@@ -320,7 +324,7 @@ impl State {
         let named = choices(captions.as_slice()).into_iter().map(|c| Choice { name: self.captions.name(c.id.1), ..c });
         all.extend(named);
         all.extend(self.texts.own.iter().map(|o| Choice {
-            kind: Kind::Text, id: o.id, codec: Codec::Text, layer: 0, language: o.language.clone(), name: o.name.clone(), default: false,
+            kind: Kind::Text, id: o.id, codec: Codec::Text, layer: 0, atmos: false, language: o.language.clone(), name: o.name.clone(), default: false,
             forced: false, hearing_impaired: false, described: false, selected: false, second: false,
         }));
         all
@@ -331,6 +335,7 @@ impl State {
         let mut all = self.available(tracks);
         for c in &mut all {
             c.layer = self.layers.iter().find(|l| c.kind == Kind::Audio && l.0 == c.id.0).map_or(0, |l| l.1);
+            c.atmos |= c.kind == Kind::Audio && self.objects.contains(&(c.id.0, true));
             c.second = c.kind == Kind::Text && self.texts.id(true) == Some(c.id);
             c.selected = match c.kind {
                 Kind::Audio => audio == Some(c.id.0),
@@ -489,6 +494,16 @@ impl State {
         }
     }
 
+    /// Ser efter om ljudet har objekt. I en sändning kan det ändras mellan programmen.
+    pub fn note_objects(&mut self, packet: &Packet) {
+        let Some(codec) = self.sounds.iter().find(|s| s.0 == packet.track).map(|s| s.1.0) else { return };
+        let Some(seen) = atmos::seen(codec, &packet.data) else { return };
+        match self.objects.iter_mut().find(|o| o.0 == packet.track) {
+            Some(known) => known.1 = seen,
+            None => self.objects.push((packet.track, seen)),
+        }
+    }
+
     /// Kastar ljud vid sidan av som redan har passerat.
     pub fn trim_spare(&mut self) {
         let now = self.clock.now(Instant::now()).map(|t| t as i64);
@@ -539,7 +554,7 @@ mod tests {
         read(&mut texts, 60, 120);
         let tracks = [track(3, Codec::Text, "swe", false, false)];
         let choice = Choice {
-            kind: Kind::Text, id: (3, 0), codec: Codec::Text, layer: 0, language: None, name: None, default: false, forced: false,
+            kind: Kind::Text, id: (3, 0), codec: Codec::Text, layer: 0, atmos: false, language: None, name: None, default: false, forced: false,
             hearing_impaired: false, described: false, selected: false, second: false,
         };
         texts.select(false, Some(&choice), false, &tracks);

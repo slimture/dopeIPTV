@@ -74,6 +74,16 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- Dolby Vision profiles 7 and 8 play from their HDR10 layer, with Dolby Vision's own
+  values for each scene used where they can be; Stats for nerds says the profile, and
+  Atmos where the sound has it. Atmos' objects are only heard when the sound goes
+  untouched to an amplifier.
+- Old Windows formats play: Windows Media Video 8, the first MS-MPEG4, and Windows
+  Media Audio Pro and Lossless.
+- A computer that cannot keep up with H.264 or HEVC shows a coarser picture for a
+  while instead of stuttering.
+- A stream whose sound has a format the player cannot decode (AC-4 is one) says so;
+  the picture plays on, or another sound track is taken where there is one.
 - The grid says what is on: the programme now and how far it has got, under each
   channel in TV's grid and in Home's favorite folders. Settings → Appearance →
   *Show what is on in the grid* turns it off. Thanks to ruddur for the idea (#85).
@@ -244,8 +254,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Removed
 
-- Formats the player cannot decode: Windows Media Video 8, Windows Media Audio
-  Pro, Lossless and Voice, AC-4, VVC (H.266), MPEG-H and AVS2/AVS3.
+- Formats the player cannot decode: Windows Media Audio Voice, AC-4, VVC (H.266), MPEG-H and AVS2/AVS3.
 
 ## [2.0.4]
 

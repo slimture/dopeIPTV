@@ -14,6 +14,8 @@ mod mpeg4;
 mod ps;
 mod riktiga;
 mod wma;
+mod wmalossless;
+mod wmapro;
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../common/avi.rs"]

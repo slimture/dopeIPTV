@@ -4035,6 +4035,7 @@
   "opt_sound_default": "Predeterminada del sistema",
   "sound_device_gone": "La salida de sonido que elegiste no está conectada: suena la predeterminada del sistema.",
   "sound_missing": "No se pudo abrir ninguna salida de sonido, así que esto se reproduce sin sonido.",
+  "sound_unplayable": "El sonido es {format}, que no se puede reproducir, así que esto se reproduce sin sonido.",
   "setting_channel_volume": "Recordar el volumen de cada canal",
   "setting_channel_volume_hint": "Si bajas o subes un canal poco después de cambiar a él, conserva esa diferencia la próxima vez: un canal más alto que los demás se queda más bajo. Los cambios posteriores, y todo lo que no sea un canal o una emisora de radio, cambian el volumen de todos los canales. No se guarda nada durante la visualización privada.",
   "ab_from_here": "Repetir desde aquí (A)",

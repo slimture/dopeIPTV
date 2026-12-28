@@ -311,6 +311,8 @@ struct State {
     sounds: Vec<(u32, Format)>,
     /// Lagret i dem som är från MPEG, ur paketen.
     layers: Vec<(u32, u8)>,
+    /// Om ljudet i ett spår själv säger att det har objekt (Atmos).
+    objects: Vec<(u32, bool)>,
     /// Ljudspåren som inte spelas, från nu och framåt, för ett snabbt byte.
     spare: VecDeque<(u32, Timed<Packet>)>,
     /// Spår som inte fanns i den förra tabellen, medan ett nytt val görs.
@@ -1284,6 +1286,7 @@ pub(crate) fn listed(l: Listed) -> (usize, Track) {
         default: l.info.default,
         forced: l.info.forced,
         described: l.info.described,
+        atmos: l.info.atmos,
         pages: if l.info.text && l.info.hearing_impaired { vec![page] } else { Vec::new() },
         ..Track::new(0, l.codec)
     };
@@ -1599,6 +1602,7 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 let shut = packet.lock == Lock::Shut;
                 if !shut {
                     state.note_layer(&packet);
+                    state.note_objects(&packet);
                 }
                 let late = join.place_late(&mut packet);
                 // En inspelning har redan passerat det, med tider som inte längre gäller.
@@ -1740,6 +1744,11 @@ fn read(shared: &Shared, input: Source, number: u64) {
             // Går inget alls att spela sägs det för sig nedan.
             if let Some(format) = picture.filter(|_| state.has_audio && !*only_sound && state.error.is_none()) {
                 state.error = Some(format!("bilden går inte att visa: {format} stöds inte"));
+                state.cause = Some(Cause::Format);
+            }
+            // Bilden spelas som vanligt, men den som tittar ska få veta varför det är tyst.
+            if state.has_video && !state.has_audio && state.error.is_none() && let Some(format) = unplayable::lost_sound(demuxer.tracks()) {
+                state.error = Some(format!("ljudet går inte att spela: {format} stöds inte"));
                 state.cause = Some(Cause::Format);
             }
         }
@@ -1914,6 +1923,7 @@ fn decode_pictures(shared: &Arc<Shared>) {
     let mut epoch = 0;
     let (mut finished, mut broken) = (false, false);
     let mut hurry = Hurry::default();
+    let mut coarsened = 0;
     let mut tap = trial::Tap::default();
     let work = Arc::new(effort::Effort::default());
     effort::join(Some(work.clone()));
@@ -2016,9 +2026,17 @@ fn decode_pictures(shared: &Arc<Shared>) {
                     tap.packet(&packet.item, format);
                 }
                 if let Some(decoder) = &mut decoder {
+                    // Kortet jämförs med de här bilderna medan det provas, så då ska de vara exakta.
+                    decoder.set_coarse(hurry.coarse() && !tap.is_on());
                     effort::skip();
                     decoder.push(&packet.item);
                     effort::tick();
+                    let count = decoder.coarsened();
+                    let more = count.saturating_sub(std::mem::replace(&mut coarsened, count));
+                    if more > 0 {
+                        hurry.helped();
+                        shared.lock().load.coarse(more as u32, Instant::now());
+                    }
                 }
             }
             Job::Finish => {
@@ -2056,11 +2074,14 @@ fn decode_pictures(shared: &Arc<Shared>) {
             if !flush && std::mem::take(&mut broken) {
                 shared.lock().begins = Some(time);
             }
-            hurry.done({
+            let room = (length * reserve(&picture) as i64) as f64;
+            let (ahead, more) = {
                 let state = shared.lock();
                 let runs = !state.clock.is_stopped() && !state.paused && arrival.arrived;
-                state.time(Instant::now()).filter(|_| runs && state.leaping(Instant::now()).is_none()).map(|clock| time as f64 - clock).filter(|ahead| ahead.abs() < FOREIGN)
-            });
+                let ahead = state.time(Instant::now()).filter(|_| runs && state.leaping(Instant::now()).is_none()).map(|clock| time as f64 - clock).filter(|ahead| ahead.abs() < FOREIGN);
+                (ahead, !state.video.is_empty())
+            };
+            hurry.done(ahead, room, more, Instant::now());
             let wanted = match shared.deinterlace.load(Ordering::Relaxed) {
                 _ if hurry.on() => Deinterlace::No,
                 0 => Deinterlace::No,

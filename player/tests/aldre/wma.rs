@@ -9,11 +9,21 @@ use std::time::Duration;
 pub fn packets(data: &[u8]) -> Option<(Vec<Packet>, Vec<u8>)> {
     let mut drive = Drive::new(data);
     let packets = drive.rest();
-    let track = drive.demuxer.tracks().iter().find(|t| matches!(t.codec, Codec::Wma(1 | 2)))?;
+    let track = drive.demuxer.tracks().iter().find(|t| matches!(t.codec, Codec::Wma(1..=4)))?;
     Some((packets.into_iter().filter(|p| p.track == track.id).collect(), track.private.clone()))
 }
 
 pub fn decode(packets: &[Packet], private: &[u8]) -> (Vec<f32>, u64) {
+    if private[..2] == [0x63, 1] {
+        let mut decoder = dopeplayer::audio::wmalossless::Decoder::new(private).unwrap();
+        let pcm = packets.iter().flat_map(|p| decoder.decode(&p.data)).collect();
+        return (pcm, decoder.damaged);
+    }
+    if private[..2] == [0x62, 1] {
+        let mut decoder = dopeplayer::audio::wmapro::Decoder::new(private).unwrap();
+        let pcm = packets.iter().flat_map(|p| decoder.decode(&p.data)).collect();
+        return (pcm, decoder.damaged);
+    }
     let mut decoder = Decoder::new(private).unwrap();
     let pcm = packets.iter().flat_map(|p| decoder.decode(&p.data)).collect();
     (pcm, decoder.damaged)

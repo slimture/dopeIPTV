@@ -110,7 +110,7 @@ if sys.platform == "darwin":        # its sound output sends nothing untouched y
 #: The sound that can go untouched to an amplifier, as mpv and the player both name it.
 _UNTOUCHED = frozenset(("ac3", "eac3", "dts", "dts-hd", "truehd"))
 #: The names mpv and FFmpeg give the formats, which the app knows.
-_CODECS = {"Mpeg2Video": "mpeg2video", "MPEG": "mp2", "MP3": "mp3", "AAC": "aac", "H264": "h264", "Hevc": "hevc", "Vp8": "vp8", "Vp9": "vp9", "Av1": "av1", "AC-3": "ac3", "E-AC-3": "eac3", "DVB": "dvb_subtitle", "CEA-608": "eia_608", "CEA-708": "eia_708",
+_CODECS = {"Mpeg2Video": "mpeg2video", "MPEG": "mp2", "MP3": "mp3", "AAC": "aac", "H264": "h264", "Hevc": "hevc", "Vp8": "vp8", "Vp9": "vp9", "Av1": "av1", "AC-3": "ac3", "E-AC-3": "eac3", "AC-4": "ac4", "DVB": "dvb_subtitle", "CEA-608": "eia_608", "CEA-708": "eia_708",
            "Teletext": "dvb_teletext", "SRT": "subrip", "Tx3g": "mov_text", "Pgs": "hdmv_pgs_subtitle", "VobSub": "dvd_subtitle"}
 
 #: What moves in time: its name in the player, what it is from the start, and how far it goes.
@@ -140,6 +140,9 @@ _CARDS = (("VideoToolbox", "videotoolbox"), ("(D3D11VA)", "d3d11va"), ("(VA-API)
 #: and how long that lasts before it is told: a device being changed is back sooner.
 _NO_OUTPUT = "Ljudkortet: "
 SOUNDLESS_S = 3.0
+#: The player's words where no sound of a stream can be played (player/src/player/mod.rs).
+#: The format's name comes from the stream: a name's own signs alone.
+_NO_FORMAT = re.compile(r"ljudet går inte att spela: ([A-Za-z0-9][A-Za-z0-9/_+ ().-]{0,59}) stöds inte")
 #: Sound that has played this long without its picture is what plays.
 SOUND_ALONE_S = 3.0
 _FAULTS = {1: "the connection", 2: "the server", 3: "the stream", 4: "too slow", 5: "the account"}
@@ -360,6 +363,7 @@ class MPV:
         self._keeps = 0                         # MB of the channel kept to go back in
         self._untouched = ""                    # what it said of sound sent as it is
         self._soundless: float | None = None    # since when no sound output could be opened
+        self._mute_format = ""                  # the sound's format, where none of it can be played
         self._decodes = "no"                    # who decodes, as mpv's hwdec-current says it
         self._card = "vulkan"
         self._learning = ""                     # the channel's address, for its memory
@@ -1057,7 +1061,7 @@ class MPV:
         if entry != self._entry:
             return                      # a newer one is already asked for
         self._learnt()
-        self._decodes, self._untouched, self._soundless = "no", "", None
+        self._decodes, self._untouched, self._soundless, self._mute_format = "no", "", None, ""
         if (self._player is not None and self._path is not None
                 and _here(url) and not _here(self._path)):
             # The app's own buffer reads the provider next, and begins once this
@@ -1411,7 +1415,12 @@ class MPV:
     def _hear(self, player: dopeplayer.Player, media: dopeplayer.Media) -> None:
         """The picture goes on without its sound when no output can be opened,
         and the player asks for one again and again: said here, or nobody knows why."""
-        error = (player.error or "") if media.has_audio and not media.failed else ""
+        words = (player.error or "") if not media.failed else ""
+        found = None if media.has_audio else _NO_FORMAT.fullmatch(words)
+        if found and found[1] != self._mute_format:
+            log.warning("the sound cannot be played: %s", found[1])
+        self._mute_format = found[1] if found else ""
+        error = words if media.has_audio else ""
         if not error.startswith(_NO_OUTPUT):
             self._soundless = None
         elif self._soundless is None:
@@ -1601,7 +1610,8 @@ class MPV:
         dopeplayer.h has them, 0 not known or a player from before it said)."""
         state, media = self._state, self._media
         return {**{name: int(getattr(state, name)) for name in ("shown", "dropped", "damaged", "stalls", "reconnects")},
-                **{name: int(getattr(self._info, name, 0)) for name in ("depth", "sampling", "matrix", "primaries", "range")},
+                **{name: int(getattr(self._info, name, 0)) for name in ("depth", "sampling", "matrix", "primaries", "range",
+                                                                      "dolby_vision", "atmos")},
                 "hdr": int(media.hdr), "interlaced": int(media.interlaced), "keeps_mb": int(self._keeps)}
 
     def _figure(self) -> bool:
@@ -1759,6 +1769,7 @@ _READ: dict[str, Callable[[MPV], Any]] = {
     "audio-device-list": lambda s: _outputs(),
     "audio-codec-name": lambda s: next((t["codec"] for t in s._track_list() if t["type"] == "audio" and t["selected"]), None),
     "dope-soundless": lambda s: s._soundless is not None and time.monotonic() - s._soundless > SOUNDLESS_S,
+    "dope-mute-format": lambda s: s._mute_format,
     "dope-untouched": lambda s: s._untouched,
     "dope-api": lambda s: dopeplayer._lib.dope_api(),
     "dope-figures": lambda s: s._figures(),

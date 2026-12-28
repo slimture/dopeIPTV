@@ -302,7 +302,7 @@ assert p.play(url, "Kanal 1", local_buffer=True)
 LD_EVENTS = {"start-file", "playback-restart", "seek", "end-file"}
 LD_PROPS = {"paused-for-cache", "cache-buffering-state"}
 assert set(m.events) - {"file-loaded", "log-message"} == LD_EVENTS, m.events
-assert set(m.props) - {"track-list", "dope-soundless"} == LD_PROPS, m.props
+assert set(m.props) - {"track-list", "dope-soundless", "dope-mute-format"} == LD_PROPS, m.props
 assert not shown() and p._ld_phase == "start"
 from_mpv("start-file")
 from_mpv("playback-restart")

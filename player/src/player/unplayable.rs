@@ -1,7 +1,7 @@
 //! Spår vi inte kan spela, så att loggen kan säga varför bild eller ljud saknas.
 use super::pulse::{Event, Journal};
 use super::{can_show, decoder, text};
-use crate::demux::{Codec, Track};
+use crate::demux::{AC4, Codec, ENHANCEMENT, Track};
 use std::time::{Duration, Instant};
 
 /// Så länge får innehållet på sig att visa vad ett spår är.
@@ -50,7 +50,10 @@ pub(crate) fn is_picture(track: &Track) -> bool {
 fn role(track: &Track) -> Role {
     match track.codec {
         codec if codec.is_video() => Role::Picture,
+        _ if track.codec_id == ENHANCEMENT => Role::Data,
         codec if decoder::can_play(codec) => Role::Sound,
+        Codec::Wma(_) => Role::Sound,
+        Codec::Unknown(_) if is_ac4(track) => Role::Sound,
         Codec::Unknown(number) if track.codec_id.starts_with("0x") => stream_type(number).0,
         Codec::Unknown(_) => match track.codec_id.get(..2) {
             _ if track.video.is_some() => Role::Picture,
@@ -64,8 +67,16 @@ fn role(track: &Track) -> Role {
     }
 }
 
+/// Ljudet AC-4 känns igen men går inte att spela. MP4 skriver namnet med små bokstäver.
+fn is_ac4(track: &Track) -> bool {
+    track.codec_id.trim_end().rsplit('/').next().is_some_and(|name| name.eq_ignore_ascii_case(AC4))
+}
+
 /// Namnet kommer ur filen, så bara det som hör hemma i ett formatnamn släpps ut.
 pub(crate) fn name(track: &Track) -> String {
+    if is_ac4(track) {
+        return AC4.into();
+    }
     let plain = |c: char| if c.is_ascii_alphanumeric() || "/_-+ ()".contains(c) { c } else { '?' };
     let mut name: String = track.codec_id.trim_end().chars().take(48).map(plain).collect();
     match track.codec {
@@ -76,6 +87,7 @@ pub(crate) fn name(track: &Track) -> String {
         Codec::Unknown(0) if matches!(&*name, "apch" | "apcn" | "apcs" | "apco" | "ap4h" | "ap4x") => name += " (ProRes)",
         Codec::Unknown(0) => {}
         Codec::Unknown(number) => name += &format!(" 0x{number:02x}"),
+        Codec::Wma(5) => name += " (WMA Voice)",
         _ if name.is_empty() => name = format!("{:?}", track.codec),
         _ => {}
     }
@@ -128,6 +140,12 @@ pub(crate) fn lost_picture(tracks: &[Track], can: impl Fn(Codec) -> bool) -> Opt
     (!tracks.iter().any(|t| can(t.codec))).then(|| name(picture))
 }
 
+/// Ljudets format när det är AC-4 eller Windows Media och inget ljud går att spela.
+pub(crate) fn lost_sound(tracks: &[Track]) -> Option<String> {
+    let sound = tracks.iter().find(|t| matches!(t.codec, Codec::Wma(5..)) || is_ac4(t))?;
+    (!tracks.iter().any(|t| decoder::can_play(t.codec))).then(|| name(sound))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,6 +179,16 @@ mod tests {
         let line = "hoppar över data: format 0x86 CUEI (SCTE-35)";
         assert_eq!(told(&[sound, ads.clone(), ads], false), [line, "strömmen har bara ljud"]);
         assert_eq!(told(&[track(Codec::H264, "")], false), [""; 0]);
+        let voice = [track(Codec::Wmv(2), "WMV2"), track(Codec::Wma(5), "0x000a")];
+        assert_eq!(told(&voice, false), ["kan inte spela ett ljud: format 0x000a (WMA Voice)"]);
+        // Så heter det ur TS och ur MP4, öppet och låst.
+        for (codec, id) in [(Codec::Unknown(6), "AC-4"), (Codec::Unknown(0), "ac-4"), (Codec::Unknown(0), "enca/ac-4")] {
+            let mut tracks = vec![track(Codec::Hevc, ""), track(codec, id)];
+            assert_eq!(told(&tracks, false), ["kan inte spela ett ljud: format AC-4"]);
+            assert_eq!(lost_sound(&tracks).as_deref(), Some("AC-4"));
+            tracks.push(track(Codec::Aac, ""));
+            assert_eq!(lost_sound(&tracks), None, "det finns ett ljud att spela");
+        }
     }
 
     #[test]

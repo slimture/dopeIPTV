@@ -4,10 +4,10 @@
 #![allow(non_snake_case)]
 use super::drivrutin::{self, NEXT, World};
 use dopeplayer::video::gpu::vk::*;
-use std::ffi::{CStr, CString, c_char, c_void};
+use std::ffi::{CStr, c_char, c_void};
 use std::ptr::{null, null_mut};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 #[cfg(unix)]
 unsafe extern "C" {
@@ -45,9 +45,9 @@ fn layer() -> Option<PFN_vkGetInstanceProcAddr> {
 
 #[cfg(unix)]
 fn layer() -> Option<PFN_vkGetInstanceProcAddr> {
-    static LAYER: OnceLock<Option<PFN_vkGetInstanceProcAddr>> = OnceLock::new();
+    static LAYER: std::sync::OnceLock<Option<PFN_vkGetInstanceProcAddr>> = std::sync::OnceLock::new();
     *LAYER.get_or_init(|| {
-        let path = CString::new(std::env::var("KHRONOS_LAGER").ok()?).unwrap();
+        let path = std::ffi::CString::new(std::env::var("KHRONOS_LAGER").ok()?).unwrap();
         // SAFETY: lagret är ett vanligt bibliotek, och funktionen har den typen.
         unsafe {
             let library = dlopen(path.as_ptr(), 2);

@@ -55,6 +55,8 @@ pub struct Set {
     pub label: String,
     pub main: bool,
     pub described: bool,
+    /// Ljud med objekt (Atmos).
+    pub atmos: bool,
     pub forced: bool,
     pub hearing_impaired: bool,
     /// Dold textning i bilden: om den är digital, numret och språket.
@@ -462,6 +464,7 @@ fn set(node: &Node, period: &Node, from: &Arc<Url>, known: &mut Known) -> Result
     }
     let Some(what) = what.filter(|_| !forms.is_empty()) else { return Ok(None) };
     const ROLE: &str = "urn:mpeg:dash:role:2011";
+    const JOC: &str = "tag:dolby.com,2018:dash:EC3_ExtensionType:2018";
     const PURPOSE: &str = "urn:tva:metadata:cs:AudioPurposeCS:2007";
     Ok(Some(Set {
         what,
@@ -471,6 +474,7 @@ fn set(node: &Node, period: &Node, from: &Arc<Url>, known: &mut Known) -> Result
         main: described(node, "Role", ROLE, &["main"]),
         described: described(node, "Accessibility", PURPOSE, &["1"]) || described(node, "Role", ROLE, &["description"])
             || described(node, "Accessibility", ROLE, &["description"]),
+        atmos: std::iter::once(node).chain(node.all("Representation")).any(|n| described(n, "SupplementalProperty", JOC, &["JOC"])),
         forced: described(node, "Role", ROLE, &["forced-subtitle", "forced_subtitle"]),
         hearing_impaired: described(node, "Accessibility", PURPOSE, &["2"]) || described(node, "Role", ROLE, &["caption"])
             || described(node, "Accessibility", ROLE, &["caption"]),
@@ -554,6 +558,16 @@ mod tests {
         let form = &period.sets[0].forms[0];
         let list = form.pieces.list(form, from, period.end.map(|e| e - period.start), ready).unwrap();
         list.into_iter().map(|p| (p.part.uri, p.at, p.length)).collect()
+    }
+
+    #[test]
+    fn atmos_i_beskrivningen() {
+        let mark = "<SupplementalProperty schemeIdUri='tag:dolby.com,2018:dash:EC3_ExtensionType:2018' value='JOC'/>";
+        let of = |set: &str, form: &str| {
+            let all = mpd(&format!("<MPD mediaPresentationDuration='PT7S'><Period><AdaptationSet mimeType='audio/mp4' codecs='ec-3'>{set}<SegmentTemplate media='$Number$' duration='1'/><Representation id='a' bandwidth='5'>{form}</Representation></AdaptationSet></Period></MPD>"));
+            all.unwrap().periods[0].sets[0].atmos
+        };
+        assert!(of(mark, "") && of("", mark) && !of("", ""));
     }
 
     #[test]

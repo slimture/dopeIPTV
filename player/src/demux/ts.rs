@@ -1,6 +1,6 @@
 //! MPEG-TS (ISO 13818-1), formatet tv-sändningar kommer i.
 use super::keys::{Keys, Secret};
-use super::{sample_aes, Codec, Demuxer, Packet, PageKind, TextPage, Track};
+use super::{sample_aes, Codec, AC4, Demuxer, Packet, PageKind, TextPage, Track};
 use std::collections::{HashMap, VecDeque};
 
 const PACKET: usize = 188;
@@ -250,7 +250,7 @@ impl TsDemuxer {
             let descriptors = s[at + 5..end].get(..info).unwrap_or(&[]);
             let kind = if self.secret.is_some() { sample_aes::stream_type(s[at]) } else { s[at] };
             let mut track = track(pid, kind, bluray, descriptors);
-            if let Codec::Unknown(number) = track.codec {
+            if let Codec::Unknown(number) = track.codec && track.codec_id.is_empty() {
                 track.codec_id = format!("0x{number:02x}{}", registration(descriptors));
             }
             if track.codec == Codec::Unknown(0x06) && descriptors.is_empty() {
@@ -547,6 +547,7 @@ pub(super) fn track(pid: u16, stream_type: u8, bluray: bool, mut descriptors: &[
     };
     let mut track = Track::new(pid.into(), codec);
     let mut left = descriptors;
+    let mut enhances = false;
     while let [tag, length, rest @ ..] = left {
         let (body, after) = rest.split_at_checked(usize::from(*length)).unwrap_or((rest, &[]));
         match (tag, body) {
@@ -557,9 +558,15 @@ pub(super) fn track(pid: u16, stream_type: u8, bluray: bool, mut descriptors: &[
             }
             // EN 300 468, 6.4.11: extra ljud, och 1 för syntolkning.
             (0x7f, [0x06, what, ..]) => track.described |= what >> 2 & 0x1f == 1,
+            // Dolby, "Dolby Vision streams within the MPEG-2 transport stream format", 3.
+            (0xb0, config) if codec == Codec::Hevc => enhances |= super::only_enhances(config),
             _ => {}
         }
         left = after;
+    }
+    if enhances {
+        track.enhance();
+        return track;
     }
     if codec.is_video() {
         track.pages = captions(descriptors);
@@ -570,6 +577,7 @@ pub(super) fn track(pid: u16, stream_type: u8, bluray: bool, mut descriptors: &[
     if stream_type != 0x06 {
         return track;
     }
+    let dovi = registered(descriptors, b"DOVI");
     // Europeisk tv lägger Dolby och text som privat data med en beskrivning.
     while let [tag, length, rest @ ..] = descriptors {
         let (body, after) = rest.split_at_checked(usize::from(*length)).unwrap_or((rest, &[]));
@@ -577,11 +585,23 @@ pub(super) fn track(pid: u16, stream_type: u8, bluray: bool, mut descriptors: &[
             // AOMedia, "Carriage of AV1 in MPEG-2 TS", 2.1 och 2.2.
             0x05 if body.starts_with(b"AV01") => Codec::Av1,
             0x80 if track.codec == Codec::Av1 => Codec::Av1,
+            // Bild som bara går att visa som Dolby Vision. Profilen är de sju första bitarna efter versionen.
+            0xb0 if dovi && matches!(body, [_, _, profile, ..] if matches!(profile >> 1, 4 | 5 | 7 | 8)) => Codec::Hevc,
             0x05 if body.starts_with(b"Opus") => Codec::Opus,
             0x05 if matches!(body, [b'D', b'T', b'S', b'1'..=b'3', ..]) => Codec::Dts,
             0x7b => Codec::Dts,
             0x6a => Codec::Ac3,
             0x7a => Codec::Eac3,
+            // ATSC A/342-2 och EN 300 468, bilaga D.7: registreringen, eller en beskrivning i tillägget.
+            // Vi kan inte spela det, men den som tittar ska få veta vad det är.
+            0x05 if body.starts_with(b"AC-4") => {
+                track.codec_id = AC4.into();
+                Codec::Unknown(stream_type)
+            }
+            0x7f if body.first() == Some(&0x15) => {
+                track.codec_id = AC4.into();
+                Codec::Unknown(stream_type)
+            }
             0x56 => Codec::Teletext,
             0x59 => Codec::DvbSubtitle,
             0x7f if track.codec == Codec::Opus => Codec::Opus,
@@ -909,6 +929,25 @@ mod tests {
     }
 
     #[test]
+    fn dolby_vision_i_tabellen() {
+        // Version 1.0, sedan profil, nivå 6, RPU, lager ovanpå och bas. Utan bas står också var den finns.
+        let about = |profile: u8, flags: u8| [&[0xb0, 7, 1, 0, profile << 1, 6 << 3 | flags][..], &[0x20, 0, 0x60]].concat();
+        let get = |kind, d: &[u8]| {
+            let t = track(100, kind, false, d);
+            (t.codec, t.codec_id)
+        };
+        let shown = (Codec::Hevc, String::new());
+        assert_eq!(get(0x24, &about(8, 5)), shown);
+        assert_eq!(get(0x24, &about(7, 7)), shown, "båda lagren i samma spår");
+        assert_eq!(get(0x24, &about(7, 6)), (Codec::Unknown(0), crate::demux::ENHANCEMENT.into()));
+        // Bara som Dolby Vision: privat data med Dolbys namn.
+        let named = [&[0x05, 4, b'D', b'O', b'V', b'I'][..], &about(5, 5)].concat();
+        assert_eq!(get(6, &named), shown);
+        assert_eq!(get(6, &about(5, 5)).0, Codec::Unknown(6), "utan namnet kan det vara vad som helst");
+        assert!((0..named.len()).all(|end| matches!(get(6, &named[..end]).0, Codec::Hevc | Codec::Unknown(6))));
+    }
+
+    #[test]
     fn registreringen_hittas_bland_beskrivningarna() {
         assert_eq!(registration(&[0x52, 1, 7, 0x05, 4, b'H', b'E', b'V', b'X']), " HEVX");
         assert_eq!(registration(&[0x05, 2, b'H', b'E']), "");
@@ -927,5 +966,21 @@ mod tests {
         // Sedan byts det inte, för då skulle bilden hoppa.
         packets.extend([pmt(0x100, 0, 0x21), pmt(0x300, 1, 0x23), pat(3)]);
         assert_eq!(tracks(&packets), [0x22]);
+    }
+
+    /// Tv lägger AC-4 som privat data med en av två beskrivningar.
+    #[test]
+    fn ac4_ur_beskrivningen() {
+        let list = table(0, 0, 0, &[0, 1, 0xe1, 1]);
+        let codec = |kind: u8, words: &[u8]| {
+            let head = [0xe1, 0, 0xf0, 0, kind, 0xe1, 2, 0xf0, words.len() as u8];
+            let mut demuxer = TsDemuxer::new();
+            demuxer.push(&[list.clone(), table(0x101, 0, 2, &[&head, words].concat())].concat());
+            (demuxer.tracks()[0].codec, demuxer.tracks()[0].codec_id.clone(), demuxer.tracks()[0].language.clone())
+        };
+        let swedish = Some("swe".to_owned());
+        assert_eq!(codec(6, &[5, 4, b'A', b'C', b'-', b'4']), (Codec::Unknown(6), AC4.to_owned(), None));
+        assert_eq!(codec(6, &[0x0a, 4, b's', b'w', b'e', 0, 0x7f, 2, 0x15, 0]), (Codec::Unknown(6), AC4.to_owned(), swedish));
+        assert_ne!(codec(6, &[0x7f, 2, 0x14, 0]).1, AC4);
     }
 }

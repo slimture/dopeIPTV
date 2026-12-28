@@ -123,7 +123,7 @@ def test_stats_for_nerds_have_the_players_own_figures(core):
     assert plays(core) and until(lambda: _figures(core)["shown"] > 0)
     got = _figures(core)
     assert set(got) == {"shown", "dropped", "damaged", "stalls", "reconnects", "hdr", "interlaced", "keeps_mb",
-                        "depth", "sampling", "matrix", "primaries", "range"}
+                        "dolby_vision", "atmos", "depth", "sampling", "matrix", "primaries", "range"}
     assert (got["depth"], got["sampling"], got["range"]) == (8, 420, 1)
     assert all(isinstance(v, int) for v in got.values())
     assert _figures(object()) is None

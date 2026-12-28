@@ -450,6 +450,7 @@ impl Auto {
                     track.language = known.language.clone().or(track.language);
                     track.name = known.name.clone().or(track.name);
                     (track.default, track.forced) = (known.default, known.forced);
+                    track.atmos |= known.atmos;
                     (track.described, track.pages) = (known.described || track.described, known.pages.clone());
                 }
                 self.tracks.push(track);

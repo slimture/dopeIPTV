@@ -1,6 +1,7 @@
-//! Hinner datorn inte avkoda allt hoppar den över bilder som inga andra bygger
-//! på, så att resten kommer i tid. Räcker inte det börjar den om vid nästa hela
-//! bild. Annars hamnar bilden allt längre efter ljudet och står till slut stilla.
+//! Är datorn på väg att hamna efter blir bilder som inga andra bygger på lite
+//! grövre (`Decoder::set_coarse`), för då går de fortare och felet ärvs inte.
+//! Hinner den ändå inte hoppar den över dem, så att resten kommer i tid. Räcker
+//! inte det börjar den om vid nästa hela bild. Annars hamnar bilden allt längre efter ljudet och står till slut stilla.
 use super::{Format, SECOND, State};
 use crate::video::spare::{Spare, Use};
 use std::time::{Duration, Instant};
@@ -11,11 +12,29 @@ const GOOD: f64 = 0.1 * SECOND as f64;
 /// Så sent är det bättre att hoppa än att försöka hinna ikapp, men inte oftare än så.
 const LOST: f64 = -1.0 * SECOND as f64;
 const SELDOM: Duration = Duration::from_secs(1);
+/// De färdiga bilderna är snart slut när så här lite av förrådet är kvar, och
+/// det är fullt igen vid så mycket. Så länge ska det hålla sig där innan
+/// bilderna blir fina igen, annars skulle det slå av och på hela tiden. Lite ska
+/// det ha varit så här länge: efter ett stopp är förrådet tomt en kort stund på
+/// en snabb dator också.
+const LOW: f64 = 0.35;
+const FULL: f64 = 0.75;
+const CALM: Duration = Duration::from_secs(2);
+const BRIEF: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub struct Hurry {
     spare: Spare,
     on: bool,
+    coarse: bool,
+    /// Några bilder har blivit grövre sedan det började.
+    helped: bool,
+    /// Förrådet har varit fullt. Innan dess är det litet för att allt nyss började.
+    filled: bool,
+    /// Sedan dess är det fullt igen.
+    calm: Option<Instant>,
+    /// Sedan dess är det snart slut.
+    low: Option<Instant>,
     lost: bool,
     jumped: Option<Instant>,
 }
@@ -28,11 +47,42 @@ impl State {
 }
 
 impl Hurry {
-    /// En bild blev klar så långt före sin tid. Inget när klockan står.
-    pub fn done(&mut self, ahead: Option<f64>) {
-        let Some(ahead) = ahead else { return };
-        self.on = if self.on { ahead < GOOD } else { ahead < LATE };
+    /// En bild blev klar så långt före sin tid. Inget när klockan står. `room` är så
+    /// lång film som ryms i förrådet av färdiga bilder, och `more` om det finns fler
+    /// paket att avkoda: annars är det data som saknas, och inte kraft.
+    pub fn done(&mut self, ahead: Option<f64>, room: f64, more: bool, now: Instant) {
+        let Some(ahead) = ahead else {
+            self.low = None;
+            return;
+        };
+        // Har det inte räckt att göra bilderna grövre är det ingen idé att vänta: tills
+        // hoppen börjar är varje bild för sen, och avkodad och avflätad i onödan.
+        let late = if self.helped { 0.0 } else { LATE };
+        self.on = if self.on { ahead < GOOD } else { ahead < late };
         self.lost = ahead < LOST;
+        let full = ahead >= room * FULL;
+        self.filled |= full;
+        if !full {
+            self.calm = None;
+        }
+        if more && ahead < if self.filled { room * LOW } else { 0.0 } {
+            self.coarse |= now - *self.low.get_or_insert(now) >= BRIEF;
+        } else {
+            self.low = None;
+        }
+        if full && self.coarse && now - *self.calm.get_or_insert(now) >= CALM {
+            (self.coarse, self.helped, self.calm) = (false, false, None);
+        }
+    }
+
+    /// Ska bilder som inga andra bygger på bli grövre?
+    pub fn coarse(&self) -> bool {
+        self.coarse
+    }
+
+    /// En bild blev grövre. Det blir den inte i alla format, och aldrig på grafikkortet.
+    pub fn helped(&mut self) {
+        self.helped = self.coarse;
     }
 
     pub fn on(&self) -> bool {
@@ -84,19 +134,59 @@ mod tests {
         let (mut hurry, now) = (Hurry::default(), Instant::now());
         let mut state = queue(&[0x41, 0x01, 0x65, 0x41]);
         assert!(!hurry.skips(&picture(0x01), &format, &mut state, now), "i tid");
-        hurry.done(Some(LATE * 1.5));
+        let room = GOOD * 2.0;
+        hurry.done(Some(LATE * 1.5), room, true, now);
         assert!(hurry.skips(&picture(0x01), &format, &mut state, now) && !hurry.skips(&picture(0x41), &format, &mut state, now));
-        hurry.done(None);
-        hurry.done(Some(0.0));
+        hurry.done(None, room, true, now);
+        hurry.done(Some(0.0), room, true, now);
         assert!(hurry.on(), "inte ikapp än");
-        hurry.done(Some(LOST * 2.0));
+        hurry.done(Some(LOST * 2.0), room, true, now);
         assert!(hurry.skips(&picture(0x41), &format, &mut state, now));
         assert_eq!((state.video.len(), state.video_bytes, state.skipped, state.video[0].item.discontinuity), (2, 22, 4, true));
-        hurry.done(Some(GOOD * 2.0));
+        hurry.done(Some(GOOD * 2.0), room, true, now);
         assert!(!hurry.on() && !hurry.skips(&picture(0x01), &format, &mut state, now));
         // Ingen hel bild i kön: då är det bara att fortsätta.
         let mut state = queue(&[0x41]);
-        hurry.done(Some(LOST * 2.0));
+        hurry.done(Some(LOST * 2.0), room, true, now);
         assert!(!hurry.skips(&picture(0x41), &format, &mut state, now + SELDOM * 2) && state.video.len() == 1);
+    }
+
+    #[test]
+    fn bilden_blir_grovre_fore_hoppen_och_fin_igen_nar_det_har_lugnat_sig() {
+        let (mut hurry, start, room) = (Hurry::default(), Instant::now(), 0.24 * SECOND as f64);
+        let mut at = |ahead: f64, ms: u64| {
+            hurry.done(Some(ahead * room), room, true, start + Duration::from_millis(ms));
+            (hurry.coarse(), hurry.on())
+        };
+        assert_eq!(at(0.05, 0), (false, false), "allt har nyss börjat");
+        assert_eq!(at(1.0, 100), (false, false));
+        assert_eq!(at(0.4, 200), (false, false));
+        assert_eq!(at(0.3, 250), (false, false), "kan vara ett ryck");
+        assert_eq!(at(0.3, 350), (true, false), "före hoppen");
+        assert_eq!(at(1.0, 400), (true, false), "inte genast");
+        assert_eq!(at(0.6, 2300), (true, false));
+        assert_eq!(at(1.0, 2500), (true, false), "räknas om från början");
+        assert_eq!(at(1.0, 4400), (true, false));
+        assert_eq!(at(1.0, 4500), (false, false));
+        // När det inte räcker börjar hoppen tidigare, men bara om bilderna blev grövre.
+        for helped in [false, true] {
+            let mut late = Hurry { coarse: true, ..Hurry::default() };
+            if helped {
+                late.helped();
+            }
+            late.done(Some(LATE * 0.5), room, true, start);
+            assert_eq!(late.on(), helped);
+        }
+        // En som aldrig hinner fylla förrådet blir sen ändå.
+        let mut slow = Hurry::default();
+        slow.done(Some(-0.01 * room), room, true, start);
+        slow.done(Some(-0.02 * room), room, true, start + BRIEF);
+        assert!(slow.coarse() && !slow.on());
+        // Saknas det data hjälper det inte att skynda sig.
+        let mut starved = Hurry::default();
+        starved.done(Some(room), room, true, start);
+        starved.done(Some(0.0), room, false, start);
+        starved.done(Some(0.0), room, false, start + BRIEF * 2);
+        assert!(!starved.coarse());
     }
 }

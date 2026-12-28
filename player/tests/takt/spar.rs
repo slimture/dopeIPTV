@@ -288,7 +288,7 @@ fn loggen_namner_spar_som_inte_gar_att_spela() {
     let picture = "kan inte spela bilden: format";
     assert_eq!(log(stream(std::io::Cursor::new(old.clone()))), [format!("{picture} 0xd1 drac (Dirac)")]);
     assert_eq!(play(&["-c:v", "prores", "-f", "matroska"]), [format!("{picture} V_PRORES")]);
-    assert_eq!(play(&["-c:v", "wmv2", "-f", "matroska"]), [format!("{picture} V_MS/VFW/FOURCC WMV2")]);
+    assert_eq!(play(&["-c:v", "flv1", "-f", "matroska"]), [format!("{picture} V_MS/VFW/FOURCC FLV1")]);
     let mp4 = ["-movflags", "frag_keyframe+empty_moov", "-f"];
     assert_eq!(play(&[&["-c:v", "png"], &mp4[..], &["mp4"]].concat()), [format!("{picture} mp4v 0x6d")]);
     assert_eq!(play(&[&["-c:v", "prores"], &mp4[..], &["mov"]].concat()), [format!("{picture} apcn (ProRes)")]);

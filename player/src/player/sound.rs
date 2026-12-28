@@ -388,6 +388,12 @@ impl Out<'_> {
                 stream = match packet.format.as_ref().map(|(codec, private, _)| Stream::new(*codec, private.clone())) {
                     Some(Ok(stream)) => {
                         self.refused = false;
+                        // Ett fel i spåret före gäller inte det nya.
+                        let mut state = self.shared.lock();
+                        if state.error.as_deref().is_some_and(|told| told.starts_with("Ljudet: ")) {
+                            (state.error, state.cause) = (None, None);
+                        }
+                        drop(state);
                         Some(stream)
                     }
                     Some(Err(error)) => {

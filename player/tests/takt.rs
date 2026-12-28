@@ -376,6 +376,24 @@ fn bara_bild_och_bara_ljud() {
     });
 }
 
+/// AC-4 går inte att spela. Bilden går vidare med besked, och ett annat ljud väljs om det finns.
+#[test]
+fn ac4_sags_och_bilden_gar_vidare() {
+    let made = |sounds: &[&str]| {
+        let mut film = film(4, &[&["-map", "0:v"], sounds, &["-c:a", "aac", "-movflags", "+faststart", "-f", "mp4"]].concat());
+        // Första ljudets ruta i stsd. Huvudet ligger först.
+        let at = film.windows(4).position(|w| w == b"mp4a").unwrap();
+        film[at..at + 4].copy_from_slice(b"ac-4");
+        film
+    };
+    let alone = watch(stream(Cursor::new(made(&["-map", "1:a"]))), 1.0, |_, _| {});
+    assert_eq!((alone.flashes.len(), alone.stats.shown, alone.beeps.len()), (4, 100, 0));
+    assert_eq!(alone.error.as_deref(), Some("ljudet går inte att spela: AC-4 stöds inte"));
+    let both = watch(stream(Cursor::new(made(&["-map", "1:a", "-map", "1:a"]))), 1.0, |_, _| {});
+    assert_eq!((both.flashes.len(), both.stats.shown, both.beeps.len()), (4, 100, 4));
+    assert_eq!(both.error, None);
+}
+
 #[test]
 fn dolby_och_aac_i_takt() {
     fair(dolby_och_aac_i_takt_en_gang);

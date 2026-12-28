@@ -251,3 +251,46 @@ fn genom_alsa() {
     std::fs::remove_dir_all(&folder).unwrap();
     checked.unwrap();
 }
+
+/// Riktigt ljud med Atmos ur mappen PROVA_ATMOS (.eac3 och .thd): märket syns, och allt går orört fram.
+#[test]
+fn atmos_ur_riktiga_filer() {
+    let Ok(folder) = std::env::var("PROVA_ATMOS") else { return println!("PROVA_ATMOS är inte satt: inget provat") };
+    for path in std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()) {
+        let data = std::fs::read(&path).unwrap();
+        let (codec, name, format) = if path.extension().is_some_and(|e| e == "thd") { (Codec::TrueHd, "truehd", "truehd") } else { (Codec::Eac3, "ac3,eac3", "eac3") };
+        assert_eq!(dopeplayer::audio::atmos::seen(codec, &data[..data.len().min(8192)]), Some(true), "{path:?}");
+        let packed = pack(codec, name, &data, 4096);
+        same(&path.to_string_lossy(), &packed, &theirs(format, &data, ""));
+        // Varje byte som kom in finns på ledningen, utom ett sista varv som inte blev helt.
+        println!("{} av {} byte", packed.raw.len(), data.len());
+        assert!(data.starts_with(&packed.raw));
+    }
+}
+
+/// Som på Blu-ray: en ram AC-3, och kanalerna utöver 5.1 i E-AC-3 efter den.
+#[test]
+fn ac3_med_kanaler_i_eac3() {
+    let noise = |codec: &str, rate: &str| ffmpeg(&["-f", "lavfi", "-i", "anoisesrc=d=0.5:r=48000,aformat=channel_layouts=stereo", "-c:a", codec, "-b:a", rate, "-f", codec], &[]);
+    let (core, mut more) = (noise("ac3", "192k"), noise("eac3", "192k"));
+    let size = |d: &[u8]| 2 * ((usize::from(d[2] & 7) << 8 | usize::from(d[3])) + 1);
+    let each = size(&more);
+    // Sorten är de två första bitarna efter synken: 1 hör ihop med ramen före.
+    more.chunks_exact_mut(each).for_each(|frame| frame[2] = frame[2] & 0x3f | 0x40);
+    let (parts, extra) = (core.chunks_exact(768), more.chunks_exact(each));
+    let data: Vec<u8> = parts.clone().zip(extra).flat_map(|(a, b)| [a, b].concat()).collect();
+    for codec in [Codec::Ac3, Codec::Eac3] {
+        let packed = pack(codec, "ac3,eac3", &data, 1000);
+        assert_eq!(packed.lines, line(Kind::Eac3, 192_000, 2));
+        assert!(data == packed.raw, "allt ska med");
+        // Jämförelsen med FFmpeg görs på riktiga filer ovan. Här: märket, sorten och längden, och sedan ljudet.
+        let (first, length) = (&data[..768 + each], (768 + each) as u16);
+        let wanted = [&[0xf8, 0x72, 0x4e, 0x1f, 0, 0x15][..], &length.to_be_bytes(), first].concat();
+        assert!(packed.data.chunks_exact(2).flat_map(|p| [p[1], p[0]]).take(wanted.len()).eq(wanted));
+    }
+    // Den som bara tar AC-3 får den ramen hel, och inget annat.
+    let packed = pack(Codec::Ac3, "ac3", &data, 1000);
+    let alone: Vec<u8> = parts.take(data.len() / (768 + each)).flatten().copied().collect();
+    assert_eq!(packed.lines, line(Kind::Ac3, 48_000, 2));
+    assert!(data == packed.raw && packed.data == pack(Codec::Ac3, "ac3", &alone, 1000).data);
+}

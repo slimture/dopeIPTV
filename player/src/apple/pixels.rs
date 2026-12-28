@@ -44,7 +44,7 @@ unsafe extern "C" {
 /// Kretsens egen yta när det går, annars en kopia i åtta eller tio bitar.
 pub fn buffer(picture: &Arc<Picture>) -> Option<Object> {
     // Systemet känner inte till färgerna i Dolby Vision profil 5, så då blir den vanlig HDR först.
-    if picture.dolby.is_none()
+    if !picture.is_odd()
         && let Pixels::Card { owner, .. } = &picture.pixels
         && let Some(surface) = owner.any().downcast_ref::<Surface<Image>>()
         && surface.buffer.size() == (picture.format.width, picture.format.height)
@@ -55,7 +55,7 @@ pub fn buffer(picture: &Arc<Picture>) -> Option<Object> {
         mark(&buffer, picture.format.colours());
         return Some(buffer);
     }
-    let fits = |p: &Picture| p.dolby.is_none() && matches!(p.format.sampling, Sampling::C420 | Sampling::C422) && matches!(p.format.depth, (8, 8) | (10, 10)) && p.format.colours().matrix != Matrix::Rgb;
+    let fits = |p: &Picture| !p.is_odd() && matches!(p.format.sampling, Sampling::C420 | Sampling::C422) && matches!(p.format.depth, (8, 8) | (10, 10)) && p.format.colours().matrix != Matrix::Rgb;
     if fits(picture) { copy(picture) } else { copy(&picture.plain()) }
 }
 

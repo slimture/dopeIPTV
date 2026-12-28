@@ -349,3 +349,22 @@ def test_how_long_the_app_held_the_lock_is_told_once(monkeypatch):
     assert 20 <= lock.longest_ms() < 2000
     assert lock.longest_ms() == 0.0
     assert not lock.acquire(0.5) and lock.longest_ms() == 0.0
+
+
+def test_hdr_is_left_alone_until_it_is_asked_for(monkeypatch):
+    monkeypatch.delenv(show_thread.HDR_ENV, raising=False)
+    assert not show_thread.hdr_wanted()
+    monkeypatch.setenv(show_thread.HDR_ENV, "1")
+    assert show_thread.hdr_wanted()
+    show = Show()
+    monkeypatch.setattr(show_thread.sys, "platform", "linux")
+    show_thread.ShowRenderer._hdr(show, None)
+    assert show.told == [("hdr", True)]
+    # A Mac drawn with OpenGL, or with no screen that shows it, is never told.
+    show = Show()
+    monkeypatch.setattr(show_thread.sys, "platform", "darwin")
+    show_thread.ShowRenderer._hdr(show, NS(metal=False))
+    monkeypatch.setitem(show_thread.sys.modules, "AppKit", NS(NSScreen=NS(screens=lambda: [
+        NS(maximumPotentialExtendedDynamicRangeColorComponentValue=lambda: 1.0)])))
+    show_thread.ShowRenderer._hdr(show, NS(metal=True))
+    assert show.told == []

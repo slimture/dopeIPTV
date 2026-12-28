@@ -337,6 +337,8 @@ impl Drop for Shared {
         if self.stuck.load(Ordering::Relaxed) {
             // Enheten får inte heller rivas medan den arbetar.
             std::mem::forget(self.device.clone());
+            // Inte heller det som parametrarna skapades ur: kortet kan läsa det igen, se `Kept`.
+            std::mem::forget(std::mem::take(&mut *lock(&self.parameters)));
             return;
         }
         let (f, handle) = (&self.device.f, self.device.handle);

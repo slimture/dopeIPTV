@@ -26,6 +26,9 @@ pub struct Load {
     /// Bilder som inte syntes för att avkodningen inte hann, sedan öppningen och de senaste tio sekunderna.
     pub skipped: u64,
     pub lately: u64,
+    /// Bilder, eller fält, som blev lite grövre för att avkodningen skulle hinna, på samma sätt.
+    pub coarse: u64,
+    pub coarse_lately: u64,
     /// Bilder de senaste tio sekunderna som visades när nästan inget var färdigt efter dem.
     /// Det märker också att annat tar processorn, och trådar som väntar på varandra.
     pub thin: u64,
@@ -53,7 +56,7 @@ impl Load {
         match self.share {
             _ if self.lately > 0 => Strain::Skipping,
             Some(share) if share >= NEAR => Strain::Near,
-            _ if self.thin >= THIN => Strain::Near,
+            _ if self.thin >= THIN || self.coarse_lately > 0 => Strain::Near,
             _ => Strain::Calm,
         }
     }
@@ -77,6 +80,8 @@ pub(super) struct Meter {
     pending: u32,
     total: u64,
     skips: VecDeque<(Instant, u32)>,
+    coarsened: u64,
+    coarse: VecDeque<(Instant, u32)>,
     /// Alla bilder som inte syntes, också de som den som visar var sen med.
     lost: VecDeque<(Instant, u32)>,
     thin: VecDeque<(Instant, u32)>,
@@ -120,6 +125,13 @@ impl Meter {
         self.skips.push_back((now, count));
     }
 
+    /// Så många blev grövre.
+    pub fn coarse(&mut self, count: u32, now: Instant) {
+        self.coarsened += u64::from(count);
+        self.forget(now);
+        self.coarse.push_back((now, count));
+    }
+
     /// En bild visas, och så många är färdiga av dem som får plats. `more` är om avkodaren har
     /// något att göra: annars är det data som saknas.
     pub fn ready(&mut self, count: usize, room: usize, more: bool, now: Instant) {
@@ -145,7 +157,7 @@ impl Meter {
     }
 
     fn forget(&mut self, now: Instant) {
-        for list in [&mut self.skips, &mut self.lost, &mut self.thin] {
+        for list in [&mut self.skips, &mut self.lost, &mut self.thin, &mut self.coarse] {
             while list.front().is_some_and(|s| now.saturating_duration_since(s.0) > LATELY) {
                 list.pop_front();
             }
@@ -160,7 +172,8 @@ impl Meter {
         }
         let mut load = Load {
             cores: self.cores, on_card: self.on_card, skipped: self.total,
-            thin: self.thin.len() as u64, lately: self.skips.iter().map(|s| u64::from(s.1)).sum(), ..Load::default()
+            thin: self.thin.len() as u64, lately: self.skips.iter().map(|s| u64::from(s.1)).sum(),
+            coarse: self.coarsened, coarse_lately: self.coarse.iter().map(|s| u64::from(s.1)).sum(), ..Load::default()
         };
         if film >= LEAST {
             load.picture = work as f64 / 1e6 / f64::from(pictures);
@@ -205,6 +218,11 @@ mod tests {
         let load = meter.now(1.0, start);
         assert!((load.share.unwrap() - 0.6).abs() < 0.01, "{load:?}");
         assert_eq!((load.skipped, load.lately, meter.now(1.0, start + LATELY * 2).lately), (250, 250, 0));
+        // Grövre bilder räknas för sig: då är det nära, men inget saknas.
+        let later = start + LATELY * 2;
+        meter.coarse(3, later);
+        let load = Load { share: None, ..meter.now(1.0, later) };
+        assert_eq!((load.coarse, load.coarse_lately, load.skipped, load.strain()), (3, 3, 250, Strain::Near));
         // En annan tid är en annan ström, och ger inget eget värde.
         meter.picture(1 << 40, 24_000_000);
         assert!((meter.now(1.0, start).interval - 20.0).abs() < 0.1);

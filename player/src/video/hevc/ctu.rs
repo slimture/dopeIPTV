@@ -214,6 +214,8 @@ pub(super) struct Dec<'a, P: Pixel> {
     pub refs: Vec<Reference<'a, P>>,
     pub info: &'a mut Info,
     pub cabac: &'a mut Cabac,
+    /// Bilden filtreras inte, se `Decoder::set_coarse`.
+    pub coarse: bool,
     pub width: usize,
     pub height: usize,
     pub log2_ctb: usize,
@@ -289,6 +291,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
             refs,
             info,
             cabac,
+            coarse: false,
             width: sps.width as usize,
             height: sps.height as usize,
             log2_ctb: usize::from(sps.log2_ctb),

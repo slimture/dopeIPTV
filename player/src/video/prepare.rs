@@ -67,7 +67,7 @@ impl Preparer {
             progressive: true,
             sampling: Sampling::C420,
             depth: (8, 8),
-            colour: Colour { full_range: false, place, mastering: None, light: None, ..colour },
+            colour: Colour { full_range: false, place, mastering: None, light: None, vision: None, ..colour },
             ..*first
         };
         Self { format, wish, fields: Fields::default(), gap: 90_000 / i64::from(wish.rate.max(1)), thin: 1, kept: None, step: 90_000 * i64::from(format.rate.1) / i64::from(format.rate.0.max(1)), ready: VecDeque::new(), scheme: None, last: None }
@@ -119,7 +119,9 @@ impl Preparer {
     /// Nästa färdiga bild, med texten ovanpå.
     pub fn next_picture(&mut self, text: Option<&Overlay>) -> Option<Picture> {
         let Shot { time, picture, .. } = self.ready.pop_front()?;
-        let from = picture.format;
+        // Scenens ljus i Dolby Vision används inte här: det kan bytas i varje bild, och tabellen tar 33 ms.
+        let mut from = picture.format;
+        from.colour.vision = None;
         if self.scheme.as_ref().is_none_or(|(format, _)| *format != from) {
             self.scheme = Some((from, Scheme::new(&from, &self.format)));
         }

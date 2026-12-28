@@ -198,6 +198,11 @@ impl Picture {
         !self.second_field && (self.idr || promised && self.kind == Kind::I)
     }
 
+    /// Ingen annan bild bygger på den (7.4.1).
+    pub fn is_alone(&self) -> bool {
+        self.nal_ref_idc == 0
+    }
+
     /// Bildordningen börjar om efter den här bilden (MMCO 5).
     pub fn resets(&self) -> bool {
         self.slices.first().is_some_and(|slice| matches!(&slice.header.marking, super::slice::Marking::Adaptive(ops) if ops.contains(&super::slice::Mmco::Reset)))

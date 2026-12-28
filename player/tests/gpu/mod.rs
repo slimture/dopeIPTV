@@ -74,8 +74,11 @@ impl Cards {
                 }
                 std::thread::sleep(Duration::from_millis(2));
             }
-            assert_eq!(*world.wrong.lock().unwrap(), Vec::<String>::new(), "{what}: {:?}", world.setup);
             let hangs = matches!(world.setup.fail, Some((Fail::Hang, _)));
+            if hangs {
+                world.read_again();
+            }
+            assert_eq!(*world.wrong.lock().unwrap(), Vec::<String>::new(), "{what}: {:?}", world.setup);
             assert!(hangs || world.instances.load(Ordering::Relaxed) == 0, "{what}: kortet är inte rivet, {:?}", world.setup);
             decoded += world.decoded.load(Ordering::Relaxed);
         }

@@ -267,6 +267,7 @@ pub struct Hls {
 fn sound_of(codecs: &str) -> Codec {
     match codecs {
         c if c.contains("ec-3") => Codec::Eac3,
+        c if c.contains("ac-4") => Codec::Unknown(0),
         c if c.contains("ac-3") => Codec::Ac3,
         c if c.contains("mp4a.40.34") || c.contains("mp4a.6") => Codec::MpegAudio,
         c if c.contains("opus") => Codec::Opus,
@@ -288,6 +289,8 @@ fn playable(codecs: &str) -> bool {
                 let profile = profile.trim_start_matches(['a', 'b', 'c']);
                 Decoder::can_play(Codec::Hevc) && matches!(profile, "" | "1" | "2" | "3" | "4" | "5")
             }
+            // Ljudet kan vi inte. En variant med annat ljud går före.
+            "ac-4" => false,
             "dvh1" | "dvhe" => Decoder::can_play(Codec::Hevc),
             "av01" => Decoder::can_play(Codec::Av1),
             // I AV1 heter det så bara när färgerna är Dolbys egna, och dem kan vi inte där.
@@ -330,7 +333,7 @@ fn without_picture(master: Master, languages: &[String]) -> Vec<Variant> {
 fn worth(variant: &Variant) -> u32 {
     let codecs = &variant.codecs;
     // Bara ljud, för den som har mycket dåligt nät.
-    let sound = |c: &str| ["mp4a", "ac-3", "ec-3", "opus", "flac", "alac"].iter().any(|s| c.trim().starts_with(s));
+    let sound = |c: &str| ["mp4a", "ac-3", "ec-3", "ac-4", "opus", "flac", "alac"].iter().any(|s| c.trim().starts_with(s));
     let silent = !codecs.is_empty() && variant.height == 0 && codecs.split(',').all(sound);
     u32::from(!silent) * 2 + u32::from(playable(codecs))
 }
@@ -809,7 +812,7 @@ impl Hls {
             codec: if c.digital { Codec::Cea708 } else { Codec::Cea608 },
             info: Rendition {
                 text: true, group: c.group.clone(), uri: None, name: c.name.clone(), language: c.language.clone(), default: false,
-                auto: false, forced: false, described: false, hearing_impaired: true, codecs: String::new(),
+                auto: false, forced: false, described: false, hearing_impaired: true, codecs: String::new(), atmos: false,
             },
             caption: Some(c.number),
         })

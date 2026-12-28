@@ -116,6 +116,15 @@ pub fn peak(colour: &Colour) -> f64 {
     }
 }
 
+/// Det ljusaste som tonkurvan behöver rymma. Dolby Vision säger det för varje scen, och då slipper en
+/// mörk scen bli mörkare för att det finns en explosion någon annanstans.
+fn needed(colour: &Colour) -> f64 {
+    let Some(scene) = colour.vision.map(|v| f64::from(v.brightest)).filter(|&b| b > 0.0) else { return peak(colour) };
+    // Basbilden kan vara gjord för en mörkare skärm än uppgifterna.
+    let said = colour.light.is_some() || colour.mastering.is_some() || colour.transfer == Transfer::Hlg;
+    if said { scene.min(peak(colour)) } else { scene }
+}
+
 impl Plan {
     /// Inget när bilden redan passar skärmen. `wide` är en skärm som själv tar
     /// emot HDR (PQ i BT.2020). `colour` är från `Colour::resolved`.
@@ -142,7 +151,7 @@ impl Plan {
         let soft = furthest.map(|far| if far < 1.0 + 1e-6 { 1e9 } else { (far - EDGE) * (1.0 - EDGE) / (far - 1.0) });
         // Vanlig bild i en större färgrymd är inte ljusare än skärmen.
         let mapping = if colour.transfer == Transfer::Sdr { Mapping::default() } else { mapping };
-        Some(Self { mapping, scene: colour.transfer == Transfer::Hlg, gamut, soft, peak: peak(colour), transfer: colour.transfer, wide })
+        Some(Self { mapping, scene: colour.transfer == Transfer::Hlg, gamut, soft, peak: needed(colour), transfer: colour.transfer, wide })
     }
 
     /// Bildens värde till ljus. För HLG är det ljuset framför kameran.
@@ -257,7 +266,9 @@ impl Recipe {
     }
 
     fn key(format: &VideoFormat, wide: bool, mapping: Mapping) -> (Colour, Sampling, (u8, u8), bool, bool, Mapping) {
-        (format.colour, format.sampling, format.depth, format.height >= 720, wide, mapping)
+        // En skärm för HDR får inte scenens ljus, så där är receptet detsamma.
+        let colour = Colour { vision: format.colour.vision.filter(|v| !wide && v.brightest > 0), ..format.colour };
+        (colour, format.sampling, format.depth, format.height >= 720, wide, mapping)
     }
 
     /// Räknar de två likadant?
@@ -281,7 +292,7 @@ fn weights(matrix: Matrix) -> (f64, f64) {
 }
 
 /// Från ljusstyrka och två färger till rött, grönt och blått.
-fn to_rgb(matrix: Matrix) -> Grid {
+pub(super) fn to_rgb(matrix: Matrix) -> Grid {
     if matrix == Matrix::Rgb {
         return [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
     }

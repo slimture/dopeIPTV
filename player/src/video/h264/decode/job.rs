@@ -254,7 +254,9 @@ pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, 
             }
             let (planes, info) = writer.live();
             let mut canvas = Canvas { planes, info };
-            work.deblock(&mut canvas, row * length, (row + 1) * length);
+            if !frame.coarse {
+                work.deblock(&mut canvas, row * length, (row + 1) * length);
+            }
             drop(canvas);
             match share {
                 Share::First => {}

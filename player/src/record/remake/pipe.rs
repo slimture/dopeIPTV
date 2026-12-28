@@ -375,7 +375,7 @@ fn encode(shared: &Shared, link: &Link, wishes: &Wishes) -> Result<(), Stopped> 
         let end = next.is_none();
         first.extend(next.map(|mut ready| {
             // Dolby Vision profil 5 har egna färger, och blir HDR10 först.
-            if ready.shot.picture.dolby.is_some() {
+            if ready.shot.picture.is_odd() {
                 ready.shot.picture = ready.shot.picture.plain();
             }
             ready

@@ -9,7 +9,7 @@
 //!
 //! `Format::speakers` ger ordningen för alla.
 mod alloc;
-mod bits;
+pub(super) mod bits;
 mod encode;
 mod frame;
 pub(crate) mod header;

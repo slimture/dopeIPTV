@@ -3,6 +3,7 @@ mod aaudio;
 pub mod aac;
 pub mod ac3;
 pub mod alac;
+pub mod atmos;
 #[cfg(target_os = "linux")]
 mod alsa;
 pub(crate) mod bits;
@@ -34,6 +35,8 @@ pub mod vorbis;
 #[cfg(windows)]
 mod wasapi;
 pub mod wma;
+pub mod wmalossless;
+pub mod wmapro;
 
 /// Systemets eget sätt att nå ljudkorten.
 #[cfg(target_os = "android")]

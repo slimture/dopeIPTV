@@ -163,6 +163,18 @@ pub struct Colour {
     pub mastering: Option<Mastering>,
     /// Ljusaste punkten, och ljusaste bilden i genomsnitt, i cd/m².
     pub light: Option<(u16, u16)>,
+    /// Vad Dolby Vision säger om just den här scenen. Byts ofta, så den som ställer om en skärm ska inte gå
+    /// efter det.
+    pub vision: Option<Vision>,
+}
+
+/// Dolby Vision i en bild.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Vision {
+    /// 5, 7 eller 8.
+    pub profile: u8,
+    /// Scenens ljusaste punkt i cd/m², eller noll när den inte är känd.
+    pub brightest: u16,
 }
 
 impl Colour {
@@ -191,6 +203,7 @@ impl Colour {
             place,
             mastering: info.mastering,
             light: info.light.filter(|light| *light != (0, 0)),
+            vision: None,
         }
     }
 
@@ -312,7 +325,7 @@ pub struct Picture {
     pub repeat_first: bool,
     /// Något saknas i den, eller i en bild den bygger på.
     pub damaged: bool,
-    /// Vägen från bildens egna färger till HDR, när den har några.
+    /// Vägen från bildens egna färger till HDR, när den har några. Se `is_odd`.
     pub dolby: Option<Arc<Dolby>>,
 }
 
@@ -327,8 +340,13 @@ impl Picture {
         plane.window((at.0 >> sx, at.1 >> sy), self.format.plane(index))
     }
 
+    /// Har bilden färger som bara `dolby` kan reda ut? Annars är den vanlig HDR, och `dolby` bara gör den finare.
+    pub fn is_odd(&self) -> bool {
+        self.dolby.as_ref().is_some_and(|dolby| !dolby.over)
+    }
+
     fn is_plain(&self) -> bool {
-        self.dolby.is_none() && self.format.sampling == Sampling::C420 && (0..3).all(|i| matches!(self.plane(i).samples, Samples::U8(_)))
+        !self.is_odd() && self.format.sampling == Sampling::C420 && (0..3).all(|i| matches!(self.plane(i).samples, Samples::U8(_)))
     }
 
     /// Bilden med åtta bitar i 4:2:0, för dem som bara klarar det. Är den
@@ -357,7 +375,7 @@ impl Picture {
             Plane { data, stride: w.max(1) }
         });
         let mut narrow = Self { format, pixels: planes.into(), ..self.clone() };
-        if let Some(dolby) = narrow.dolby.take() {
+        if let Some(dolby) = narrow.dolby.take().filter(|dolby| !dolby.over) {
             (narrow.format.colour, narrow.pixels) = dolby.plain(&narrow);
         }
         narrow

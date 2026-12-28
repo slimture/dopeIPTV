@@ -11,7 +11,7 @@ use super::split::{Split, Splitter};
 use crate::video::card::surfaces::{self, Buffers, Mapped, Needs, Res, STAGES, Shown, System, Visible, lock};
 use crate::video::card::{Codec, Fault};
 
-pub(super) type Hresult = i32;
+pub(crate) type Hresult = i32;
 
 pub(super) const S_OK: Hresult = 0;
 const OUT_OF_MEMORY: Hresult = 0x8007_000e_u32 as i32;
@@ -21,12 +21,12 @@ const STILL_DRAWING: Hresult = 0x887a_000a_u32 as i32;
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
+pub(crate) struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
 
 const VIDEO_DEVICE: Guid = Guid(0x10ec4d5b, 0x975a, 0x4689, [0xb9, 0xe4, 0xd0, 0xaa, 0xc3, 0x0f, 0xe3, 0x33]);
 const VIDEO_CONTEXT: Guid = Guid(0x61f21c45, 0x3c0e, 0x4a74, [0x9c, 0xea, 0x67, 0x10, 0x0d, 0x9a, 0xd5, 0xe4]);
-const MULTITHREAD: Guid = Guid(0x9b7e4e00, 0x342c, 0x4106, [0xa1, 0x9f, 0x4f, 0x27, 0x04, 0xf6, 0x89, 0xf0]);
-const DXGI_DEVICE: Guid = Guid(0x54ec77fa, 0x1377, 0x44e6, [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c]);
+pub(crate) const MULTITHREAD: Guid = Guid(0x9b7e4e00, 0x342c, 0x4106, [0xa1, 0x9f, 0x4f, 0x27, 0x04, 0xf6, 0x89, 0xf0]);
+pub(crate) const DXGI_DEVICE: Guid = Guid(0x54ec77fa, 0x1377, 0x44e6, [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c]);
 
 /// Det som börjar 1b81be och slutar likadant: de äldre avkodarna i DXVA.
 const fn old(first: u32) -> Guid {
@@ -75,7 +75,7 @@ struct DecoderConfig {
 }
 
 #[repr(C)]
-pub(super) struct TextureDesc {
+pub(crate) struct TextureDesc {
     pub width: u32,
     pub height: u32,
     pub mips: u32,
@@ -121,11 +121,11 @@ pub(super) struct MappedResource {
 }
 
 #[repr(C)]
-struct AdapterDesc {
-    description: [u16; 128],
-    ids: [u32; 4],
-    memory: [usize; 3],
-    luid: [u32; 2],
+pub(crate) struct AdapterDesc {
+    pub description: [u16; 128],
+    pub ids: [u32; 4],
+    pub memory: [usize; 3],
+    pub luid: [u32; 2],
 }
 
 const _: () = assert!(size_of::<DecoderDesc>() == 28 && size_of::<DecoderConfig>() == 100 && size_of::<TextureDesc>() == 44 && size_of::<ViewDesc>() == 24);
@@ -133,7 +133,7 @@ const _: () = assert!(size_of::<DecoderDesc>() == 28 && size_of::<DecoderConfig>
 const _: () = assert!(size_of::<BufferDesc>() == 72 && size_of::<MappedResource>() == 16 && size_of::<AdapterDesc>() == 304);
 
 /// Ett gränssnitt i COM, som släpps när det inte behövs mer.
-pub(super) struct Com(pub *mut c_void);
+pub(crate) struct Com(pub *mut c_void);
 
 // SAFETY: enheten är öppnad för flera trådar, och kontexten låser själv.
 unsafe impl Send for Com {}
@@ -167,7 +167,7 @@ impl Com {
 }
 
 /// Det som ett anrop skapade.
-pub(super) fn made(code: Hresult, out: *mut c_void) -> Result<Com, Hresult> {
+pub(crate) fn made(code: Hresult, out: *mut c_void) -> Result<Com, Hresult> {
     if code < 0 || out.is_null() { Err(code) } else { Ok(Com(out)) }
 }
 
@@ -185,7 +185,7 @@ pub(super) struct Device {
     pub turn: Mutex<()>,
 }
 
-type CreateDevice = unsafe extern "system" fn(*mut c_void, u32, *mut c_void, u32, *const u32, u32, u32, *mut *mut c_void, *mut u32, *mut *mut c_void) -> Hresult;
+pub(crate) type CreateDevice = unsafe extern "system" fn(*mut c_void, u32, *mut c_void, u32, *const u32, u32, u32, *mut *mut c_void, *mut u32, *mut *mut c_void) -> Hresult;
 
 impl Device {
     pub fn open() -> Res<Self> {

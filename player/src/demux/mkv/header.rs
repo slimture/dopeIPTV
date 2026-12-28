@@ -59,13 +59,15 @@ fn track(data: &[u8]) -> Option<(Track, Stream)> {
     let mut bcp47 = None;
     let (mut kind, mut enabled, mut delay, mut scale) = (0, true, 0, 1.0);
     let mut encodings = Vec::new();
-    let mut readable = true;
+    let (mut readable, mut enhances) = (true, false);
     for (id, d) in Elements(data) {
         match id {
             0xd7 => track.id = uint(d)?.try_into().ok()?,
             0x83 => kind = uint(d).unwrap_or(0),
             0xb9 => enabled = uint(d) != Some(0),
             0x88 => track.default = uint(d) != Some(0),
+            // BlockAdditionMapping, där Dolby Visions beskrivning ligger.
+            0x41e4 => enhances |= enhancement(d),
             0x55aa => track.forced = uint(d) == Some(1),
             0x23e383 => track.frame_duration = uint(d).filter(|&n| n > 0),
             0x23314f => scale = float(d).filter(|&s| s > 0.0).unwrap_or(1.0),
@@ -108,8 +110,11 @@ fn track(data: &[u8]) -> Option<(Track, Stream)> {
             track.private = audio.to_bytes();
         }
     }
+    if enhances && track.codec == Codec::Hevc {
+        track.enhance();
+    }
     // Är namnet på formatet borta eller skadat ska det ändå synas att det var en bild.
-    if matches!(track.codec, Codec::Unknown(_)) && kind == 1 && !track.codec_id.starts_with("V_") {
+    if matches!(track.codec, Codec::Unknown(_)) && kind == 1 && !enhances && !track.codec_id.starts_with("V_") {
         track.codec_id = if track.codec_id.is_empty() { "V_UNKNOWN".into() } else { format!("V_ {}", track.codec_id) };
     }
     if kind == 0 && track.codec_id.is_empty() {
@@ -154,6 +159,13 @@ fn track(data: &[u8]) -> Option<(Track, Stream)> {
         track.codec_id += " (krypterat eller packat)";
     }
     Some((track, stream))
+}
+
+/// Hör spåret ovanpå ett annat? BlockAddIDType är då "dvcC" eller "dvvC".
+fn enhancement(data: &[u8]) -> bool {
+    let find = |id| Elements(data).find(|e| e.0 == id).map(|e| e.1);
+    let kind = find(0x41e7).and_then(uint).and_then(|k| u32::try_from(k).ok()).map(u32::to_be_bytes);
+    kind.is_some_and(|k| matches!(&k, b"dvcC" | b"dvvC")) && find(0x41ed).is_some_and(crate::demux::only_enhances)
 }
 
 fn video(data: &[u8]) -> Option<VideoInfo> {
@@ -312,4 +324,26 @@ pub fn chapters(data: &[u8]) -> Vec<Chapter> {
         }
     }
     chapters
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lagret_ovanpa_i_ett_eget_spar() {
+        let about = |name: &[u8; 4], flags: u8| {
+            let inside = [&[0x41, 0xe7, 0x84][..], name, &[0x41, 0xed, 0x85, 1, 0, 14, 6 << 3 | flags, 0x60]].concat();
+            [&[0x41, 0xe4, 0x80 | inside.len() as u8][..], &inside].concat()
+        };
+        let get = |more: &[u8]| {
+            let entry = [&[0xd7, 0x81, 1, 0x83, 0x81, 1, 0x86, 0x90][..], b"V_MPEGH/ISO/HEVC", more].concat();
+            let (track, _) = super::track(&entry).unwrap();
+            (track.codec, track.codec_id == crate::demux::ENHANCEMENT)
+        };
+        assert_eq!(get(&[]), (Codec::Hevc, false));
+        assert_eq!(get(&about(b"dvcC", 7)), (Codec::Hevc, false));
+        assert_eq!(get(&about(b"dvcC", 6)), (Codec::Unknown(0), true));
+        assert_eq!(get(&about(b"hvcE", 6)), (Codec::Hevc, false));
+    }
 }

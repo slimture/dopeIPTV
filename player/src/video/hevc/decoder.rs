@@ -28,6 +28,7 @@ struct Job {
     frame: Arc<FrameBuf>,
     refs: Vec<Arc<FrameBuf>>,
     verify: bool,
+    coarse: bool,
 }
 
 /// Hur det gick. `hash` är om bildens kontrollsumma stämde, när den
@@ -64,9 +65,9 @@ fn run(job: &Job, bench: &mut Bench) -> Outcome {
     let finish = Finish(frame);
     let refs: Vec<&FrameBuf> = job.refs.iter().map(|frame| &**frame).collect();
     if frame.format.bytes() == 1 {
-        rows::decode::<u8>(picture, frame, &refs, &mut bench.info, &mut bench.cabac);
+        rows::decode::<u8>(picture, job.coarse, frame, &refs, &mut bench.info, &mut bench.cabac);
     } else {
-        rows::decode::<u16>(picture, frame, &refs, &mut bench.info, &mut bench.cabac);
+        rows::decode::<u16>(picture, job.coarse, frame, &refs, &mut bench.info, &mut bench.cabac);
     }
     // En bild är inte helare än dem den bygger på.
     for reference in &refs[..picture.curr_refs().min(refs.len())] {
@@ -190,6 +191,9 @@ pub struct Decoder {
     /// Bilder som inte gick att avkoda för att strömmen använder något
     /// vi inte stöder, och vad det senast var.
     pub refused: u64,
+    /// Bilder som inte filtrerades, se `set_coarse`.
+    pub coarsened: u64,
+    coarse: bool,
     pub unsupported: Option<&'static str>,
     /// Ett fel i avkodaren själv (en panik) medan en bild avkodas går
     /// vidare till den som anropar, i vilken tråd det än hände. Med
@@ -240,6 +244,8 @@ impl Decoder {
             hash_matches: 0,
             hash_mismatches: 0,
             refused: 0,
+            coarsened: 0,
+            coarse: false,
             unsupported: None,
             survive: false,
             crashes: 0,
@@ -259,6 +265,13 @@ impl Decoder {
             self.benches = None;
             self.threads = threads;
         }
+    }
+
+    /// Från och med nästa bild som avkodas hoppas kantfiltret och SAO över i
+    /// bilder som inga andra bygger på. Det går fortare, och felet syns bara i
+    /// de bilderna.
+    pub fn set_coarse(&mut self, coarse: bool) {
+        self.coarse = coarse;
     }
 
     /// Tolken som avkodaren matar: där står vad som har hoppats över
@@ -484,7 +497,10 @@ impl Decoder {
         let id = picture.id;
         self.surfaces.retain(|(other, _)| *other != id);
         self.surfaces.push((id, frame.clone()));
-        let job = Job { number: self.jobs, picture, frame, refs, verify: self.verify_hash };
+        let coarse = self.coarse && picture.is_alone();
+        self.coarsened += u64::from(coarse);
+        // Summan gäller den filtrerade bilden.
+        let job = Job { number: self.jobs, picture, frame, refs, verify: self.verify_hash && !coarse, coarse };
         if self.threads == 1 {
             let outcome = guarded(&job, &mut self.bench);
             self.record(outcome);

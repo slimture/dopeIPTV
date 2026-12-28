@@ -30,10 +30,19 @@ pub fn ffmpeg(args: &[&str], input: &[u8]) -> Vec<u8> {
 #[allow(dead_code)]
 pub struct Temp(pub String);
 
+/// Bibliotekets egna prov får ingen mapp av cargo, och bygget kan ligga någon annanstans.
+#[allow(dead_code)]
+fn folder() -> &'static str {
+    option_env!("CARGO_TARGET_TMPDIR").unwrap_or_else(|| {
+        std::fs::create_dir_all("target/tmp").unwrap();
+        "target/tmp"
+    })
+}
+
 #[allow(dead_code)]
 impl Temp {
     pub fn new(name: &str) -> Self {
-        Self(format!("{}/{}-{name}", option_env!("CARGO_TARGET_TMPDIR").unwrap_or("target/tmp"), std::process::id()))
+        Self(format!("{}/{}-{name}", folder(), std::process::id()))
     }
 
     /// Ett namn ingen annan får. Klockan duger inte: på en Mac går den i så stora steg

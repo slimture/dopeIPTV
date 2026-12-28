@@ -2,7 +2,6 @@
 use super::{Handle, guard, write_text};
 use crate::show::{self, Numbers, Show};
 use std::ffi::c_char;
-#[cfg(not(target_os = "android"))]
 #[allow(unused_imports)]
 use std::ffi::c_void;
 use std::time::Duration;
@@ -63,6 +62,21 @@ pub unsafe extern "C" fn dope_show_wayland(display: *mut c_void, surface: *mut c
 }
 
 /// # Safety
+/// `window` är ett levande ANativeWindow. `out` som ovan.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dope_show_android(window: *mut c_void, out: *mut c_char, size: usize) -> *mut Show {
+    let made = guard(Err("internt fel".into()), || {
+        if window.is_null() {
+            return Err("fönstret saknas".into());
+        }
+        Show::on(Box::new(show::egl::Egl::android()?), window as usize)
+    });
+    // SAFETY: enligt ovan.
+    unsafe { give(made, out, size) }
+}
+
+/// # Safety
 /// `window` är ett levande HWND som hör till tråden som anropar. `out` som ovan.
 #[cfg(windows)]
 #[unsafe(no_mangle)]
@@ -98,7 +112,6 @@ pub unsafe extern "C" fn dope_show_window(show: *mut Show, window: u64, timeout_
 
 /// # Safety
 /// `out` rymmer `size` bytes eller är noll.
-#[cfg_attr(target_os = "android", allow(dead_code))]
 #[cfg_attr(all(target_vendor = "apple", not(target_os = "macos")), allow(dead_code))]
 unsafe fn give(made: Result<Show, String>, out: *mut c_char, size: usize) -> *mut Show {
     match made {

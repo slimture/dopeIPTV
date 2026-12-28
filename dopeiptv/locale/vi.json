@@ -4035,6 +4035,7 @@
   "opt_sound_default": "Mặc định của hệ thống",
   "sound_device_gone": "Đầu ra âm thanh bạn chọn chưa được kết nối - đang phát qua mặc định của hệ thống.",
   "sound_missing": "Không mở được đầu ra âm thanh nào nên nội dung này phát không có tiếng.",
+  "sound_unplayable": "Âm thanh là {format}, không phát được, nên nội dung này phát không có tiếng.",
   "setting_channel_volume": "Nhớ âm lượng cho từng kênh",
   "setting_channel_volume_hint": "Giảm hoặc tăng âm lượng một kênh ngay sau khi chuyển sang, lần sau kênh đó sẽ giữ mức chênh lệch này - kênh to hơn các kênh khác sẽ luôn nhỏ hơn. Các thay đổi sau đó, và mọi thứ không phải kênh hay đài radio, sẽ đổi âm lượng cho tất cả các kênh. Không lưu gì khi xem riêng tư.",
   "ab_from_here": "Lặp từ đây (A)",

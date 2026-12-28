@@ -95,10 +95,13 @@ typedef struct dope_info {
     int32_t primaries;  /* 709, 2020 eller DOPE_PRIMARIES_P3. 601 räknas som 709 */
     int32_t transfer;   /* ett DOPE_TRANSFER */
     int32_t range;      /* DOPE_RANGE_LIMITED (16 till 235) eller DOPE_RANGE_FULL (0 till 255) */
+    int32_t dolby_vision; /* profilen när den senaste bilden har Dolby Vision: 5, 7 eller 8. Annars 0 */
+    int32_t atmos;      /* 1 när ljudet som spelas har Atmos. Kanalerna spelas, och objekten
+                         * bara när ljudet skickas orört till en förstärkare ("passthrough") */
 } dope_info;
 
 #define DOPE_MATRIX_RGB 1
-#define DOPE_MATRIX_DOLBY 2 /* Dolby Vision profil 5 */
+#define DOPE_MATRIX_DOLBY 2 /* Dolby Vision profil 5. De andra profilerna har bilden i 2020 */
 #define DOPE_PRIMARIES_P3 3
 #define DOPE_TRANSFER_SDR 1
 #define DOPE_TRANSFER_PQ 2  /* HDR10 */
@@ -474,6 +477,8 @@ typedef struct dope_content {
     char name[128];
     int32_t layer;      /* 1 eller 2 när codec är "MPEG", 3 när den är "MP3", annars 0: inte känt eller annat */
     int32_t audio_number; /* till "record-audio-track", eller -1 när det inte är ljud */
+    int32_t atmos;      /* 1 när ljudet har Atmos */
+    int32_t reserved;
 } dope_content;
 /* Ser efter vad address innehåller, utan att spela och utan att störa det som spelas:
  * bara inställningarna från dope_set används. Läser början, och slutet av en fil i TS. Ger
@@ -569,6 +574,9 @@ typedef struct dope_track {
  * som "CC1" och "Service 1" när sändningen inte ger något. Berättar den inte vilka som
  * finns dyker de upp när den första texten kommer. */
 int32_t dope_tracks(dope_player *player, dope_track *tracks, int32_t count);
+/* 1 när ljudet med det id:t från dope_tracks har Atmos, annars 0. För ljud som ligger i samma
+ * ström eller fil syns det när det första av det är läst, och i HLS och DASH när listan säger det. */
+int32_t dope_track_atmos(dope_player *player, int64_t id);
 /* Byter spår utan avbrott. id är från dope_tracks, eller DOPE_AUTO, eller
  * DOPE_OFF för undertexter. Gäller tills nästa dope_open. 0 om det gick.
  * DOPE_SECOND_TEXT visar en undertext till, upptill, tills DOPE_OFF. Den kan inte
@@ -618,7 +626,7 @@ void dope_get_info(dope_player *player, dope_info *info, size_t size);
  * dope_get_state. Kan växa i slutet, så ge alltid storleken. */
 #define DOPE_STRAIN_NONE 0
 /* Inget hoppas över än, men en tyngre scen kan bli för mycket: load är minst 0,7, eller så har
- * de färdiga bilderna nästan tagit slut flera gånger de senaste 10 s. */
+ * de färdiga bilderna nästan tagit slut flera gånger de senaste 10 s, eller några blivit grövre. */
 #define DOPE_STRAIN_NEAR 1
 #define DOPE_STRAIN_SKIPPING 2 /* bilder har hoppats över de senaste 10 s */
 typedef struct dope_load {
@@ -635,6 +643,11 @@ typedef struct dope_load {
     int32_t strain;     /* ett DOPE_STRAIN: det som programmet kan gå efter */
     int32_t cores;      /* så många kärnor kan avkodaren använda */
     int32_t on_card;    /* 1 när grafikkortet avkodar. Då gäller talen bara det som är kvar */
+    /* Bilder, eller fält, som visades lite grövre för att avkodningen skulle hinna, på samma
+     * sätt som skipped och skipped_lately. Bara H.264 och HEVC i programvara. */
+    uint64_t coarse;
+    int32_t coarse_lately;
+    int32_t reserved;
 } dope_load;
 /* size är sizeof(dope_load). Allt är noll när inget spelas. */
 void dope_get_load(dope_player *player, dope_load *load, size_t size);
@@ -775,7 +788,12 @@ typedef struct dope_show dope_show;
  * window är ett fönster i X11. display är namnet på skärmen, eller NULL för den vanliga: spelaren
  * har en egen förbindelse dit. surface är en wl_surface hos display, en wl_display som lever längre
  * än dope_show, eller NULL när spelaren själv ska ta reda på den (kräver Wayland 1.23). hwnd är ett HWND, och anropet ska göras i fönstrets egen tråd. */
-#ifdef __linux__
+#ifdef __ANDROID__
+/* Android. window är ett ANativeWindow, som ANativeWindow_fromSurface ger. Appen håller det vid liv tills
+ * dope_show_window har bytt bort det eller dope_show_free är klar, och släpper det med 0 i surfaceDestroyed.
+ * Inget annat får rita i det. Resten som för Linux. */
+dope_show *dope_show_android(void *window, char *error, size_t size);
+#elif defined(__linux__)
 dope_show *dope_show_x11(const char *display, uint64_t window, char *error, size_t size);
 dope_show *dope_show_wayland(void *display, void *surface, char *error, size_t size);
 #endif
@@ -827,11 +845,21 @@ void dope_show_size(dope_show *show, uint32_t framebuffer, int32_t width, int32_
 /* Ritar om, som efter update eller dope_set. Väntar aldrig på ritningen. */
 void dope_show_redraw(dope_show *show);
 /* 1 när skärmen som fönstret är på kan visa HDR. Filmer i HDR går då dit som HDR, och allt annat visas
- * som vanligt: spelaren byter själv mellan filmerna. 0 från början: HDR räknas om till vanlig bild.
- * Gör i dag skillnad bara med dope_show_metal. Där är det 1 när skärmens
- * maximumPotentialExtendedDynamicRangeColorComponentValue är över 1, och ska sägas igen när fönstret
- * byter skärm. Lagret ställs om i huvudtråden genom dess huvudkö, så körslingan måste gå. Tills den
- * gör det räknas bilden om som förut. Vilken tråd som helst. */
+ * som vanligt: spelaren byter själv mellan filmerna. 0 från början: HDR räknas om till vanlig bild, och
+ * det görs den också när det inte går. Vilken tråd som helst.
+ * - dope_show_metal: 1 när skärmens maximumPotentialExtendedDynamicRangeColorComponentValue är över 1,
+ *   och ska sägas igen när fönstret byter skärm. Lagret ställs om i huvudtråden genom dess huvudkö, så
+ *   körslingan måste gå. Tills den gör det räknas bilden om som förut.
+ * - dope_show_wayland: får vara 1 jämt. Spelaren frågar själv servern om skärmen är i HDR, och följer
+ *   med när fönstret flyttas. Programmet får inte själv ha en wp_color_management_surface_v1 på ytan,
+ *   för då bryter servern förbindelsen. Qt har ingen om fönstret inte har fått en färgrymd i sitt
+ *   QSurfaceFormat.
+ * - dope_show_windows: kan alltid vara 1. Spelaren ser själv om fönstrets skärm är i HDR-läge, och
+ *   följer med när den ändras eller fönstret flyttas. Bilden läggs med DirectComposition ovanpå
+ *   fönstrets egen yta och bakom dess barnfönster, så programmet får inte ha något eget där. Kräver
+ *   Windows 10 1709 och WGL_NV_DX_interop2. Går det inte räknas bilden om som förut.
+ * - dope_show_android: 1 när Display.getHdrCapabilities() har HDR10. Kräver Android 9.
+ * - Gör ingen skillnad med dope_show_x11, för X11 har ingen HDR, och inte med dope_show_mac. */
 void dope_show_hdr(dope_show *show, int32_t on);
 /* 1 visar svart medan spelaren går vidare, 0 visar bilden igen. */
 void dope_show_black(dope_show *show, int32_t on);

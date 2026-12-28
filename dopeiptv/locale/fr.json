@@ -4035,6 +4035,7 @@
   "opt_sound_default": "Par défaut du système",
   "sound_device_gone": "La sortie audio choisie n'est pas branchée - celle par défaut du système joue à la place.",
   "sound_missing": "Aucune sortie audio n'a pu être ouverte : la lecture se fait sans le son.",
+  "sound_unplayable": "Le son est en {format}, qui ne peut pas être lu : la lecture se fait sans le son.",
   "setting_channel_volume": "Mémoriser le volume de chaque chaîne",
   "setting_channel_volume_hint": "Baissez ou montez une chaîne peu après l'avoir choisie, et elle garde cet écart la prochaine fois - une chaîne plus forte que les autres reste plus basse. Les changements faits plus tard, et tout ce qui n'est ni une chaîne ni une station de radio, changent le volume de toutes les chaînes. Rien n'est gardé pendant le visionnage privé.",
   "ab_from_here": "Boucle à partir d'ici (A)",

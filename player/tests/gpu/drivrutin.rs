@@ -349,6 +349,20 @@ impl World {
         }
     }
 
+    /// Läser om det som parametrarna skapades ur, som NVIDIA gör. Ett kort som har hängt sig
+    /// kan göra det när som helst, också när spelaren har gått över till programvara.
+    pub fn read_again(&self) -> usize {
+        let state = lock(&self.state);
+        let made = state.objects.values().filter_map(|o| if let What::Parameters { inner, source, .. } = &o.what { Some((inner, source)) } else { None });
+        let made: Vec<_> = made.collect();
+        for (inner, source) in &made {
+            if !read_parameters(**source as *const c_void).is_ok_and(|again| again.same(inner)) {
+                self.complain("parametrarnas minne är släppt fast kortet har hängt sig");
+            }
+        }
+        made.len()
+    }
+
     /// Ska det här gå fel nu?
     fn fails(&self, state: &mut State, how: Fail) -> bool {
         let time = state.times.entry(how).or_default();

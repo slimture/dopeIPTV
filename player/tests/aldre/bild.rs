@@ -56,8 +56,13 @@ pub fn visible(p: &Picture) -> Vec<u8> {
 
 /// Största skillnaden i en punkt, och hur stor del av dem som skiljer.
 pub fn compare(name: &str, path: &str, ours: &[Arc<Picture>], pixels: &str) -> (u8, f64) {
+    compare_by("faani", name, path, ours, pixels)
+}
+
+/// Med en viss transform hos FFmpeg. "auto" är formatets egen.
+pub fn compare_by(transform: &str, name: &str, path: &str, ours: &[Arc<Picture>], pixels: &str) -> (u8, f64) {
     let raw = ffmpeg(
-        &["-threads", "1", "-flags", "+bitexact", "-idct", "faani", "-i", path, "-map", "0:v", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", pixels],
+        &["-threads", "1", "-flags", "+bitexact", "-idct", transform, "-i", path, "-map", "0:v", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", pixels],
         &[],
     );
     let frame = visible(&ours[0]).len();
@@ -111,7 +116,7 @@ pub fn damage(codec: Codec, packets: &[Packet], private: &[u8], rounds: usize) -
 }
 
 /// Bytes i ett EBML-element med åtta bytes längd.
-fn element(id: &[u8], body: &[u8]) -> Vec<u8> {
+pub fn element(id: &[u8], body: &[u8]) -> Vec<u8> {
     [id, &(1u64 << 56 | body.len() as u64).to_be_bytes(), body].concat()
 }
 

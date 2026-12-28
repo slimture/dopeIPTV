@@ -18,6 +18,8 @@ mod ease;
 mod figure;
 mod curves;
 mod flat;
+#[cfg(windows)]
+pub(crate) mod onto;
 mod outlet;
 mod overlays;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
@@ -1119,7 +1121,10 @@ impl Renderer {
             let quick = !smaller && sharp == 0.0;
             let kind = [deep, picture.dolby.is_some(), adapt, tone.is_some(), sharp > 0.0].iter().fold(0, |kind, &on| kind << 1 | u32::from(on));
             self.ease.simple(([format.width, format.height], [w, h], kind), Instant::now());
-            let program = self.chosen([quick, !smaller, deep, picture.dolby.is_some(), adapt, tone.is_some(), sharp > 0.0, dither != 0.0]);
+            // Den som inte hinner visar basbilden i profil 7 och 8. Den är också rätt.
+            let slow = self.software || self.ease.is_simple();
+            let bent = picture.dolby.as_ref().filter(|own| !own.over || !slow);
+            let program = self.chosen([quick, !smaller, deep, bent.is_some(), adapt, tone.is_some(), sharp > 0.0, dither != 0.0]);
             let gl = &self.gl;
             let Some(recipe) = &self.recipe else { return };
             (gl.use_program)(program);
@@ -1153,8 +1158,8 @@ impl Renderer {
             pair(c"step0", placing.step0);
             pair(c"step1", placing.step1);
             let (mut scale, mut black, mut matrix) = (recipe.scale, recipe.black, recipe.matrix);
-            flag(c"dolby", picture.dolby.is_some());
-            if let Some(own) = &picture.dolby {
+            flag(c"dolby", bent.is_some());
+            if let Some(own) = bent {
                 (scale, black, matrix) = ([1.0 / f32::from(1u16 << format.depth.0); 3], own.offset.map(|v| v as f32), own.matrix);
                 (gl.uniform_matrix)(place(c"linear"), 1, 0, columns(own.linear).as_ptr());
             }

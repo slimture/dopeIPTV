@@ -203,7 +203,8 @@ fn provstrommarna_blir_ratt() {
             for world in cards.worlds.lock().unwrap().iter() {
                 assert_eq!(*world.wrong.lock().unwrap(), Vec::<String>::new(), "{}", sample.name);
             }
-            assert!(left > 0 && text.contains("kortet svarar inte"), "{}", sample.name);
+            let slow = ["kortet svarar inte", "kortet lämnar inte tillbaka sina buffertar"].iter().any(|why| text.contains(why));
+            assert!(left > 0 && slow, "{}", sample.name);
             println!("mäts om: {}, låtsaskortet hann inte", sample.name);
         }
     }

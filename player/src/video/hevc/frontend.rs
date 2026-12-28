@@ -13,7 +13,7 @@ use super::sps::Sps;
 use super::vps::Vps;
 use crate::demux::Packet;
 use crate::video::Raw;
-use crate::video::dolby::{self, Dolby};
+use crate::video::dolby::Follower;
 
 /// Större parametrar än så här sparas inte.
 const MAX_PARAMETERS: usize = 16 << 10;
@@ -73,8 +73,7 @@ pub struct Frontend {
     mastering_display: Option<MasteringDisplay>,
     content_light: Option<ContentLight>,
     preferred_transfer: Option<u8>,
-    /// Dolby Vision: gäller tills nästa bild säger något annat.
-    dolby: Option<Arc<Dolby>>,
+    dolby: Follower,
     /// Var den påbörjade åtkomstenheten började: tid och paket.
     unit: Option<(Option<u64>, u64)>,
     /// Ett skivsegment har kommit sedan dess, helt eller tappat.
@@ -142,7 +141,7 @@ impl Frontend {
             mastering_display: None,
             content_light: None,
             preferred_transfer: None,
-            dolby: None,
+            dolby: Follower::default(),
             unit: None,
             coded: false,
             sample: (None, 0),
@@ -423,12 +422,11 @@ impl Frontend {
             }
             // Dolby Visions uppgifter om bilden, som ligger efter den.
             62 => {
-                if let (Some(building), Ok(told)) = (&mut self.building, dolby::parse(nal)) {
-                    // Oftast är det samma som sist.
-                    if self.dolby.as_deref() != told.as_ref() {
-                        self.dolby = told.map(Arc::new);
-                    }
-                    building.picture.colour.dolby = self.dolby.clone();
+                if let Some(Building { picture, .. }) = &mut self.building {
+                    let (sps, colour) = (&picture.sps, &mut picture.colour);
+                    let ten = (sps.bit_depth_luma, sps.bit_depth_chroma) == (10, 10)
+                        && (colour.primaries, colour.transfer(), colour.matrix, colour.full_range) == (9, 16, 9, false);
+                    colour.dolby = self.dolby.next(nal, ten);
                 }
             }
             // Reserverade typer ska hoppas över (7.4.2.2).
@@ -610,7 +608,7 @@ impl Frontend {
         let begun = self.dpb.begin(header, &sps, sequence_start, discard, &mut self.events);
         if sequence_start {
             (self.mastering_display, self.content_light, self.preferred_transfer) = (None, None, None);
-            self.dolby = None;
+            self.dolby = Follower::default();
         }
         self.mastering_display = sei.mastering_display.or(self.mastering_display);
         self.content_light = sei.content_light.or(self.content_light);
@@ -619,7 +617,7 @@ impl Frontend {
             mastering_display: self.mastering_display,
             content_light: self.content_light,
             preferred_transfer: self.preferred_transfer,
-            dolby: self.dolby.clone(),
+            dolby: self.dolby.before(),
             ..Colour::default()
         };
         if let Some(vui) = &sps.vui {

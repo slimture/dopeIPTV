@@ -153,7 +153,7 @@ fn bild_som_inte_gar_syns_i_laget() {
     let device = CString::new("finnsinte").unwrap();
     let player = Player(call!(dope_new(device.as_ptr() => *const c_char) -> *mut c_void));
     for (format, video, audio, name) in [
-        ("asf", "wmv2", "wmav2", "WMV2"), ("ogg", "libtheora", "libvorbis", "Theora"), ("ogg", "libtheora", "", "Theora"),
+        ("asf", "flv1", "wmav2", "FLV1"), ("ogg", "libtheora", "libvorbis", "Theora"), ("ogg", "libtheora", "", "Theora"),
         ("mov", "prores_ks", "pcm_s16le", "apch (ProRes)"), ("matroska", "prores_ks", "pcm_s16le", "V_PRORES"),
     ] {
         let mut args = vec!["-f", "lavfi", "-i", "testsrc2=s=176x144:r=25", "-f", "lavfi", "-i", "sine=r=44100", "-t", "3", "-c:v", video, "-map", "0"];

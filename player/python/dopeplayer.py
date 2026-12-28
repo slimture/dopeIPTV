@@ -64,14 +64,15 @@ class Info(c.Structure):
     _fields_ = [
         ("av_sync", c.c_double), ("video_bitrate", c.c_int64), ("net_speed", c.c_int64),
         ("container", c.c_char * 20), ("reserved", c.c_int32),
-        *[(name, c.c_int32) for name in ("depth", "sampling", "matrix", "primaries", "transfer", "range")],
+        *[(name, c.c_int32) for name in ("depth", "sampling", "matrix", "primaries", "transfer", "range", "dolby_vision", "atmos")],
     ]
 
 
 class Load(c.Structure):
     """Se dope_load. load är 0 när det är okänt, och strain är ett DOPE_STRAIN."""
     _fields_ = [("load", c.c_double), ("picture_ms", c.c_double), ("interval_ms", c.c_double), ("skipped", c.c_uint64)] + [
-        (name, c.c_int32) for name in ("skipped_lately", "strain", "cores", "on_card")]
+        (name, c.c_int32) for name in ("skipped_lately", "strain", "cores", "on_card")] + [
+        ("coarse", c.c_uint64), ("coarse_lately", c.c_int32), ("reserved", c.c_int32)]
 
 
 class Try(c.Structure):
@@ -105,7 +106,8 @@ class Content(c.Structure):
         "kind", "is_default", "forced", "hearing_impaired", "described", "width", "height", "aspect_w", "aspect_h",
         "turn", "hdr", "sample_rate", "channels", "text_number")] + [
         ("rate", c.c_double), ("codec", c.c_char * 20), ("format", c.c_char * 40), ("language", c.c_char * 20),
-        ("name", c.c_char * 128), ("layer", c.c_int32), ("audio_number", c.c_int32)]
+        ("name", c.c_char * 128), ("layer", c.c_int32), ("audio_number", c.c_int32),
+        ("atmos", c.c_int32), ("reserved", c.c_int32)]
 
 
 class ShowNumbers(c.Structure):
@@ -167,6 +169,7 @@ def _load():
         ("dope_passed", c.c_int64, player),
         ("dope_wait_frame", c.c_int32, player, c.c_int32),
         ("dope_tracks", c.c_int32, player, c.POINTER(Track), c.c_int32),
+        ("dope_track_atmos", c.c_int32, player, c.c_int64),
         ("dope_outputs", c.c_int32, c.POINTER(Output), c.c_int32),
         ("dope_choose", c.c_int32, player, c.c_int32, c.c_int64),
         ("dope_add_text", c.c_int64, player, text, text, text),
@@ -457,6 +460,10 @@ class Player:
         tracks = (Track * 200)()
         return tracks[:min(_lib.dope_tracks(self._p, tracks, len(tracks)), len(tracks))]
 
+    def has_atmos(self, id):
+        """Sant när ljudet med det id:t från tracks har Atmos."""
+        return _lib.dope_track_atmos(self._p, id) == 1
+
     def choose(self, kind, id):
         """kind är AUDIO, TEXT eller SECOND_TEXT, och id från tracks, AUTO eller OFF."""
         return _lib.dope_choose(self._p, kind, id) == 0
@@ -621,7 +628,8 @@ class Show:
         _lib.dope_show_redraw(self._s)
 
     def hdr(self, on):
-        """Sant när skärmen som fönstret är på kan visa HDR. Gäller med metal på en Mac. Se dope_show_hdr."""
+        """Sant när skärmen som fönstret är på kan visa HDR. Gäller med metal på en Mac, och i Wayland och
+        Windows, där det får vara sant jämt. Se dope_show_hdr."""
         _lib.dope_show_hdr(self._s, on)
 
     def black(self, on):

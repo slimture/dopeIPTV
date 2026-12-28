@@ -51,6 +51,8 @@ pub struct Content {
     name: [u8; 128],
     layer: i32,
     audio_number: i32,
+    atmos: i32,
+    reserved: i32,
 }
 
 /// Undertexterna i samma spår blir var sin rad.
@@ -94,6 +96,8 @@ fn rows(line: &Line, texts: &mut i32, sounds: &mut i32) -> Vec<Content> {
         name: fixed(track.name.as_deref().unwrap_or("")),
         layer: line.layer.into(),
         audio_number: sound,
+        atmos: line.atmos.into(),
+        reserved: 0,
     };
     // Numret som "record-text" vill ha. Det finns bara för det som är text.
     let mut number = || {

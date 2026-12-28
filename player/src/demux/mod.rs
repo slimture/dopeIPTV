@@ -65,7 +65,8 @@ pub enum Codec {
     Vorbis,
     Flac,
     Alac,
-    /// Windows Media Audio, version 1 och 2, och tre för Professional.
+    /// Windows Media Audio, version 1 och 2, och tre för Professional, fyra för
+    /// Lossless och fem för Voice.
     Wma(u8),
     Pcm { big_endian: bool, float: bool },
     /// Ren text, som i SRT-filer. Tiderna ligger i paketen.
@@ -115,6 +116,8 @@ pub struct Track {
     pub forced: bool,
     /// Ljud med en röst som berättar vad som syns.
     pub described: bool,
+    /// Ljud med objekt (Atmos), när filen eller listan säger det. Ljudet självt kan också göra det.
+    pub atmos: bool,
     pub video: Option<VideoInfo>,
     /// Färger och HDR, när filen berättar om dem.
     pub colour: Option<ColourInfo>,
@@ -149,7 +152,25 @@ pub enum PageKind {
     Caption { digital: bool, number: u8 },
 }
 
+/// Namnet på ett spår med ljudet AC-4, som känns igen men inte spelas.
+pub const AC4: &str = "AC-4";
+
+/// Namnet på ett spår som bara är lagret ovanpå bilden i Dolby Vision profil 7.
+pub const ENHANCEMENT: &str = "Dolby Vision, extra lager";
+
+/// Är spåret bara ett lager ovanpå en bild som ligger för sig? `config` är beskrivningen
+/// (DOVIDecoderConfigurationRecord), som ser likadan ut i MP4, Matroska och TS.
+pub fn only_enhances(config: &[u8]) -> bool {
+    // Efter versionen: profil (7 bitar), nivå (6), RPU, lager ovanpå och bas.
+    matches!(config, [_, _, _, flags, ..] if flags & 3 == 2)
+}
+
 impl Track {
+    /// Ingen ska välja det som en bild.
+    pub fn enhance(&mut self) {
+        (self.codec, self.codec_id, self.video) = (Codec::Unknown(0), ENHANCEMENT.into(), None);
+    }
+
     pub fn new(id: u32, codec: Codec) -> Self {
         Self {
             id,
@@ -161,6 +182,7 @@ impl Track {
             default: false,
             forced: false,
             described: false,
+            atmos: false,
             video: None,
             colour: None,
             audio: None,

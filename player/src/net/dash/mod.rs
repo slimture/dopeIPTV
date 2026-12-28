@@ -273,6 +273,7 @@ impl Dash {
                 auto: true,
                 forced: set.forced,
                 described: set.described,
+                atmos: set.atmos,
                 hearing_impaired: set.hearing_impaired,
                 codecs: form.codecs.clone(),
             });

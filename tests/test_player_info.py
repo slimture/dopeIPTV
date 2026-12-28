@@ -193,3 +193,13 @@ def test_diagnostics_and_the_report_carry_the_lines(monkeypatch):
     assert "Player: dopeplayer" in diag
     assert "Decoding now: the processor (software)" in diag
     assert core.sets == []
+
+
+def test_dolby_vision_and_atmos_are_said_where_they_are():
+    own = {"hdr": 1, "matrix": 2020, "primaries": 2020, "range": 1, "dolby_vision": 8, "atmos": 1}
+    assert player_info.colour(own) == "Dolby Vision 8 · HDR10 (PQ) · BT.2020 · limited range"
+    assert player_info.colour({**own, "dolby_vision": 0}) == "HDR10 (PQ) · BT.2020 · limited range"
+    # Profile 5 has a matrix of its own: Dolby Vision is said once.
+    assert player_info.colour({**own, "matrix": 2, "dolby_vision": 5}).count("Dolby") == 1
+    assert player_info.sound(own, "eac3") == "eac3 · Atmos"
+    assert player_info.sound(own, "—") == "—" and player_info.sound({}, "eac3") == "eac3"

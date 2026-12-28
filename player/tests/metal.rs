@@ -11,7 +11,7 @@ use dopeplayer::video::card::Choice;
 use dopeplayer::video::dolby;
 use dopeplayer::video::light::{self, Plan};
 use dopeplayer::video::tone::{Curve, Mapping};
-use dopeplayer::video::{Colour, Decoder, Matrix, Picture, Pixels, Sampling, Transfer, VideoFormat};
+use dopeplayer::video::{Decoder, Matrix, Picture, Pixels, Sampling, Transfer, VideoFormat};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -248,7 +248,7 @@ fn tittarens_tonkarta() {
     }
 }
 
-/// Dolby Vision profil 5 räknas om till HDR, och sedan till skärmen, som i tests/gl.rs.
+/// Dolby Vision räknas om till HDR, och sedan till skärmen, som i tests/gl.rs.
 #[test]
 fn dolby_vision_pa_bada_sorters_skarm() {
     let mut renderer = renderer();
@@ -259,28 +259,31 @@ fn dolby_vision_pa_bada_sorters_skarm() {
     };
     let usual = colourful(hdr(320, 180, Transfer::Pq));
     let before = [false, true].map(|wide| shown(&mut renderer, Some(&usual), None, (320, 180), wide));
-    for n in 0..6 {
-        let told = if n == 0 { rpu::Told::usual() } else { rpu::Told::random(&mut next) };
-        let own = Arc::new(dolby::parse(&told.nal()).unwrap().unwrap());
+    for n in 0..7 {
+        let told = match n { 0 => rpu::Told::usual(), 6 => rpu::Told::eight(true), _ => rpu::Told::random(&mut next) };
+        let own = Arc::new(dolby::parse(&told.nal(), None).unwrap().dolby.unwrap());
         let mut format = hdr(320, 180, Transfer::Pq);
-        format.colour = own.colour(Colour::default());
+        format.colour = own.colour(hdr(320, 180, Transfer::Pq).colour);
         let picture = made(format, |plane, x, y| match plane {
             0 => (x * 7919 + y * 104_729) % 1024,
             1 => 362 + x * 300 / 160,
             _ => 362 + y * 300 / 90,
         });
         let picture = Arc::new(Picture { dolby: Some(own.clone()), ..(*picture).clone() });
+        // Kurvorna räknar med bildens egna tal, också när den är vanlig HDR10.
+        let mut raw = Picture::clone(&picture);
+        raw.format.colour.matrix = Matrix::Ipt;
         for wide in [false, true] {
             let most = if wide { 1023.0 } else { 255.0 };
             let plan = Plan::new(&format.colour.resolved(180), wide);
-            let right: Vec<_> = signals(&picture).into_iter().map(|s| own.show(s)).map(|s| plan.as_ref().map_or(s, |p| p.show(s))).collect();
+            let right: Vec<_> = signals(&raw).into_iter().map(|s| own.show(s)).map(|s| plan.as_ref().map_or(s, |p| p.show(s))).collect();
             let shown = shown(&mut renderer, Some(&picture), None, (320, 180), wide);
             let mut far: Vec<f64> = shown.iter().flatten().zip(right.iter().flatten()).map(|(a, b)| (f64::from(*a) - b.clamp(0.0, 1.0) * most).abs()).collect();
             far.sort_by(f64::total_cmp);
             let part = |share: f64| far[(far.len() as f64 * share) as usize];
             println!("kurvor {n}, HDR ut {wide}: 98 % under {:.2}, 99,9 % under {:.2}, störst {:.2} av {most}", part(0.98), part(0.999), far[far.len() - 1]);
             // Kurvorna i provet har hopp mellan delarna, och där räcker flyttalen inte. De vanliga har inga.
-            assert!(part(if n == 0 { 0.999 } else { 0.98 }) < if wide { 2.0 } else { 1.15 });
+            assert!(part(if matches!(n, 0 | 6) { 0.999 } else { 0.98 }) < if wide { 2.0 } else { 1.15 });
         }
         // En vanlig bild emellan märker inget.
         assert!([false, true].map(|wide| self::shown(&mut renderer, Some(&usual), None, (320, 180), wide)) == before);

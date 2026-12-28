@@ -232,6 +232,11 @@ impl Tap {
         }
     }
 
+    /// Pågår ett prov som får bilderna härifrån?
+    pub fn is_on(&self) -> bool {
+        self.attempt.is_some()
+    }
+
     pub fn packet(&mut self, packet: &Packet, format: &Format) {
         let Some(attempt) = &self.attempt else { return };
         let mut inbox = lock(&attempt.inbox);

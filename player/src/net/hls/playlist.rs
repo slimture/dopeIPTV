@@ -61,6 +61,8 @@ pub struct Rendition {
     pub forced: bool,
     /// Syntolkat ljud.
     pub described: bool,
+    /// Ljud med objekt (Atmos).
+    pub atmos: bool,
     pub hearing_impaired: bool,
     /// Bara i DASH. I HLS står det hos varianten.
     pub codecs: String,
@@ -351,6 +353,7 @@ pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
                     auto: yes("AUTOSELECT"),
                     forced: yes("FORCED"),
                     described: is("describes-video"),
+                    atmos: get(value, "CHANNELS").is_some_and(|c| c.split(['/', ',']).skip(1).any(|c| c == "JOC")),
                     hearing_impaired: is("describes-music-and-sound") || is("transcribes-spoken-dialog"),
                     codecs: String::new(),
                 });
@@ -416,6 +419,16 @@ mod tests {
         assert_eq!((b.range, c.range, &c.lock), (Some((50, 150)), Some((150, 180)), &b.lock));
         assert!(d.discontinuity && d.gap && d.lock.is_none() && d.duration == 0.0);
         assert!(!a.discontinuity && !a.gap);
+    }
+
+    #[test]
+    fn atmos_i_listan() {
+        let of = |channels: &str| {
+            let text = format!("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"en\",URI=\"a.m3u8\"{channels}\n#EXT-X-STREAM-INF:BANDWIDTH=5,AUDIO=\"a\"\nb.m3u8\n");
+            let Playlist::Master(master) = parse(text.as_bytes()).unwrap() else { panic!() };
+            master.renditions[0].atmos
+        };
+        assert!(of(",CHANNELS=\"16/JOC\"") && !of(",CHANNELS=\"6\"") && !of(""));
     }
 
     #[test]

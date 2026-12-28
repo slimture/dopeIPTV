@@ -23,7 +23,7 @@ impl<'a> View<'a> {
 
     /// Ett område, och avståndet mellan raderna. Utanför bilden upprepas kanten.
     #[inline]
-    fn area<'b>(&self, left: i32, top: i32, w: usize, h: usize, spare: &'b mut [u8; SIDE * SIDE]) -> (&'b [u8], usize)
+    pub fn area<'b, const N: usize>(&self, left: i32, top: i32, w: usize, h: usize, spare: &'b mut [[u8; N]; N]) -> (&'b [u8], usize)
     where
         'a: 'b,
     {
@@ -32,7 +32,7 @@ impl<'a> View<'a> {
             let from = self.start + top as usize * self.step + left as usize;
             return (&self.data[from..], self.step);
         }
-        for (y, line) in spare.chunks_exact_mut(SIDE).enumerate().take(h) {
+        for (y, line) in spare.iter_mut().enumerate().take(h) {
             // Kanten är hela bildens, också för en halvbild: så gör alla andra.
             let (first, apart) = ((self.start / self.width) as i32, (self.step / self.width) as i32);
             let row = (top.saturating_add(y as i32).saturating_mul(apart) + first).clamp(0, bottom * apart - 1) as usize * self.width;
@@ -40,14 +40,14 @@ impl<'a> View<'a> {
                 *pixel = self.data[row + left.saturating_add(x as i32).clamp(0, right - 1) as usize];
             }
         }
-        (&spare[..], SIDE)
+        (spare.as_flattened(), N)
     }
 
     /// Ett block från `at`, flyttat i halva punkter.
     #[inline]
     pub fn half<const W: usize>(&self, at: Vector, v: Vector, h: usize, rounding: i32, out: &mut [u8], step: usize) {
         let (fx, fy) = (v[0] & 1 != 0, v[1] & 1 != 0);
-        let mut spare = [0; SIDE * SIDE];
+        let mut spare = [[0; SIDE]; SIDE];
         let (area, stride) = self.area(at[0] + (v[0] >> 1), at[1] + (v[1] >> 1), W + usize::from(fx), h + usize::from(fy), &mut spare);
         let wide = |p: u8| u16::from(p);
         let rounding = rounding as u16;
@@ -81,7 +81,7 @@ impl<'a> View<'a> {
     /// Ett block från `at`, flyttat i fjärdedels punkter.
     pub fn quarter<const W: usize, const H: usize>(&self, at: Vector, v: Vector, rounding: i32, out: &mut [u8], step: usize) {
         let (fx, fy) = (v[0] & 3, v[1] & 3);
-        let mut spare = [0; SIDE * SIDE];
+        let mut spare = [[0; SIDE]; SIDE];
         let (area, stride) = self.area(at[0] + (v[0] >> 2), at[1] + (v[1] >> 2), W + usize::from(fx > 0), H + usize::from(fy > 0), &mut spare);
         // Först längs raderna, en rad mer än blocket har.
         let mut middle = [[0u8; W]; SIDE];

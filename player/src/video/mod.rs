@@ -44,7 +44,7 @@ use crate::demux::{Codec, ColourInfo, Packet};
 use hold::{Hold, Holding};
 use std::sync::Arc;
 
-pub use picture::{Card, Colour, Kind, Matrix, Memory, Picture, Pixels, Plane, Primaries, Sampling, Samples, Transfer, VideoFormat, View};
+pub use picture::{Card, Colour, Kind, Matrix, Memory, Picture, Pixels, Plane, Primaries, Sampling, Samples, Transfer, VideoFormat, View, Vision};
 pub use raw::Raw;
 
 /// En avkodare för det bildformat spåret har: paket in, bilder ut i
@@ -117,7 +117,7 @@ impl Decoder {
             }
             Codec::Hevc => Some(Self::Hevc(Box::new(hevc::Playback::new(private, threads)))),
             Codec::Mjpeg => Some(Self::Plain(Box::new(mjpeg::Decoder::new()))),
-            Codec::MsMpeg4(2 | 3) | Codec::Wmv(1) => Some(Self::Plain(Box::new(msmpeg4::Decoder::new(codec, private)?))),
+            Codec::MsMpeg4(1..=3) | Codec::Wmv(1 | 2) => Some(Self::Plain(Box::new(msmpeg4::Decoder::new(codec, private)?))),
             Codec::Wmv3 | Codec::Vc1 => Some(Self::Plain(Box::new(vc1::Decoder::new(private)))),
             Codec::Vp8 => Some(Self::Vpx(Box::new(vpx::Playback::vp8(threads)))),
             Codec::Vp9 => Some(Self::Vpx(Box::new(vpx::Playback::vp9(threads)))),
@@ -138,7 +138,7 @@ impl Decoder {
     }
 
     pub fn can_play(codec: Codec) -> bool {
-        matches!(codec, Codec::Mpeg2Video | Codec::Mpeg4 | Codec::Mjpeg | Codec::MsMpeg4(2 | 3) | Codec::Wmv(1) | Codec::Wmv3 | Codec::Vc1 | Codec::H264 | Codec::Hevc | Codec::Vp8 | Codec::Vp9 | Codec::Av1)
+        matches!(codec, Codec::Mpeg2Video | Codec::Mpeg4 | Codec::Mjpeg | Codec::MsMpeg4(1..=3) | Codec::Wmv(1 | 2) | Codec::Wmv3 | Codec::Vc1 | Codec::H264 | Codec::Hevc | Codec::Vp8 | Codec::Vp9 | Codec::Av1)
     }
 
     /// Det programvaran får ta i minne. Inget för de äldre formaten, som bara har ett tak
@@ -157,6 +157,25 @@ impl Decoder {
     pub fn set_memory(&mut self, most: usize) {
         if let Some(budget) = self.budget() {
             budget.most = most;
+        }
+    }
+
+    /// Datorn hinner knappt: bilder som inga andra bygger på får bli grövre, så att de går
+    /// fortare. Gäller bara programvaran, i H.264 och HEVC.
+    pub fn set_coarse(&mut self, coarse: bool) {
+        match self {
+            Self::H264(h) => h.decoder.soft.set_coarse(coarse),
+            Self::Hevc(h) => h.decoder().set_coarse(coarse),
+            _ => {}
+        }
+    }
+
+    /// Så många bilder, eller fält, har blivit grövre.
+    pub fn coarsened(&mut self) -> u64 {
+        match self {
+            Self::H264(h) => h.decoder.soft.coarsened,
+            Self::Hevc(h) => h.decoder().coarsened,
+            _ => 0,
         }
     }
 

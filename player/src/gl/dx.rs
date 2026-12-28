@@ -136,7 +136,7 @@ pub fn takes(owner: &dyn video::Card) -> bool {
 ///
 /// # Safety
 /// Sammanhanget är aktivt.
-unsafe fn window_has(get: Get, name: &[u8]) -> bool {
+pub(super) unsafe fn window_has(get: Get, name: &[u8]) -> bool {
     // SAFETY: enligt ovan.
     let all = unsafe {
         match (Names::load(get), NamesOf::load(get)) {

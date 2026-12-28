@@ -1,12 +1,13 @@
 //! En bild: makroblocken, deras rörelse och koefficienter.
-use super::{Header, TABLES, Version};
+use super::eight::{self, Split};
+use super::{Header, TABLES, Version, tables};
 use crate::video::Plane;
 use crate::video::mpeg2::bits::Bits;
 use crate::video::mpeg2::idct;
 use crate::video::mpeg4::motion::{Vector, View, chroma};
 use crate::video::vc1::motion::median3;
-use crate::video::vc1::tables::{SCAN_8X8, SCAN_INTRA};
-use crate::video::vc1::vlc::{Coefficient, Sizes, TABLES as SHARED};
+use crate::video::vc1::tables::{SCAN_4X8, SCAN_8X4, SCAN_8X8, SCAN_INTRA};
+use crate::video::vc1::vlc::{Coefficient, Coefficients, Sizes, TABLES as SHARED};
 
 /// Det som grannarna behöver veta om ett block i intra.
 #[derive(Clone, Copy)]
@@ -18,6 +19,9 @@ struct Edges {
 
 /// Ett block som inte är intra, eller som ligger utanför.
 const NONE: Edges = Edges { dc: 1024, row: [0; 7], column: [0; 7] };
+
+/// Likströmmen i version 1 där inget finns att gissa efter.
+const GREY: i32 = 128;
 
 pub struct Work<'a> {
     version: Version,
@@ -34,6 +38,8 @@ pub struct Work<'a> {
     first: usize,
     /// Hur långa de största värdena är i den här bilden.
     sizes: Sizes,
+    /// Likströmmen i det förra blocket av samma sort, som version 1 gissar efter.
+    before: [i32; 3],
     /// Koefficienternas uppsättning för ljuset och färgen.
     sets: [usize; 2],
 }
@@ -48,6 +54,7 @@ impl<'a> Work<'a> {
             moved: vec![[0; 2]; count],
             first: 0,
             sizes: Sizes::old(head.quant < 8),
+            before: [GREY; 3],
             sets: head.sets,
         }
     }
@@ -58,6 +65,7 @@ impl<'a> Work<'a> {
             if y.is_multiple_of(self.head.slice) {
                 self.first = y;
             }
+            self.before = [GREY; 3];
             (0..self.mbs.0).all(|x| self.macroblock(bits, x, y).is_some() && !bits.overrun())
         })
     }
@@ -67,21 +75,39 @@ impl<'a> Work<'a> {
             let told = self.still(bits, x, y)?;
             return self.intra(bits, x, y, told);
         }
-        if self.head.skips && bits.flag() {
-            self.fetch(x, y, [0, 0]);
+        let head = self.head;
+        let skipped = match &head.moving {
+            Some(moving) => moving.skipped[y * self.mbs.0 + x],
+            None => head.skips && bits.flag(),
+        };
+        if skipped {
+            self.fetch(x, y, [0, 0], false);
             return Some(());
         }
-        let (inter, pattern) = self.version.sort(bits)?;
+        let (inter, pattern) = match &head.moving {
+            Some(moving) => super::pattern(tables::EIGHT[moving.table][eight::MACROBLOCKS[moving.table].read(bits)?].1),
+            None => self.version.sort(bits)?,
+        };
         if !inter {
             return self.intra(bits, x, y, pattern);
         }
-        let pattern = if self.version == Version::Two { self.version.light(bits, true, pattern)? } else { pattern };
+        let pattern = if self.version.early() { self.version.light(bits, true, pattern)? } else { pattern };
+        let guess = self.guess(bits, x, y);
         self.choose(bits, pattern);
-        let v = self.vector(bits, x, y)?;
+        let split = match &head.moving {
+            Some(moving) if moving.split != Split::Each => moving.split,
+            Some(_) if pattern != 0 && !bits.flag() => Split::read(bits),
+            Some(_) => Split::Each,
+            None => Split::Whole,
+        };
+        let (v, right) = self.vector(bits, guess)?;
         self.moved[y * self.mbs.0 + x] = v;
-        self.fetch(x, y, v);
+        self.fetch(x, y, v, right);
+        if self.version == Version::Eight {
+            return (0..6).filter(|b| pattern >> (5 - b) & 1 != 0).try_for_each(|block| self.eight(bits, x, y, block, split));
+        }
         for block in (0..6).filter(|b| pattern >> (5 - b) & 1 != 0) {
-            let values = self.inter(bits)?;
+            let values = self.inter(bits, self.version.scan_moved())?;
             self.add(x, y, block, false, &idct(&values));
         }
         Some(())
@@ -89,8 +115,8 @@ impl<'a> Work<'a> {
 
     /// Vilka block som har något, i en bild utan rörelse.
     fn still(&mut self, bits: &mut Bits, x: usize, y: usize) -> Option<usize> {
-        if self.version == Version::Two {
-            return TABLES.still.read(bits);
+        if self.version.early() {
+            return if self.version == Version::One { &TABLES.first[0] } else { &TABLES.still }.read(bits);
         }
         let told = SHARED.pattern_i.read(bits)?;
         let wide = 2 * self.mbs.0;
@@ -117,54 +143,75 @@ impl<'a> Work<'a> {
         }
     }
 
-    fn vector(&self, bits: &mut Bits, x: usize, y: usize) -> Option<Vector> {
+    fn quarters(&self) -> bool {
+        self.head.moving.as_ref().is_some_and(|m| m.quarters)
+    }
+
+    fn guess(&self, bits: &mut Bits, x: usize, y: usize) -> Vector {
         let at = y * self.mbs.0 + x;
         let left = if x > 0 { self.moved[at - 1] } else { [0; 2] };
-        let guess = if y == self.first {
-            left
-        } else {
-            let above = self.moved[at - self.mbs.0];
-            let right = if x + 1 < self.mbs.0 { self.moved[at + 1 - self.mbs.0] } else { [0; 2] };
-            std::array::from_fn(|n| median3(left[n], above[n], right[n]))
-        };
+        if y == self.first {
+            return left;
+        }
+        let above = self.moved[at - self.mbs.0];
+        let quarters = self.quarters();
+        let apart = (left[0] - above[0]).abs().max((left[1] - above[1]).abs());
+        if self.head.choice && !quarters && x > 0 && apart >= 8 {
+            return if bits.flag() { above } else { left };
+        }
+        let right = if x + 1 < self.mbs.0 { self.moved[at + 1 - self.mbs.0] } else { [0; 2] };
+        std::array::from_fn(|n| median3(left[n], above[n], right[n]))
+    }
+
+    /// Rörelsen i halva punkter, och om den går en fjärdedel till åt höger.
+    fn vector(&self, bits: &mut Bits, guess: Vector) -> Option<(Vector, bool)> {
         let more = self.version.motion(bits, self.head.vectors)?;
         // Går den utanför området kommer den in från andra hållet.
-        Some(std::array::from_fn(|n| match guess[n] + more[n] {
+        let v: Vector = std::array::from_fn(|n| match guess[n] + more[n] {
             v @ ..=-64 => v + 64,
             v @ 64.. => v - 64,
             v => v,
-        }))
+        });
+        let quarters = self.quarters();
+        Some((v, quarters && (v[0] | v[1]) & 1 != 0 && bits.flag()))
     }
 
-    fn fetch(&mut self, x: usize, y: usize, v: Vector) {
+    fn fetch(&mut self, x: usize, y: usize, v: Vector, right: bool) {
         let Some(from) = self.from else { return };
+        let quarters = self.quarters();
         for (n, plane) in self.planes.iter_mut().enumerate() {
             let size = if n == 0 { 16 } else { 8 };
             let (at, step) = ([(x * size) as i32, (y * size) as i32], plane.stride);
             let out = &mut plane.data[y * size * step + x * size..];
             let view = View::new(&from[n], None);
-            if n == 0 {
-                view.half::<16>(at, v, 16, self.head.rounding, out, step);
+            let v = if n == 0 { v } else { chroma(v) };
+            // Med fjärdedelar går rörelsen aldrig längre ut än ett block från bilden.
+            let (v, inside) = if quarters { eight::near(at, v, size as i32, self.head.size.map(|s| (s * size / 16) as i32)) } else { (v, true) };
+            if n > 0 {
+                view.half::<8>(at, v, 8, self.head.rounding, out, step);
+            } else if quarters {
+                eight::quarter(&view, at, v, right && inside, out, step);
             } else {
-                view.half::<8>(at, chroma(v), 8, self.head.rounding, out, step);
+                view.half::<16>(at, v, 16, self.head.rounding, out, step);
             }
         }
     }
 
     fn intra(&mut self, bits: &mut Bits, x: usize, y: usize, pattern: usize) -> Option<()> {
-        let predict = bits.flag();
-        let pattern = if self.version == Version::Two { self.version.light(bits, false, pattern)? } else { pattern };
+        let predict = self.version != Version::One && bits.flag();
+        let pattern = if self.version.early() { self.version.light(bits, self.version == Version::One && self.from.is_some(), pattern)? } else { pattern };
         let way = if self.head.own_way { Some(TABLES.ways.read(bits)?) } else { None };
         self.choose(bits, pattern);
         for block in 0..6 {
             let from = way.and_then(|way| self.pixels(x, y, block, way));
             let values = self.still_block(bits, x, y, block, pattern >> (5 - block) & 1 != 0, predict, from)?;
-            self.add(x, y, block, true, &idct(&values));
+            let samples = if self.version == Version::Eight { eight::whole(&values) } else { idct(&values) };
+            self.add(x, y, block, true, &samples);
         }
         Some(())
     }
 
-    /// I små bilder i WMV7 kan ett makroblock intra bland de som rör sig säga
+    /// I små bilder i WMV7 och WMV8 kan ett makroblock intra bland de som rör sig säga
     /// åt vilket håll det gissas, och likströmmen är då medel av punkterna
     /// bredvid. Bara för de block som har sina grannar i andra makroblock.
     fn pixels(&self, x: usize, y: usize, block: usize, way: usize) -> Option<(bool, i32)> {
@@ -191,18 +238,19 @@ impl<'a> Work<'a> {
         let plane = block.saturating_sub(3);
         let (bx, by, wide) = if light { (2 * x + block % 2, 2 * y + block / 2, 2 * self.mbs.0) } else { (x, y, self.mbs.0) };
         let at = by * wide + bx;
-        // I WMV7 är delarna inte skilda åt.
-        let anew = self.version != Version::Seven && y == self.first && !matches!(block, 2 | 3);
+        // I Windows Media är delarna inte skilda åt.
+        let anew = !self.version.windows() && y == self.first && !matches!(block, 2 | 3);
         let (is_left, is_up) = (bx > 0, by > 0 && !anew);
         let near = |there: bool, back: usize| if there { self.edges[plane][at - back] } else { NONE };
         let (left, above, corner) = (near(is_left, 1), near(is_up, wide), near(is_left && is_up, wide + 1));
 
         let more = self.version.dc(bits, self.head.dc, light)?;
         let scale = self.version.scale(self.head.quant, light);
-        let [l, t, lt] = [left, above, corner].map(|e| (e.dc + scale / 2) / scale);
+        let [l, t, lt] = [left, above, corner].map(|e| (e.dc + scale / 2).div_euclid(scale));
         // Den granne som ändrar sig minst åt sitt håll.
         let (from_above, guess) = match told {
             Some((up, sum)) => (up, (sum + 4 * scale) / (8 * scale)),
+            None if self.version == Version::One => (false, self.before[plane]),
             None if self.version.from_above((l - lt).abs(), (lt - t).abs()) => (true, t),
             None => (false, l),
         };
@@ -216,7 +264,7 @@ impl<'a> Work<'a> {
             }];
             let mut place = 1;
             loop {
-                let c = tables.with(bits, self.version.more(true), |bits| whole(self.version, &mut self.sizes, bits))?;
+                let c = one(tables, self.version, self.version.more(true), &mut self.sizes, bits)?;
                 place += usize::from(c.run);
                 out[usize::from(*scan.get(place)?)] = c.level.into();
                 place += 1;
@@ -230,6 +278,7 @@ impl<'a> Work<'a> {
             line.iter().enumerate().for_each(|(n, &v)| out[(n + 1) * step] += i32::from(v));
         }
         let level = (more + guess).clamp(-2048, 2047);
+        self.before[plane] = level;
         let short = |v: i32| v.clamp(-2048, 2047) as i16;
         self.edges[plane][at] = Edges {
             dc: level * scale,
@@ -241,13 +290,12 @@ impl<'a> Work<'a> {
         Some(out)
     }
 
-    fn inter(&mut self, bits: &mut Bits) -> Option<[i32; 64]> {
+    fn inter<const N: usize>(&mut self, bits: &mut Bits, scan: &[u8; N]) -> Option<[i32; N]> {
         let tables = &SHARED.coefficients[self.sets[1]][1];
-        let scan = self.version.scan_moved();
-        let mut out = [0i32; 64];
+        let mut out = [0i32; N];
         let mut place = 0;
         loop {
-            let c = tables.with(bits, self.version.more(false), |bits| whole(self.version, &mut self.sizes, bits))?;
+            let c = one(tables, self.version, self.version.more(false), &mut self.sizes, bits)?;
             place += usize::from(c.run);
             out[usize::from(*scan.get(place)?)] = self.head.scaled(c.level.into());
             place += 1;
@@ -257,12 +305,43 @@ impl<'a> Work<'a> {
         }
     }
 
+    /// Ett block med rörelse i WMV8, helt eller i två delar.
+    fn eight(&mut self, bits: &mut Bits, x: usize, y: usize, block: usize, split: Split) -> Option<()> {
+        let split = if split == Split::Each { Split::read(bits) } else { split };
+        if split == Split::Whole {
+            let values = self.inter(bits, self.version.scan_moved())?;
+            self.add(x, y, block, false, &eight::whole(&values));
+            return Some(());
+        }
+        // Båda delarna, eller bara den ena.
+        let parts: &[usize] = [&[1][..], &[0, 1], &[0]][super::three(bits)];
+        for part in parts {
+            let start = self.start(x, y, block);
+            let plane = block.saturating_sub(3);
+            if split == Split::Rows {
+                let lines = eight::low(&self.inter(bits, &SCAN_8X4[0])?);
+                let at = start + 4 * part * self.planes[plane].stride;
+                eight::add(&mut self.planes[plane], at, &lines);
+            } else {
+                let lines = eight::narrow(&self.inter(bits, &SCAN_4X8[0])?);
+                eight::add(&mut self.planes[plane], start + 4 * part, &lines);
+            }
+        }
+        Some(())
+    }
+
+    /// Var blocket börjar i sitt plan.
+    fn start(&self, x: usize, y: usize, block: usize) -> usize {
+        let stride = self.planes[block.saturating_sub(3)].stride;
+        match block {
+            0..4 => (y * 16 + block / 2 * 8) * stride + x * 16 + block % 2 * 8,
+            _ => y * 8 * stride + x * 8,
+        }
+    }
+
     fn add(&mut self, x: usize, y: usize, block: usize, intra: bool, samples: &[i32; 64]) {
+        let start = self.start(x, y, block);
         let plane = &mut self.planes[block.saturating_sub(3)];
-        let start = match block {
-            0..4 => (y * 16 + block / 2 * 8) * plane.stride + x * 16 + block % 2 * 8,
-            _ => y * 8 * plane.stride + x * 8,
-        };
         for (line, row) in plane.data[start..].chunks_mut(plane.stride).zip(samples.chunks_exact(8)) {
             for (pixel, &value) in line.iter_mut().zip(row) {
                 *pixel = (if intra { 0 } else { i32::from(*pixel) } + value).clamp(0, 255) as u8;
@@ -271,10 +350,14 @@ impl<'a> Work<'a> {
     }
 }
 
+fn one(tables: &Coefficients, version: Version, more: u8, sizes: &mut Sizes, bits: &mut Bits) -> Option<Coefficient> {
+    if version == Version::One { tables.bare(bits, |bits| whole(version, sizes, bits)) } else { tables.with(bits, more, |bits| whole(version, sizes, bits)) }
+}
+
 /// Det som inte ryms i tabellen på något sätt.
 fn whole(version: Version, sizes: &mut Sizes, bits: &mut Bits) -> Option<Coefficient> {
     let last = bits.flag();
-    if version == Version::Seven {
+    if version.windows() {
         let (level, run) = sizes.read(bits)?;
         let run = bits.take(run) as u8;
         let negative = bits.flag();
@@ -285,13 +368,13 @@ fn whole(version: Version, sizes: &mut Sizes, bits: &mut Bits) -> Option<Coeffic
     Some(Coefficient { run, level: (bits.take(8) as u8).cast_signed().into(), last })
 }
 
-/// WMV7 har samma ordningar som WMV9, och de äldre samma som MPEG-4.
+/// WMV7 och WMV8 har samma ordningar som WMV9, och de äldre samma som MPEG-4.
 impl Version {
     fn scans(self) -> &'static [[u8; 64]; 3] {
-        if self == Self::Seven { &SCAN_INTRA } else { &crate::video::mpeg4::tables::TABLES.scans }
+        if self.windows() { &SCAN_INTRA } else { &crate::video::mpeg4::tables::TABLES.scans }
     }
 
     fn scan_moved(self) -> &'static [u8; 64] {
-        if self == Self::Seven { &SCAN_8X8[0] } else { &TABLES.scan }
+        if self.windows() { &SCAN_8X8[0] } else { &TABLES.scan }
     }
 }

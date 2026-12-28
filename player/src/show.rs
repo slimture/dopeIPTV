@@ -3,8 +3,14 @@
 //!
 //! Tråden är densamma på alla system. Det enda som skiljer är `Screen`: hur sammanhanget
 //! låses och hur bufferten byts. Beskrivet i `include/dopeplayer.h`, vid `dope_show`.
+#[cfg(any(target_os = "android", all(test, target_os = "linux")))]
+mod android;
 #[cfg(target_os = "linux")]
+mod colors;
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub mod egl;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+mod wide;
 #[cfg(any(test, target_os = "macos"))]
 pub(crate) mod dress;
 #[cfg(any(test, target_os = "macos"))]
@@ -14,11 +20,16 @@ pub mod mac;
 #[cfg(target_os = "macos")]
 pub mod metal;
 #[cfg(windows)]
+mod dxgi;
+#[cfg(windows)]
 pub mod wgl;
+#[cfg(any(test, windows))]
+mod chain;
 
 use crate::audio::urgent;
 use crate::c::{self, Handle, Showing};
 use crate::gl::Renderer;
+use crate::video::Picture;
 use std::ffi::{CStr, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{NonNull, null_mut};
@@ -42,6 +53,12 @@ pub trait Screen: Send {
     fn size(&mut self, _size: [i32; 2]) {}
     /// Skärmen kan visa HDR, eller inte, från och med nästa bild. Anropas före `size`.
     fn hdr(&mut self, _on: bool) {}
+    /// Bilden som ska ritas härnäst, eller inget. Anropas efter `size`.
+    fn picture(&mut self, _picture: Option<&Picture>) {}
+    /// Sant när ytan tar emot PQ i BT.2020, som i `dope_gl_hdr`. Frågas efter `begin`.
+    fn wide(&self) -> bool {
+        false
+    }
     /// Tråden får gå före annat.
     fn raise(&self) {
         urgent::raise();
@@ -54,6 +71,11 @@ pub trait Screen: Send {
     fn address(&self, name: &CStr) -> *const c_void;
     /// Tar det lås som sammanhanget har och gör det aktivt. `false` när det inte går just nu.
     fn begin(&mut self) -> bool;
+    /// Var bilden ska ritas, och om första raden ska ligga överst, när skärmen vill ha den någon
+    /// annanstans än i `at`, som för HDR. Får ställa om ritaren. Anropas efter `begin`.
+    fn aim(&mut self, _renderer: &mut Renderer, _picture: Option<&Picture>, at: (u32, bool)) -> (u32, bool) {
+        at
+    }
     /// Visar det som ritades. `false` när det inte gick.
     fn swap(&mut self) -> bool;
     /// Släpper låset. Anropas efter varje `begin` som gick.
@@ -226,7 +248,7 @@ impl Shared {
     }
 
     /// Bilden som visas ska ritas om. Får komma från vilken tråd som helst.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(all(target_vendor = "apple", not(target_os = "macos")), allow(dead_code))]
     fn again(&self) {
         self.change(|s| s.redraw = true);
     }
@@ -533,6 +555,7 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, mut renderer: Option<&mut 
         let begun = Instant::now();
         screen.hdr(hdr);
         screen.size(target.size);
+        screen.picture(picture.picture());
         // Sant när det är dags att ge upp.
         let mut failed = || {
             let mut state = shared.state();
@@ -584,9 +607,11 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, mut renderer: Option<&mut 
             }
             continue;
         }
+        renderer.set_hdr(screen.wide());
         let locked = Instant::now();
+        let (framebuffer, turned) = screen.aim(renderer, picture.picture(), (target.framebuffer, target.turned));
         // SAFETY: sammanhanget är aktivt, och spelaren lever.
-        unsafe { c::paint(renderer, if hidden { null_mut() } else { player.0 }, picture, target.framebuffer, target.size, target.turned) };
+        unsafe { c::paint(renderer, if hidden { null_mut() } else { player.0 }, picture, framebuffer, target.size, turned) };
         let drawn = Instant::now();
         let upload = renderer.take_upload_time();
         let fine = screen.swap();

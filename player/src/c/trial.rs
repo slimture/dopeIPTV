@@ -15,6 +15,9 @@ pub struct Load {
     strain: i32,
     cores: i32,
     on_card: i32,
+    coarse: u64,
+    coarse_lately: i32,
+    reserved: i32,
 }
 
 #[repr(C)]
@@ -58,6 +61,9 @@ pub unsafe extern "C" fn dope_get_load(handle: *mut Handle, out: *mut Load, size
             strain: l.strain() as i32,
             cores: l.cores as i32,
             on_card: l.on_card.into(),
+            coarse: l.coarse,
+            coarse_lately: l.coarse_lately.min(i32::MAX as u64) as i32,
+            reserved: 0,
         });
         give(&load, out, size);
     }

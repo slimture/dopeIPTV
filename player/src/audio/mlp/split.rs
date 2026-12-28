@@ -21,6 +21,8 @@ pub struct Header {
     pub streams: usize,
     /// Högtalarna för sex kanaler och för åtta, som bitar. I MLP ett nummer.
     pub places: [u16; 2],
+    /// Den fjärde delströmmen har objekt (Atmos).
+    pub objects: bool,
     size: usize,
 }
 
@@ -48,7 +50,7 @@ impl Header {
         let size = Self::SIZE + more;
         let streams = usize::from(data[16] >> 4);
         let whole = data.len() >= size && check(&data[..size]);
-        (whole && (1..=MOST_STREAMS).contains(&streams)).then_some(Self { truehd, rate, samples: BLOCK << doubled, streams, places, size })
+        (whole && (1..=MOST_STREAMS).contains(&streams)).then_some(Self { truehd, rate, samples: BLOCK << doubled, streams, places, objects: truehd && streams == 4 && data[17] & 0x80 != 0, size })
     }
 }
 

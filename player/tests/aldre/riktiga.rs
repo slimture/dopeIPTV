@@ -87,9 +87,11 @@ fn riktiga_filer() {
             (Codec::Mjpeg, _) => "yuvj420p",
             _ => "yuv420p",
         };
+        // WMV8 har en egen transform i heltal.
+        let transform = if codec == Codec::Wmv(2) { "auto" } else { "faani" };
         let raw = ffmpeg(
             &[
-                "-threads", "1", "-flags", "+bitexact", "-idct", "faani", "-i", &path.to_string_lossy(), "-map", "0:v:0", "-frames:v", &most.to_string(),
+                "-threads", "1", "-flags", "+bitexact", "-idct", transform, "-i", &path.to_string_lossy(), "-map", "0:v:0", "-frames:v", &most.to_string(),
                 "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", pixels,
             ],
             &[],
@@ -145,6 +147,8 @@ fn riktiga_ljud() {
         let channels = usize::from(private[2]);
         let facit = super::wma::facit(&path.to_string_lossy());
         let (level, skip) = super::wma::distance(&ours, &facit, channels);
+        let same = ours.iter().zip(&facit).take_while(|(a, b)| a == b).count();
+        println!("{name}: {same} av {} punkter bit för bit lika, vi har {}", facit.len(), ours.len());
         let rate = u32::from_le_bytes(private[4..8].try_into().unwrap());
         let seconds = ours.len() as f64 / channels as f64 / f64::from(rate);
         println!("{name}: WMA {}, {rate} Hz, {channels} kanaler, {} kbit/s, flaggor {:?}: {seconds:.1} s, {damaged} skadade, {level:.1} dB, {skip} in, {:.2} ms räknetid per sekund", private[0] - 0x5f, u32::from_le_bytes(private[8..12].try_into().unwrap()) / 125, &private[18..], spent.as_secs_f64() * 1000.0 / seconds);

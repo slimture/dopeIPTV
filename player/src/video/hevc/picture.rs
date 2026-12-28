@@ -1,7 +1,7 @@
 //! Det som kommer ut ur tolkningen: bilder att avkoda och bilder att visa.
 use std::ops::Range;
 use std::sync::Arc;
-use super::super::dolby::Dolby;
+use super::super::dolby::Told;
 
 use super::pps::Pps;
 use super::sei::{ContentLight, MasteringDisplay, PicTiming, PictureHash, RecoveryPoint};
@@ -51,8 +51,7 @@ pub struct Colour {
     pub preferred_transfer: Option<u8>,
     pub mastering_display: Option<MasteringDisplay>,
     pub content_light: Option<ContentLight>,
-    /// Dolby Vision profil 5: bilden har egna färger.
-    pub dolby: Option<Arc<Dolby>>,
+    pub dolby: Option<Told>,
 }
 
 impl Default for Colour {
@@ -169,6 +168,13 @@ impl Picture {
     /// Antalet bilder som bilden själv får peka på (NumPicTotalCurr).
     pub fn curr_refs(&self) -> usize {
         self.st_curr_before.len() + self.st_curr_after.len() + self.lt_curr.len()
+    }
+
+    /// Ingen annan bild får bygga på den: jämna tal under 16 behövs inte av andra
+    /// i samma lager (7.4.2.2), och lagret är det översta som strömmen säger att
+    /// den har.
+    pub fn is_alone(&self) -> bool {
+        self.nal_unit_type < 16 && self.nal_unit_type % 2 == 0 && self.temporal_id + 1 >= self.sps.max_sub_layers
     }
 }
 

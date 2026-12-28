@@ -17,7 +17,7 @@ from dopeiptv.media import dope_core, play_log
 
 
 def _core(**more):
-    return NS(_soundless=None, _diary=NS(say=lambda *_a, **_k: None), _heard=0, _decodes="no", _card="vulkan", **more)
+    return NS(_soundless=None, _mute_format="", _diary=NS(say=lambda *_a, **_k: None), _heard=0, _decodes="no", _card="vulkan", **more)
 
 
 def test_a_missing_sound_output_is_told_after_a_while_and_taken_back(monkeypatch):
@@ -36,6 +36,25 @@ def test_a_missing_sound_output_is_told_after_a_while_and_taken_back(monkeypatch
     assert core._soundless is None
     hear("Undertexten: ingen text")
     assert core._soundless is None
+
+
+def test_a_sound_that_cannot_be_played_is_named_until_the_next_stream():
+    core = _core()
+    told = dope_core._READ["dope-mute-format"]
+    hear = lambda error, audio=0, failed=0: dope_core.MPV._hear(core, NS(error=error), NS(has_audio=audio, failed=failed))
+    hear("ljudet går inte att spela: AC-4 stöds inte")
+    assert told(core) == "AC-4" and core._soundless is None
+    hear(None, audio=1)
+    assert told(core) == ""
+    for error, audio, failed in (("ljudet går inte att spela: AC-4 stöds inte", 0, 1),
+                                 ("ljudet går inte att spela: AC-4 stöds inte", 1, 0),
+                                 ("ljudet går inte att spela: <b>x</b> stöds inte", 0, 0),
+                                 ("ljudet går inte att spela: " + "x" * 200 + " stöds inte", 0, 0)):
+        hear(error, audio, failed)
+        assert told(core) == ""
+    source = os.path.join(os.path.dirname(__file__), "..", "player", "src", "player", "mod.rs")
+    with open(source, encoding="utf-8") as fh:
+        assert 'format!("ljudet går inte att spela: {format} stöds inte")' in fh.read()
 
 
 def test_the_words_looked_for_are_the_players():
@@ -82,7 +101,9 @@ def test_the_window_says_that_there_is_no_sound_output():
     said = []
     window = NS(player=NS(isVisible=lambda: True, current_url="x", show_number_entry=lambda text, _ms: said.append(text)))
     _PlayerToolsMixin._sound_missing(window)
-    assert said == [tr("sound_missing")]
+    _PlayerToolsMixin._sound_unplayable(window, "AC-4")
+    assert said == [tr("sound_missing"), tr("sound_unplayable", format="AC-4")]
+    assert "AC-4" in said[1]
 
 
 def test_each_core_is_followed_once():
@@ -101,13 +122,21 @@ def test_each_core_is_followed_once():
         @property
         def sound_missing(self):
             return NS(emit=lambda: setattr(self, "told", self.told + 1))
+
+        @property
+        def sound_unplayable(self):
+            return NS(emit=named.append)
+    named: list[str] = []
     player, first, second = Player(), Core(), Core()
     for core in (first, first, second, second):
         SoundOutputMixin._hear_soundless(player, core)
-    assert [len(c.heard) for c in (first, second)] == [1, 1]
+    assert [len(c.heard) for c in (first, second)] == [2, 2]
     second.heard[0][1]("dope-soundless", False)
     second.heard[0][1]("dope-soundless", True)
     assert player.told == 1
+    for value in ("", "AC-4", "", "AC-4"):
+        second.heard[1][1]("dope-mute-format", value)
+    assert named == ["AC-4", "AC-4"]
 
 
 @pytest.mark.parametrize("name, data, holds", [
