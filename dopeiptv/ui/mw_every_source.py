@@ -221,6 +221,7 @@ class _EverySourceMixin:
         if not self._xs_showing():
             return
         self.delegate.forget_guide()
+        self._titles_kept = None
         self.listw.viewport().update()
         cur = self.list_model.item_at(self.listw.currentIndex().row())
         if cur and cur.get("_xs") == pid:
@@ -284,6 +285,7 @@ class _EverySourceMixin:
                     # A different guide can be chosen without changing
                     # this source's channels. No old titles while it loads.
                     self.delegate.forget_guide()
+                    self._titles_kept = None
         self._xs_made_for = self._sa_made_key()
         self._xs_names = {plan.source.id: plan.source.name or "?" for plan in self._xs_plans()}
         together = self._xs_together()

@@ -1093,38 +1093,43 @@ class _ListsMixin(_SmartFoldersMixin):
         name = self._display_name_fn()
         if self._content_kind() not in ("live", "fav"):
             return lambda it: text in name(it).lower()
-        on = self._titles_now()
-        return lambda it: text in name(it).lower() or text in on(it)
+        ask, kept = self._titles_now()
+
+        def keep(it: dict) -> bool:
+            if text in name(it).lower():
+                return True
+            got = kept.get(id(it))
+            return text in (got[0] if got is not None else ask(it))
+        return keep
 
     def _titles_now(self):
-        """A channel's programme now, in small letters ("" without one), as
-        one function. What it found is kept for the minute, so each letter
-        typed does not ask the guide for every channel again."""
+        """A channel's programme now, in small letters ("" without one): the
+        function that asks its guide, and what has been asked this minute, a
+        row's own number to its title - so each letter typed, and a list
+        without a guide, asks for no channel twice. Forgotten as a guide
+        comes in (mw_place_tv, mw_every_source)."""
         main = getattr(self, "xmltv", None)
         guide_of = getattr(self, "_guide_for_row", None)
-        minute = int(time.time() // 60)
-        kept: dict = getattr(self, "_titles_kept", None) or {}
+        ready = main is not None and (not hasattr(main, "is_loaded") or bool(main.is_loaded()))
+        at = (int(time.time() // 60), id(main), ready)
+        was, kept = getattr(self, "_titles_kept", None) or (at, {})
+        if was != at:
+            kept = {}
+        self._titles_kept = (at, kept)
         loaded: dict[int, bool] = {}
 
         def ask(it: dict) -> str:
-            guide = guide_of(it) if guide_of is not None else main
-            if guide is None or it.get("_header"):
-                return ""
-            if id(guide) not in loaded:
-                loaded[id(guide)] = bool(guide.is_loaded()) if hasattr(guide, "is_loaded") else True
-            if not loaded[id(guide)]:
-                return ""
-            key = (id(guide), id(it))
-            got = kept.get(key)
-            if got is None or got[0] != minute:
-                nn = guide_now_next(guide, it)
-                # The row is kept with it: its id is nobody else's meanwhile.
-                got = kept[key] = (minute, nn.title.lower() if nn is not None else "", it)
-            return got[1]
-        if kept and next(iter(kept.values()))[0] != minute:
-            kept.clear()
-        self._titles_kept = kept
-        return ask
+            guide = None if it.get("_header") else guide_of(it) if guide_of is not None else main
+            title = ""
+            if guide is not None:
+                if id(guide) not in loaded:
+                    loaded[id(guide)] = bool(guide.is_loaded()) if hasattr(guide, "is_loaded") else True
+                nn = guide_now_next(guide, it) if loaded[id(guide)] else None
+                title = nn.title.lower() if nn is not None else ""
+            # The row is kept with it: its number is nobody else's meanwhile.
+            kept[id(it)] = (title, it)
+            return title
+        return ask, kept
 
     def _grouped(self, sections: list) -> list:
         """Build a headed list from ordered (header_key, ekind, kind, items)

@@ -100,6 +100,7 @@ def test_a_channel_is_found_by_the_programme_it_sends_now(win, monkeypatch):
     # Another source's row is asked of its own guide.
     other = _Guide({"Beta": "Sports news"})
     win._guide_for_row = lambda it: other if it["name"] == "Beta" else None
+    win._titles_kept = None                         # as a guide that came in says
     assert names("news") == ["Beta"]
 
 
