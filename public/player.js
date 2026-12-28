@@ -24,7 +24,7 @@
     el.setAttribute("cy", String(190 - 110 * Math.sin(Math.PI * way / 720)));
   }
 
-  /* -- pull the plug ------------------------------------------------------ */
+  /* -- try a dropout ------------------------------------------------------ */
   (function () {
     var box = document.getElementById("pv-demo"), tv = box.querySelector(".pv-tv");
     var fill = box.querySelector(".pv-meter .pv-bar i"), left = box.querySelector(".pv-left");
