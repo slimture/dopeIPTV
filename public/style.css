@@ -3847,9 +3847,12 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 .pv-cb rect { fill: var(--accent); }
 .pv-cb circle { fill: var(--text); stroke: var(--surface); stroke-width: 1; }
 .pv-cb.is-ff rect { fill: var(--faint); }
-.pl-wide { overflow-x: auto; }
+.pl-wide { overflow-x: auto; margin: 8px 0 20px; }
+.legal .pl-wide table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.legal .pl-wide th, .legal .pl-wide td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); text-align: start; white-space: nowrap; }
+.legal .pl-wide thead th { vertical-align: bottom; white-space: normal; color: var(--muted); }
 @media (max-width: 600px) {
-  .pv-cr { grid-template-columns: 54px minmax(0, 1fr) 50px 54px; gap: 8px; font-size: 14px; }
+  .pv-cr { grid-template-columns: 54px minmax(0, 1fr) 50px 72px; gap: 8px; font-size: 14px; }
   .pv-chead { font-size: 12px; align-items: end; }
   #pv-cmp .pv-seg button { padding: 0 13px; }
 }
