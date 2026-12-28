@@ -165,6 +165,20 @@ m.track_list = subs(2)
 p._poll_position()
 assert m["sub-visibility"] is True
 
+# None in that language: the track the file flags - the app's own player
+# has no track chosen while they are hidden.
+p.play("http://x/movie/4b.mkv", "Film")
+m.sets.clear()
+m.track_list = [{"type": "video", "id": 1, "selected": True},
+                {"type": "sub", "id": 1, "lang": "ger", "selected": False},
+                {"type": "sub", "id": 2, "lang": "fre", "forced": True, "selected": False}]
+p._poll_position()
+assert ("sid", 2) in m.sets and m["sub-visibility"] is True, m.sets
+p.play("http://x/movie/4c.mkv", "Film")
+m.track_list = m.track_list[:2]
+p._poll_position()
+assert m["sub-visibility"] is False      # nothing flagged: stays off
+
 # Remembered "off" for this title: hidden, never shown by the rule.
 settings.setValue("sub_mode", "auto")
 p.set_track_prefs(sid="no")

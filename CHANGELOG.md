@@ -112,6 +112,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A film without subtitles in the language you chose shows the ones the file
+  itself marks to be shown, such as those for signs and foreign speech.
 - **Stalker portals:** a portal that has moved to https or another port on the
   same server keeps you logged in; a link with a box's options after it plays; a
   login that ran out is noticed where the portal says so inside its answer; a

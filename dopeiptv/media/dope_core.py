@@ -845,6 +845,10 @@ class MPV:
         for thread in self._threads:
             if thread is not threading.current_thread():
                 thread.join(10)
+        if any(t.is_alive() for t in self._threads if t is not threading.current_thread()):
+            # Closing a player a thread still is inside ends the app.
+            log.warning("player: a thread of it did not end - the player is left open")
+            return
         self._learnt()
         self._picture_done()
         with self._lock:

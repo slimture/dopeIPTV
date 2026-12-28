@@ -306,9 +306,9 @@ class TracksMixin:
         subs = second_subtitles.primary_only(m, subs)
         sel = next((t for t in subs if t.get("selected")), None)
         wanted = next((t for t in subs if _in_language(t, langs)), None) if langs else None
+        flagged = (next((t for t in subs if t.get("default")), None)
+                   or next((t for t in subs if t.get("forced")), None))
         if mode == "auto":
-            flagged = (next((t for t in subs if t.get("default")), None)
-                       or next((t for t in subs if t.get("forced")), None))
             if wanted is not None and sel is not None and _in_language(sel, langs):
                 wanted = sel              # the one chosen is in the language already
             _show_track(self, m, sel, wanted or flagged)
@@ -318,6 +318,8 @@ class TracksMixin:
             _show_track(self, m, sel, wanted)
             return
         if sel is None:
+            # A hidden track is no chosen one to the app's player.
+            _show_track(self, m, None, flagged)
             return
         if (sel.get("default") or sel.get("forced")
                 or (mode == "lang" and _in_language(sel, langs))):
