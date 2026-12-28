@@ -1,6 +1,6 @@
 <nav class="legal-toc" aria-label="Contents">
 <ol>
-<li><a href="#two">Two players, one idea</a></li>
+<li><a href="#two">Two dopeplayers, one idea</a></li>
 <li><a href="#computer">On the computer</a></li>
 <li><a href="#apple">On iPhone, iPad and Apple TV</a></li>
 <li><a href="#plays">What they play</a></li>
@@ -12,12 +12,12 @@
 </ol>
 </nav>
 
-<h2 id="two">Two players, one idea</h2>
-<p>A TV channel over the internet is less even than it looks. The data comes in lumps, the connection drops, and most accounts allow only one connection at a time. A player made for files gives up or starts over. Ours are made for this.</p>
-<p>There are two of them, because the devices are different. The computer app has a player written from the ground up. The apps for iPhone, iPad and Apple TV use as much as they can of what Apple has built in, with our own engine in front of it. The idea is the same: one connection, and a picture that goes on.</p>
+<h2 id="two">Two dopeplayers, one idea</h2>
+<p>A TV channel over the internet is less even than it looks. The data comes in lumps, the connection drops, and most accounts allow only one connection at a time. A player made for files gives up or starts over. dopeplayer is made for this.</p>
+<p>dopeplayer comes in two forms, because the devices are different. The computer app's is written from the ground up. The apps for iPhone, iPad and Apple TV use as much as they can of what Apple has built in, with our own engine in front of it. The idea is the same: one connection, and a picture that goes on.</p>
 
 <h2 id="computer">On the computer</h2>
-<p>The player for Linux, macOS and Windows is written in Rust and uses only Rust's standard library. It reads the stream, decodes picture and sound, draws subtitles and records. From the system it takes the sound output, the encryption and the graphics card.</p>
+<p>dopeplayer for Linux, macOS and Windows is written in Rust and uses only Rust's standard library. It reads the stream, decodes picture and sound, draws subtitles and records. From the system it takes the sound output, the encryption and the graphics card.</p>
 <ol class="tp-flow">
 <li><b>Read</b> One thread keeps the only connection and splits the stream into picture, sound and text.</li>
 <li><b>Decode</b> The graphics card does it where it can: Vulkan Video or VA-API on Linux, VideoToolbox on a Mac, Direct3D 11 or Vulkan Video on Windows. Otherwise the processor does.</li>
@@ -74,7 +74,7 @@
 <!--pl:chart bursts-->
 
 <h2 id="ffmpeg">Against FFmpeg</h2>
-<p>We let our player and FFmpeg 9.1 decode the same films as fast as they could, in software and without showing the picture. On FFmpeg's side AV1 was decoded by dav1d. FFmpeg is the engine in many players, so this says where our own decoding stands.</p>
+<p>We let dopeplayer and FFmpeg 9.1 decode the same films as fast as they could, in software and without showing the picture. On FFmpeg's side AV1 was decoded by dav1d. FFmpeg is the engine in many players, so this says where our own decoding stands.</p>
 <ul>
 <li><strong>PC with Linux.</strong> AMD Ryzen 9 5900X, three runs each. The programs were held to one, two or ten of its twelve cores.</li>
 <li><strong>Mac.</strong> M1 Pro with eight cores, five runs each. macOS lets nothing be held to a core, so the threads were limited there.</li>

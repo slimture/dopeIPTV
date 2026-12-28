@@ -1,6 +1,6 @@
 <nav class="legal-toc" aria-label="Innehåll">
 <ol>
-<li><a href="#two">Två spelare, en idé</a></li>
+<li><a href="#two">Två dopeplayer, en idé</a></li>
 <li><a href="#computer">På datorn</a></li>
 <li><a href="#apple">På iPhone, iPad och Apple TV</a></li>
 <li><a href="#plays">Vad de spelar</a></li>
@@ -12,12 +12,12 @@
 </ol>
 </nav>
 
-<h2 id="two">Två spelare, en idé</h2>
-<p>En tv-kanal över internet är ojämnare än den ser ut. Data kommer i klumpar, anslutningen bryts, och de flesta konton tillåter bara en anslutning åt gången. En spelare som är gjord för filer ger upp eller börjar om. Våra är gjorda för just det här.</p>
-<p>De är två, eftersom enheterna är olika. Datorappen har en spelare som är skriven från grunden. Apparna för iPhone, iPad och Apple TV använder så mycket som möjligt av det Apple har byggt in, med vår egen motor framför. Idén är densamma: en anslutning, och en bild som fortsätter.</p>
+<h2 id="two">Två dopeplayer, en idé</h2>
+<p>En tv-kanal över internet är ojämnare än den ser ut. Data kommer i klumpar, anslutningen bryts, och de flesta konton tillåter bara en anslutning åt gången. En spelare som är gjord för filer ger upp eller börjar om. dopeplayer är gjord för just det här.</p>
+<p>dopeplayer finns i två utföranden, eftersom enheterna är olika. Datorappens är skriven från grunden. Apparna för iPhone, iPad och Apple TV använder så mycket som möjligt av det Apple har byggt in, med vår egen motor framför. Idén är densamma: en anslutning, och en bild som fortsätter.</p>
 
 <h2 id="computer">På datorn</h2>
-<p>Spelaren för Linux, macOS och Windows är skriven i Rust och använder bara Rusts eget standardbibliotek. Den läser strömmen, avkodar bild och ljud, ritar undertexter och spelar in. Från systemet tar den ljudutgången, krypteringen och grafikkortet.</p>
+<p>dopeplayer för Linux, macOS och Windows är skriven i Rust och använder bara Rusts eget standardbibliotek. Den läser strömmen, avkodar bild och ljud, ritar undertexter och spelar in. Från systemet tar den ljudutgången, krypteringen och grafikkortet.</p>
 <ol class="tp-flow">
 <li><b>Läsa</b> En tråd håller den enda anslutningen och delar upp strömmen i bild, ljud och text.</li>
 <li><b>Avkoda</b> Grafikkortet gör det när det kan: Vulkan Video eller VA-API på Linux, VideoToolbox på Mac, Direct3D 11 eller Vulkan Video på Windows. Annars gör processorn det.</li>
@@ -74,7 +74,7 @@
 <!--pl:chart bursts-->
 
 <h2 id="ffmpeg">Mot FFmpeg</h2>
-<p>Vi lät vår spelare och FFmpeg 9.1 avkoda samma filmer så fort de kunde, i programvara och utan att visa bilden. AV1 avkodades med dav1d på FFmpegs sida. FFmpeg är motorn i många spelare, så det säger var vår egen avkodning står.</p>
+<p>Vi lät dopeplayer och FFmpeg 9.1 avkoda samma filmer så fort de kunde, i programvara och utan att visa bilden. AV1 avkodades med dav1d på FFmpegs sida. FFmpeg är motorn i många spelare, så det säger var vår egen avkodning står.</p>
 <ul>
 <li><strong>Dator med Linux.</strong> AMD Ryzen 9 5900X, tre varv var. Programmen låstes till en, två eller tio av tolv kärnor.</li>
 <li><strong>Mac.</strong> M1 Pro med åtta kärnor, fem varv var. macOS låter inget låsas till kärnor, så där begränsades trådarna.</li>
