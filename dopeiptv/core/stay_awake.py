@@ -55,7 +55,8 @@ class _Linux:
 
         def number(value: int) -> Any:
             arg = QDBusArgument()
-            arg.add(value, QMetaType.Type.UInt.value)
+            kind: Any = QMetaType.Type.UInt.value    # PyQt 6.10 says it is a Type
+            arg.add(value, kind)
             return arg
 
         session, system = QDBusConnection.sessionBus(), QDBusConnection.systemBus()
