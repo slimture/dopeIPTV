@@ -272,3 +272,28 @@ fn ytor_det_som_programvaran_tar() {
         gpu::ytor::software(Codec::Av1, &packets, name);
     }
 }
+
+/// Samma strömmar genom MediaCodec, på en låtsad telefon.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn telefon() {
+    use gpu::ndk;
+    let packets = film(MOVING, "yuv420p", 30, HIDDEN);
+    ndk::all(Codec::Av1, &packets, "vanlig ström");
+    ndk::back(Codec::Av1, &film(MOVING, "yuv420p", 60, &["--kf-max-dist=12", "--lag-in-frames=10"]), "vanlig ström");
+    ndk::pause(Codec::Av1, &[&packets[..20], &packets, &packets[..7]], "uppehåll");
+    let clean = film(MOVING, "yuv420p", 14, &["--lag-in-frames=10", "--kf-max-dist=9999"]);
+    let later: Vec<Packet> = clean.iter().chain(&hide(&clean[0])).chain(&clean[1..]).cloned().enumerate().map(|(n, p)| Packet { pts: Some(n as u64 * 3600), ..p }).collect();
+    for (packets, name) in [
+        (later, "nyckelbild senare"),
+        (film(MOVING, "yuv420p10le", 24, &["--film-grain-test=5", "--bit-depth=10", "--lag-in-frames=19"]), "filmkorn"),
+        (film(MOVING, "yuv420p", 12, &["--superres-mode=2"]), "superres"),
+        (film(MOVING, "yuv420p", 12, &["--error-resilient=1", "--lag-in-frames=0"]), "tåliga bilder"),
+        (film("testsrc2=size=131x75:rate=25", "yuv420p", 12, &["--sb-size=64"]), "udda mått"),
+    ] {
+        let software = alone(Codec::Av1, &[], &packets);
+        for setup in ndk::setups() {
+            assert!(ndk::whole(Codec::Av1, &packets, &software, setup, name) > 5, "{name}");
+        }
+    }
+}

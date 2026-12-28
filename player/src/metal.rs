@@ -404,7 +404,7 @@ pub struct Renderer {
     /// Musiken som figur.
     figure: Option<Arc<Figure>>,
     /// Hur lagret är inställt nu, och på vilket.
-    layer: Option<(Raw, bool)>,
+    layer: Option<(Raw, Option<u32>)>,
 }
 
 // SAFETY: `layer` är bara ett namn att jämföra med, och resten är `Send`.
@@ -470,17 +470,17 @@ impl Renderer {
             return Ok(false);
         }
         let _pool = Pool::new();
-        let wide = self.hdr && picture.is_some_and(|p| p.format.colour.transfer != Transfer::Sdr);
+        let look = picture.filter(|_| self.hdr).and_then(|p| brightest(p));
         // SAFETY: som i `new`.
         unsafe {
-            self.prepare(layer, wide);
+            self.prepare(layer, look);
             send!(layer, c"setDrawableSize:", Size(width as f64, height as f64) => Size);
             let drawable: Raw = send!(layer, c"nextDrawable"; Raw);
             if drawable.is_null() {
                 return Ok(false);
             }
             let texture = Own::shared(send!(drawable, c"texture"; Raw)).ok_or("lagret har ingen textur")?;
-            let work = self.encode(&target(texture), wide, picture, text)?;
+            let work = self.encode(&target(texture), look.is_some(), picture, text)?;
             send!(work.raw(), c"presentDrawable:", drawable => Raw);
             send!(work.raw(), c"commit");
         }
@@ -506,11 +506,11 @@ impl Renderer {
     }
 
     /// Ställer in lagret för HDR eller vanlig bild, om det inte redan är det.
-    unsafe fn prepare(&mut self, layer: Raw, wide: bool) {
-        if self.layer != Some((layer, wide)) {
+    unsafe fn prepare(&mut self, layer: Raw, look: Option<u32>) {
+        if self.layer != Some((layer, look)) {
             // SAFETY: enligt den som anropar.
-            unsafe { dress(self.device.raw(), layer, wide) };
-            self.layer = Some((layer, wide));
+            unsafe { dress(self.device.raw(), layer, look) };
+            self.layer = Some((layer, look));
         }
     }
 
@@ -714,11 +714,19 @@ impl Renderer {
     }
 }
 
-/// Lagrets inställningar för HDR eller vanlig bild.
+/// Bildens ljusaste punkt i cd/m² när den är i HDR, annars inget. Fler värden än så här gör att
+/// lagret ställs om i onödan.
+pub(crate) fn brightest(picture: &Picture) -> Option<u32> {
+    let colour = picture.format.colours();
+    (colour.transfer != Transfer::Sdr).then(|| (light::peak(&colour) / 50.0).ceil() as u32 * 50)
+}
+
+/// Lagrets inställningar för HDR med så ljus ljusaste punkt, eller för vanlig bild.
 ///
 /// # Safety
 /// `device` är en levande MTLDevice, och `layer` ett levande CAMetalLayer.
-unsafe fn dress(device: Raw, layer: Raw, wide: bool) {
+unsafe fn dress(device: Raw, layer: Raw, look: Option<u32>) {
+    let wide = look.is_some();
     // SAFETY: som i `Renderer::new`. Det som inte finns i alla system frågas efter först.
     unsafe {
         let can = |name: &CStr| send!(layer, c"respondsToSelector:", selector(name) => Raw; i8) != 0;
@@ -733,10 +741,10 @@ unsafe fn dress(device: Raw, layer: Raw, wide: bool) {
         }
         let metadata = class(c"CAEDRMetadata");
         if can(c"setEDRMetadata:") && !metadata.is_null() {
-            // Vitt i vanlig bild ligger på 203 cd/m². Systemet sköter det som skärmen inte orkar.
-            let kind = if wide {
-                let white = light::WHITE as f32;
-                send!(metadata, c"HDR10MetadataWithMinLuminance:maxLuminance:opticalOutputScale:", 0.005 => f32, 1000.0 => f32, white => f32; Raw)
+            // Ett är 10 000 cd/m² i ett format mellan noll och ett, enligt Apple. Systemet sköter det
+            // som skärmen inte orkar.
+            let kind = if let Some(most) = look {
+                send!(metadata, c"HDR10MetadataWithMinLuminance:maxLuminance:opticalOutputScale:", 0.005 => f32, most as f32 => f32, 10_000.0 => f32; Raw)
             } else {
                 null()
             };

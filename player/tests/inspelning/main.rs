@@ -26,6 +26,7 @@ mod format;
 mod minnet;
 mod spelas;
 mod utgang;
+mod vaxer;
 
 use common::{Temp, ffmpeg, ffprobe};
 use dopeplayer::demux::keys::Keys;

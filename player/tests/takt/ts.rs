@@ -41,7 +41,7 @@ fn spolar_i_ts_en_gang() {
 }
 
 /// En inspelning på `seconds` som pågår: `ready` sekunder finns redan, och resten skrivs i verklig takt.
-fn recorded(data: &[u8], seconds: f64, ready: f64, stop: Duration, each: impl FnMut(&Player, Duration)) -> Seen {
+pub fn recorded(data: &[u8], seconds: f64, ready: f64, stop: Duration, each: impl FnMut(&Player, Duration)) -> Seen {
     let file = Temp::unique(".ts");
     let place = |time: f64| ((time / seconds * data.len() as f64) as usize).min(data.len());
     std::fs::write(&file.0, &data[..place(ready)]).unwrap();
@@ -140,7 +140,7 @@ fn ett_arkiv_som_vaxer_gar_att_spola() {
 }
 
 /// Så mycket av filen finns efter så här många sekunder, och med vilket märke.
-fn growing(data: Vec<u8>, seconds: f64, renames: bool, ready: impl Fn(f64) -> f64 + Send + Sync + 'static) -> Server {
+pub fn growing(data: Vec<u8>, seconds: f64, renames: bool, ready: impl Fn(f64) -> f64 + Send + Sync + 'static) -> Server {
     let begun = std::time::Instant::now();
     Server::single(move |r, s| {
         let total = (data.len() as f64 * (ready(begun.elapsed().as_secs_f64()) / seconds).min(1.0)) as usize;
@@ -318,7 +318,8 @@ fn klockan_hoppar_mitt_i() {
                         let step = places.windows(2).map(|w| (w[1].1 - w[0].1) - (w[1].0 - w[0].0)).fold(0.0, |a: f64, b| a.max(b.abs()));
                         let asked = server.requests().len();
                         println!("{name}, genom nätet: {through_net}: som mest {still:.3} s mellan två bilder, platsen hoppar {step:.3} s, {asked} frågor");
-                        assert!(still < 0.12 && step < 0.1 && asked <= 4, "{name}");
+                        // Två av frågorna är om filen har vuxit, för servern säger inte när den ändrades.
+                        assert!(still < 0.12 && step < 0.1 && asked <= 5, "{name}");
                         // Förbi hoppet, tillbaka före det, och strax före så att det spelas igenom.
                         let mut step = 0;
                         let seen = watch(input(), 1.0, |player, _| {

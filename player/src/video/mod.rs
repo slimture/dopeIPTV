@@ -15,6 +15,9 @@ mod hold;
 #[doc(hidden)]
 pub mod lanes;
 pub mod light;
+#[cfg(not(target_vendor = "apple"))]
+#[doc(hidden)]
+pub mod mediacodec;
 pub mod mjpeg;
 pub mod tone;
 pub mod mpeg2;

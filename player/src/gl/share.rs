@@ -27,7 +27,6 @@ macro_rules! functions {
         }
     )*};
 }
-#[cfg_attr(not(target_os = "macos"), allow(unused_imports))]
 pub(super) use functions;
 
 functions! {
@@ -117,9 +116,21 @@ fn surface(picture: &Picture) -> Option<&Surface> {
     same.then_some(surface)
 }
 
+pub fn whole(depth: u8) -> f32 {
+    // Tio bitar ligger överst i sexton.
+    if depth > 8 { 65535.0 / f32::from(1u16 << (16 - depth)) } else { 255.0 }
+}
+
 impl Share {
     /// Texturerna är kortets egna, utan mellanstorlekar.
-    pub const PLAIN: bool = false;
+    pub fn plain(&self) -> bool {
+        false
+    }
+
+    /// Så stort värde har en punkt som är full i texturen.
+    pub fn whole(&self, depth: u8) -> f32 {
+        whole(depth)
+    }
 
     /// `None` när OpenGL inte kan ta emot något.
     ///

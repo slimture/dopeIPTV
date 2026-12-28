@@ -262,3 +262,95 @@ fn skriver_udda() {
     println!("{kept} strömmar, {} byte", out.len());
     std::fs::write("src/prov/strommar/h264_udda.264", out).unwrap();
 }
+
+/// Samma strömmar genom MediaCodec, på en låtsad telefon.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn telefon() {
+    use crate::gpu::ndk::{self, Setup};
+    let closed = whole(&["-x264-params", "bframes=2:keyint=15"]);
+    ndk::all(Codec::H264, &whole(&["-x264-params", "bframes=3:b-pyramid=normal:keyint=12:ref=4:slices=2:weightp=2"]), "B-bilder");
+    ndk::all(Codec::H264, &holes::broadcast(), "fältpar");
+    ndk::back(Codec::H264, &closed, "slutna grupper");
+    ndk::pause(Codec::H264, &[&closed[..20], &closed, &closed[..7]], "uppehåll");
+    ndk::refused(Codec::H264, &closed, Setup { software: true, ..Setup::default() }, "bara en avkodare i programvara");
+}
+
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn telefon_sorters_strommar() {
+    use crate::gpu::ndk;
+    let small = whole(&["-x264-params", "bframes=2:keyint=15"]);
+    let odd = tools::packets(&tools::encode("testsrc2=size=318x178:rate=25", 40, &["-x264-params", "bframes=2:keyint=15:ref=2"]));
+    for (packets, name) in [
+        (whole(&["-flags", "+ilme+ildct", "-x264-params", "bframes=2:ref=3:keyint=15"]), "MBAFF"),
+        (whole(&["-x264-params", "cabac=0:8x8dct=0:bframes=0:constrained-intra=1"]), "CAVLC"),
+        (whole(&["-x264-params", "cqm=jvt:8x8dct=1:bframes=2:direct=temporal"]), "egna tabeller"),
+        (whole(&["-x264-params", "bframes=2:keyint=15:open-gop=1"]), "öppna grupper"),
+        ([&small[..], &odd, &small, &odd].concat(), "storleksbyten"),
+    ] {
+        let software = alone(Codec::H264, &[], &packets);
+        for setup in ndk::setups() {
+            assert_eq!(ndk::whole(Codec::H264, &packets, &software, setup, name), packets.len(), "{name}");
+        }
+    }
+}
+
+/// Tittaren kommer in mitt i en ström vars nyckelbilder är öppna. En krets som inte börjar
+/// på en sådan får inte en till.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn telefon_borjar_pa_en_oppen_nyckelbild() {
+    use crate::gpu::ndk::{self, Setup};
+    let packets = whole(&["-x264-params", "bframes=2:keyint=15:open-gop=1"]);
+    let late = &packets[8..];
+    let software = alone(Codec::H264, &[], late);
+    ndk::whole(Codec::H264, late, &software, ndk::setups()[1], "mitt i");
+    let phone = ndk::phone(Setup { only_idr: true, ..ndk::setups()[1] }, false, ndk::LONG);
+    for (time, why) in ["kretsen började inte på bilden", "kretsen börjar bara på hela nyckelbilder"].into_iter().enumerate() {
+        let begun = std::time::Instant::now();
+        let (pictures, routes) = phone.play(Codec::H264, late);
+        same(&pictures, &software, why);
+        assert!(routes.last().is_some_and(|r| r.why == why), "{routes:?}");
+        assert!(time == 0 || begun.elapsed() < Duration::from_millis(900), "kretsen provades igen");
+    }
+    phone.sound("bara IDR");
+}
+
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn telefon_pahittade_och_trasiga_strommar() {
+    use crate::gpu::ndk;
+    let (mut held, mut whole, mut compared) = (0, 0, 0);
+    let setups = ndk::setups();
+    for n in 0..120 {
+        let packets = [Packet { data: writer::stream(&invented::made(n)), ..Packet::default() }];
+        let software = alone(Codec::H264, &[], &packets);
+        held += usize::from(ndk::either(Codec::H264, &packets, setups[n as usize % 4], &format!("omgång {n}"), |card, what| same(card, &software, what)));
+    }
+    for n in 0..200 {
+        let nals = corrupt::broken(&mut Random::round(0xcafe, n));
+        let packets: Vec<Packet> =
+            nals.iter().enumerate().map(|(at, nal)| Packet { data: writer::stream([nal]), pts: Some(at as u64 * 3600), ..Packet::default() }).collect();
+        whole += usize::from(ndk::either(Codec::H264, &packets, setups[n as usize % 4], &format!("trasig {n}"), |card, _| compared += card.len()));
+    }
+    println!("{held} av 120 påhittade och {whole} av 200 trasiga hela vägen på kretsen, {compared} bilder i de trasiga");
+    assert!(held > 10 && compared > 500);
+}
+
+/// Tittaren byter kanal om och om igen, medan kretsen arbetar.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn telefon_kanalbyten() {
+    let small = whole(&["-x264-params", "bframes=2:keyint=15"]);
+    let phone = crate::gpu::ndk::phone(crate::gpu::ndk::setups()[1], false, Duration::from_secs(600));
+    for n in 0..200 {
+        let mut decoder = dopeplayer::video::Decoder::new(Codec::H264, &[]).unwrap();
+        decoder.use_card(&phone.choice);
+        small[n % 7..][..5 + n % 23].iter().for_each(|packet| decoder.push(packet));
+        for _ in 0..n % 5 {
+            decoder.next_picture(false);
+        }
+    }
+    assert!(phone.sound("kanalbyten") > 200);
+}

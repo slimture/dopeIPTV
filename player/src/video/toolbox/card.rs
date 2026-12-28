@@ -1,7 +1,7 @@
 //! VideoToolbox som ett grafikkort bland andra.
 use super::{Codec, Engine, Fault, System};
 use crate::video::card::{self, Reply};
-use crate::video::{h264, hevc};
+use crate::video::{av1, h264, hevc, vp9};
 
 pub struct Card<S: System> {
     engine: Engine<S>,
@@ -91,5 +91,15 @@ impl<S: System> card::Engine for Card<S> {
         let sps = &picture.sps;
         self.note(sps.vui.as_ref().is_some_and(|vui| vui.field_seq) || sps.ptl.interlaced_source && !sps.ptl.progressive_source);
         self.engine.hevc(picture, answer(reply))
+    }
+
+    fn vp9(&mut self, picture: &vp9::Coded, reply: Reply) -> Result<(), Fault> {
+        self.note(false);
+        self.engine.vp9(picture, answer(reply))
+    }
+
+    fn av1(&mut self, picture: &av1::Coded, reply: Reply) -> Result<(), Fault> {
+        self.note(false);
+        self.engine.av1(picture, answer(reply))
     }
 }

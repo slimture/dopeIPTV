@@ -28,6 +28,8 @@ pub unsafe fn find(library: *mut c_void, name: &CStr) -> Result<*mut c_void, Str
 
 /// Funktioner i ett bibliotek som laddas av `load()`. Den ska ha lyckats innan
 /// någon av dem anropas.
+// iPhone och Apple TV öppnar bara enstaka funktioner, inte hela listor.
+#[cfg_attr(all(target_vendor = "apple", not(target_os = "macos")), allow(unused_macros))]
 macro_rules! library {
     ($what:literal in $names:expr; $(fn $name:ident($($arg:ident: $kind:ty),* $(,)?) $(-> $out:ty)?;)*) => {
         #[allow(non_snake_case)]
@@ -61,6 +63,7 @@ macro_rules! library {
         })*
     };
 }
+#[cfg_attr(all(target_vendor = "apple", not(target_os = "macos")), allow(unused_imports))]
 pub(crate) use library;
 
 #[cfg(test)]

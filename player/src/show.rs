@@ -6,6 +6,8 @@
 #[cfg(target_os = "linux")]
 pub mod egl;
 #[cfg(any(test, target_os = "macos"))]
+pub(crate) mod dress;
+#[cfg(any(test, target_os = "macos"))]
 mod flight;
 #[cfg(target_os = "macos")]
 pub mod mac;
@@ -38,6 +40,8 @@ pub trait Screen: Send {
     fn window(&mut self, _window: usize) {}
     /// Så stort ska nästa bild ritas. Anropas före `begin`.
     fn size(&mut self, _size: [i32; 2]) {}
+    /// Skärmen kan visa HDR, eller inte, från och med nästa bild. Anropas före `size`.
+    fn hdr(&mut self, _on: bool) {}
     /// Tråden får gå före annat.
     fn raise(&self) {
         urgent::raise();
@@ -151,6 +155,8 @@ struct State {
     target: Target,
     /// Svart, fast spelaren går vidare.
     black: bool,
+    /// Skärmen kan visa HDR.
+    hdr: bool,
     pauses: u32,
     /// Något ska ritas, och något har ändrats sedan tråden tittade.
     redraw: bool,
@@ -219,6 +225,12 @@ impl Shared {
         self.change(|_| {});
     }
 
+    /// Bilden som visas ska ritas om. Får komma från vilken tråd som helst.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn again(&self) {
+        self.change(|s| s.redraw = true);
+    }
+
     /// En ny bild har synts. Får komma från vilken tråd som helst, också sedan visningen har stängts.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn seen(&self, mark: &Mark) {
@@ -248,7 +260,7 @@ impl Show {
     /// Som `new`, för system där spelaren själv gör sammanhanget på programmets fönster.
     pub fn on(screen: Box<dyn Screen>, window: usize) -> Result<Self, String> {
         let state = State {
-            player: Shown(null_mut()), window: (window, 1), attached: (0, 0), target: Target::default(), black: false, pauses: 0, redraw: true, changed: false, quit: false, held: Shown(null_mut()),
+            player: Shown(null_mut()), window: (window, 1), attached: (0, 0), target: Target::default(), black: false, hdr: false, pauses: 0, redraw: true, changed: false, quit: false, held: Shown(null_mut()),
             drawing: false, since: None, last: None, era: 0, asked: false, numbers: Numbers { running: 1, ..Numbers::default() },
         };
         let shared = Arc::new(Shared { state: Mutex::new(state), woken: Condvar::new(), settled: Condvar::new() });
@@ -327,6 +339,13 @@ impl Show {
         self.shared.change(|s| {
             s.redraw |= s.black != on;
             s.black = on;
+        });
+    }
+
+    pub fn set_hdr(&self, on: bool) {
+        self.shared.change(|s| {
+            s.redraw |= s.hdr != on;
+            s.hdr = on;
         });
     }
 
@@ -508,10 +527,11 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, mut renderer: Option<&mut 
             continue;
         }
         state.drawing = true;
-        let (target, since, era) = (state.target, state.since, state.era);
+        let (target, since, era, hdr) = (state.target, state.since, state.era, state.hdr);
         drop(state);
 
         let begun = Instant::now();
+        screen.hdr(hdr);
         screen.size(target.size);
         // Sant när det är dags att ge upp.
         let mut failed = || {
@@ -782,7 +802,7 @@ mod tests {
             self.flight.ready(self.fetch.as_ref(), asked, fresh)
         }
         fn paint(&mut self, _: Showing, _: Mark, _: bool) -> Painted {
-            match self.fetch.as_ref().unwrap().take([1, 1], Duration::from_millis(30)) {
+            match self.fetch.as_ref().unwrap().take(([1, 1], 0), Duration::from_millis(30)) {
                 flight::Got::One(()) => {
                     let round = self.flight.left(false);
                     self.flight.back(round, false);

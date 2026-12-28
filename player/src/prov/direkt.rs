@@ -5,7 +5,7 @@ use crate::rapport::processor;
 use dopeplayer::demux::{Codec, Packet};
 use dopeplayer::gl::Renderer;
 use dopeplayer::video::card::Choice;
-use dopeplayer::video::{Decoder, Picture, card, gpu};
+use dopeplayer::video::{Decoder, Picture, card};
 use std::collections::VecDeque;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::fmt::Write;
@@ -75,7 +75,12 @@ impl Screen {
     }
 
     /// Ett sammanhang i taget på varje kort som EGL känner till, tills `f` är nöjd.
-    pub fn find<T>(mut f: impl FnMut(Self) -> Option<T>) -> Res<T> {
+    pub fn find<T>(f: impl FnMut(Self) -> Option<T>) -> Res<T> {
+        Self::find_in(false, f)
+    }
+
+    /// Med `es` OpenGL ES, som telefoner har.
+    pub fn find_in<T>(es: bool, mut f: impl FnMut(Self) -> Option<T>) -> Res<T> {
         // SAFETY: systemets EGL, och funktionen har den typen.
         let get = unsafe {
             let library = dlopen(c"libEGL.so.1".as_ptr(), 2);
@@ -100,8 +105,8 @@ impl Screen {
             if display.is_null() || call!(at(c"eglInitialize"), u32, display => *mut c_void, null_mut() => *mut i32, null_mut() => *mut i32) == 0 {
                 continue;
             }
-            call!(at(c"eglBindAPI"), u32, 0x30a2 => u32);
-            let wishes = [0x3098, 3, 0x30fb, 2, 0x3038];
+            call!(at(c"eglBindAPI"), u32, if es { 0x30a0 } else { 0x30a2 } => u32);
+            let wishes = [0x3098, 3, 0x30fb, if es { 0 } else { 2 }, 0x3038];
             let context = call!(at(c"eglCreateContext"), *mut c_void, display => *mut c_void, none => *mut c_void, none => *mut c_void, wishes.as_ptr() => *const i32);
             if context.is_null() || call!(at(c"eglMakeCurrent"), u32, display => *mut c_void, none => *mut c_void, none => *mut c_void, context => *mut c_void) == 0 {
                 continue;
@@ -253,11 +258,21 @@ pub fn run(codec: Codec, packets: &[Packet], again: usize, out: &mut String) -> 
         Codec::Av1 => card::Codec::Av1,
         _ => card::Codec::Hevc,
     };
+    draw(codec, packets, again, &Choice::Direct, || card::reachable(kind), out)
+}
+
+/// Som `run`, med ett visst kort.
+#[allow(dead_code)]
+pub fn run_with(codec: Codec, packets: &[Packet], again: usize, choice: &Choice, out: &mut String) -> Res<bool> {
+    draw(codec, packets, again, choice, || Ok(()), out)
+}
+
+fn draw(codec: Codec, packets: &[Packet], again: usize, choice: &Choice, reachable: impl Fn() -> Res<()>, out: &mut String) -> Res<bool> {
     let mut tried = Vec::new();
     let found = Screen::find(|screen| {
         // SAFETY: sammanhanget är aktivt i den här tråden tills `screen` släpps,
         // och `renderer` släpps före.
-        let result = unsafe { Renderer::new(&|name| screen.at(name)) }.and_then(|renderer| gpu::reachable(kind).map(|()| renderer));
+        let result = unsafe { Renderer::new(&|name| screen.at(name)) }.and_then(|renderer| reachable().map(|()| renderer));
         match result {
             Ok(renderer) => Some((renderer, screen)),
             Err(why) => {
@@ -268,5 +283,5 @@ pub fn run(codec: Codec, packets: &[Packet], again: usize, out: &mut String) -> 
     });
     let (mut renderer, mut screen) = found.map_err(|why| format!("{why}\n  {}", tried.join("\n  ")))?;
     let _ = writeln!(out, "OpenGL: {}", screen.name());
-    compare(codec, packets, again, &Choice::Direct, &mut screen, &mut renderer, out)
+    compare(codec, packets, again, choice, &mut screen, &mut renderer, out)
 }

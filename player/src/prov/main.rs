@@ -17,6 +17,7 @@ use std::io::{BufWriter, Read, Write};
 const USAGE: &str = "dopeplayer [FIL...] [--device UTGÅNG] [--hwdec auto|direct|yes|no]\n\
     dopeplayer FIL --wav UT.wav | --bild UT.y4m\n\
     dopeplayer --grafikkort [FIL] provar grafikkortet mot programvaran\n\
+    dopeplayer --vaapi DEL GÅNGER provar en av strömmarna (från 1) eller en fil bara genom VA-API\n\
     dopeplayer --utgangar visar vad --device kan vara\n\
     FIL kan vara en adress (http, https, HLS) eller - för att läsa från ett rör. TS,\n\
     MKV och MP4, eller en kanallista i M3U. Utan FIL väljer du i fönstret.\n\
@@ -46,6 +47,7 @@ fn run() -> Result<(), String> {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--grafikkort"] => rapport::all(),
         ["--grafikkort-del", part] => rapport::part(part),
+        ["--vaapi", part, times] => rapport::vaapi(part, times),
         ["--grafikkort", path] => rapport::file(open(path)?),
         [path, "--wav", out] => write_sound(path, out),
         ["--utgangar"] => {

@@ -230,7 +230,9 @@ fn fel_nyckel_till_bilden_eller_ljudet_en_gang() {
                     // Ljudet börjar med bilden. Kommer den första, som är brus, sent saknas några pip.
                     let least = if *sees { 12 } else { 9 };
                     assert!(if *hears { (least..=12).contains(&seen.beeps.len()) } else { seen.beeps.is_empty() }, "{name}: {} pip", seen.beeps.len());
-                    assert!(failed != (*sees || *hears) && (*sees || *hears || seen.length < Duration::from_secs(3)), "{name} {:?}", seen.length);
+                    // Bruset är olika varje gång. Ibland ser inget i det ut som en början på en bild, och då läses
+                    // tio sekunder av filmen innan det går att säga att nyckeln är fel: 4,45 s uppmätt.
+                    assert!(failed != (*sees || *hears) && (*sees || *hears || seen.length < Duration::from_secs(6)), "{name} {:?}", seen.length);
                 });
             }
         });

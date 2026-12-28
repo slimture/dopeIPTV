@@ -4,13 +4,15 @@
 //! `nextDrawable` kan vänta en sekund när alla ytor är på väg till en skärm som inte tar emot dem,
 //! som när fönstret är dolt. Därför frågar en egen tråd, och den som ritar går att väcka hela
 //! tiden. Så slipper programmet vänta på någon av dem.
-use super::flight::{Fetch, Flight, Got};
+use super::dress::{Dress, Step};
+use super::flight::{Fetch, Flight, Got, Kind};
 use super::{Mark, Painted, Screen, Shared, Showing};
 use crate::block::Block;
 use crate::apple::objc::{Own, Raw, send};
-use crate::metal::{Renderer, timed};
+use crate::metal::{Renderer, brightest, timed};
 use std::ffi::{CStr, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::ptr::null;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -38,6 +40,9 @@ pub struct Metal {
     /// Har lagret som visas, och ger ytor ur det.
     fetch: Option<Fetch<Own>>,
     size: [i32; 2],
+    hdr: bool,
+    /// Lagret som visas, och hur det är inställt.
+    order: Option<Arc<Order>>,
     /// Kortet kunde inte rita det förra, och har inte lyckats sedan dess.
     bad: bool,
     /// När den förra bilden lämnades.
@@ -47,6 +52,50 @@ pub struct Metal {
     /// Delas med blocken som systemet har, och de kan leva längre än visningen.
     flight: Arc<Mutex<Flight>>,
     shared: Option<Arc<Shared>>,
+}
+
+unsafe extern "C" {
+    static _dispatch_main_q: c_void;
+    fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: unsafe extern "C" fn(*mut c_void));
+}
+
+/// Det som huvudtråden behöver för att ställa om lagret. Kan leva längre än visningen.
+struct Order {
+    dress: Dress,
+    card: Own,
+    layer: Own,
+    shared: Option<Arc<Shared>>,
+}
+
+// SAFETY: kortet och lagret används bara i huvudtråden, och andelarna får släppas i vilken som helst.
+unsafe impl Sync for Order {}
+
+impl Order {
+    /// Kör `visit` i huvudtråden, när den har tid.
+    fn post(self: &Arc<Self>) {
+        // SAFETY: kön finns alltid, och `visit` tar över andelen.
+        unsafe { dispatch_async_f(&raw const _dispatch_main_q, Arc::into_raw(self.clone()).cast_mut().cast(), visit) };
+    }
+}
+
+/// # Safety
+/// `order` är från `Order::post`, och används en gång.
+unsafe extern "C" fn visit(order: *mut c_void) {
+    // SAFETY: enligt ovan.
+    let order = unsafe { Arc::from_raw(order.cast::<Order>()) };
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: lagret och kortet lever, och det här är huvudtråden.
+        let wake = order.dress.visit(|look| unsafe { timed::change(order.card.raw(), order.layer.raw(), look) });
+        if wake {
+            order.shared.iter().for_each(|s| s.again());
+        }
+    }));
+}
+
+impl Drop for Metal {
+    fn drop(&mut self) {
+        self.order.iter().for_each(|o| o.dress.cancel());
+    }
 }
 
 impl Metal {
@@ -61,7 +110,7 @@ impl Metal {
             let renderer = Renderer::new(send!(layer.raw(), c"device"; Raw))?;
             timed::set_up(renderer.device().raw(), layer.raw());
             let flight = Flight::new(timed::SURFACES);
-            Ok(Self { renderer, fetch: None, size: [0; 2], bad: false, handed: None, asked: None, flight: Arc::new(Mutex::new(flight)), shared: None })
+            Ok(Self { renderer, fetch: None, size: [0; 2], hdr: false, order: None, bad: false, handed: None, asked: None, flight: Arc::new(Mutex::new(flight)), shared: None })
         }
     }
 
@@ -94,9 +143,16 @@ impl Screen for Metal {
     fn window(&mut self, window: usize) {
         // SAFETY: programmet lovar att lagret lever tills det har bytts bort.
         let layer = unsafe { Own::shared(window as Raw) };
+        self.order.take().iter().for_each(|o| o.dress.cancel());
+        // Lagret är nyss inställt för vanlig bild.
+        self.order = layer.as_ref().and_then(|layer| {
+            // SAFETY: som ovan.
+            let layer = unsafe { Own::shared(layer.raw()) }?;
+            Some(Arc::new(Order { dress: Dress::new(), card: self.card()?, layer, shared: self.shared.clone() }))
+        });
         self.fetch = layer.and_then(|layer| {
             let (mut given, mut begun, shared) = ([0; 2], false, self.shared.clone());
-            let get = move |size: [i32; 2]| {
+            let get = move |(size, _): Kind| {
                 if !std::mem::replace(&mut begun, true) {
                     crate::audio::urgent::raise();
                     super::mac::punctual();
@@ -109,6 +165,10 @@ impl Screen for Metal {
         open(&self.flight).forget();
     }
 
+    fn hdr(&mut self, on: bool) {
+        self.hdr = on;
+    }
+
     fn size(&mut self, size: [i32; 2]) {
         self.size = size;
     }
@@ -118,11 +178,26 @@ impl Screen for Metal {
     }
 
     fn ready(&mut self, asked: bool, fresh: bool) -> Result<(), Duration> {
-        open(&self.flight).ready(self.fetch.as_ref(), asked, fresh)
+        let mut flight = open(&self.flight);
+        if let Some(order) = &self.order {
+            let now = Instant::now();
+            match order.dress.step(|| flight.flying(now), now) {
+                Step::Draw => {}
+                step => {
+                    flight.hold(asked);
+                    let (Step::Wait(most) | Step::Post(most)) = step else { return Ok(()) };
+                    if matches!(step, Step::Post(_)) {
+                        order.post();
+                    }
+                    return Err(most);
+                }
+            }
+        }
+        flight.ready(self.fetch.as_ref(), asked, fresh)
     }
 
     fn paint(&mut self, picture: Showing, mut mark: Mark, fresh: bool) -> Painted {
-        let Self { renderer, fetch, size, bad, handed, asked, flight, shared } = self;
+        let Self { renderer, fetch, size, hdr, order, bad, handed, asked, flight, shared } = self;
         // Tråden gick inte att starta.
         let Some(fetch) = fetch else { return Painted::Failed };
         *bad = renderer.finished().map_or(*bad, |fine| !fine);
@@ -166,8 +241,9 @@ impl Screen for Metal {
                 send!(drawable, c"addPresentedHandler:", block.raw() => *const c_void);
             }
         };
+        let round = order.as_ref().map_or(0, |o| o.dress.round());
         let mut late = false;
-        let next = || match fetch.take(*size, PATIENCE) {
+        let next = || match fetch.take((*size, round), PATIENCE) {
             Got::One(drawable) => Some(drawable),
             Got::Late => {
                 late = true;
@@ -179,6 +255,12 @@ impl Screen for Metal {
             // SAFETY: ytorna kommer från lagret, och bara den här tråden ritar i dem.
             unsafe {
                 let (picture, text) = picture.set_up(renderer);
+                // Utan bild är lagret som det var, så att inget byts två gånger mellan två filmer.
+                if let Some((order, picture)) = order.as_ref().zip(picture.as_ref())
+                    && order.dress.wish(if *hdr { brightest(picture) } else { None }, Instant::now())
+                {
+                    order.post();
+                }
                 renderer.hand_over(next, picture.as_ref(), text.as_ref(), at, leave)
             }
         }));
@@ -205,7 +287,7 @@ impl Screen for Metal {
 
     // Det som hör till OpenGL används aldrig.
     fn address(&self, _: &CStr) -> *const c_void {
-        std::ptr::null()
+        null()
     }
 
     fn begin(&mut self) -> bool {

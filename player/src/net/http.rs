@@ -10,6 +10,7 @@ use super::socket::{Socket, Stream};
 use super::tls::{self, Tls};
 use super::url::Url;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -125,6 +126,7 @@ pub struct Head {
     icy: Option<usize>,
     station: Option<String>,
     date: Option<f64>,
+    modified: Option<f64>,
     location: Option<String>,
     retry_after: Option<Duration>,
     chunked: bool,
@@ -132,6 +134,13 @@ pub struct Head {
     close: bool,
     /// Hur servern vill att vi loggar in.
     logins: Vec<String>,
+}
+
+impl Head {
+    /// Så länge sedan ändrades filen, efter serverns egen klocka.
+    pub fn age(&self) -> Option<Duration> {
+        Duration::try_from_secs_f64((self.date? - self.modified?).max(0.0)).ok()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,6 +189,8 @@ pub enum Note {
 
 /// Det som har hänt sedan någon läste sist.
 pub type Notes = Arc<Mutex<VecDeque<(Instant, Note)>>>;
+/// Så många mikrosekunder har vi väntat på att servern ska svara, sammanlagt.
+pub type Waited = Arc<AtomicU64>;
 const NOTES: usize = 50;
 
 /// Så länge får servern på sig att märka att vi har gått mitt i ett svar.
@@ -193,6 +204,7 @@ pub struct Client {
     cancel: Cancel,
     trouble: Trouble,
     notes: Notes,
+    waited: Waited,
     connection: Option<Connection>,
     /// När vi senast gick mitt i ett svar.
     left: Option<Instant>,
@@ -209,14 +221,14 @@ pub struct Client {
 
 impl Client {
     pub fn new(options: Options, cancel: Cancel) -> Self {
-        Self { options, cancel, trouble: Trouble::default(), notes: Notes::default(), connection: None, left: None, home: None, logins: Vec::new(), titles: false, icy: None, date: None }
+        Self { options, cancel, trouble: Trouble::default(), notes: Notes::default(), waited: Waited::default(), connection: None, left: None, home: None, logins: Vec::new(), titles: false, icy: None, date: None }
     }
 
     /// Lämnar över förbindelsen till en ny, som berättar på samma ställe och
     /// inte sparar något i minnet.
     pub fn split(&mut self) -> Self {
         Self {
-            options: Options { timeshift: 0, ..self.options.clone() }, cancel: self.cancel.clone(), trouble: self.trouble.clone(), notes: self.notes.clone(),
+            options: Options { timeshift: 0, ..self.options.clone() }, cancel: self.cancel.clone(), trouble: self.trouble.clone(), notes: self.notes.clone(), waited: self.waited.clone(),
             connection: self.connection.take(), left: self.left, home: self.home.clone(), logins: std::mem::take(&mut self.logins), titles: false, icy: self.icy.take(), date: self.date,
         }
     }
@@ -224,6 +236,7 @@ impl Client {
     /// Berättar vad som händer på samma ställe som en annan.
     pub fn join_notes(&mut self, other: &Self) {
         self.notes = other.notes.clone();
+        self.waited = other.waited.clone();
     }
 
     pub fn cancel(&self) -> &Cancel {
@@ -236,6 +249,9 @@ impl Client {
 
     /// Berättar varför det står still, eller att det inte gör det längre.
     pub fn tell(&self, error: Option<Error>) {
+        if error.is_some() && self.cancel.is_cancelled() {
+            return; // Vi har själva slutat, så det är inget att berätta.
+        }
         let mut trouble = self.trouble.lock().unwrap_or_else(|e| e.into_inner());
         // Samma fel flera gånger i rad sägs en gång.
         if let Some(error) = error.as_ref().filter(|e| trouble.as_ref() != Some(e)) {
@@ -244,9 +260,31 @@ impl Client {
         *trouble = error;
     }
 
+    /// Gick vi själva nyss mitt i ett svar, så att servern kan räkna den förbindelsen än?
+    pub fn just_left(&self) -> bool {
+        self.left.is_some_and(|left| left.elapsed() < SOON)
+    }
+
     /// Ska felet sägas genast, i stället för att vi försöker igen?
     pub fn gives_up(&self, error: &Error) -> bool {
         !self.options.reconnect || error.is_cancelled()
+    }
+
+    /// Så länge har vi väntat på servern: uppkopplingar, svar och pauser före nya försök.
+    pub fn waited(&self) -> Duration {
+        Duration::from_micros(self.waited.load(Ordering::Relaxed))
+    }
+
+    /// Vilar innan nästa försök.
+    pub fn rest_for(&self, time: Duration) -> Result<(), Error> {
+        self.wait_for(|| self.cancel.sleep(time))
+    }
+
+    fn wait_for<T>(&self, run: impl FnOnce() -> T) -> T {
+        let begun = Instant::now();
+        let result = run();
+        self.waited.fetch_add(begun.elapsed().as_micros() as u64, Ordering::Relaxed);
+        result
     }
 
     pub fn notes(&self) -> &Notes {
@@ -294,6 +332,13 @@ impl Client {
     /// Hämtar huvudet. Kroppen läses med `read`. Omdirigeringar följs, och
     /// adressen som till slut svarade kommer med.
     pub fn get(&mut self, url: &Url, range: Option<Range>) -> Result<(Head, Url), Error> {
+        let begun = Instant::now();
+        let result = self.follow(url, range);
+        self.waited.fetch_add(begun.elapsed().as_micros() as u64, Ordering::Relaxed);
+        result
+    }
+
+    fn follow(&mut self, url: &Url, range: Option<Range>) -> Result<(Head, Url), Error> {
         self.icy = None;
         let first = url;
         self.home.get_or_insert_with(|| first.clone());
@@ -829,6 +874,7 @@ fn parse_head(data: &[u8]) -> Result<Head, Error> {
             "icy-metaint" => head.icy = digits(value).map(|n| n as usize).filter(|n| (1..1 << 24).contains(n)),
             "icy-name" => head.station = Some(value.into()).filter(|v: &String| !v.is_empty()),
             "date" => head.date = date(value),
+            "last-modified" => head.modified = date(value),
             "location" => head.location = Some(value.into()),
             "www-authenticate" => head.logins.push(value.into()),
             "retry-after" => head.retry_after = digits(value).map(Duration::from_secs),

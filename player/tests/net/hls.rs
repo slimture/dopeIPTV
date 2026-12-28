@@ -237,6 +237,36 @@ fn direktsant_fran_slutet_av_listan() {
     assert_eq!((server.most_open(), server.refused()), (1, 0));
 }
 
+/// Utan spelare, som i en inspelning. Bitar mitt i listan som är borta hoppas över, och allt som
+/// svarar 404 en stund men sedan finns kommer med, i ordning och en gång.
+#[test]
+fn bitar_som_ar_borta_och_bitar_som_kommer_tillbaka() {
+    type Gone = fn(u64, f64) -> bool;
+    let cases: [(&str, Gone, Vec<u8>, usize); 2] = [
+        ("borta", |n, _| matches!(n, 9 | 10 | 11 | 20), (7..9).chain(12..20).chain(21..26).collect(), 2),
+        ("borta en stund", |_, time| (1.0..3.0).contains(&time), (7..26).collect(), 0),
+    ];
+    for (name, gone, right, holes) in cases {
+        let begun = Instant::now();
+        let server = Server::single(move |r, s| {
+            let time = begun.elapsed().as_secs_f64();
+            if r.path == "/l" {
+                let end = 10 + (2.0 * time) as u64;
+                let ended = if end >= 26 { "#EXT-X-ENDLIST\n" } else { "" };
+                return respond(s, "200 OK", "", list(end - 8..end.min(26), ended).as_bytes());
+            }
+            let n = number(&r.path);
+            if gone(n, time) { respond(s, "404 Not Found", "", b"") } else { respond(s, "200 OK", "", &piece(n)) }
+        });
+        let mut feed = Feed::new(&server.url("/l"), Options { waits: 0.2, ..hasty() }).unwrap();
+        let (data, events) = everything(&mut feed).unwrap();
+        let asked = server.requests().iter().filter(|r| r.path != "/l").count();
+        println!("{name}: {:?}, {asked} frågor efter bitar, {events:?}", numbers(&data));
+        assert_eq!((numbers(&data), events.iter().filter(|e| **e == Chunk::Skipped).count()), (right, holes), "{name}");
+        assert_eq!((server.most_open(), server.refused()), (1, 0));
+    }
+}
+
 #[test]
 fn servern_borjar_om_och_lagger_sig_efter() {
     let asked = Mutex::new(0);

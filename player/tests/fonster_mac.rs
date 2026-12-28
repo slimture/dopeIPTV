@@ -96,6 +96,7 @@ mod mac {
         fn dope_show_size(show: Raw, framebuffer: u32, w: i32, h: i32, turned: i32);
         fn dope_show_free(show: Raw);
         fn dope_show_redraw(show: Raw);
+        fn dope_show_hdr(show: Raw, on: i32);
         fn dope_show_window(show: Raw, window: u64, timeout: i32) -> i32;
         fn dope_show_get(show: Raw, out: *mut Numbers, size: usize);
     }
@@ -480,6 +481,78 @@ mod mac {
         }
     }
 
+    /// Vanlig film, HDR, vanlig igen, och HDR på en skärm som sägs vara vanlig, i samma fönster. Ställs
+    /// lagret om, och tänder systemet det ljusare läget? Ger falskt när något är fel.
+    fn bright(films: [&CStr; 2]) -> bool {
+        // SAFETY: huvudtråden, och typerna är metodernas.
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let window = send!(send!(class(c"NSWindow"), c"alloc"), c"initWithContentRect:styleMask:backing:defer:", Rect(80.0, 80.0, 640.0, 360.0) => Rect, 1 => usize, 2 => usize, 0 => i8);
+            send!(window, c"setReleasedWhenClosed:", 0 => i8);
+            let view = send!(window, c"contentView");
+            let scale = send!(f64; window, c"backingScaleFactor");
+            let layer = send!(send!(class(c"CAMetalLayer"), c"alloc"), c"init");
+            send!(layer, c"setContentsScale:", scale => f64);
+            send!(view, c"setLayer:", layer => Raw);
+            send!(view, c"setWantsLayer:", 1 => i8);
+            let mut error = [0 as c_char; 300];
+            let show = dope_show_metal(layer, error.as_mut_ptr(), error.len());
+            assert!(!show.is_null(), "{}", CStr::from_ptr(error.as_ptr()).to_string_lossy());
+            dope_show_size(show, 0, (640.0 * scale) as i32, (360.0 * scale) as i32, 0);
+            send!(window, c"orderFrontRegardless");
+            pump(0.3);
+            let light = |most: bool| {
+                let screen = send!(window, c"screen");
+                match most {
+                    _ if screen.is_null() => 0.0,
+                    true => send!(f64; screen, c"maximumPotentialExtendedDynamicRangeColorComponentValue"),
+                    false => send!(f64; screen, c"maximumExtendedDynamicRangeColorComponentValue"),
+                }
+            };
+            println!("MÄTT HDR: skärmen klarar {:.2} gånger vitt", light(true));
+            let (mut good, mut old) = (true, null_mut());
+            for (name, film, on, wide) in [("vanlig", 0, 1, false), ("HDR", 1, 1, true), ("HDR igen", 1, 1, true), ("vanlig efter HDR", 0, 1, false), ("HDR på vanlig skärm", 1, 0, false)] {
+                dope_show_hdr(show, on);
+                let player = dope_new(null());
+                dope_volume(player, 0.0);
+                (*MARKS.lock().unwrap() = Some(Vec::new()), SEEN.lock().unwrap().clear());
+                assert_eq!(dope_open(player, films[film].as_ptr()), 0);
+                let begun = Instant::now();
+                dope_show_player(show, player);
+                dope_free(std::mem::replace(&mut old, player));
+                let is = || send!(usize; layer, c"pixelFormat") == 94;
+                let mut turned = (is() == wide).then_some(0.0);
+                while begun.elapsed() < Duration::from_secs(3) {
+                    pump(0.01);
+                    if turned.is_none() && is() == wide {
+                        turned = Some(begun.elapsed().as_secs_f64() * 1e3);
+                    }
+                }
+                let marks = MARKS.lock().unwrap().take().unwrap_or_default();
+                let mut seen: Vec<Instant> = marks.iter().filter_map(|m| m.seen).collect();
+                seen.sort();
+                let longest = seen.windows(2).map(|w| (w[1] - w[0]).as_secs_f64() * 1e3).fold(0.0, f64::max);
+                let first = seen.first().map_or(-1.0, |t| t.saturating_duration_since(begun).as_secs_f64() * 1e3);
+                let wants = send!(i8; layer, c"wantsExtendedDynamicRangeContent") != 0;
+                let fine = is() == wide && wants == wide && seen.len() > 100;
+                good &= fine;
+                println!(
+                    "MÄTT HDR {}{name}: lagret {}, omställt efter {}, {} bilder syntes, första efter {first:.0} ms, längsta uppehåll {longest:.0} ms, skärmen visar nu {:.2} gånger vitt",
+                    if fine { "" } else { "FEL: " }, if is() { "HDR" } else { "vanligt" }, turned.map_or("aldrig".into(), |t| format!("{t:.0} ms")), seen.len(),
+                    light(false)
+                );
+                println!("MÄTT   {}", Sight::of(window));
+            }
+            dope_show_free(show);
+            dope_free(old);
+            send!(window, c"close");
+            send!(window, c"release");
+            send!(layer, c"release");
+            objc_autoreleasePoolPop(pool);
+            good
+        }
+    }
+
     pub fn run() {
         if asleep() {
             println!("MÄTT OGILTIGT: skärmen sover, så inget mäts. Den väcks inte härifrån.");
@@ -522,6 +595,22 @@ mod mac {
                 CVDisplayLinkRelease(link);
                 objc_autoreleasePoolPop(outer);
                 all.iter().for_each(|told| println!("{told}"));
+                return println!("MÄTT klart.");
+            }
+            // Med `hdr` som filter mäts bara bytet mellan vanlig bild och HDR.
+            if std::env::args().any(|a| a == "hdr") {
+                let source = "testsrc2=s=1280x720:r=50,format=yuv420p10le";
+                let hevc = ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:max-cll=1000,400"];
+                let args = [&["-f", "lavfi", "-i", source, "-t", "7"], &hevc[..], &["-f", "mpegts"]].concat();
+                let film = Temp::with("fonster-hdr.ts", &ffmpeg(&args, &[]));
+                let address = CString::new(film.0.clone()).unwrap();
+                let usual = made(50, "1280x720");
+                AHEAD.store(25, Relaxed);
+                let good = bright([&usual.1, &address]);
+                CVDisplayLinkStop(link);
+                CVDisplayLinkRelease(link);
+                objc_autoreleasePoolPop(outer);
+                assert!(good, "lagret ställdes inte om rätt");
                 return println!("MÄTT klart.");
             }
             // De nio först, innan någon har hunnit lägga ett annat fönster över.

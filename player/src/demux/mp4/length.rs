@@ -46,6 +46,8 @@ pub struct Length {
     since: Option<i64>,
     /// Så långt har spåren kommit.
     last: i64,
+    /// Huvudet säger inte hur lång den är och inget register är läst, så den kan fortfarande skrivas.
+    pub open: bool,
 }
 
 impl Mp4Demuxer {
@@ -66,7 +68,7 @@ impl Mp4Demuxer {
 
     /// Bitarna som ska spelas, i den ordning de kommer.
     pub(super) fn count_ends(&mut self, parts: &[Part]) {
-        if self.length.total.is_none() || self.duration.is_some() {
+        if self.length.total.is_none() || self.duration.is_some() && !self.length.open {
             return;
         }
         let ends = self.lasting(parts).into_iter().filter_map(|(stream, part)| stream.end_of(&part.runs));
@@ -128,6 +130,7 @@ impl Mp4Demuxer {
 
     /// Registret ligger sist, så nu är allt efter där vi började läst.
     pub(super) fn end_index(&mut self, mfra: &[u8]) {
+        self.length.open = false;
         let index = self.streams.iter().filter_map(|s| {
             fragment::random_access(mfra, s.id).into_iter().max_by_key(|e| e.1).map(|e| (s.id, e.0, e.1))
         });
@@ -170,6 +173,20 @@ impl Mp4Demuxer {
         }
         self.go(look.resume);
         true
+    }
+
+    /// Allt som finns är läst, men det kan komma mer.
+    pub(super) fn end_waits(&mut self) {
+        if self.length.total.is_some() {
+            self.duration = u64::try_from(self.length.last).ok().filter(|&l| l > 0).or(self.duration);
+        }
+    }
+
+    /// Filen är större nu. Slutet är inte läst igen, så längden är en gissning efter storleken.
+    pub(super) fn lengthen(&mut self, total: u64) {
+        let Some(old) = self.length.total.filter(|&old| old > 0 && total > old) else { return };
+        self.length.total = Some(total);
+        self.duration = self.duration.map(|d| (d as f64 * total as f64 / old as f64) as u64);
     }
 
     /// Allt är läst, rakt fram.

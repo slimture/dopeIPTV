@@ -1,4 +1,4 @@
-//! En TS-fil som fortfarande skrivs, till exempel en inspelning som pågår. Läsaren når
+//! En fil som fortfarande skrivs, till exempel en inspelning som pågår. Läsaren når
 //! slutet långt före tittaren, så det är inte säkert att det är slut då.
 use super::{Source, State};
 use crate::demux::{Demuxer, auto::Auto};
@@ -32,13 +32,16 @@ const REFUSALS: usize = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Turn {
     Wait,
-    Ask,
+    /// `last`: säger servern nej är det slut nu.
+    Ask { last: bool },
     Over,
 }
 
 pub(super) struct Growth {
     size: u64,
     looked: Instant,
+    /// Den var färdig sedan länge när den öppnades.
+    settled: bool,
     /// När filen senast var större än förut.
     grew: Option<Instant>,
     /// Allt som finns är läst, sedan dess.
@@ -49,8 +52,8 @@ pub(super) struct Growth {
 }
 
 impl Growth {
-    pub fn new(size: Option<u64>) -> Self {
-        Self { size: size.unwrap_or(0), looked: Instant::now(), grew: None, rests: None, asked: None, refused: 0 }
+    pub fn new(size: Option<u64>, settled: bool) -> Self {
+        Self { size: size.unwrap_or(0), looked: Instant::now(), settled, grew: None, rests: None, asked: None, refused: 0 }
     }
 
     /// Är det dags att se efter hur stor filen är?
@@ -80,8 +83,13 @@ impl Growth {
 
     /// Är det slut på riktigt, om det inte finns mer att läsa nu?
     pub fn is_over(&self, state: &State, now: Instant) -> bool {
-        // Den som spelar in väntar på slutet, och musiken på att skarva nästa låt.
-        if state.tap.is_some() || state.has_next() && !state.has_video {
+        // Musiken väntar på att skarva nästa låt.
+        if state.has_next() && !state.has_video {
+            return true;
+        }
+        // Den som spelar in väntar på slutet, så en färdig film ska inte vänta på den som tittar.
+        let rested = self.rests.is_some_and(|since| now.saturating_duration_since(since) > PATIENCE);
+        if state.tap.is_some() && self.grew.is_none() && (self.settled || rested) {
             return true;
         }
         match state.here(now).map(|here| here / state.rate()) {
@@ -90,11 +98,13 @@ impl Growth {
         }
     }
 
-    /// Så stor är filen enligt servern.
-    pub fn sized(&mut self, size: Option<u64>) {
+    /// Så stor är filen enligt servern. Först när den har svarat vet vi om någon nyss skrev i den.
+    pub fn sized(&mut self, size: Option<u64>, fresh: bool) {
         if let Some(size) = size.filter(|size| *size > self.size) {
             if self.size > 0 {
                 self.grew = Some(Instant::now());
+            } else {
+                self.settled = !fresh;
             }
             self.size = size;
         }
@@ -103,21 +113,32 @@ impl Growth {
     /// Ska servern få frågan om det finns mer?
     pub fn turn(&self, state: &State, now: Instant) -> Turn {
         let left = state.here(now).map(|here| here / state.rate());
-        let enough = if self.grew.is_some() { self.refused >= REFUSALS && left.is_none_or(|left| left <= LEFT) } else { self.refused > 0 };
-        if enough || state.tap.is_some() || state.has_next() && !state.has_video {
+        let ends = left.is_none_or(|left| left <= LEFT);
+        let since = self.asked.map(|asked| now.saturating_duration_since(asked));
+        // Efter en paus säger det gamla svaret inget.
+        let refused = self.refused > 0 && since.is_none_or(|since| since <= 2 * LOOK);
+        let enough = if self.grew.is_some() { self.refused >= REFUSALS } else { refused };
+        if enough && ends || state.has_next() && !state.has_video {
             return Turn::Over;
+        }
+        let rested = since.is_none_or(|since| since >= LOOK);
+        // Den som spelar in väntar på slutet, så då frågas det genast, två gånger.
+        if state.tap.is_some() && self.grew.is_none() {
+            return match self.refused {
+                _ if self.settled => Turn::Over,
+                0 | 1 if rested => Turn::Ask { last: self.refused == 1 },
+                0 | 1 => Turn::Wait,
+                _ => Turn::Over,
+            };
         }
         let near = match left {
             _ if state.paused && state.origin.is_some() => false,
+            // Ingen har skrivit i den på länge, så ett nej räcker.
+            _ if self.settled && self.grew.is_none() && refused => false,
             Some(left) => left <= if self.grew.is_some() { AGAIN } else { FIRST },
             None => self.rests.is_some_and(|since| now.saturating_duration_since(since) > BEGIN),
         };
-        let rested = self.asked.is_none_or(|asked| now.saturating_duration_since(asked) >= LOOK);
-        if near && rested { Turn::Ask } else { Turn::Wait }
-    }
-
-    pub fn has_grown(&self) -> bool {
-        self.grew.is_some()
+        if near && rested { Turn::Ask { last: ends && self.grew.is_none() } } else { Turn::Wait }
     }
 
     /// Servern har svarat.
@@ -157,7 +178,7 @@ mod tests {
     #[test]
     fn slutet_vantar_bara_pa_en_fil_som_har_vuxit() {
         let start = Instant::now();
-        let mut growth = Growth::new(Some(1000));
+        let mut growth = Growth::new(Some(1000), false);
         let left = |seconds: i64| {
             let mut s = State { has_video: true, ..State::default() };
             s.fronts[0] = Some(seconds * SECOND);

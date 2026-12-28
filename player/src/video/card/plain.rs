@@ -106,6 +106,10 @@ impl<C: Plain> Stream for Whole<C> {
         C::shown(shown)
     }
 
+    fn again(shown: &Self::Shown) -> Option<&[u8]> {
+        C::again(shown).map(|again| again.0)
+    }
+
     fn out(shown: &Self::Shown, pixels: Option<Pixels>, broken: bool, file: Option<ColourInfo>) -> Out {
         C::out(shown, pixels, broken, file)
     }

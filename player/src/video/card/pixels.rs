@@ -28,3 +28,13 @@ pub fn planes(luma: &[u8], chroma: &[u8], pitch: usize, width: usize, height: us
     let [cb, cr] = colours;
     [Plane { data: y, stride: width }, Plane { data: cb, stride: half }, Plane { data: cr, stride: half }].into()
 }
+
+/// En svart bild, när kortet är borta och bilden med det.
+pub fn black(width: usize, height: usize, deep: bool) -> Pixels {
+    let plane = |n: usize, value: u16| (vec![value << if deep { 2 } else { 0 }; (width >> n) * (height >> n)], width >> n);
+    let all = [plane(0, 16), plane(1, 128), plane(1, 128)];
+    if deep {
+        return all.map(|(data, stride)| Plane { data, stride }).into();
+    }
+    all.map(|(data, stride)| Plane { data: data.into_iter().map(|v| v as u8).collect::<Vec<u8>>(), stride }).into()
+}

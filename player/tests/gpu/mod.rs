@@ -4,10 +4,18 @@ pub mod drivrutin;
 // Direct3D och VA-API finns inte hos Apple.
 #[cfg(not(target_vendor = "apple"))]
 mod dxva;
+#[cfg(not(target_vendor = "apple"))]
+pub mod dxgl;
 mod lager;
 #[cfg(unix)]
 pub mod lavapipe;
+#[cfg(not(target_vendor = "apple"))]
+pub mod egl;
+#[cfg(not(target_vendor = "apple"))]
+pub mod ndk;
 pub mod ogl;
+#[cfg(target_os = "linux")]
+pub mod prime;
 mod strom;
 #[cfg(not(target_vendor = "apple"))]
 mod va;

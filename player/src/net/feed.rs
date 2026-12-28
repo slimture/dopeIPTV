@@ -63,6 +63,8 @@ struct File {
     url: Url,
     total: u64,
     etag: Option<String>,
+    /// Så länge sedan den ändrades, när den öppnades.
+    age: Option<Duration>,
     offset: u64,
     /// Läses och kastas.
     skip: u64,
@@ -73,6 +75,8 @@ struct File {
     renames: bool,
     /// Adressen vi skickas till gäller bara en gång, så den första frågas direkt.
     once: bool,
+    /// Senast kom hela filen, fast vi bad om en del. Då börjar varje ny fråga om från början.
+    whole: bool,
 }
 
 /// Det senast lästa, och var i filen det slutar.
@@ -326,6 +330,11 @@ impl Feed {
         self.client.trouble().clone()
     }
 
+    /// Så länge har vi väntat på servern hittills, sammanlagt.
+    pub fn waited(&self) -> Duration {
+        self.client.waited()
+    }
+
     pub fn notes(&self) -> Notes {
         self.client.notes().clone()
     }
@@ -556,11 +565,11 @@ impl Feed {
         self.head.clear();
         // Det som redan ska kastas ligger mellan servern och `offset`.
         let server = file.offset - file.skip;
-        if file.open && offset >= server && offset - server <= NEAR {
+        if file.open && offset >= server && (file.whole || offset - server <= NEAR) {
             file.skip = offset - server;
         } else {
             self.client.close();
-            (file.open, file.skip) = (false, 0);
+            (file.open, file.skip, file.since) = (false, 0, 0);
         }
         file.offset = offset;
         Ok(())
@@ -652,15 +661,19 @@ impl Feed {
                     if maybe_full && !self.client.gives_up(&error) && self.backoff.failures() + 1 < FULL_TRIES {
                         self.client.tell(Some(error));
                         let wait = self.backoff.again();
-                        self.client.cancel().sleep(wait)?;
+                        self.client.rest_for(wait)?;
                         continue;
                     }
+                    // Bryter servern den nya medan den räknar den gamla är det vi som har stängt.
+                    let ours = just_left && self.backoff.failures() == 0 && error.is_broken();
                     let wait = self.backoff.refused(&error);
                     if error.is_final() || self.client.gives_up(&error) || self.backoff.is_enough(&error, FIRST_TRIES) {
                         return Err(error);
                     }
-                    self.client.tell(Some(error));
-                    self.client.cancel().sleep(wait)?;
+                    if !ours {
+                        self.client.tell(Some(error));
+                    }
+                    self.client.rest_for(wait)?;
                 }
             }
         }
@@ -768,7 +781,8 @@ impl Feed {
             if let Some(entries) = pointer::entries(&text, false, true) {
                 return self.point(&url, entries, depth, asked);
             }
-            let hls = Hls::new(&mut self.client, self.url.clone(), url, &text)?;
+            let mut hls = Hls::new(&mut self.client, self.url.clone(), url, &text)?;
+            hls.supply = self.patience.supply.clone();
             return Ok(Source::Hls(Box::new(hls)));
         }
         let total = match head.range {
@@ -778,7 +792,7 @@ impl Feed {
             _ => head.length.filter(|_| head.ranges),
         };
         if let Some(total) = total {
-            let file = File { url, total, etag: head.etag, offset: 0, skip: 0, open: true, since: 0, known: Known::default(), renames: false, once: false };
+            let file = File { url, total, age: head.age(), etag: head.etag, offset: 0, skip: 0, open: true, since: 0, known: Known::default(), renames: false, once: false, whole: false };
             // Hela filen kom fast vi bad om en del av den, så löftet om delar är oprövat.
             if head.status == 206 || total <= NEAR {
                 return Ok(Source::File(file));
@@ -1006,6 +1020,11 @@ impl Feed {
         Ok(Again::Onward)
     }
 
+    /// Så länge sedan filen ändrades när den öppnades, om servern sade det.
+    pub fn age(&self) -> Option<Duration> {
+        if let Source::File(file) = &self.source { file.age } else { None }
+    }
+
     /// Allt är läst. Har filen vuxit sedan dess? En enda fråga, och går den inte bra är svaret nej.
     pub fn more(&mut self) -> bool {
         let Source::File(file) = &mut self.source else { return false };
@@ -1065,13 +1084,18 @@ impl Feed {
                 Ok(0) => Error::from(Kind::Closed),
                 Ok(count) => {
                     file.since += count as u64;
-                    if file.since >= PROGRESS || file.offset + count as u64 >= file.total {
-                        self.backoff.working(Instant::now());
-                    }
                     let skip = file.skip.min(count as u64) as usize;
                     file.skip -= skip as u64;
                     if skip == count {
+                        // Kommer hela filen kan det vara långt kvar, och någon kan hoppa igen under tiden.
+                        if file.skip > NEAR {
+                            return Ok(Chunk::Nothing);
+                        }
                         continue;
+                    }
+                    // Först nu har det kommit längre. Annars kunde den som bryts på vägen dit börja om i evighet.
+                    if file.since >= PROGRESS || file.offset + (count - skip) as u64 >= file.total {
+                        self.backoff.working(Instant::now());
                     }
                     out.copy_within(skip..count, 0);
                     let count = (count - skip).min((file.total - file.offset) as usize);
@@ -1081,6 +1105,8 @@ impl Feed {
                 }
                 Err(error) => error,
             };
+            // Efter ett hopp kan servern bryta den nya medan den räknar den som vi stängde.
+            let ours = self.client.just_left() && file.since == 0 && self.backoff.failures() == 0 && error.is_broken();
             self.client.close();
             (file.open, file.skip, file.since) = (false, 0, 0);
             if std::mem::take(&mut turned) {
@@ -1091,8 +1117,10 @@ impl Feed {
             if hopeless || self.client.gives_up(&error) || self.backoff.failures() >= FILE_TRIES {
                 return Err(error.at(&self.url));
             }
-            self.client.tell(Some(error.at(&self.url)));
-            self.client.cancel().sleep(wait)?;
+            if !ours {
+                self.client.tell(Some(error.at(&self.url)));
+            }
+            self.client.rest_for(wait)?;
         }
     }
 }
@@ -1111,7 +1139,8 @@ fn is_gone(error: &Error) -> bool {
     matches!(error.kind, Kind::Status { code: 401 | 403 | 404 | 410, .. })
 }
 
-/// Ett svar med filen från en plats till slutet.
+/// Ett svar med filen från en plats till slutet. Kom hela filen är platsen nära början,
+/// och det som är före den vi ville ha får läsas förbi.
 struct Part {
     from: u64,
     total: u64,
@@ -1132,13 +1161,18 @@ fn part(client: &mut Client, file: &File, url: &Url, from: u64) -> Result<Part, 
         _ if head.length != Some(file.total) && head.content_type.contains("html") => {
             return Err(Error::from(Kind::NotMedia).because(Cause::from_page(&client.page())).at(&url));
         }
-        // Hela filen i stället för en del.
-        _ if from > NEAR => {
-            let page = if head.length == Some(file.total) { Vec::new() } else { client.page() };
+        // Ett tomt svar säger inget om filen, och kan gå över det också.
+        _ if head.length == Some(0) => return Err(Error::from(Kind::Closed).at(&url)),
+        // Hela filen i stället för en del. Det som läses här ligger långt före `from`.
+        _ if from > NEAR && head.length != Some(file.total) => {
+            let page = client.page();
             if matches!(page.trim_ascii_start().first(), Some(b'<' | b'{')) {
                 return Err(Error::from(Kind::NotMedia).because(Cause::from_page(&page)).at(&url));
             }
-            return Err(Error::from(Kind::Unsupported("servern ger inte delar av filer")).at(&url));
+            if page.is_empty() {
+                return Err(Error::from(Kind::Closed).at(&url));
+            }
+            (page.len() as u64, head.length, true)
         }
         _ => (0, head.length, true),
     };
@@ -1207,7 +1241,7 @@ fn reopen(client: &mut Client, quiet: &mut Quiet, file: &mut File, url: &Url) ->
             return other(&found.url);
         }
     }
-    file.skip = file.offset - at;
+    (file.skip, file.whole) = (file.offset - at, found.whole);
     (file.open, file.url, file.total, file.etag) = (true, found.url, found.total, found.etag.or(file.etag.take()));
     client.tell(None);
     Ok(())

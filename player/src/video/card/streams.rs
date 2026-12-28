@@ -45,6 +45,10 @@ pub trait Stream: Sized {
     }
     fn submit(engine: &mut dyn Engine, fields: &[&Self::Picture], reply: Reply) -> Result<(), Fault>;
     fn id(shown: &Self::Shown) -> u32;
+    /// Det i strömmen som bad om en bild som redan är avkodad.
+    fn again(_shown: &Self::Shown) -> Option<&[u8]> {
+        None
+    }
     fn out(shown: &Self::Shown, pixels: Option<Pixels>, broken: bool, file: Option<ColourInfo>) -> Out;
 
     // Programvaran.

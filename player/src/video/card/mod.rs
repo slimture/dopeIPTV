@@ -5,6 +5,9 @@
 //! `Hybrid` väljer mellan kortet och programvaran.
 mod backlog;
 mod hybrid;
+#[cfg(not(target_vendor = "apple"))]
+#[doc(hidden)]
+pub mod loan;
 pub(super) mod lists;
 #[cfg(not(target_vendor = "apple"))]
 #[doc(hidden)]
@@ -112,6 +115,29 @@ pub trait Engine: Send {
     fn waiting(&self) -> usize {
         WAITING
     }
+
+    /// Hela strömmen går in, och bilderna kommer ut när kretsen vill: först när den har
+    /// fått flera, eller efter `finish`.
+    fn streams(&self) -> bool {
+        false
+    }
+
+    /// Så många bilder får kortet ha på gång.
+    fn busy(&self) -> usize {
+        track::BUSY
+    }
+
+    /// Strömmen är slut, eller gör ett uppehåll.
+    fn finish(&mut self) {}
+
+    /// Någon vill ha nästa bild och den är inte klar, eller så är den det nu.
+    fn hurry(&mut self, _late: bool) {}
+
+    /// En bild som redan är avkodad ska visas igen. Bara för den som får hela strömmen;
+    /// `data` är det som bad om den.
+    fn again(&mut self, _data: &[u8], _reply: Reply) -> Result<(), Fault> {
+        Err(Fault::Never("bilden visas inte igen på kortet".into()))
+    }
 }
 
 /// Så många färdiga bilder får annars vänta på att hämtas.
@@ -183,20 +209,19 @@ pub fn identity() -> Option<(String, String)> {
     if let Some(found) = super::d3d11::system::identity() {
         return Some(found);
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(target_os = "android")]
+    return Some(("MediaCodec".into(), super::mediacodec::version()));
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     let found = super::gpu::identity();
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     let found = found.or_else(super::vaapi::system::identity);
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     found
 }
 
 #[cfg(target_vendor = "apple")]
 fn system(codec: Codec, any: bool, _fresh: bool) -> Result<Box<dyn Engine>, Fault> {
     use super::toolbox::{Card, system::VideoToolbox};
-    if matches!(codec, Codec::Vp9 | Codec::Av1) {
-        return Err(Fault::Never("VP9 och AV1 avkodas inte med VideoToolbox än".into()));
-    }
     Ok(Box::new(Card::new(VideoToolbox, codec, any)))
 }
 
@@ -220,8 +245,37 @@ fn system(codec: Codec, any: bool, fresh: bool) -> Result<Box<dyn Engine>, Fault
     first(|| vulkan(codec, any, fresh), || Ok(Box::new(surfaces::Card::new(super::vaapi::system::Device::new(codec)?))))
 }
 
+/// Kan någon rita direkt från kortet som `auto` väljer för `codec`? För den som provar.
+pub fn reachable(codec: Codec) -> Result<(), String> {
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    if super::gpu::Device::get(codec, false).is_err() {
+        return super::vaapi::system::reachable(codec);
+    }
+    super::gpu::reachable(codec)
+}
+
+/// Bara VA-API, också på ett kort som Vulkan annars tar. För den som provar.
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+pub fn vaapi(direct: bool) -> Result<Choice, String> {
+    Ok(Choice::Engine(
+        Arc::new(move |codec| {
+            let mut engine: Box<dyn Engine> = Box::new(surfaces::Card::new(super::vaapi::system::Device::new(codec)?));
+            if direct {
+                engine.show_direct();
+            }
+            Ok(engine)
+        }),
+        RETRY,
+    ))
+}
+
+#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+pub fn vaapi(_direct: bool) -> Result<Choice, String> {
+    Err("VA-API finns bara i Linux".into())
+}
+
 /// Den första vägen som går, eller varför ingen av dem gjorde det.
-#[cfg(any(target_os = "windows", all(target_os = "linux", target_pointer_width = "64")))]
+#[cfg(any(target_os = "windows", target_os = "android", all(target_os = "linux", target_pointer_width = "64")))]
 fn first(one: impl FnOnce() -> Result<Box<dyn Engine>, Fault>, other: impl FnOnce() -> Result<Box<dyn Engine>, Fault>) -> Result<Box<dyn Engine>, Fault> {
     let one = match one() {
         Ok(engine) => return Ok(engine),
@@ -239,7 +293,13 @@ fn first(one: impl FnOnce() -> Result<Box<dyn Engine>, Fault>, other: impl FnOnc
     })
 }
 
-#[cfg(any(all(target_os = "linux", not(target_pointer_width = "64")), target_os = "android"))]
+/// MediaCodec, som alla telefoner har, och annars Vulkan.
+#[cfg(target_os = "android")]
+fn system(codec: Codec, any: bool, fresh: bool) -> Result<Box<dyn Engine>, Fault> {
+    first(|| Ok(Box::new(super::mediacodec::open(codec, any)?)), || vulkan(codec, any, fresh))
+}
+
+#[cfg(all(target_os = "linux", not(target_pointer_width = "64")))]
 fn system(codec: Codec, any: bool, fresh: bool) -> Result<Box<dyn Engine>, Fault> {
     vulkan(codec, any, fresh)
 }

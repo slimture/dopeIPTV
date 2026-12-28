@@ -13,15 +13,15 @@ use std::sync::{Arc, Mutex, OnceLock};
 use super::device::{Device, Res, lock};
 use super::session::{Buffer, Shared, bytes, record, submit};
 use super::vk::*;
-use crate::video::card::{Codec, Fault};
-use crate::video::{Card, Memory, Pixels, Plane, View};
+use crate::video::card::{Codec, Fault, pixels::black};
+use crate::video::{Card, Memory, Pixels, View};
 
 /// Så mycket av kortets minne får bilderna ta, och så många blir de som mest.
 const MEMORY: u64 = 640 << 20;
 const MOST: usize = 40;
 /// Så många behöver avkodaren själv: de som väntar på sin tur, är på väg eller
 /// ritas. Resten kan ligga färdiga i förväg.
-const OWN: usize = 24;
+pub const OWN: usize = 24;
 
 /// Kortet och drivrutinen, som både Vulkan och OpenGL känner dem.
 pub type Key = [u8; 32];
@@ -302,7 +302,8 @@ pub(super) struct Pool {
     full: bool,
 }
 
-fn most(width: u32, height: u32, deep: bool) -> usize {
+/// Så många bilder i den storleken får ligga på kortet.
+pub fn most(width: u32, height: u32, deep: bool) -> usize {
     (MEMORY / bytes(width, height, deep).max(1)).clamp(6, MOST as u64) as usize
 }
 
@@ -360,7 +361,7 @@ impl Drop for Surface {
 
 impl Memory for Surface {
     fn plane(&self, index: usize) -> View<'_> {
-        let pixels = self.memory.get_or_init(|| self.shared.load(&self.image, self.at).unwrap_or_else(|_| self.black()));
+        let pixels = self.memory.get_or_init(|| self.shared.load(&self.image, self.at).unwrap_or_else(|_| black(self.shared.width as usize, self.shared.height as usize, self.shared.deep)));
         match pixels {
             Pixels::Memory { owner, .. } => owner.plane(index),
             Pixels::Card { owner, .. } => owner.plane(index),
@@ -376,22 +377,6 @@ impl Card for Surface {
     fn spare(&self) -> usize {
         let sheet = &self.image.sheets[0];
         most(sheet.width, sheet.height, self.shared.deep).saturating_sub(OWN)
-    }
-}
-
-impl Surface {
-    /// När kortet är borta och bilden med det.
-    fn black(&self) -> Pixels {
-        let (width, height) = (self.shared.width as usize, self.shared.height as usize);
-        let plane = |n: usize, value: u16| {
-            let (w, h) = (width >> n, height >> n);
-            (vec![value; w * h], w)
-        };
-        let all = [plane(0, 16), plane(1, 128), plane(1, 128)];
-        if self.shared.deep {
-            return all.map(|(data, stride)| Plane { data: data.into_iter().map(|v| v << 2).collect::<Vec<u16>>(), stride }).into();
-        }
-        all.map(|(data, stride)| Plane { data: data.into_iter().map(|v| v as u8).collect::<Vec<u8>>(), stride }).into()
     }
 }
 

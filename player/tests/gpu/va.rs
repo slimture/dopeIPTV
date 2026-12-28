@@ -42,6 +42,7 @@ fn zigzag<const N: usize>(rows: &[u8; N]) -> [u8; N] {
 
 impl Language for Va {
     const FIRST: u32 = 0x4000_0100;
+    const LENDS: bool = cfg!(target_os = "linux");
 
     fn h264(state: &mut State, needs: &Needs, surface: usize, buffers: &Buffers, truth: &h264::Picture) -> Res<()> {
         use h264::Structure;

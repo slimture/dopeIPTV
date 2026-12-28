@@ -234,7 +234,7 @@ void dope_free(dope_player *player);
  * dope_still. "tone-mapping": hur HDR trycks ihop på en vanlig skärm: "auto" (det
  * vanliga, just nu samma som "bt.2390"), "bt.2390", "clip", "mobius", "reinhard" eller
  * "hable". "target-peak": så ljust är skärmens vita, från 50 till 2000 cd/m². "auto" är
- * 203. De två gör inget med vanlig bild, eller efter dope_gl_hdr. Med dope_metal_hdr gäller de när skärmen inte visar HDR.
+ * 203. De två gör inget med vanlig bild, eller efter dope_gl_hdr. Med dope_metal_hdr och dope_show_hdr gäller de när skärmen inte visar HDR.
  * Tomt värde är som vanligt. dope_still följer inte zoom och stretch.
  * 0 om det gick, annars -1. */
 int32_t dope_set(dope_player *player, const char *name, const char *value);
@@ -826,6 +826,13 @@ int32_t dope_show_window(dope_show *show, uint64_t window, int32_t timeout_ms);
 void dope_show_size(dope_show *show, uint32_t framebuffer, int32_t width, int32_t height, int32_t turned);
 /* Ritar om, som efter update eller dope_set. Väntar aldrig på ritningen. */
 void dope_show_redraw(dope_show *show);
+/* 1 när skärmen som fönstret är på kan visa HDR. Filmer i HDR går då dit som HDR, och allt annat visas
+ * som vanligt: spelaren byter själv mellan filmerna. 0 från början: HDR räknas om till vanlig bild.
+ * Gör i dag skillnad bara med dope_show_metal. Där är det 1 när skärmens
+ * maximumPotentialExtendedDynamicRangeColorComponentValue är över 1, och ska sägas igen när fönstret
+ * byter skärm. Lagret ställs om i huvudtråden genom dess huvudkö, så körslingan måste gå. Tills den
+ * gör det räknas bilden om som förut. Vilken tråd som helst. */
+void dope_show_hdr(dope_show *show, int32_t on);
 /* 1 visar svart medan spelaren går vidare, 0 visar bilden igen. */
 void dope_show_black(dope_show *show, int32_t on);
 /* Efter 1 ritas inget förrän dope_show_resume, så att fönstret går att ändra och vyn att släppa.

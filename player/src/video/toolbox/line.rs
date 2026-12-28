@@ -17,6 +17,7 @@ struct Waiting {
     start: bool,
     /// Väntas bli fel, och ingen annan bild behöver den.
     leading: bool,
+    hidden: bool,
     direct: bool,
     answer: Answer,
     result: Option<Result<Pixels, i32>>,
@@ -62,12 +63,12 @@ impl Line {
     }
 
     /// Ställer bilden i kön och ger dess nummer.
-    pub fn push(&self, answer: Answer, shape: Shape, start: bool, leading: bool) -> usize {
+    pub fn push(&self, answer: Answer, shape: Shape, start: bool, leading: bool, hidden: bool) -> usize {
         let mut state = self.state();
         state.next += 1;
         let number = state.next;
         let direct = state.direct;
-        state.waiting.push_back(Waiting { number, shape, start, leading, direct, answer, result: None });
+        state.waiting.push_back(Waiting { number, shape, start, leading, hidden, direct, answer, result: None });
         number
     }
 
@@ -83,6 +84,11 @@ impl Line {
             Ok(Some(surface)) => Some(Ok(Pixels::Card { owner: Arc::new(surface), at: (0, 0) })),
             Ok(None) => {
                 state.fault.get_or_insert(Fault::Never("VideoToolbox gav en bild i fel storlek".into()));
+                None
+            }
+            // Strömmen kan be om den senare, och då måste den finnas.
+            Err(DROPPED) if state.waiting[at].hidden => {
+                state.fault.get_or_insert(Fault::Never("VideoToolbox lämnar inte ut dolda bilder".into()));
                 None
             }
             Err(code) => Some(Err(code)),

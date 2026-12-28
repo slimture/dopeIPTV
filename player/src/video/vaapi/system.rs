@@ -8,7 +8,9 @@ use std::ptr::null_mut;
 use std::sync::{Arc, Mutex};
 
 use super::params::Va;
-use crate::video::card::surfaces::{self, Buffers, Mapped, Needs, Res, STAGES, System, lock};
+use super::share::{Descriptor, Frame, Key, Surface, hinder};
+use crate::video::card::loan::Lend;
+use crate::video::card::surfaces::{self, Visible, Buffers, Mapped, Needs, Res, STAGES, System, lock};
 use crate::video::card::{Codec, Fault};
 
 type Display = *mut c_void;
@@ -59,6 +61,31 @@ mod drm {
         load()?;
         // SAFETY: biblioteket är laddat, och filen är öppen.
         Ok(unsafe { vaGetDisplayDRM(file) })
+    }
+}
+
+/// Att lämna ut en yta kom i libva 2.1 (2018). Utan den går bilderna genom minnet.
+mod export {
+    use super::{Display, Status};
+    use std::ffi::{c_uint, c_void};
+
+    crate::library::library! {
+        "VA-API" in &[c"libva.so.2"];
+        fn vaExportSurfaceHandle(display: Display, surface: c_uint, kind: u32, flags: u32, out: *mut c_void) -> Status;
+    }
+
+    /// VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2, och bara för att läsa, med ett lager för varje plan.
+    const PRIME: u32 = 0x4000_0000;
+    const READ_SEPARATE: u32 = 0x1 | 0x4;
+
+    /// # Safety
+    /// Ytan är från `display`, och den som anropar har tur.
+    pub unsafe fn surface(display: Display, surface: c_uint) -> Option<super::Descriptor> {
+        load().ok()?;
+        let mut out = super::Descriptor::default();
+        // SAFETY: enligt ovan, och `out` är strukturen som den sorten fyller i.
+        let status = unsafe { vaExportSurfaceHandle(display, surface, PRIME, READ_SEPARATE, (&raw mut out).cast()) };
+        (status == super::SUCCESS).then_some(out)
     }
 }
 
@@ -161,6 +188,9 @@ struct Shared {
     display: Display,
     turn: Mutex<()>,
     name: String,
+    /// NVIDIA:s kort genom nvidia-vaapi-driver, som har egenheter (docs/grafikkort.md).
+    nvidia: bool,
+    key: Key,
     /// Stängs efter `vaTerminate`.
     _file: File,
 }
@@ -199,11 +229,15 @@ impl Shared {
         }
         // Utan drivrutin blir det inte bättre nästa gång.
         check("VA-API har ingen drivrutin för kortet", status).map_err(|fault| Fault::Never(fault.why().into()))?;
-        Ok(Self { display, turn: Mutex::new(()), name, _file: file })
+        Ok(Self { display, turn: Mutex::new(()), nvidia: name.contains("NVDEC"), name, key: Key::new(path), _file: file })
     }
 
     /// Kan kortet avkoda det här, och i den storleken?
     fn supports(&self, codec: Codec, depth: u8, size: Option<(u32, u32)>) -> bool {
+        // Kantfiltret blir fel i den drivrutinen, också med FFmpeg.
+        if self.nvidia && codec == Codec::Vp9 {
+            return false;
+        }
         let _turn = lock(&self.turn);
         let profile = profile(codec, depth);
         // SAFETY: listorna är så långa som biblioteket säger att de behöver vara.
@@ -242,6 +276,12 @@ impl Device {
     }
 }
 
+/// Kan någon rita direkt från kortet som avkodar `codec`?
+pub fn reachable(codec: Codec) -> Result<(), String> {
+    let device = Device::new(codec).map_err(|fault| fault.why().to_string())?;
+    hinder(&device.0.key, false, (0, 0, 0, 0)).map_or(Ok(()), |why| Err(why.into()))
+}
+
 /// Det första kortets drivrutin, vad den än avkodar.
 pub fn identity() -> Option<(String, String)> {
     load().ok()?;
@@ -262,16 +302,24 @@ impl System for Device {
         self.0.name.clone()
     }
 
+    /// Avkodaren i NVIDIA:s kort har 32 bilder. Med fler ytor byter de plats, och då kan en
+    /// referens försvinna.
+    fn limit(&self) -> u32 {
+        if self.0.nvidia { 32 } else { u32::MAX }
+    }
+
     fn open(&self, needs: &Needs) -> Res<Session> {
         let shared = &self.0;
         if !shared.supports(needs.codec, needs.depth, Some((needs.width, needs.height))) {
             return Err(format!("{} avkodar inte {:?} med {} bitar i {}x{}", shared.name, needs.codec, needs.depth, needs.width, needs.height).into());
         }
-        let _turn = lock(&shared.turn);
-        // Det som hinner skapas rivs av `Session` också när resten går fel.
+        // Det som hinner skapas rivs också när resten går fel. Då är turen redan släppt.
         let mut parts = Parts { shared: shared.clone(), config: None, surfaces: Vec::new(), context: None };
+        let _turn = lock(&shared.turn);
         let display = shared.display;
-        let (width, height) = needs.room();
+        // Ytorna är så stora som avkodaren, och drivrutinen lägger till det som kortet behöver.
+        // NVIDIA:s letar efter färgerna där ytans rader tar slut, i en bild med avkodarens mått.
+        let (width, height) = (needs.width, needs.height);
         // SAFETY: alla listor och platser för svar lever under anropen.
         unsafe {
             let mut wanted = Attribute { kind: RT_FORMAT, value: format(needs.depth) };
@@ -290,7 +338,7 @@ impl System for Device {
             check("avkodaren startar inte", status)?;
             parts.context = Some(context);
         }
-        Ok(Session { parts, needs: *needs, stages: Default::default(), image: Mutex::new(None) })
+        Ok(Session { parts, needs: *needs, stages: Default::default(), image: Mutex::new(None), last: Mutex::new(None) })
     }
 }
 
@@ -304,6 +352,8 @@ struct Parts {
 
 impl Drop for Parts {
     fn drop(&mut self) {
+        // Den som ritade den sista bilden kan riva medan kortet avkodar nästa ström.
+        let _turn = lock(&self.shared.turn);
         let display = self.shared.display;
         // SAFETY: allt är skapat här och används inte mer.
         unsafe {
@@ -327,11 +377,14 @@ pub struct Session {
     stages: [Mutex<Option<c_uint>>; STAGES],
     /// Bilden i vanligt minne, som ytorna läses genom. Skapas när den behövs.
     image: Mutex<Option<Image>>,
+    /// Ytan som fick den senaste bilden, eller det senaste fältet.
+    last: Mutex<Option<usize>>,
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
         if let Some(image) = lock(&self.image).take() {
+            let _turn = lock(&self.parts.shared.turn);
             // SAFETY: skapad här. Tråden som läste är slut.
             unsafe { vaDestroyImage(self.parts.shared.display, image.id) };
         }
@@ -347,9 +400,14 @@ struct Filled<'a> {
 
 impl Filled<'_> {
     fn add(&mut self, kind: c_int, data: &[u8]) -> Res<()> {
+        self.add_all(kind, data, 1)
+    }
+
+    /// `count` poster efter varandra i samma buffert.
+    fn add_all(&mut self, kind: c_int, data: &[u8], count: usize) -> Res<()> {
         let mut buffer = 0;
         // SAFETY: kortet läser `data` under anropet och skriver aldrig i det.
-        let status = unsafe { vaCreateBuffer(self.display, self.context, kind, data.len() as c_uint, 1, data.as_ptr().cast_mut().cast(), &mut buffer) };
+        let status = unsafe { vaCreateBuffer(self.display, self.context, kind, (data.len() / count) as c_uint, count as c_uint, data.as_ptr().cast_mut().cast(), &mut buffer) };
         check("kortet tar inte emot bufferten", status)?;
         self.list.push(buffer);
         Ok(())
@@ -366,6 +424,53 @@ impl Drop for Filled<'_> {
 }
 
 impl Session {
+    /// Är ytan avkodad? Ett fel när drivrutinen säger att det gick snett.
+    fn finished(&self, surface: c_uint) -> Res<bool> {
+        let shared = &self.parts.shared;
+        if shared.nvidia {
+            // Den svarar inte på om bilden är klar (VA_STATUS_ERROR_UNIMPLEMENTED), så den får
+            // väntas in. Utan tur, så att avkodaren kan fortsätta: den drivrutinen har egna lås.
+            // SAFETY: ytan är skapad på det här kortet.
+            check("kortet avkodade inte bilden", unsafe { vaSyncSurface(shared.display, surface) })?;
+            return Ok(true);
+        }
+        let _turn = lock(&shared.turn);
+        let mut status = 0;
+        // SAFETY: ytan är skapad på det här kortet.
+        check("kortet svarar inte om bilden", unsafe { vaQuerySurfaceStatus(shared.display, surface, &mut status) })?;
+        if status & RENDERING != 0 {
+            return Ok(false);
+        }
+        // Klar, så den väntar inte: men här säger drivrutinen om något gick fel.
+        // SAFETY: som ovan.
+        check("kortet avkodade inte bilden", unsafe { vaSyncSurface(shared.display, surface) })?;
+        Ok(true)
+    }
+
+    /// Lämnar en avkodad yta till `take`, i vanligt minne.
+    fn fetch(&self, surface: c_uint, take: &mut dyn FnMut(Mapped)) -> Res<()> {
+        let shared = &self.parts.shared;
+        // En kopia i vanligt minne går oftast mycket fortare att läsa än ytan själv.
+        let mut kept = lock(&self.image);
+        if self.get(surface, &mut kept)?
+            && let Some(image) = &*kept
+        {
+            return self.take(image, take);
+        }
+        // SAFETY: bara tal, och drivrutinen fyller i dem.
+        let mut image: Image = unsafe { std::mem::zeroed() };
+        {
+            let _turn = lock(&shared.turn);
+            // SAFETY: ytan är skapad på det här kortet.
+            check("bilden går inte att hämta", unsafe { vaDeriveImage(shared.display, surface, &mut image) })?;
+        }
+        let result = self.take(&image, take);
+        let _turn = lock(&shared.turn);
+        // SAFETY: skapad nyss, och ingen läser den längre.
+        unsafe { vaDestroyImage(shared.display, image.id) };
+        result
+    }
+
     /// Storleken på en skivas post, för varje sort.
     fn control(&self) -> usize {
         use super::params::*;
@@ -437,6 +542,11 @@ impl surfaces::Session for Session {
         let shared = &self.parts.shared;
         let (display, context) = (shared.display, self.parts.context.ok_or("ingen avkodare")?);
         let _turn = lock(&shared.turn);
+        if lock(&self.last).replace(surface) == Some(surface) && shared.nvidia {
+            // Det andra fältet. Den drivrutinen säger annars att bilden är klar efter det första.
+            // SAFETY: ytan är skapad på det här kortet.
+            check("kortet avkodade inte fältet", unsafe { vaSyncSurface(display, self.parts.surfaces[surface]) })?;
+        }
         let mut list = Vec::new();
         let mut filled = Filled { display, context, list: &mut list };
         const PICTURE: c_int = 0;
@@ -447,8 +557,14 @@ impl surfaces::Session for Session {
         if let Some(matrix) = &buffers.matrix {
             filled.add(MATRIX, matrix)?;
         }
-        // Var skiva får egna buffertar. Så gör de flesta, och så är drivrutinerna provade.
-        for slice in buffers.control.chunks_exact(self.control()) {
+        // Rutorna i AV1 kommer tillsammans, och skivorna i de andra för sig. Så gör de flesta, och
+        // så är drivrutinerna provade: NVIDIA:s tappar bort alla rutor utom den första annars.
+        let together = self.needs.codec == Codec::Av1;
+        if together {
+            filled.add_all(CONTROL, &buffers.control, buffers.control.len() / self.control())?;
+            filled.add(DATA, &buffers.data)?;
+        }
+        for slice in buffers.control.chunks_exact(self.control()).filter(|_| !together) {
             let number = |at: usize| u32::from_le_bytes([slice[at], slice[at + 1], slice[at + 2], slice[at + 3]]) as usize;
             let (size, start) = (number(0), number(4));
             let data = buffers.data.get(start..).and_then(|d| d.get(..size)).ok_or("en skiva utanför bilden")?;
@@ -476,40 +592,45 @@ impl surfaces::Session for Session {
     fn read(&self, stage: usize, take: &mut dyn FnMut(Mapped)) -> Res<bool> {
         let mut stage = lock(&self.stages[stage]);
         let surface = stage.ok_or("ingen bild att läsa")?;
-        let shared = &self.parts.shared;
-        {
-            let _turn = lock(&shared.turn);
-            let mut status = 0;
-            // SAFETY: ytan är skapad på det här kortet.
-            check("kortet svarar inte om bilden", unsafe { vaQuerySurfaceStatus(shared.display, surface, &mut status) })?;
-            if status & RENDERING != 0 {
-                return Ok(false);
-            }
-            // Klar, så den väntar inte: men här säger drivrutinen om något gick fel.
-            // SAFETY: som ovan.
-            check("kortet avkodade inte bilden", unsafe { vaSyncSurface(shared.display, surface) })?;
+        if !self.finished(surface)? {
+            return Ok(false);
         }
         *stage = None;
-        // En kopia i vanligt minne går oftast mycket fortare att läsa än ytan själv.
-        let mut kept = lock(&self.image);
-        if self.get(surface, &mut kept)?
-            && let Some(image) = &*kept
-        {
-            self.take(image, take)?;
-            return Ok(true);
+        self.fetch(surface, take).map(|()| true)
+    }
+
+    const LENDS: bool = true;
+
+    fn hinder(&self, visible: Visible) -> Option<&'static str> {
+        hinder(&self.parts.shared.key, self.needs.depth > 8, visible)
+    }
+
+    fn lend(&self, stage: usize, (_, _, width, height): Visible) -> Res<Lend> {
+        let mut stage = lock(&self.stages[stage]);
+        let surface = stage.ok_or("ingen bild att lämna ut")?;
+        // Efter det är allt skrivet, som `vaExportSurfaceHandle` kräver av den som ska läsa.
+        if !self.finished(surface)? {
+            return Ok(Lend::Later);
         }
-        // SAFETY: bara tal, och drivrutinen fyller i dem.
-        let mut image: Image = unsafe { std::mem::zeroed() };
-        {
+        let shared = &self.parts.shared;
+        let exported = {
             let _turn = lock(&shared.turn);
-            // SAFETY: som ovan.
-            check("bilden går inte att hämta", unsafe { vaDeriveImage(shared.display, surface, &mut image) })?;
-        }
-        let result = self.take(&image, take);
-        let _turn = lock(&shared.turn);
-        // SAFETY: skapad nyss, och ingen läser den längre.
-        unsafe { vaDestroyImage(shared.display, image.id) };
-        result.map(|()| true)
+            // SAFETY: ytan är skapad på det här kortet.
+            unsafe { export::surface(shared.display, surface) }
+        };
+        let Some(exported) = exported else { return Ok(Lend::Not("drivrutinen lämnar inte ut ytan")) };
+        // SAFETY: drivrutinen fyllde i den nyss, och filerna är våra.
+        Ok(match unsafe { Frame::take(&exported, (width, height), self.needs.depth > 8) } {
+            Ok(frame) => {
+                *stage = None;
+                Lend::Ready(Box::new(|loan| Arc::new(Surface::new(frame, loan))))
+            }
+            Err(why) => Lend::Not(why),
+        })
+    }
+
+    fn load(&self, surface: usize, take: &mut dyn FnMut(Mapped)) -> Res<()> {
+        self.fetch(self.parts.surfaces[surface], take)
     }
 }
 

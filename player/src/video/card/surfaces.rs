@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use super::pixels::planes;
 use super::{Codec, Engine, Fault, Reply, SILENT, lists};
-use crate::video::gpu::params;
+use super::loan::{Lend, Lent, Loan, OWN, most};
+use crate::video::gpu::{INTERLACED, params};
 use crate::video::{Pixels, av1, h264, hevc, vp9};
 
 pub type Res<T> = Result<T, Fault>;
@@ -77,7 +78,19 @@ pub trait System: Send {
     type Words: Words;
     fn name(&self) -> String;
     fn driver(&self) -> String;
+    /// Så många ytor får en session ha som mest.
+    fn limit(&self) -> u32 {
+        u32::MAX
+    }
     fn open(&self, needs: &Needs) -> Res<Self::Session>;
+}
+
+/// Den synliga delen: var den börjar, bredd och höjd.
+pub type Visible = (u32, u32, u32, u32);
+
+/// En bild som den som ritar når på kortet, när kortet är klart med den.
+pub trait Shown: crate::video::Card {
+    fn ready(&self) -> Res<bool>;
 }
 
 /// En avkodare med sina ytor, och `STAGES` platser för bilder som ska hämtas.
@@ -91,8 +104,28 @@ pub trait Session: Send + Sync + 'static {
     /// Bilden på ytan ska hämtas när den är avkodad. Ytan får inte en ny bild
     /// förrän `read` har lämnat den här.
     fn copy(&self, surface: usize, stage: usize) -> Res<()>;
+    /// Lägger den synliga delen där den som ritar når den, eller säger varför den får gå
+    /// genom minnet.
+    fn show(&self, _surface: usize, _visible: Visible) -> Result<Arc<dyn Shown>, &'static str> {
+        Err("kortet kan inte lämna ut sitt minne")
+    }
     /// Lämnar bilden till `take`, eller falskt när kortet inte är klart än.
     fn read(&self, stage: usize, take: &mut dyn FnMut(Mapped)) -> Res<bool>;
+
+    /// Kan ytorna ritas som de är? Då får sessionen fler av dem, och metoderna nedan används.
+    const LENDS: bool = false;
+    /// Varför ingen kan rita en bild med den synliga delen `(x, y, bredd, höjd)` just nu.
+    fn hinder(&self, _visible: Visible) -> Option<&'static str> {
+        Some("det går inte i det här systemet än")
+    }
+    /// Lämnar ut bilden på platsen när den är avkodad. Blir det `Lend::Not` hämtas den med `read`.
+    fn lend(&self, _stage: usize, _visible: Visible) -> Res<Lend> {
+        Ok(Lend::Not("det går inte i det här systemet än"))
+    }
+    /// Lämnar punkterna på en yta som är utlånad, och alltså redan avkodad.
+    fn load(&self, _surface: usize, _take: &mut dyn FnMut(Mapped)) -> Res<()> {
+        Err("ytan går inte att hämta".into())
+    }
 }
 
 /// Så många bilder får vara på väg. Förledet släpper aldrig fram fler än åtta.
@@ -107,28 +140,42 @@ pub(in crate::video) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// En bild som ska hämtas.
 struct Ask {
     surface: usize,
-    stage: usize,
+    place: Place,
     reply: Reply,
 }
 
+/// Var bilden som ska hämtas hamnar.
+enum Place {
+    /// Plats för datorns minne, om inte ytan går att låna ut som den är.
+    Stage(usize, Option<(Loan, Visible)>),
+    Card(Arc<dyn Shown>),
+}
+
 /// Det som tråden som hämtar delar med den som avkodar.
-struct Shared<T> {
-    session: T,
-    needs: Needs,
+pub(super) struct Shared<T> {
+    pub session: T,
+    pub needs: Needs,
     free: Mutex<Vec<usize>>,
     /// Ytor med bilder som inte är hämtade än.
     unread: Mutex<Vec<usize>>,
+    /// Det som är utlånat till den som ritar.
+    pub lent: Lent,
     /// Ingen vill ha bilderna längre.
     closed: AtomicBool,
 }
 
 impl<T: Session> Shared<T> {
     fn serve(&self, asks: Receiver<Ask>) {
-        for Ask { surface, stage, reply } in asks {
-            let result = self.wait(stage);
+        for Ask { surface, mut place, reply } in asks {
+            let result = match &mut place {
+                Place::Stage(stage, loan) => self.fetch(*stage, loan.take()),
+                Place::Card(shown) => self.wait(|| shown.ready()).map(|()| Pixels::Card { owner: shown.clone(), at: (0, 0) }),
+            };
             // Platsen ska vara ledig när svaret kommer, för då kan nästa bild börja.
             lock(&self.unread).retain(|&s| s != surface);
-            lock(&self.free).push(stage);
+            if let Place::Stage(stage, _) = place {
+                lock(&self.free).push(stage);
+            }
             match result {
                 // Systemen säger inte säkert hur det gick, så trasiga bilder syns
                 // bara på det som förledet vet.
@@ -138,15 +185,31 @@ impl<T: Session> Shared<T> {
         }
     }
 
-    fn wait(&self, stage: usize) -> Res<Pixels> {
-        let needs = &self.needs;
-        let start = Instant::now();
+    fn fetch(&self, stage: usize, mut loan: Option<(Loan, Visible)>) -> Res<Pixels> {
         let mut pixels = None;
-        loop {
-            let mut take = |m: Mapped| pixels = Some(planes(m.luma, m.chroma, m.pitch, needs.width as usize, needs.height as usize, needs.depth > 8));
-            if self.session.read(stage, &mut take)? {
-                return pixels.ok_or_else(|| Fault::Gone("kortet lämnade ingen bild".into()));
+        self.wait(|| {
+            if let Some((own, visible)) = loan.take() {
+                match self.session.lend(stage, visible)? {
+                    Lend::Ready(show) => {
+                        pixels = Some(Pixels::Card { owner: show(own), at: (0, 0) });
+                        return Ok(true);
+                    }
+                    Lend::Later => {
+                        loan = Some((own, visible));
+                        return Ok(false);
+                    }
+                    // Ytan är inte utlånad längre, och resten av strömmen går samma väg.
+                    Lend::Not(why) => self.lent.refuse(why),
+                }
             }
+            self.session.read(stage, &mut |m| pixels = Some(self.planes(m)))
+        })?;
+        pixels.ok_or_else(|| Fault::Gone("kortet lämnade ingen bild".into()))
+    }
+
+    fn wait(&self, mut ready: impl FnMut() -> Res<bool>) -> Res<()> {
+        let start = Instant::now();
+        while !ready()? {
             if self.closed.load(Ordering::Relaxed) {
                 return Err(Fault::Gone("strömmen är slut".into()));
             }
@@ -155,6 +218,14 @@ impl<T: Session> Shared<T> {
             }
             std::thread::sleep(Duration::from_millis(1));
         }
+        Ok(())
+    }
+}
+
+impl<T> Shared<T> {
+    pub fn planes(&self, m: Mapped) -> Pixels {
+        let needs = &self.needs;
+        planes(m.luma, m.chroma, m.pitch, needs.width as usize, needs.height as usize, needs.depth > 8)
     }
 }
 
@@ -168,13 +239,15 @@ struct Current<T: Session> {
 }
 
 impl<T: Session> Current<T> {
-    fn new(session: T, needs: Needs) -> Res<Self> {
-        let shared = Arc::new(Shared { session, needs, free: Mutex::new((0..STAGES).collect()), unread: Mutex::default(), closed: AtomicBool::new(false) });
+    /// `needs` är utan de `lent` ytor som kan vara utlånade.
+    fn new(session: T, needs: Needs, lent: Lent) -> Res<Self> {
+        let count = needs.surfaces as usize + lent.most;
+        let shared = Arc::new(Shared { session, needs, lent, free: Mutex::new((0..STAGES).collect()), unread: Mutex::default(), closed: AtomicBool::new(false) });
         let (asks, queue) = channel();
         let thread = shared.clone();
         let reader = std::thread::Builder::new().name("grafikkort".into()).spawn(move || thread.serve(queue));
         let reader = reader.map_err(|e| Fault::Gone(format!("tråden gick inte att starta: {e}")))?;
-        Ok(Self { shared, asks: Some(asks), reader: Some(reader), slots: vec![None; needs.surfaces as usize], last: 0 })
+        Ok(Self { shared, asks: Some(asks), reader: Some(reader), slots: vec![None; count], last: 0 })
     }
 
     fn slot(&self, id: u32) -> Option<usize> {
@@ -190,10 +263,17 @@ impl<T: Session> Current<T> {
 
     /// Ytan för en ny bild: den som varit ledig längst, så att kortet är klart med den.
     fn take(&mut self, id: u32) -> Res<()> {
-        let count = self.slots.len();
-        let unread = lock(&self.shared.unread).clone();
-        let free = (1..=count).map(|n| (self.last + n) % count).find(|&n| self.slots[n].is_none() && !unread.contains(&n));
-        self.last = free.ok_or_else(|| Fault::Gone("alla ytor är upptagna".into()))?;
+        let (count, start) = (self.slots.len(), Instant::now());
+        self.last = loop {
+            let unread = lock(&self.shared.unread).clone();
+            let free = (1..=count).map(|n| (self.last + n) % count).find(|&n| self.slots[n].is_none() && !unread.contains(&n) && !self.shared.lent.has(n));
+            match free {
+                Some(free) => break free,
+                // Den som hämtar bilder lämnar snart en.
+                None if !unread.is_empty() && start.elapsed() < PATIENCE => std::thread::sleep(Duration::from_millis(1)),
+                None => return Err(Fault::Gone("alla ytor är upptagna".into())),
+            }
+        };
         self.slots[self.last] = Some(id);
         Ok(())
     }
@@ -225,6 +305,9 @@ pub struct Card<S: System> {
     current: Option<Current<S::Session>>,
     /// Bilder som kortet har fått.
     count: u32,
+    /// Bilderna ska stanna på kortet när det går, och varför den senaste inte gjorde det.
+    direct: bool,
+    hinder: Option<&'static str>,
 }
 
 impl<S: System> Drop for Card<S> {
@@ -237,16 +320,24 @@ impl<S: System> Drop for Card<S> {
 
 impl<S: System> Card<S> {
     pub fn new(system: S) -> Self {
-        Self { system, current: None, count: 0 }
+        Self { system, current: None, count: 0, direct: false, hinder: None }
     }
 
     /// Avkodaren för strömmen, och numret på nästa bild.
     fn prepare(&mut self, codec: Codec, depth: u8, width: u32, height: u32, refs: u32) -> Res<(&mut Current<S::Session>, u32)> {
-        let needs = Needs { codec, depth, width, height, surfaces: refs + 1 + S::Words::SPARE };
+        // Är ytorna få går de hellre till bilder som visas direkt. `take` väntar när de tar slut.
+        let few = self.direct && S::Session::LENDS && self.system.limit() < refs + 1 + S::Words::SPARE + OWN + refs;
+        let needs = Needs { codec, depth, width, height, surfaces: refs + 1 + if few { 2 } else { S::Words::SPARE } };
         if self.current.as_ref().is_none_or(|current| current.shared.needs != needs) {
             // Den gamla ger tillbaka sitt minne före den nya.
             self.current = None;
-            self.current = Some(Current::new(self.system.open(&needs)?, needs)?);
+            let more = if self.direct && S::Session::LENDS { most(&needs, refs).min(self.system.limit().saturating_sub(needs.surfaces) as usize) } else { 0 };
+            let session = |lent: usize| self.system.open(&Needs { surfaces: needs.surfaces + lent as u32, ..needs });
+            let (session, lent) = match session(more) {
+                Err(_) if more > 0 => (session(0)?, Lent::none("minnet på kortet räckte inte till ytorna")),
+                opened => (opened?, Lent::new(more, refs)),
+            };
+            self.current = Some(Current::new(session, needs, lent)?);
         }
         // Noll betyder att ingen vill veta.
         self.count = self.count % 0xffff_fff0 + 1;
@@ -254,18 +345,39 @@ impl<S: System> Card<S> {
         Ok((current, self.count))
     }
 
-    /// Hämtar bilden, som är helt avkodad.
-    fn fetch(&mut self, id: u32, reply: Reply) -> Res<()> {
+    /// Hämtar bilden, som är helt avkodad, eller låter den synliga delen stanna på kortet:
+    /// ytan själv som ett lån, eller en kopia på kortet.
+    fn fetch(&mut self, id: u32, visible: Result<Visible, &'static str>, reply: Reply) -> Res<()> {
         let current = self.current.as_ref().ok_or("ingen avkodare")?;
         let gone = |why: &str| Fault::Gone(why.into());
         let surface = current.slot(id).ok_or_else(|| gone("bilden har ingen yta"))?;
-        let stage = lock(&current.shared.free).pop().ok_or_else(|| gone("för många bilder på väg"))?;
-        current.shared.session.copy(surface, stage)?;
+        let (session, visible) = (&current.shared.session, visible.and_then(|visible| if self.direct { Ok(visible) } else { Err("det är valt så") }));
+        // En yta som lånas ut går först samma väg som de som hämtas, tills kortet är klart med den.
+        let (shown, loan) = if S::Session::LENDS {
+            let loan = visible.and_then(|visible| match session.hinder(visible) {
+                Some(why) => Err(why),
+                None => Ok((Loan::new(&current.shared, surface)?, visible)),
+            });
+            self.hinder = loan.as_ref().err().copied();
+            (None, loan.ok())
+        } else {
+            let shown = visible.and_then(|visible| session.show(surface, visible));
+            self.hinder = shown.as_ref().err().copied();
+            (shown.ok(), None)
+        };
+        let place = match shown {
+            Some(shown) => Place::Card(shown),
+            None => {
+                let stage = lock(&current.shared.free).pop().ok_or_else(|| gone("för många bilder på väg"))?;
+                session.copy(surface, stage)?;
+                Place::Stage(stage, loan)
+            }
+        };
         if S::Words::HOLDS {
             lock(&current.shared.unread).push(surface);
         }
         let asks = current.asks.as_ref().ok_or_else(|| gone("tråden är slut"))?;
-        asks.send(Ask { surface, stage, reply }).map_err(|_| gone("tråden är slut"))
+        asks.send(Ask { surface, place, reply }).map_err(|_| gone("tråden är slut"))
     }
 
     fn h264_picture(&mut self, picture: &h264::Picture) -> Res<()> {
@@ -291,9 +403,24 @@ impl<S: System> Engine for Card<S> {
         self.system.driver()
     }
 
+    fn show_direct(&mut self) {
+        self.direct = true;
+    }
+
+    fn path(&self) -> Option<String> {
+        self.current.as_ref().filter(|_| self.direct)?;
+        Some(self.hinder.map_or("bilden visas direkt från kortet".into(), |why| format!("bilden går genom datorns minne: {why}")))
+    }
+
+    fn waiting(&self) -> usize {
+        if self.direct { 8 } else { super::WAITING }
+    }
+
     fn h264(&mut self, fields: &[&h264::Picture], reply: Reply) -> Res<()> {
         fields.iter().try_for_each(|field| self.h264_picture(field))?;
-        self.fetch(fields[0].id, reply)
+        // Fält flätas ihop i datorns minne, så de ska dit ändå.
+        let sps = &fields[0].sps;
+        self.fetch(fields[0].id, if sps.frame_mbs_only { Ok(sps.visible()) } else { Err(INTERLACED) }, reply)
     }
 
     fn hevc(&mut self, picture: &hevc::Picture, reply: Reply) -> Res<()> {
@@ -307,7 +434,8 @@ impl<S: System> Engine for Card<S> {
         current.keep(|id| picture.refs.iter().any(|r| r.id == Some(id)));
         current.take(picture.id)?;
         current.decode(picture.id, &S::Words::hevc(picture, number, |id| current.name(id))?)?;
-        self.fetch(picture.id, reply)
+        let interlaced = sps.vui.as_ref().is_some_and(|vui| vui.field_seq) || sps.ptl.interlaced_source && !sps.ptl.progressive_source;
+        self.fetch(picture.id, if interlaced { Err(INTERLACED) } else { Ok(sps.visible()) }, reply)
     }
 
     fn vp9(&mut self, picture: &vp9::Coded, reply: Reply) -> Res<()> {
@@ -317,7 +445,7 @@ impl<S: System> Engine for Card<S> {
         current.keep(|id| picture.held.contains(&Some(id)));
         current.take(picture.id)?;
         current.decode(picture.id, &S::Words::vp9(picture, number, |id| current.name(id))?)?;
-        self.fetch(picture.id, reply)
+        self.fetch(picture.id, Ok((0, 0, h.format.width as u32, h.format.height as u32)), reply)
     }
 
     fn av1(&mut self, picture: &av1::Coded, reply: Reply) -> Res<()> {
@@ -334,6 +462,6 @@ impl<S: System> Engine for Card<S> {
         current.keep(|id| picture.held.iter().flatten().any(|held| held.id == id));
         current.take(picture.id)?;
         current.decode(picture.id, &S::Words::av1(picture, number, |id| current.name(id))?)?;
-        self.fetch(picture.id, reply)
+        self.fetch(picture.id, Ok((0, 0, width, height)), reply)
     }
 }

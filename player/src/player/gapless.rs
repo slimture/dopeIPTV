@@ -62,6 +62,7 @@ impl Item {
         let mut join = Join::new(matches!(input, Source::Net(_)));
         join.smooth = matches!(input, Source::Stream(_) | Source::Pipe(..));
         let length = input.length();
+        let settled = !input.is_fresh();
         let only_sound = !shared.video.load(Ordering::Relaxed);
         if let Source::Net(feed) = &mut input {
             feed.only_sound(only_sound);
@@ -71,7 +72,7 @@ impl Item {
         Self {
             input, length, demuxer: None, waiting: VecDeque::new(), latest: None, counted: 0, join, video: None, asked: (None, None), keys,
             end: false, told: false, entering: false, only_sound, scrambled: scrambled::Wait::default(), seam: Seam::default(),
-            growth: super::growth::Growth::new(length),
+            growth: super::growth::Growth::new(length, settled),
         }
     }
 
@@ -206,7 +207,7 @@ impl State {
             return None;
         }
         let next = self.queue.next.take()?;
-        self.note();
+        self.note(super::Young::Write);
         let songs = self.songs.next(until);
         self.queue.leaving = Some(Leaving {
             until, base: self.queue.base, next, songs,

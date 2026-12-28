@@ -14,7 +14,7 @@ mod c;
 pub mod demux;
 pub mod draw;
 pub mod gl;
-#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 mod library;
 #[cfg(windows)]
 #[path = "library_windows.rs"]

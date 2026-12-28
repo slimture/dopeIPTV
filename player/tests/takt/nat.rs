@@ -93,6 +93,35 @@ fn bryts_men_det_nya_overlappar() {
 }
 
 #[test]
+fn bryts_och_fortsatter_dar_den_slutade() {
+    // Servern stänger mitt mellan två nyckelbilder, och den nya förbindelsen hoppar in där
+    // sändningen är just då. Nästan inget saknas, så bilden ska rulla vidare utan att vänta
+    // på nästa nyckelbild, som kommer först efter tio sekunder.
+    std::thread::scope(|scope| {
+        for (name, options) in [
+            ("h264", &["-c:v", "libx264", "-g", "250", "-sc_threshold", "0"][..]),
+            ("hevc", &["-c:v", "libx265", "-x265-params", "keyint=250:min-keyint=250:scenecut=0:log-level=none"]),
+            ("mpeg-2", &["-g", "250", "-sc_threshold", "1000000000"]),
+        ] {
+            scope.spawn(move || {
+                let data = film(SECONDS as u32, &[options, &["-muxrate", "3M"]].concat());
+                let begun = Instant::now();
+                let server = Server::single(move |r, s| channel(s, &data, begun, 1.0 - r.connection as f64, [5.3, 99.0][r.connection.min(1)]) && false);
+                let seen = watch_until(net(&server.url("/1.ts")), 1.0, seconds(8.5), |_, _| {});
+                // I början får den första bilden stå still medan reserven byggs.
+                let moving = seen.shown.iter().position(|t| *t - seen.shown[0] > seconds(1.0)).unwrap();
+                let still = seen.shown[moving..].windows(2).map(|w| w[1] - w[0]).max().unwrap();
+                let gap = seen.pts.windows(2).map(|w| w[1].saturating_sub(w[0]) / 90).max().unwrap();
+                println!("{name}: stilla som mest {still:?}, saknar som mest {gap} ms, {:?}", seen.stats);
+                assert_eq!((seen.stats.reconnects, seen.stats.stalls), (1, 0), "{name}");
+                assert!(still < seconds(0.3) && gap < 300 && seen.pts.len() > 185, "{name}: {still:?}, {gap} ms, {} bilder", seen.pts.len());
+                alone(&server);
+            });
+        }
+    });
+}
+
+#[test]
 fn blir_tyst_och_kommer_tillbaka_langre_fram() {
     // Tystnar vid 4, utan att stänga. Det tar 5 s att märka, och det som
     // sändes under tiden är borta.
@@ -452,4 +481,155 @@ fn lovar_delar_men_skickar_hela_filen() {
             });
         }
     });
+}
+
+/// Servern ger delar av filen de första två sekunderna, och sedan bara hela filen. Ett hopp
+/// framåt och ett bakåt ska hamna rätt ändå, och filmen spelas till slutet.
+#[test]
+fn hela_filen_vid_ett_hopp() {
+    fair(|| {
+        let big = ["-g", "25", "-b:v", "4M", "-minrate", "4M", "-maxrate", "4M", "-bufsize", "2M"];
+        let films = [
+            ("ts", film(12, &[&big[..], &["-muxrate", "5M"]].concat())),
+            ("mkv", film(12, &[&big[..], &["-f", "matroska"]].concat())),
+            ("mp4", film(12, &[&big[..], &["-c:a", "aac", "-f", "mp4", "-movflags", "faststart"]].concat())),
+            ("mp4, registret sist", film(12, &[&big[..], &["-c:a", "aac", "-f", "mp4"]].concat())),
+        ];
+        std::thread::scope(|scope| {
+            for (name, data) in &films {
+                // Bytes i sekunden: så fort det går, och fyra megabyte.
+                for rate in [f64::MAX, 4e6] {
+                    scope.spawn(move || {
+                        let (copy, begun) = (data.clone(), Instant::now());
+                        let server = Server::single(move |r, s| {
+                            let (whole, begins) = (begun.elapsed() > seconds(2.0), Instant::now());
+                            let from = if whole { 0 } else { r.range.map_or(0, |r| r.0) };
+                            let head = if whole {
+                                format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", copy.len())
+                            } else {
+                                format!("HTTP/1.1 206 X\r\nContent-Range: bytes {from}-{}/{}\r\nContent-Length: {}\r\n\r\n", copy.len() - 1, copy.len(), copy.len() - from)
+                            };
+                            let mut fine = s.write_all(head.as_bytes()).is_ok();
+                            for (n, part) in copy[from..].chunks(20_000).enumerate() {
+                                if !fine {
+                                    return false;
+                                }
+                                // Bara efter hoppet: första bilden visas innan ljudet har kommit, så en långsam
+                                // start skiljer dem åt utan att något är fel.
+                                if whole {
+                                    std::thread::sleep(seconds((n * 20_000) as f64 / rate).saturating_sub(begins.elapsed()));
+                                }
+                                fine = s.write_all(part).is_ok();
+                            }
+                            fine
+                        });
+                        let name = format!("{name}, {} MB, {}", data.len() / 1_000_000, if rate > 1e9 { "fort" } else { "4 MB/s" });
+                        let (mut stage, mut asked, mut waits) = (0, Instant::now(), Vec::new());
+                        let seen = watch_until(net(&server.url("/film")), 1.0, seconds(40.0), |player, time| {
+                            let at = player.position().unwrap_or(0.0);
+                            if stage == 0 && time > seconds(2.5) {
+                                assert!(player.seek(8.5));
+                                (stage, asked) = (1, Instant::now());
+                            } else if stage == 1 && at > 11.4 {
+                                assert!(player.seek(5.5));
+                                (stage, asked) = (2, Instant::now());
+                            } else if waits.len() < stage && at > [0.0, 8.6, 5.6][stage] {
+                                waits.push(asked.elapsed().as_secs_f64() - 0.1);
+                            }
+                        });
+                        println!("{name}: hoppen tog {waits:.2?}, {} frågor, {} blink, {:?}, {:?}", server.requests().len(), seen.flashes.len(), seen.error, seen.stats);
+                        // 0, 1, 2 | 9, 10, 11 | 6 till 11
+                        assert_eq!((stage, seen.error.clone()), (2, None), "{name}");
+                        check(&name, &seen, 12, 30.0);
+                        assert_eq!(seen.stats.damaged, 0, "{name}");
+                        alone(&server);
+                    });
+                }
+            }
+        });
+    });
+}
+
+/// Loggen säger vart, hur lång tid det tog och vad det berodde på, men aldrig adressen.
+#[test]
+fn loggen_sager_hur_lang_tid_ett_hopp_tog() {
+    fair(|| {
+        let data = film(30, &["-g", "25", "-muxrate", "2M"]);
+        let slow = Arc::new(AtomicBool::new(false));
+        let late = slow.clone();
+        let server = Server::single(move |r, s| {
+            if late.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(400));
+            }
+            file(r, s, &data)
+        });
+        let (mut log, mut last, mut step) = (Vec::new(), 0, 0);
+        watch_until(net(&server.url("/film/kalle/hemlis/1.ts")), 1.0, seconds(6.0), |player, time| {
+            // Ett hopp som bara läser, och två tätt där servern dröjer.
+            if step == 0 && time > seconds(1.0) {
+                assert!(player.seek(12.0));
+                step = 1;
+            } else if step == 1 && time > seconds(3.0) {
+                slow.store(true, Ordering::SeqCst);
+                assert!(player.seek(5.0) && player.seek(21.0));
+                step = 2;
+            }
+            while let Some((number, _, event)) = player.event(last) {
+                last = number;
+                let event = event.to_string();
+                assert!(!event.contains("kalle") && !event.contains("hemlis"));
+                if event.starts_with("hopp till") {
+                    println!("{event}");
+                    log.push(event);
+                }
+            }
+        });
+        assert!(log.len() == 2 && log[0].starts_with("hopp till 0:00:12: ") && log[1].starts_with("hopp till 0:00:21: "), "{log:?}");
+        assert!(!log[0].contains("Ett hopp före") && log[1].ends_with(". Ett hopp före det hann inte visa något"), "{log:?}");
+        // Till första bilden, väntan på servern och läsning.
+        let times: Vec<Vec<f64>> = log.iter().map(|l| l.split_whitespace().filter_map(|w| w.parse().ok()).collect()).collect();
+        assert!(times[0][0] < 0.35 && times[0][1] < 0.2, "{log:?}");
+        assert!(times[1][1] >= 0.4 && times[1][2] < 0.35 && (times[1][0] - times[1][1] - times[1][2]).abs() < 0.02, "{log:?}");
+    });
+}
+
+/// En kanal som servern bryter efter en sekund. Byter appen kanal strax efteråt var det appen som
+/// stängde, och det är inget att säga. Annars är det ett avbrott.
+#[test]
+fn loggen_sager_avbrott_men_inte_nar_vi_byter_kanal() {
+    let data = CHANNEL.clone();
+    for changes in [true, false] {
+        let begun = Instant::now();
+        let broken = Arc::new(AtomicBool::new(false));
+        let (data, told) = (data.clone(), broken.clone());
+        let server = Server::new(move |r, s| {
+            // Den som byter kanal har stängt den förra, så där svarar ingen mer.
+            let gone = changes && r.path == "/1.ts";
+            if r.connection == 0 || !gone {
+                channel(s, &data, begun, 2.0, if r.connection == 0 { 1.0 } else { 99.0 });
+            }
+            if r.connection == 0 || gone {
+                reset(s);
+                told.store(true, Ordering::SeqCst);
+            }
+            false
+        });
+        let (mut log, mut last, mut since) = (Vec::new(), 0, None);
+        watch_until(net(&server.url("/1.ts")), 1.0, seconds(3.0), |player, _| {
+            if broken.load(Ordering::SeqCst) && since.is_none() {
+                since = Some(Instant::now());
+            }
+            if changes && since.is_some_and(|s| s.elapsed() > Duration::from_millis(60)) && server.requests().iter().all(|r| r.path != "/2.ts") {
+                player.change(net(&server.url("/2.ts")));
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            while let Some((number, _, event)) = player.event(last) {
+                last = number;
+                log.push(event.to_string());
+            }
+        });
+        println!("byter {changes}: {log:#?}");
+        let again = log.iter().filter(|l| l.starts_with("försöker igen")).count();
+        assert_eq!(again, usize::from(!changes), "{log:?}");
+    }
 }

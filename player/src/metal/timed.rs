@@ -40,7 +40,7 @@ pub(crate) unsafe fn set_up(device: Raw, layer: Raw) {
     let _pool = Pool::new();
     // SAFETY: enligt ovan. Det som inte finns i alla system frågas efter först.
     unsafe {
-        dress(device, layer, false);
+        dress(device, layer, None);
         let can = |name: &CStr| send!(layer, c"respondsToSelector:", selector(name) => Raw; i8) != 0;
         // Tiden för en bild gäller när lagret följer skärmen, och inte fönstrets ändringar.
         if can(c"setDisplaySyncEnabled:") {
@@ -54,6 +54,23 @@ pub(crate) unsafe fn set_up(device: Raw, layer: Raw) {
         if can(c"setMaximumDrawableCount:") {
             send!(layer, c"setMaximumDrawableCount:", SURFACES => usize);
         }
+    }
+}
+
+/// Ställer om ett lager som `set_up` har ställt in, för HDR eller vanlig bild. I huvudtråden, när ingen
+/// yta är på väg.
+///
+/// # Safety
+/// Som `set_up`.
+pub(crate) unsafe fn change(device: Raw, layer: Raw, look: Option<u32>) {
+    let _pool = Pool::new();
+    let all = class(c"CATransaction");
+    // SAFETY: enligt ovan. Allt byts på en gång, och utan övergång.
+    unsafe {
+        send!(all, c"begin");
+        send!(all, c"setDisableActions:", 1 => i8);
+        dress(device, layer, look);
+        send!(all, c"commit");
     }
 }
 
@@ -154,7 +171,10 @@ impl Renderer {
             let drawable = own.raw();
             let given = Instant::now();
             let texture = Own::shared(send!(drawable, c"texture"; Raw)).ok_or("lagret har ingen textur")?;
-            let work = self.encode(&target(texture), false, picture, text)?;
+            let target = target(texture);
+            // Ytan avgör, så att en från före ett byte aldrig får fel sorts färger.
+            let wide = target.format == BGR10A2;
+            let work = self.encode(&target, wide, picture, text)?;
             let upload = if new.is_some() { loaded - begun } else { Duration::ZERO };
             last(drawable, Parts { wait: given - loaded, draw: loaded - begun + given.elapsed(), upload });
             match at.and_then(host) {

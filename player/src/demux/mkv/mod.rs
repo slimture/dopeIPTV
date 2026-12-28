@@ -552,4 +552,18 @@ impl Demuxer for MkvDemuxer {
     fn jump(&mut self) -> Option<u64> {
         MkvDemuxer::jump(self)
     }
+
+    /// Längden skrivs först när inspelningen är klar.
+    fn may_grow(&self) -> bool {
+        self.segment.is_some() && self.segment_end.is_none()
+    }
+
+    fn rests(&mut self) -> bool {
+        self.may_grow() && !self.tracks.is_empty() && self.seeking.jump.is_none() && self.seeking.is_idle()
+    }
+
+    /// Hur lång den är i tid står ingenstans.
+    fn grown(&mut self, _length: u64, _tail: &[u8]) -> bool {
+        true
+    }
 }

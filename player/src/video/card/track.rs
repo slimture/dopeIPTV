@@ -59,7 +59,7 @@ impl Hub {
 /// Så länge väntar vi på en bild.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// Så många bilder får kortet ha på gång.
-const BUSY: usize = 8;
+pub(super) const BUSY: usize = 8;
 
 /// Svaret på en bild. Släpps det utan svar räknas kortet som förlorat.
 pub struct Reply {
@@ -112,6 +112,9 @@ pub struct Track<C: Stream> {
     half: Option<(C::Picture, Option<Vec<State>>)>,
     outputs: VecDeque<(C::Shown, State)>,
     backlog: Backlog<C::Event>,
+    /// Förledet får inget mer just nu, och om kortet vet det.
+    pub ended: bool,
+    closed: bool,
     /// Hur bilderna når skärmen: det som ska sägas, och det som är sagt.
     pub paths: VecDeque<String>,
     said: Vec<String>,
@@ -120,7 +123,7 @@ pub struct Track<C: Stream> {
 impl<C: Stream> Track<C> {
     pub fn new(front: C::Front, events: VecDeque<C::Event>, engine: Box<dyn Engine>, waker: Option<Waker>) -> Self {
         let hub = Arc::new(Hub { waker: Mutex::new(waker), ..Hub::default() });
-        let mut track = Self { front, engine, hub, states: HashMap::new(), half: None, outputs: VecDeque::new(), backlog: Backlog::default(), paths: VecDeque::new(), said: Vec::new() };
+        let mut track = Self { front, engine, hub, states: HashMap::new(), half: None, outputs: VecDeque::new(), backlog: Backlog::default(), ended: false, closed: false, paths: VecDeque::new(), said: Vec::new() };
         for event in events {
             track.take(event);
         }
@@ -144,21 +147,35 @@ impl<C: Stream> Track<C> {
     /// om den är trasig, och i sig själv. `None` också när kortet är slut, se `fault`.
     pub fn next(&mut self, wait: bool) -> Option<(C::Shown, Option<Pixels>, bool, bool)> {
         self.advance();
+        // Mitt i strömmen kan kretsen behöva mer innan den lämnar bilden.
+        let wait = wait && (!self.engine.streams() || self.ended || self.outputs.len() >= self.engine.waiting());
         let (_, state) = self.outputs.front()?;
+        self.engine.hurry(state.get().is_none());
         if wait && !self.hub.wait(|| state.get().is_some()) || self.fault().is_some() {
             return None;
         }
         let answer = state.get()?;
         let (pixels, broken, torn) = (answer.pixels.clone(), answer.broken, answer.torn);
+        self.engine.hurry(false);
         let (shown, _) = self.outputs.pop_front()?;
         self.backlog.delivered(C::id(&shown));
         self.advance();
+        // Kortet kan ha fått alla bilder långt innan den första ritas.
+        if self.engine.streams() {
+            self.note();
+        }
         Some((shown, pixels, broken, torn))
     }
 
     pub fn advance(&mut self) {
         while self.outputs.len() < self.engine.waiting() && self.fault().is_none() {
-            let Some(event) = C::next(&mut self.front) else { break };
+            let Some(event) = C::next(&mut self.front) else {
+                if self.ended && !std::mem::replace(&mut self.closed, true) {
+                    self.engine.finish();
+                }
+                break;
+            };
+            self.closed = false;
             self.take(event);
         }
     }
@@ -177,7 +194,11 @@ impl<C: Stream> Track<C> {
                         self.half = None;
                         hole(state);
                     }
-                    self.outputs.push_back((shown.clone(), state.clone()));
+                    let state = match C::again(shown).filter(|_| self.engine.streams()) {
+                        Some(data) => self.again(state.clone(), data),
+                        None => state.clone(),
+                    };
+                    self.outputs.push_back((shown.clone(), state));
                 }
                 Mark::Show(id)
             }
@@ -225,23 +246,45 @@ impl<C: Stream> Track<C> {
             return;
         };
         let fields: Vec<&C::Picture> = half.iter().map(|(first, _)| first).chain([picture]).collect();
-        let busy = &self.hub.busy;
-        if !self.hub.wait(|| busy.load(Ordering::Relaxed) < BUSY) {
+        let damaged = fields.iter().any(|field| C::damaged(field));
+        self.submit(state, refs, damaged, |engine, reply| C::submit(engine, &fields, reply));
+    }
+
+    /// En kopia av en bild som kretsen redan har, som den lämnar en gång till.
+    fn again(&mut self, old: State, data: &[u8]) -> State {
+        if old.get().is_some_and(|answer| answer.pixels.is_none()) {
+            return old;
+        }
+        let state = State::default();
+        self.submit(state.clone(), vec![old], false, |engine, reply| engine.again(data, reply));
+        state
+    }
+
+    fn submit(&mut self, state: State, refs: Vec<State>, damaged: bool, f: impl FnOnce(&mut dyn Engine, Reply) -> Result<(), Fault>) {
+        let (busy, most) = (&self.hub.busy, self.engine.busy());
+        if !self.hub.wait(|| busy.load(Ordering::Relaxed) < most) {
             return;
         }
         busy.fetch_add(1, Ordering::Relaxed);
         let reply = Reply { hub: self.hub.clone(), state, refs, answered: false };
         let engine = &mut self.engine;
-        let result = catch_unwind(AssertUnwindSafe(|| C::submit(&mut **engine, &fields, reply)));
+        let result = catch_unwind(AssertUnwindSafe(|| f(&mut **engine, reply)));
         if let Err(fault) = result.unwrap_or_else(|_| Err(Fault::Gone("fel i vår kod för kortet".into()))) {
             // Vad kortet säger om en skadad bild gäller inte de hela.
             let fault = match fault {
-                Fault::Never(why) if fields.iter().any(|field| C::damaged(field)) => Fault::Gone(why),
+                Fault::Never(why) if damaged => Fault::Gone(why),
                 fault => fault,
             };
             // Felet från motorn säger mer än det tappade svaret.
             *lock(&self.hub.fault) = Some(fault);
-        } else if let Some(path) = self.engine.path().filter(|path| !self.said.contains(path)) {
+        } else {
+            self.note();
+        }
+    }
+
+    /// Säger hur bilderna når skärmen, när det är nytt.
+    fn note(&mut self) {
+        if let Some(path) = self.engine.path().filter(|path| !self.said.contains(path)) {
             self.said.push(path.clone());
             self.paths.push_back(path);
         }

@@ -312,7 +312,7 @@ pub struct Seen {
     pub sum: u64,
 }
 
-fn seen(picture: &Picture) -> Seen {
+pub fn seen(picture: &Picture) -> Seen {
     let mut sum = DefaultHasher::new();
     for plane in 0..3 {
         let view = picture.plane(plane);

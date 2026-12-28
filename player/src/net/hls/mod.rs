@@ -12,6 +12,7 @@ use super::dash::{self, Dash};
 use super::backoff::{Backoff, denied};
 use super::error::{Cause, Error, Kind};
 use super::http::{Client, Head, Note};
+use super::patience::Supply;
 use super::url::Url;
 use super::{Chunk, Quiet};
 use crate::demux::{Codec, bare, mp4};
@@ -27,6 +28,20 @@ const FROM_END: f64 = 3.0;
 const TRIES: usize = 3;
 /// Så många gånger i rad får listan utebli innan vi börjar om från adressen vi fick.
 const LIST_TRIES: usize = 3;
+/// Saknas en bit i en sändning fast det finns fler efter den får den så här lång tid på sig,
+/// räknat i måltider och som mest i sekunder. Nekas den av något annat skäl är det oftast
+/// hela servern, och då får den längre tid.
+const LATE: f64 = 0.5;
+const LATEST: f64 = 3.0;
+const REFUSED_FOR: f64 = 5.0;
+/// Men när spelaren har mindre kvar än så här, i sekunder, är det dags att ta det som finns.
+const NEED: f64 = 1.0;
+/// Tätare än så frågar vi inte efter en bit som inte finns.
+const SOON: Duration = Duration::from_millis(500);
+/// Och så tätt frågar vi, i så här många sekunder, när bilden väntar på den.
+const EAGER: f64 = 20.0;
+/// Så många bitar framåt provas innan de som saknades räknas som borta.
+const FORWARD: u64 = 8;
 /// En film, och en sändning som aldrig kom i gång, ger upp efter så många
 /// misslyckanden i rad.
 const GIVE_UP: usize = 6;
@@ -172,6 +187,14 @@ struct Lane {
     secret: Option<Secret>,
     /// Den här biten finns inte på servern: från och till, i sekunder.
     hole: Option<(f64, f64)>,
+    /// Den första av bitarna som inte gick att hämta, medan de efter den provas.
+    missed: Option<u64>,
+    /// När den började krångla, och när den ska provas igen.
+    troubled: Option<Instant>,
+    again: Option<Instant>,
+    /// Listan ska hämtas innan dess, för att se om servern alls svarar, och om den gjorde det.
+    prove: bool,
+    proven: bool,
     /// Så många i rad har saknats, och har någon alls kommit?
     gone: usize,
     worked: bool,
@@ -235,6 +258,10 @@ pub struct Hls {
     seen: Vec<String>,
     backoff: Backoff,
     quiet: Quiet,
+    /// Felet är sagt, och ska tas tillbaka när det kommer något.
+    failing: bool,
+    /// Så mycket spelaren har kvar, när någon spelar.
+    pub supply: Supply,
 }
 
 fn sound_of(codecs: &str) -> Codec {
@@ -334,6 +361,11 @@ impl Lane {
             shift: None,
             secret: None,
             hole: None,
+            missed: None,
+            troubled: None,
+            again: None,
+            prove: false,
+            proven: false,
             gone: 0,
             worked: false,
         }
@@ -501,6 +533,16 @@ impl Lane {
         self.settle();
     }
 
+    /// Inget är fel med biten på tur.
+    fn calm(&mut self) {
+        (self.missed, self.troubled, self.again, self.prove, self.proven) = (None, None, None, false, false);
+    }
+
+    /// Väntar den på att prova samma bit igen?
+    fn rests(&self) -> bool {
+        self.again.is_some_and(|again| again > Instant::now())
+    }
+
     /// Till biten efter.
     fn step(&mut self) {
         let length = self.segment().map_or(0.0, |s| s.duration);
@@ -582,6 +624,8 @@ impl Hls {
             seen: Vec::new(),
             backoff: Backoff::new(client.options.waits),
             quiet: Quiet::new(&client.options),
+            failing: false,
+            supply: Supply::default(),
         };
         this.enter(client, url, text)?;
         let first = this.lanes[0].beginning();
@@ -906,7 +950,10 @@ impl Hls {
         let seen = |l: &&Lane| l.role != Role::Text;
         let together = self.lanes.iter().filter(seen).all(|l| l.breaks() == self.lanes[0].breaks());
         self.lanes.iter_mut().for_each(|l| l.crossed = together);
-        self.lanes.iter_mut().for_each(|l| (l.hole, l.gone) = (None, 0));
+        self.lanes.iter_mut().for_each(|l| {
+            l.calm();
+            (l.hole, l.gone) = (None, 0);
+        });
         self.fresh = true;
         self.say_place();
     }
@@ -1045,8 +1092,9 @@ impl Hls {
                     let lane = self.lane();
                     lane.given += count as u64;
                     (lane.worked, lane.gone) = (true, 0);
+                    lane.calm();
                     (self.begun, self.fresh) = (true, false);
-                    if self.backoff.failures() > 0 {
+                    if std::mem::take(&mut self.failing) || self.backoff.failures() > 0 {
                         client.tell(None);
                         // Texten kan ha gett upp för att nätet var borta.
                         self.lanes.iter_mut().filter(|l| l.role == Role::Text).for_each(|l| l.failures = 0);
@@ -1088,8 +1136,8 @@ impl Hls {
             (true, true) => {
                 let (late, early) = if sound.position <= main.position { (at, 0) } else { (0, at) };
                 let (this, other) = (&self.lanes[late], &self.lanes[early]);
-                // Hellre något ur den andra än att vänta på en lista.
-                let empty = this.next >= this.end() && this.wait() > 0.0;
+                // Hellre något ur den andra än att vänta på en lista, eller på en bit som saknas.
+                let empty = this.next >= this.end() && this.wait() > 0.0 || this.rests() && !other.rests();
                 let near = other.position < this.position + APART * this.target();
                 Some(if empty && near && other.next < other.end() { early } else { late })
             }
@@ -1145,6 +1193,22 @@ impl Hls {
             self.skip();
             return Ok(Next::Go);
         }
+        if self.lane().rests() {
+            if self.lane().wait() > 0.0 {
+                client.cancel().sleep(NAP)?;
+                return Ok(Next::Wait);
+            }
+            self.reload(client)?;
+            let lane = self.lane();
+            if lane.changed && lane.next + 1 < lane.end() {
+                lane.again = None; // Nu finns det något efter den, så nu avgörs det.
+            }
+            return Ok(Next::Go);
+        }
+        if std::mem::take(&mut self.lane().prove) {
+            self.reload(client)?;
+            return Ok(Next::Go);
+        }
         if let Err(error) = self.begin(client, segment) {
             self.failed(client, error)?;
         }
@@ -1159,6 +1223,7 @@ impl Hls {
         }
         let position = self.lanes.iter().map(|l| l.position).fold(f64::MIN, f64::max);
         let lane = self.lane();
+        lane.calm();
         let number = lane.beginning();
         lane.go(number, position);
         lane.begins = position - lane.start_of(number);
@@ -1282,6 +1347,7 @@ impl Hls {
         let url = segment.base.as_deref().unwrap_or(&self.lane().url).join(&segment.uri)?;
         let started = Instant::now();
         ask(client, &url, segment.range)?;
+        self.pass_missed(client);
         let look = self.must_look(client).then_some(height::LOOK);
         let lane = &self.lanes[self.at];
         let (first, text) = (self.begun && lane.given == 0, lane.role == Role::Text);
@@ -1518,7 +1584,7 @@ impl Hls {
         match self.load(client, self.at) {
             Ok(()) => {
                 let lane = self.lane();
-                (lane.failures, lane.hurry) = (0, false);
+                (lane.failures, lane.hurry, lane.proven) = (0, false, true);
                 self.stale += usize::from(!self.begun && !self.lanes[self.at].changed);
                 if self.stale >= STALE && let Some(error) = self.refused.take() {
                     return Err(error); // Bitarna som finns gick inte att hämta, och det kommer inga fler.
@@ -1613,21 +1679,82 @@ impl Hls {
         if hopeless || client.gives_up(&error) || may_give_up && self.backoff.failures() + 1 >= GIVE_UP {
             return Err(error);
         }
-        if !self.lane().list.ended && self.lane().tries >= TRIES {
-            self.skip();
-        }
         self.refused = Some(error.clone()).filter(|_| !self.begun);
+        if !self.lane().list.ended {
+            self.lack_live(client, error);
+            return Ok(());
+        }
         let wait = self.backoff.refused(&error);
         client.tell(Some(error));
-        client.cancel().sleep(wait)?;
-        if !self.lane().list.ended && self.lane().tries > 0 {
-            // Biten kan ha försvunnit ur listan medan vi stod still.
-            match self.load(client, self.at) {
-                Ok(()) => self.after_load(),
-                Err(e) => self.list_failed(client, e)?,
+        client.cancel().sleep(wait)
+    }
+
+    /// En bit i en sändning gick inte att hämta. Finns det bitar efter den kan den vara borta,
+    /// och då provas de när den har fått sin tid eller när spelaren snart inte har mer. Först när
+    /// en av dem kommer hoppas de före över. Finns det inga kostar det inget att vänta: biten är
+    /// kanske bara sen, och svarar servern nej på allt är det servern det är fel på.
+    fn lack_live(&mut self, client: &mut Client, error: Error) {
+        let now = Instant::now();
+        let left = if self.fresh { Some(0.0) } else { self.supply.left(now) };
+        let answered = matches!(error.kind, Kind::Status { .. });
+        let absent = matches!(error.kind, Kind::Status { code: 404 | 410, .. });
+        let gone = matches!(error.kind, Kind::Status { code: 410, .. });
+        let lane = &self.lanes[self.at];
+        let known = self.is_known(lane.position, lane.position + lane.segment().map_or(0.0, |s| s.duration));
+        let scale = f64::from(client.options.waits);
+        let lane = self.lane();
+        let took = now.duration_since(*lane.troubled.get_or_insert(now)).as_secs_f64();
+        let most = scale * if absent { (LATE * lane.target()).min(LATEST) } else { REFUSED_FOR };
+        let proven = std::mem::take(&mut lane.proven);
+        // Dör förbindelsen säger det inget om biten, om inte listan går att hämta.
+        let sure = match lane.tries {
+            _ if absent => true,
+            tries if answered => tries >= 2 || lane.missed.is_some(),
+            tries => tries >= TRIES && proven,
+        };
+        let over = known || gone || lane.missed.is_some() || took >= most || left.is_some_and(|left| left < NEED);
+        client.tell(Some(error.clone()));
+        if sure && over && lane.next + 1 < lane.end() {
+            let first = *lane.missed.get_or_insert(lane.next);
+            let started = lane.given > 0;
+            lane.step();
+            if started || lane.next - first >= FORWARD {
+                self.pass_missed(client);
+                self.lane().troubled = Some(now);
             }
+            self.failing = true;
+            return;
         }
-        Ok(())
+        self.failing = true;
+        let mut wait = self.backoff.refused(&error);
+        if absent {
+            wait = wait.max(SOON.mul_f64(scale));
+        }
+        let told = matches!(error.kind, Kind::Status { retry_after: Some(_), .. }) || error.cause() == Cause::Login;
+        match left {
+            Some(left) if left > NEED && !told => wait = wait.min(Duration::from_secs_f64(left - NEED)),
+            // Nu står bilden still, eller gör det strax. Då ska det märkas fort att biten finns igen.
+            Some(_) if !told && !denied(&error) && error.cause() != Cause::Full && took < EAGER * scale => wait = wait.min(SOON.mul_f64(scale)),
+            _ => {}
+        }
+        let lane = self.lane();
+        if let Some(first) = lane.missed.take() {
+            // Inget av det efter den fanns heller.
+            let first = first.max(lane.list.first);
+            lane.go(first, lane.begins + lane.start_of(first));
+        }
+        (lane.again, lane.prove) = (Some(now + wait), !absent);
+    }
+
+    /// Bitarna före den på tur var borta, för den här finns.
+    fn pass_missed(&mut self, client: &Client) {
+        let lane = self.lane();
+        let Some(first) = lane.missed.take() else { return };
+        lane.hole = Some((lane.begins + lane.start_of(first), lane.position));
+        if let Some(error) = client.trouble().lock().ok().and_then(|t| t.clone()) {
+            client.note(Note::Missing(error));
+        }
+        if self.fresh { self.say_place() } else { self.say_skipped() }
     }
 }
 

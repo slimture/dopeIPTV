@@ -85,6 +85,7 @@ unsafe extern "C" {
     fn dope_show_mac(context: Raw, error: *mut c_char, size: usize) -> Raw;
     fn dope_show_metal(layer: Raw, error: *mut c_char, size: usize) -> Raw;
     fn dope_show_player(show: Raw, player: Raw);
+    fn dope_show_hdr(show: Raw, on: i32);
     fn dope_show_window(show: Raw, window: u64, timeout_ms: i32) -> i32;
     fn dope_show_size(show: Raw, framebuffer: u32, w: i32, h: i32, turned: i32);
     fn dope_show_redraw(show: Raw);
@@ -493,6 +494,8 @@ fn bilden_ar_den_som_metalritaren_ger() {
             for card in [c"no", c"auto", c"direct"] {
                 let (layer, other) = (Layer::new(Way::Fresh), Layer::new(Way::Fresh));
                 let show = start(&layer, 700, 500);
+                // Huvudtråden kör ingen kö här, så lagret ställs aldrig om. Då ska bilden bli som utan HDR.
+                dope_show_hdr(show, 1);
                 let player = dope_new(c"finnsinte".as_ptr());
                 assert_eq!(dope_set(player, c"hwdec".as_ptr(), card.as_ptr()), 0);
                 assert_eq!(dope_open(player, address.as_ptr()), 0);

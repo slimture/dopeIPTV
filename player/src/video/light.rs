@@ -104,7 +104,7 @@ pub const SCENE: f64 = 0.2;
 pub const SCENE_PEAK: f64 = USUAL / WHITE;
 
 /// Bildens ljusaste punkt i cd/m², efter det som sägs om den.
-fn peak(colour: &Colour) -> f64 {
+pub fn peak(colour: &Colour) -> f64 {
     let measured = colour.light.map(|l| f64::from(l.0));
     let screen = colour.mastering.map(|m| f64::from(m.brightest) / 10_000.0);
     // Orimliga värden förekommer: då är det bättre att gissa.

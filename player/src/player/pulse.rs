@@ -35,6 +35,9 @@ pub enum Event {
     /// Det här vet vi om kanalen sedan förra gången.
     Recalled(super::memory::Memory),
     FirstPicture(Duration),
+    /// Någon hoppade hit, i sekunder, och så lång tid tog det till första bilden. Av den
+    /// väntade vi så länge på servern, och så många hopp före det här hann inte visa något.
+    Jumped { to: f64, took: Duration, server: Duration, unseen: usize },
     /// Data tog slut.
     Stalled,
     /// Det gick vidare efter så lång tid, med så många sekunder i reserv.
@@ -96,6 +99,16 @@ impl std::fmt::Display for Event {
                 if memory.behind > 0.0 { write!(f, ", ligger {:.1} s efter", memory.behind) } else { Ok(()) }
             }
             Self::FirstPicture(time) => write!(f, "första bilden efter {} ms", time.as_millis()),
+            Self::Jumped { to, took, server, unseen } => {
+                let (at, took, server) = (*to as u64, took.as_secs_f64(), server.as_secs_f64());
+                write!(f, "hopp till {}:{:02}:{:02}: första bilden efter {took:.2} s", at / 3600, at / 60 % 60, at % 60)?;
+                write!(f, ", varav {server:.2} s väntan på servern och {:.2} s läsning", (took - server).max(0.0))?;
+                match unseen {
+                    0 => Ok(()),
+                    1 => write!(f, ". Ett hopp före det hann inte visa något"),
+                    more => write!(f, ". {more} hopp före det hann inte visa något"),
+                }
+            }
             Self::Stalled => write!(f, "data tog slut, väntar"),
             Self::Resumed { after, reserve } => {
                 write!(f, "går vidare efter {:.1} s, reserv {reserve:.1} s", after.as_secs_f64())

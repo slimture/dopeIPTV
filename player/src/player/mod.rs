@@ -119,8 +119,21 @@ type Format = (Codec, Arc<[u8]>, Option<ColourInfo>);
 /// Ljudet skapas i sin egen tråd.
 pub type OpenSink = Box<dyn FnOnce() -> Box<dyn Sink> + Send>;
 
-pub trait ReadSeek: Read + Seek + Send {}
-impl<T: Read + Seek + Send> ReadSeek for T {}
+pub trait ReadSeek: Read + Seek + Send {
+    /// Så länge sedan är det någon skrev i den, när det är en fil på disken.
+    fn age(&self) -> Option<Duration> {
+        None
+    }
+}
+impl<T: Read + Seek + Send + 'static> ReadSeek for T {
+    fn age(&self) -> Option<Duration> {
+        let written = (self as &dyn std::any::Any).downcast_ref::<std::fs::File>()?.metadata().ok()?.modified().ok()?;
+        Some(written.elapsed().unwrap_or_default())
+    }
+}
+
+/// Har ingen skrivit i filen på så länge är den färdig.
+pub(crate) const SETTLED: Duration = Duration::from_secs(60);
 
 pub enum Source {
     /// Kommer i sin egen takt, som en sändning. En läsning som har fastnat
@@ -196,6 +209,16 @@ impl Source {
         length
     }
 
+    /// Är det en fil som någon kanske skriver i just nu? Säger servern inget om det är svaret ja.
+    pub(crate) fn is_fresh(&self) -> bool {
+        match self {
+            // Lådan är också en ReadSeek, och den vet inget.
+            Self::File(input) => (**input).age().is_some_and(|age| age < SETTLED),
+            Self::Net(feed) => feed.age().is_none_or(|age| age < SETTLED),
+            _ => false,
+        }
+    }
+
     pub(crate) fn cancel(&self) -> Option<Cancel> {
         match self {
             Self::Net(feed) => Some(feed.cancel()),
@@ -238,6 +261,29 @@ struct Timed<T> {
     begins: bool,
     /// Vad paketet är: det kan bytas mitt i en sändning.
     format: Option<Format>,
+}
+
+/// Så länge får ett avbrott vänta på att skrivas i loggen. En app som byter kanal kan stänga
+/// sin egen server strax före `change`, och det är inget avbrott.
+const HOLD: Duration = Duration::from_millis(300);
+
+/// Vad som händer med ett avbrott som är yngre än `HOLD`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Young {
+    Wait,
+    Write,
+    Forget,
+}
+
+/// Ett hopp som någon bad om.
+#[derive(Clone, Copy)]
+struct Hop {
+    to: i64,
+    since: Instant,
+    /// Så länge hade vi väntat på servern då.
+    waited: Duration,
+    /// Så många hopp före det här hann inte visa något.
+    unseen: usize,
 }
 
 #[derive(Default)]
@@ -351,6 +397,10 @@ struct State {
     started: Option<Instant>,
     trouble: Option<Trouble>,
     notes: Option<Notes>,
+    /// Så länge har läsaren väntat på servern, sammanlagt.
+    waited: Duration,
+    /// Någon har hoppat, och bilden därifrån har inte visats än.
+    hop: Option<Hop>,
     /// Det har saknats bilder att visa sedan dess.
     hungry: Option<Instant>,
     /// Så långt har avkodaren tagit bilder ur kön.
@@ -549,9 +599,15 @@ impl State {
     }
 
     /// Skriver in det som nätet har gjort i loggen, med tiden det hände.
-    fn note(&mut self) {
+    fn note(&mut self, young: Young) {
         let Some(notes) = &self.notes else { return };
-        for (at, note) in notes.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+        let mut notes = notes.lock().unwrap_or_else(|e| e.into_inner());
+        let is_young = |(at, note): &(Instant, Note)| matches!(note, Note::Again(error) if error.is_broken()) && at.elapsed() < HOLD;
+        if young == Young::Forget {
+            notes.retain(|note| !is_young(note));
+        }
+        let ready = notes.iter().position(is_young).filter(|_| young == Young::Wait).unwrap_or(notes.len());
+        for (at, note) in notes.drain(..ready) {
             let event = match note {
                 Note::Station(name) => {
                     self.songs.station(name);
@@ -800,7 +856,7 @@ impl Player {
         let (epoch, number) = (state.epoch + 1, state.input + 1);
         let (sound_epoch, set) = (state.sound_epoch + 1, state.set);
         let (trouble, notes) = if let Source::Net(feed) = &input { (Some(feed.trouble()), Some(feed.notes())) } else { (None, None) };
-        state.note();
+        state.note(Young::Forget);
         let mut journal = std::mem::take(&mut state.journal);
         journal.open(Instant::now());
         let net = matches!(input, Source::Net(_));
@@ -850,7 +906,7 @@ impl Player {
     /// öppningen och vad som hände. Texten innehåller aldrig adressen.
     pub fn event(&self, after: u64) -> Option<(u64, Duration, Event)> {
         let mut state = self.shared.lock();
-        state.note();
+        state.note(Young::Wait);
         state.journal.next(after).cloned()
     }
 
@@ -1053,6 +1109,11 @@ impl Player {
             if let (None, Some(started)) = (s.stats.first_picture, s.started) {
                 s.stats.first_picture = Some(now - started);
                 s.journal.add(Event::FirstPicture(now - started), now);
+            }
+            if let Some(hop) = s.hop.take() {
+                let took = now.saturating_duration_since(hop.since);
+                let server = s.waited.saturating_sub(hop.waited).min(took);
+                s.journal.add(Event::Jumped { to: hop.to as f64 / SECOND as f64, took, server, unseen: hop.unseen }, now);
             }
         }
         s.cross(now);
@@ -1380,12 +1441,10 @@ fn read(shared: &Shared, input: Source, number: u64) {
                     }
                     if let Source::Net(feed) = &mut *input && feed.length().is_some() && turn != Turn::Over && demuxer.rests() {
                         rests = true;
-                        if turn == Turn::Wait {
-                            return Ok(Chunk::Nothing);
-                        }
+                        let Turn::Ask { last } = turn else { return Ok(Chunk::Nothing) };
                         let more = feed.more();
                         growth.answered(more);
-                        if more || growth.has_grown() {
+                        if more || !last {
                             return Ok(Chunk::Nothing);
                         }
                         rests = false;
@@ -1432,7 +1491,8 @@ fn read(shared: &Shared, input: Source, number: u64) {
         let Item { input, length, demuxer, waiting, latest, counted, join, video, told, seam, only_sound, scrambled, growth, .. } = &mut item;
         if let Source::Net(feed) = &*input {
             *length = feed.length();
-            growth.sized(*length);
+            growth.sized(*length, input.is_fresh());
+            state.waited = feed.waited();
             state.duration = feed.duration();
             state.can_seek = feed.can_seek_time();
             (state.window, state.range) = (feed.window(), feed.range());
@@ -1458,7 +1518,8 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 *told = true;
             }
         }
-        state.note();
+        let broken = matches!(result, Ok(Chunk::Lost) | Err(_));
+        state.note(if broken { Young::Write } else { Young::Wait });
         // Finns det kanske en ny text att visa?
         let mut texted = false;
         if let Ok(Chunk::Title(size)) = result {
@@ -1475,6 +1536,9 @@ fn read(shared: &Shared, input: Source, number: u64) {
             state.stats.reconnects += 1;
             state.pulse.restart();
             state.journal.add(Event::Reconnected, Instant::now());
+        }
+        if result == Ok(Chunk::Skipped) {
+            state.pulse.restart(); // Det som inte finns är inte försenat, så det säger inget om nätet.
         }
         if state.start.is_some() {
             // Allt som är läst väntar i läsaren tills det är klart var det ska börja.
@@ -1560,11 +1624,11 @@ fn read(shared: &Shared, input: Source, number: u64) {
                     }
                 };
                 let raw = packet.pts;
-                let (time, fresh, packet) = if late {
-                    (raw.map(|t| t as i64), packet.discontinuity, packet)
+                let (time, fresh, onward, packet) = if late {
+                    (raw.map(|t| t as i64), packet.discontinuity, false, packet)
                 } else {
                     let Some(joined) = join.take(which, packet) else { continue };
-                    (joined.time, joined.fresh, joined.packet)
+                    (joined.time, joined.fresh, joined.onward, joined.packet)
                 };
                 let size = packet.data.len();
                 if let (Source::Net(feed), Some(raw), Some(time)) = (&mut *input, raw, time)
@@ -1597,6 +1661,9 @@ fn read(shared: &Shared, input: Source, number: u64) {
                     }
                     if fresh {
                         state.begins = None;
+                    } else if onward {
+                        // Ingen ny början att vänta på, om ljudet undrar.
+                        state.begins = time;
                     }
                     state.video.push_back(Timed { time, fresh, begins: false, item: packet, format });
                 } else {

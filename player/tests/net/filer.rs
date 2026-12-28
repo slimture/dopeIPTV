@@ -1,7 +1,8 @@
 //! Filer hos servrar som krånglar mitt i: arkiv som växer, en webbsida i stället för filen,
 //! delar som utlovas men aldrig ges, och adresser som bara gäller en gång. Frågorna räknas.
-use super::server::{Request, Server, file, respond};
+use super::server::{Request, Server, file, reset, respond};
 use super::{everything, hasty, packets};
+use dopeplayer::net::http::Note;
 use dopeplayer::net::{Cause, Chunk, Feed, Options};
 use std::io::Write;
 use std::net::TcpStream;
@@ -255,4 +256,149 @@ fn bada_adresserna_nekar() {
         // Så många var det förut. En 403 strax efter att vi har lagt på frågas om en gång.
         assert!(asked <= most, "{asked}");
     }
+}
+
+/// Servern ger delar först, och sedan hela filen vid ett hopp. Det som kommer är ändå rätt plats.
+#[test]
+fn delar_forst_och_sedan_hela_filen() {
+    let data = packets(40_000);
+    // Hela filen för alltid, en enda gång, utan längd, och en som bryts på vägen dit.
+    for (name, until) in [("alltid", usize::MAX), ("en gång", 1), ("utan längd", usize::MAX), ("bryts", usize::MAX)] {
+        let served = data.clone();
+        let server = Server::single(move |r, s| {
+            if r.number == 0 || r.number > until {
+                return file(r, s, &served);
+            }
+            if name == "utan längd" {
+                return s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").and_then(|()| s.write_all(&served)).is_ok() && false;
+            }
+            if name == "bryts" && r.number == 1 {
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", served.len());
+                return s.write_all(head.as_bytes()).and_then(|()| s.write_all(&served[..2_000_000])).is_ok() && false;
+            }
+            respond(s, "200 OK", "", &served)
+        });
+        let mut feed = Feed::new(&server.url("/film"), Options { waits: 0.05, ..hasty() }).unwrap();
+        read(&mut feed, &data, 0, 50_000);
+        for to in [4_000_000, 1_000_000, 6_000_000, 100_000] {
+            feed.seek(to as u64).unwrap();
+            read(&mut feed, &data, to, 300_000);
+        }
+        feed.seek(5_000_000).unwrap();
+        read(&mut feed, &data, 5_000_000, data.len() - 5_000_000);
+        assert_eq!(feed.read(&mut [0; 100]), Ok(Chunk::End), "{name}");
+        println!("{name}: {} frågor", server.requests().len());
+        // Framåt läses det vidare på samma svar, så bara hoppen bakåt frågar.
+        assert!(server.requests().len() <= 7 && server.most_open() == 1, "{name}: {}", server.requests().len());
+    }
+}
+
+/// Frågan som prövar löftet om delar får inget svar, och sedan kommer hela filen varje gång.
+#[test]
+fn loftet_om_delar_far_inget_svar() {
+    let data = packets(20_000);
+    let served = data.clone();
+    let server = Server::single(move |r, s| if r.number == 1 { false } else { respond(s, "200 OK", PROMISE, &served) });
+    let mut feed = Feed::new(&server.url("/film"), Options { waits: 0.05, ..hasty() }).unwrap();
+    read(&mut feed, &data, 0, 700_000);
+    feed.seek(3_000_000).unwrap();
+    read(&mut feed, &data, 3_000_000, data.len() - 3_000_000);
+    assert_eq!(feed.read(&mut [0; 100]), Ok(Chunk::End));
+}
+
+/// Ett tomt svar med 200 när en film kopplar om är ett fel som kan gå över.
+#[test]
+fn tomt_svar_mitt_i_filmen() {
+    let data = packets(20_000);
+    let empty = |s: &mut TcpStream| respond(s, "200 OK", "", b"");
+    let bare = |s: &mut TcpStream| s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").is_ok() && false;
+    type Page = fn(&mut TcpStream) -> bool;
+    let pages: [(&str, Page); 2] = [("längden noll", empty), ("utan längd", bare)];
+    for (name, page) in pages {
+        for cut in [100_000, 1_000_000] {
+            for times in [1, 3] {
+                let server = interrupted(data.clone(), cut, times, page);
+                let mut feed = Feed::new(&server.url("/film"), Options { waits: 0.05, ..hasty() }).unwrap();
+                let (got, events) = everything(&mut feed).unwrap_or_else(|e| panic!("{name}, {cut}, {times}: {e}"));
+                assert!(got == data && events.is_empty(), "{name}: {} av {}", got.len(), data.len());
+                assert_eq!((server.requests().len(), server.most_open()), (2 + times, 1), "{name}");
+            }
+            // Går det aldrig över tar det slut, som med 503.
+            let server = interrupted(data.clone(), cut, usize::MAX - 1, page);
+            let error = everything(&mut Feed::new(&server.url("/film"), Options { waits: 0.01, ..hasty() }).unwrap()).unwrap_err();
+            println!("{name}, {cut}: {error}, {} frågor", server.requests().len());
+            assert!((5..=12).contains(&server.requests().len()), "{name}: {} frågor", server.requests().len());
+        }
+    }
+}
+
+fn told(notes: &dopeplayer::net::http::Notes) -> Vec<String> {
+    let notes = notes.lock().unwrap();
+    notes.iter().filter_map(|n| if let Note::Again(error) = &n.1 { Some(error.kind.to_string()) } else { None }).collect()
+}
+
+/// Servern bryter den nya förbindelsen medan den räknar den gamla. Den gamla stängde vi själva, så
+/// det är inget avbrott att berätta om. Bryter den en gång till är det servern.
+#[test]
+fn ett_avbrott_som_vi_orsakade_sags_inte() {
+    let data = packets(20_000);
+    for breaks in [1, 2] {
+        let copy = data.clone();
+        let server = Server::new(move |r, s| {
+            if (1..=breaks).contains(&r.number) {
+                reset(s);
+                return false;
+            }
+            slowly(r, s, &copy, "a", 1_000_000)
+        });
+        // Ett hopp i en fil.
+        let mut feed = Feed::new(&server.url("/film"), Options::default()).unwrap();
+        read(&mut feed, &data, 0, 100_000);
+        feed.seek(3_000_000).unwrap();
+        let begun = Instant::now();
+        read(&mut feed, &data, 3_000_000, 1);
+        println!("hopp, {breaks} avbrott, {:.2} s: {:?}", begun.elapsed().as_secs_f64(), told(&feed.notes()));
+        assert_eq!(told(&feed.notes()).len(), breaks - 1);
+    }
+    for breaks in [1, 2] {
+        // Ett byte till en annan adress hos samma server.
+        let copy = data.clone();
+        let server = Server::new(move |r, s| {
+            if (1..=breaks).contains(&r.number) {
+                reset(s);
+                return false;
+            }
+            slowly(r, s, &copy, "a", 1_000_000)
+        });
+        let options = Options::default();
+        let mut feed = Feed::new(&server.url("/1"), options.clone()).unwrap();
+        read(&mut feed, &data, 0, 100_000);
+        drop(feed);
+        let mut feed = Feed::new(&server.url("/2"), options).unwrap();
+        let begun = Instant::now();
+        read(&mut feed, &data, 0, 1);
+        println!("byte, {breaks} avbrott, {:.2} s: {:?}", begun.elapsed().as_secs_f64(), told(&feed.notes()));
+        assert_eq!(told(&feed.notes()).len(), breaks - 1);
+    }
+}
+
+/// Mitt i en film som ingen har rört är det ett riktigt avbrott, även det första.
+#[test]
+fn ett_riktigt_avbrott_sags() {
+    let data = packets(20_000);
+    let copy = data.clone();
+    let server = Server::new(move |r, s| {
+        if r.number > 0 {
+            return slowly(r, s, &copy, "a", 10_000_000);
+        }
+        let head = format!("HTTP/1.1 206 X\r\nETag: \"a\"\r\nContent-Range: bytes 0-{}/{}\r\nContent-Length: {}\r\n\r\n", copy.len() - 1, copy.len(), copy.len());
+        let _ = s.write_all(head.as_bytes()).and_then(|_| s.write_all(&copy[..500_000]));
+        std::thread::sleep(Duration::from_millis(100));
+        reset(s);
+        false
+    });
+    let mut feed = Feed::new(&server.url("/film"), Options::default()).unwrap();
+    read(&mut feed, &data, 0, 1_000_000);
+    println!("riktigt avbrott: {:?}", told(&feed.notes()));
+    assert_eq!(told(&feed.notes()).len(), 1);
 }

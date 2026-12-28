@@ -82,6 +82,10 @@ impl Memory {
     }
 }
 
+/// Fattas inte mer än så här går det att fortsätta där det slutade: avkodaren lagar det som
+/// saknas (`video/hold.rs`). Bilder kommer inte i den ordning de visas, så lite bakåt går bra.
+const NEAR: std::ops::RangeInclusive<i64> = -SECOND / 5..=SECOND / 2;
+
 #[derive(Default)]
 struct Line {
     /// Läggs till spårets tider. Spåren byter tid var för sig.
@@ -95,6 +99,8 @@ struct Line {
     lane: Option<usize>,
     /// Nästa paket hänger inte ihop med det förra.
     broken: bool,
+    /// Det är samma ström, så det kan fortsätta där det slutade om klockan gör det.
+    same: bool,
 }
 
 /// Så många stycken bakåt går det att räkna tiden i.
@@ -135,6 +141,8 @@ pub struct Joined {
     pub packet: Packet,
     /// Avkodaren ska börja om här.
     pub fresh: bool,
+    /// Det fattas en liten bit, men avkodaren fortsätter där den var.
+    pub onward: bool,
 }
 
 fn mark(packet: &Packet) -> Option<u64> {
@@ -161,7 +169,7 @@ impl Join {
 
     pub fn hole(&mut self) {
         self.tolerance = Some(HOLE);
-        self.lines.iter_mut().for_each(|l| l.broken = true);
+        self.lines.iter_mut().for_each(|l| (l.broken, l.same) = (true, true));
     }
 
     /// Något annat börjar, med sina egna tider.
@@ -172,13 +180,15 @@ impl Join {
         }
         self.hole();
         self.tolerance = Some(ROUNDING);
+        self.lines.iter_mut().for_each(|l| l.same = false);
     }
 
     /// Den egna strömmen `lane` är så många stycken efter bilden. Noll är ikapp.
     pub fn behind(&mut self, lane: usize, parts: usize) {
         let part = self.parts.len().checked_sub(parts).and_then(|at| self.parts.get(at));
         self.late = part.map(|(times, offset)| Late { lane, times: times.clone(), offset: *offset, broken: true });
-        self.lines[Which::Audio as usize].broken = true;
+        let line = &mut self.lines[Which::Audio as usize];
+        (line.broken, line.same) = (true, false);
     }
 
     /// Ger paketet dess tid, om det hör till en ström som ligger efter.
@@ -220,10 +230,15 @@ impl Join {
         // Ett ljud som väljs börjar lite före där vi är. Det är samma klocka ändå.
         let lane = lane_of(packet.track);
         line.settled &= std::mem::replace(&mut line.lane, lane) == lane;
-        let fresh = std::mem::take(&mut line.broken);
-        packet.discontinuity |= fresh;
+        let broken = std::mem::take(&mut line.broken);
+        let before = (line.last, line.offset, line.same && self.anchor.is_none());
+        packet.discontinuity |= broken;
         let time = packet.pts.map(|pts| self.time(which, pts));
-        Some(Joined { time, packet, fresh })
+        let near = which == Which::Video
+            && before.2
+            && self.lines[which as usize].offset == before.1
+            && time.zip(before.0).is_some_and(|(time, last)| NEAR.contains(&(time - last)));
+        Some(Joined { time, packet, fresh: broken && !near, onward: broken && near })
     }
 
     /// Tiden för något som följer med bilden och ljudet, utan att styra dem.

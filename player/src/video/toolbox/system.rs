@@ -43,6 +43,8 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn CMVideoFormatDescriptionCreateFromH264ParameterSets(allocator: Raw, count: usize, sets: *const *const u8, sizes: *const usize, length: c_int, out: *mut Raw) -> i32;
     fn CMVideoFormatDescriptionCreateFromHEVCParameterSets(allocator: Raw, count: usize, sets: *const *const u8, sizes: *const usize, length: c_int, more: Raw, out: *mut Raw) -> i32;
+    static kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: Raw;
+    fn CMVideoFormatDescriptionCreate(allocator: Raw, codec: u32, width: i32, height: i32, extensions: Raw, out: *mut Raw) -> i32;
     fn CMBlockBufferCreateWithMemoryBlock(allocator: Raw, memory: *mut c_void, length: usize, inner: Raw, source: Raw, offset: usize, size: usize, flags: u32, out: *mut Raw) -> i32;
     fn CMBlockBufferReplaceDataBytes(from: *const c_void, to: Raw, offset: usize, length: usize) -> i32;
     fn CMSampleBufferCreateReady(allocator: Raw, data: Raw, format: Raw, samples: isize, times: isize, time: Raw, sizes: isize, size: *const usize, out: *mut Raw) -> i32;
@@ -70,6 +72,8 @@ unsafe extern "C" {
     static kCFTypeDictionaryKeyCallBacks: c_void;
     static kCFTypeDictionaryValueCallBacks: c_void;
     fn CFRetain(object: Raw) -> Raw;
+    fn CFDataCreate(allocator: Raw, bytes: *const u8, length: std::ffi::c_long) -> Raw;
+    fn CFStringCreateWithBytes(allocator: Raw, bytes: *const u8, length: std::ffi::c_long, encoding: u32, external: u8) -> Raw;
     fn CFBooleanGetValue(value: Raw) -> u8;
     fn CFNumberCreate(allocator: Raw, kind: isize, value: *const c_void) -> Raw;
     fn CFDictionaryCreate(allocator: Raw, keys: *const Raw, values: *const Raw, count: isize, on_keys: *const c_void, on_values: *const c_void) -> Raw;
@@ -210,6 +214,44 @@ fn kind(shape: &Shape) -> u32 {
     u32::from_be_bytes(*name)
 }
 
+const ASCII: u32 = 0x600;
+
+/// VP9 och AV1 beskrivs med rutan som de har i en MP4-fil.
+fn boxed(codec: &[u8; 4], name: &[u8; 4], shape: &Shape, record: &[u8]) -> Result<Object, i32> {
+    let mut out = null();
+    // SAFETY: innehållet kopieras, och ordböckerna tar egna andelar i allt.
+    let code = unsafe {
+        let data = made(0, CFDataCreate(null(), record.as_ptr(), record.len() as std::ffi::c_long))?;
+        let name = made(0, CFStringCreateWithBytes(null(), name.as_ptr(), 4, ASCII, 0))?;
+        let atoms = dictionary(&[(name.0, data.0)])?;
+        let all = dictionary(&[(kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms, atoms.0)])?;
+        let (_, _, width, height) = shape.visible;
+        CMVideoFormatDescriptionCreate(null(), u32::from_be_bytes(*codec), width as i32, height as i32, all.0, &mut out)
+    };
+    made(code, out)
+}
+
+/// VP9 och AV1 är tillägg som programmet måste be om. Funktionen finns från macOS 11 och
+/// iOS 26.2, så den får inte länkas. Görs en gång per format.
+fn supplement(codec: Codec) {
+    use std::sync::Once;
+    static DONE: [Once; 2] = [const { Once::new() }; 2];
+    let (once, name) = match codec {
+        Codec::Vp9 => (&DONE[0], b"vp09"),
+        Codec::Av1 => (&DONE[1], b"av01"),
+        _ => return,
+    };
+    once.call_once(|| {
+        let Some(library) = crate::library::open(&[c"/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox"]) else { return };
+        // SAFETY: funktionen har den typen i VTUtilities.h, och biblioteket stängs aldrig.
+        unsafe {
+            if let Ok(ask) = crate::library::find(library, c"VTRegisterSupplementalVideoDecoderIfAvailable") {
+                std::mem::transmute::<*mut c_void, unsafe extern "C" fn(u32)>(ask)(u32::from_be_bytes(*name));
+            }
+        }
+    });
+}
+
 #[derive(Default)]
 pub struct VideoToolbox;
 
@@ -218,7 +260,14 @@ impl System for VideoToolbox {
     type Description = Object;
     type Session = Session;
 
-    fn describe(&self, codec: Codec, sets: &[&[u8]]) -> Result<Object, i32> {
+    fn describe(&self, codec: Codec, shape: &Shape, sets: &[&[u8]]) -> Result<Object, i32> {
+        supplement(codec);
+        let record = sets.first().copied().unwrap_or_default();
+        match codec {
+            Codec::Vp9 => return boxed(b"vp09", b"vpcC", shape, record),
+            Codec::Av1 => return boxed(b"av01", b"av1C", shape, record),
+            Codec::H264 | Codec::Hevc => {}
+        }
         let starts: Vec<*const u8> = sets.iter().map(|s| s.as_ptr()).collect();
         let sizes: Vec<usize> = sets.iter().map(|s| s.len()).collect();
         let mut out = null();
@@ -227,8 +276,7 @@ impl System for VideoToolbox {
             match codec {
                 Codec::H264 => CMVideoFormatDescriptionCreateFromH264ParameterSets(null(), sets.len(), starts.as_ptr(), sizes.as_ptr(), 4, &mut out),
                 Codec::Hevc => CMVideoFormatDescriptionCreateFromHEVCParameterSets(null(), sets.len(), starts.as_ptr(), sizes.as_ptr(), 4, null(), &mut out),
-                // Ingen sådan avkodare: nekas redan i `card::open`.
-                Codec::Vp9 | Codec::Av1 => -12906,
+                Codec::Vp9 | Codec::Av1 => unreachable!("redan klart"),
             }
         };
         made(code, out)

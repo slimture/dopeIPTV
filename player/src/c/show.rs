@@ -138,6 +138,14 @@ pub unsafe extern "C" fn dope_show_black(show: *mut Show, on: i32) {
 /// # Safety
 /// Som `dope_show_player`.
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn dope_show_hdr(show: *mut Show, on: i32) {
+    // SAFETY: enligt huvudfilen.
+    guard((), || unsafe { show::of(show) }.into_iter().for_each(|s| s.set_hdr(on != 0)));
+}
+
+/// # Safety
+/// Som `dope_show_player`.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_show_redraw(show: *mut Show) {
     // SAFETY: enligt huvudfilen.
     guard((), || unsafe { show::of(show) }.into_iter().for_each(Show::redraw));

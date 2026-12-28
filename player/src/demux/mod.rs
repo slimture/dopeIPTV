@@ -308,6 +308,10 @@ pub trait Demuxer {
     fn seek_whole(&mut self, time: u64, length: Option<u64>) {
         self.seek(time, length);
     }
+    /// Är det ett format där filen kan spelas medan den skrivs, och kan den bli längre än nu?
+    fn may_grow(&self) -> bool {
+        false
+    }
     /// Det finns inget mer att läsa just nu. Sant när det går att fortsätta här om filen
     /// växer, och falskt när slutet behövs för något annat.
     fn rests(&mut self) -> bool {

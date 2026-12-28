@@ -387,6 +387,7 @@ impl Mp4Demuxer {
     }
 
     pub(super) fn random_access(&mut self, data: &[u8]) {
+        self.length.open = false; // Registret skrivs sist, så filen är färdig.
         if self.looks_at_end() {
             return self.end_index(data);
         }

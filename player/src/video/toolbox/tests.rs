@@ -4,7 +4,7 @@
 use super::*;
 use crate::demux::{Demuxer, Packet, ts::TsDemuxer};
 use crate::video::card::Choice;
-use crate::video::{Picture, Samples, View};
+use crate::video::{Picture, Samples, View, av1, vp9};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -24,6 +24,10 @@ struct World {
     /// Kan inte byta parametrar i en öppen avkodare.
     stiff: bool,
     refuses: Option<i32>,
+    /// Lämnar inte ut dolda bilder.
+    shy: bool,
+    /// Så många dolda bilder har den avkodat.
+    hidden: usize,
     /// Fel på bilderna med de här numren, direkt eller i svaret.
     faults: HashMap<usize, (i32, bool)>,
     opened: Vec<bool>,
@@ -52,6 +56,9 @@ impl Buffer for Block {
 }
 
 enum Soft {
+    /// Förledet säger om bilden är dold, och var den i så fall hamnar.
+    Vp9(Box<(vp9::Frontend, vp9::Decoder)>),
+    Av1(Box<(av1::Frontend, av1::Decoder)>),
     H264(Box<h264::Decoder>),
     Hevc(Box<hevc::Decoder>),
 }
@@ -61,7 +68,8 @@ impl Soft {
         match codec {
             Codec::H264 => Self::H264(Box::new(h264::Decoder::with_threads(1))),
             Codec::Hevc => Self::Hevc(Box::default()),
-            Codec::Vp9 | Codec::Av1 => unreachable!("nekas i card::open"),
+            Codec::Vp9 => Self::Vp9(Box::default()),
+            Codec::Av1 => Self::Av1(Box::new((Default::default(), av1::Decoder::new(av1::Settings { hidden: true, ..Default::default() })))),
         }
     }
 
@@ -70,11 +78,13 @@ impl Soft {
             match self {
                 Self::H264(d) => d.push_nal(nal, Some(time)),
                 Self::Hevc(d) => d.push_nal(nal, Some(time)),
+                _ => unreachable!("har inga NAL-enheter"),
             }
         }
         match self {
             Self::H264(d) => d.end_of_access_unit(),
             Self::Hevc(d) => d.end_of_access_unit(),
+            _ => {}
         }
     }
 
@@ -82,6 +92,33 @@ impl Soft {
         match self {
             Self::H264(d) => d.finish(),
             Self::Hevc(d) => d.finish(),
+            _ => {}
+        }
+    }
+
+    /// En hel bild i VP9 eller AV1, också när den är dold.
+    fn whole(&mut self, data: &[u8]) -> Option<(Picture, bool, bool)> {
+        match self {
+            Self::Vp9(d) => {
+                d.0.push(data, None);
+                let coded = std::iter::from_fn(|| d.0.next()).find_map(|e| if let crate::video::card::Event::Decode(c) = e { Some(c) } else { None })?;
+                d.1.push(data, None);
+                if !coded.header.show {
+                    let h = &coded.header;
+                    d.1.push(&[0x88 | (h.profile & 1) << 5 | (h.profile & 2) << 3 | h.refresh.trailing_zeros() as u8 & 7], None);
+                }
+                d.1.next().map(|f| (f.picture(), !f.damaged, !coded.header.show))
+            }
+            Self::Av1(d) => {
+                d.1.push(data, None);
+                d.0.push(data, None);
+                let coded = std::iter::from_fn(|| d.0.next()).filter_map(|e| if let crate::video::card::Event::Decode(c) = e { Some(c) } else { None }).last()?;
+                let hidden = !coded.header.show_frame;
+                let frame = std::iter::from_fn(|| d.1.next()).last()?;
+                let good = !frame.damaged;
+                Some((av1::out(frame, None).picture?, good, hidden))
+            }
+            _ => unreachable!(),
         }
     }
 
@@ -90,6 +127,7 @@ impl Soft {
         match self {
             Self::H264(d) => d.next().map(|o| (o.shown.pts.unwrap(), o.picture(), o.trust != h264::Trust::Broken && !o.damaged)),
             Self::Hevc(d) => d.wait_frame().map(|f| (f.pts.unwrap(), f.picture(), f.trust != hevc::Trust::Broken && !f.damaged)),
+            _ => None,
         }
     }
 }
@@ -148,8 +186,13 @@ impl System for Fake {
     type Description = (Codec, Vec<Vec<u8>>);
     type Session = Session;
 
-    fn describe(&self, codec: Codec, sets: &[&[u8]]) -> Result<Self::Description, i32> {
+    fn describe(&self, codec: Codec, shape: &Shape, sets: &[&[u8]]) -> Result<Self::Description, i32> {
         self.0.lock().unwrap().described += 1;
+        if matches!(codec, Codec::Vp9 | Codec::Av1) {
+            let deep = if codec == Codec::Vp9 { sets[0][..4] == [1, 0, 0, 0] && sets[0][6] >> 4 == 10 } else { sets[0][0] == 0x81 && sets[0][2] & 0x40 != 0 };
+            assert!(sets.len() == 1 && deep == (shape.depth == 10), "{:?}", sets[0]);
+            return Ok((codec, vec![sets[0].to_vec()]));
+        }
         let kinds: Vec<u8> = sets.iter().map(|s| if codec == Codec::H264 { s[0] & 31 } else { s[0] >> 1 & 63 }).collect();
         let right: &[u8] = if codec == Codec::H264 { &[7, 8] } else { &[32, 33, 34] };
         assert!(right.iter().all(|kind| kinds.contains(kind)) && kinds.iter().filter(|k| **k != right[right.len() - 1]).count() == right.len() - 1, "{kinds:?}");
@@ -183,6 +226,20 @@ impl System for Fake {
             None => {}
         }
         let mut inner = session.inner.lock().unwrap();
+        if matches!(description.0, Codec::Vp9 | Codec::Av1) {
+            let made = inner.0.whole(sample);
+            drop(inner);
+            let mut world = self.0.lock().unwrap();
+            world.hidden += usize::from(made.as_ref().is_some_and(|m| m.2));
+            let shy = world.shy;
+            drop(world);
+            (session.heard)(number, match made {
+                Some((_, _, true)) if shy => Err(DROPPED),
+                Some((picture, true, _)) => Ok(block(&picture, session.whole)),
+                _ => Err(BAD_DATA),
+            });
+            return Ok(());
+        }
         let mut nals: Vec<&[u8]> = Vec::new();
         if inner.1 != description.1 {
             inner.1 = description.1.clone();
@@ -241,6 +298,7 @@ impl Film {
             match &mut soft {
                 Soft::H264(d) => (d.push(packet), front.push(packet)),
                 Soft::Hevc(d) => (d.push(packet), other.push(packet)),
+                _ => unreachable!("se `whole_films`"),
             };
         }
         (front.finish(), other.finish(), soft.finish());
@@ -470,6 +528,86 @@ fn som_ett_kort_i_spelaren() {
     }
 }
 
+/// VP9 och AV1 med åtta och tio bitar, udda mått, dolda bilder och en ny storlek mitt i.
+fn whole_films() -> Vec<(String, crate::demux::Codec, Vec<Packet>)> {
+    use crate::demux::{Codec::*, mkv::MkvDemuxer};
+    let packets = |file: &[u8]| -> Vec<Packet> {
+        let mut demuxer = MkvDemuxer::new();
+        demuxer.push(file);
+        demuxer.finish();
+        std::iter::from_fn(|| demuxer.next_packet()).collect()
+    };
+    let one = |codec: crate::demux::Codec, size: &str, encoder: &[&str]| {
+        let source = format!("testsrc2=size={size}:rate=25:duration=2");
+        let args = [&["-f", "lavfi", "-i", &source, "-c:v"], encoder, &["-f", "matroska"]].concat();
+        (format!("{codec:?} {size}"), codec, packets(&common::ffmpeg(&args, &[])))
+    };
+    // Dolda bilder gör den bara när den kodar i två varv.
+    let vp9 = |size, format| {
+        let log = common::Temp::unique("-varv");
+        let source = format!("testsrc2=size={size}:rate=25:duration=2");
+        let turn = |pass: &str, to: &str| {
+            let args = ["-f", "lavfi", "-i", &source, "-c:v", "libvpx-vp9", "-auto-alt-ref", "1", "-lag-in-frames", "25", "-deadline", "good", "-cpu-used", "4", "-g", "40", "-b:v", "300k", "-pix_fmt", format];
+            common::ffmpeg(&[&args[..], &["-passlogfile", &log.0, "-pass", pass, "-f", to]].concat(), &[])
+        };
+        turn("1", "null");
+        let film = packets(&turn("2", "matroska"));
+        let _ = std::fs::remove_file(format!("{}-0.log", log.0));
+        (format!("Vp9 {size}"), Vp9, film)
+    };
+    let av1 = |size, format| one(Av1, size, &["libsvtav1", "-preset", "10", "-g", "24", "-pix_fmt", format]);
+    let mut films = vec![vp9("360x202", "yuv420p"), vp9("322x182", "yuv420p10le"), vp9("353x201", "yuv420p"), av1("360x202", "yuv420p"), av1("322x182", "yuv420p10le")];
+    let (mut joined, next) = (vp9("360x202", "yuv420p"), vp9("480x270", "yuv420p"));
+    joined.0 += " och större";
+    joined.2.extend(next.2);
+    films.push(joined);
+    films
+}
+
+fn fake_choice(fake: &Fake) -> Choice {
+    let fake = fake.clone();
+    Choice::Engine(Arc::new(move |codec| Ok(Box::new(Card::new(fake.clone(), codec, false)) as Box<dyn crate::video::card::Engine>)), std::time::Duration::from_secs(600))
+}
+
+#[test]
+fn vp9_och_av1_blir_som_i_programvaran() {
+    for (name, codec, packets) in whole_films() {
+        let fake = Fake::default();
+        let software = kort::alone(codec, &[], &packets);
+        let (pictures, routes) = kort::play(codec, &[], &packets, &fake_choice(&fake), std::time::Duration::ZERO);
+        let hidden = fake.0.lock().unwrap().hidden;
+        println!("{name}: {} bilder i {} paket, {hidden} dolda, {routes:?}", pictures.len(), packets.len());
+        assert!(hidden > 0, "{name}: inga dolda bilder");
+        assert!(pictures.len() >= 50 && routes.len() == 1 && routes[0].card.is_some(), "{name}: {routes:?}");
+        kort::same(&pictures, &software, &name);
+    }
+}
+
+#[test]
+fn programvaran_tar_over_nar_dolda_bilder_inte_lamnas_ut() {
+    let (name, codec, packets) = whole_films().swap_remove(0);
+    let fake = Fake::default();
+    fake.0.lock().unwrap().shy = true;
+    let software = kort::alone(codec, &[], &packets);
+    let (pictures, routes) = kort::play(codec, &[], &packets, &fake_choice(&fake), std::time::Duration::ZERO);
+    assert!(routes.len() == 2 && routes[1].card.is_none() && routes[1].why.contains("dolda"), "{routes:?}");
+    kort::same(&pictures, &software, &name);
+}
+
+/// Det riktiga kortet. Vilka format det klarar beror på kretsen: rapporten säger vilka, och då ska
+/// varje bild vara rätt.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn videotoolbox_vp9_och_av1() {
+    let choice = if std::env::var_os("DOPE_NO_CARD").is_some() { Choice::Yes } else { Choice::Auto };
+    for (name, codec, packets) in whole_films() {
+        let software = kort::alone(codec, &[], &packets);
+        let (pictures, routes) = kort::play(codec, &[], &packets, &choice, std::time::Duration::ZERO);
+        println!("{name}: {} bilder, {routes:?}", pictures.len());
+        kort::same(&pictures, &software, &name);
+    }
+}
+
 /// Det riktiga systemet, som skriver ut varje fel det ger och varje avkodare
 /// som öppnas. Kraschar något skrivs det ut var.
 #[cfg(target_vendor = "apple")]
@@ -499,8 +637,8 @@ impl System for Telling {
     type Description = crate::apple::Object;
     type Session = system::Session;
 
-    fn describe(&self, codec: Codec, sets: &[&[u8]]) -> Result<Self::Description, i32> {
-        self.0.describe(codec, sets).inspect_err(|code| println!("parametrarna: {code}"))
+    fn describe(&self, codec: Codec, shape: &Shape, sets: &[&[u8]]) -> Result<Self::Description, i32> {
+        self.0.describe(codec, shape, sets).inspect_err(|code| println!("parametrarna: {code}"))
     }
 
     fn open(&self, description: &Self::Description, shape: &Shape, card: bool, heard: Heard<Self::Buffer>) -> Result<Self::Session, i32> {

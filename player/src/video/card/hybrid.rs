@@ -63,7 +63,9 @@ impl<C: Stream> Hybrid<C> {
         match made.unwrap_or_else(|_| Err(Fault::Gone("fel i vår kod för kortet".into()))) {
             Ok(engine) => {
                 self.news.push_back(Route { card: Some(engine.name()), why: String::new() });
-                self.track = Some(Track::new(front, events, engine, self.waker.clone()));
+                let mut track = Track::new(front, events, engine, self.waker.clone());
+                track.ended = self.ended;
+                self.track = Some(track);
             }
             Err(fault) if self.only => self.lost = Some(fault),
             Err(fault) => {
@@ -136,6 +138,7 @@ impl<C: Stream> Hybrid<C> {
         }
         match &mut self.track {
             Some(track) => {
+                track.ended = false;
                 f(&mut track.front);
                 track.advance();
             }
@@ -152,7 +155,10 @@ impl<C: Stream> Hybrid<C> {
             return;
         }
         match &mut self.track {
-            Some(track) => f(&mut track.front),
+            Some(track) => {
+                f(&mut track.front);
+                track.ended = true;
+            }
             None => C::finish(&mut self.soft),
         }
     }

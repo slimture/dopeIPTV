@@ -7,6 +7,9 @@
 #   PROVA_UT     loggarna blir kvar i den mappen, med namn.start och namn.slut
 #   PROVA_DEL    fil med vad som ska köras: "program [prov ...]" på varje rad
 cd "$(dirname "$0")" || exit 1
+# Proven av OpenGL är skrivna för Mesas programvara, inte för datorns grafikkort.
+mesa=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+[ ! -e "$mesa" ] || export __EGL_VENDOR_LIBRARY_FILENAMES="$mesa"
 if [ -n "$PROVA_UT" ]; then
     out=$PROVA_UT
     rm -rf "$out" && mkdir -p "$out" || exit 1

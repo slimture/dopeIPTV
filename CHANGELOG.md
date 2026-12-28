@@ -65,6 +65,12 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   graphics driver lacks that, no longer NVDEC or VDPAU. With neither, the
   processor decodes. On
   Windows it goes through Direct3D 11, or Vulkan Video where that is missing.
+- When a channel's connection is lost and the server answers again, the picture
+  goes on almost without a stop: the player takes up where the stream was cut
+  instead of waiting for the next whole picture.
+- A piece missing from a channel is skipped sooner, a jump works in a film whose
+  server only sends the whole file, and a programme still being recorded plays on
+  as the file grows.
 
 ### Added
 

@@ -398,11 +398,16 @@ fn fil_med_spolning() {
 fn filen_byts_ut_eller_gar_inte_att_spola() {
     let data = packets(5000);
     let (a, b) = (data.clone(), data.clone());
-    let changed = Server::new(move |r, s| file(r, s, if r.number == 0 { &a } else { &a[188..] }));
+    // Kommer hela filen läses den förbi fram till rätt plats.
     let whole = Server::new(move |r, s| {
         if r.number == 0 { file(r, s, &b) } else { respond(s, "200 OK", "", &b) }
     });
-    for (server, why) in [(changed, "bytts ut"), (whole, "delar av filer")] {
+    let mut feed = Feed::new(&whole.url("/"), hasty()).unwrap();
+    feed.read(&mut [0; 1000]).unwrap();
+    feed.seek(900_000).unwrap();
+    assert!(everything(&mut feed).unwrap().0 == data[900_000..]);
+    let changed = Server::new(move |r, s| file(r, s, if r.number == 0 { &a } else { &a[188..] }));
+    for (server, why) in [(changed, "bytts ut")] {
         let mut feed = Feed::new(&server.url("/"), hasty()).unwrap();
         let mut part = vec![0; 1000];
         feed.read(&mut part).unwrap();

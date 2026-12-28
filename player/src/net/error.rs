@@ -156,6 +156,11 @@ impl Error {
         self.kind == Kind::Cancelled
     }
 
+    /// Förbindelsen dog, utan att servern sade varför.
+    pub fn is_broken(&self) -> bool {
+        matches!(self.kind, Kind::Closed | Kind::Io(ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe))
+    }
+
     /// Blir det inte bättre av att försöka igen?
     pub fn is_final(&self) -> bool {
         matches!(

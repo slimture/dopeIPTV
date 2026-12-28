@@ -63,6 +63,18 @@ impl Flight {
         Ok(())
     }
 
+    /// Programmet bad om en bild medan något annat stod i vägen.
+    pub(super) fn hold(&mut self, asked: bool) {
+        self.asked |= asked;
+    }
+
+    /// Så länge är det värt att vänta på dem som är på väg, eller inget när alla är framme.
+    pub(super) fn flying(&mut self, now: Instant) -> Option<Duration> {
+        let left = SOON.saturating_sub(now.saturating_duration_since(self.last));
+        self.waiting = self.out > 0 && !left.is_zero();
+        self.waiting.then_some(left)
+    }
+
     /// Som `allows`, och ingen fråga om en yta får hänga.
     pub(super) fn ready<T: Send>(&mut self, fetch: Option<&Fetch<T>>, asked: bool, fresh: bool) -> Result<(), Duration> {
         self.allows(asked, fresh, Instant::now())?;
@@ -99,11 +111,14 @@ pub(super) enum Got<T> {
     Nothing,
 }
 
+/// Ytans storlek, och hur många gånger lagret har ställts om.
+pub(super) type Kind = ([i32; 2], u64);
+
 struct Desk<T> {
-    ask: Option<[i32; 2]>,
+    ask: Option<Kind>,
     busy: bool,
     /// Frågan är besvarad, och svaret är inte hämtat.
-    answer: Option<(Option<T>, [i32; 2])>,
+    answer: Option<(Option<T>, Kind)>,
     wake: bool,
     quit: bool,
 }
@@ -119,21 +134,21 @@ fn open<T>(desk: &Mutex<Desk<T>>) -> MutexGuard<'_, Desk<T>> {
 pub(super) struct Fetch<T: Send + 'static>(Shared<T>);
 
 impl<T: Send + 'static> Fetch<T> {
-    /// `get` hämtar en yta av en viss storlek, och `wake` väcker den som ritar.
-    pub(super) fn new(mut get: impl FnMut([i32; 2]) -> Option<T> + Send + 'static, wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
+    /// `get` hämtar en yta av en viss sort, och `wake` väcker den som ritar.
+    pub(super) fn new(mut get: impl FnMut(Kind) -> Option<T> + Send + 'static, wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         let desk = Arc::new((Mutex::new(Desk { ask: None, busy: false, answer: None, wake: false, quit: false }), Condvar::new()));
         let own = desk.clone();
         std::thread::Builder::new().name("dope-ytor".into()).spawn(move || {
             loop {
                 let mut desk = own.1.wait_while(open(&own.0), |d| d.ask.is_none() && !d.quit).unwrap_or_else(PoisonError::into_inner);
-                let Some(size) = desk.ask.take().filter(|_| !desk.quit) else { return };
+                let Some(kind) = desk.ask.take().filter(|_| !desk.quit) else { return };
                 drop(desk);
-                let got = get(size);
+                let got = get(kind);
                 let mut desk = open(&own.0);
                 if desk.quit {
                     return;
                 }
-                (desk.busy, desk.answer) = (false, Some((got, size)));
+                (desk.busy, desk.answer) = (false, Some((got, kind)));
                 let late = std::mem::take(&mut desk.wake);
                 drop(desk);
                 own.1.notify_all();
@@ -153,19 +168,19 @@ impl<T: Send + 'static> Fetch<T> {
     }
 
     /// Väntar högst `most`.
-    pub(super) fn take(&self, size: [i32; 2], most: Duration) -> Got<T> {
+    pub(super) fn take(&self, kind: Kind, most: Duration) -> Got<T> {
         let until = Instant::now() + most;
         let mut old = Vec::new(); // Släpps efter låset.
         let mut desk = open(&self.0.0);
         loop {
             match desk.answer.take() {
-                Some((Some(one), of)) if of == size => return Got::One(one),
+                Some((Some(one), of)) if of == kind => return Got::One(one),
                 Some((None, _)) => return Got::Nothing,
-                // En yta i en gammal storlek går tillbaka till lagret.
+                // En yta av en gammal sort går tillbaka till lagret.
                 other => old.extend(other),
             }
             if !desk.busy {
-                (desk.ask, desk.busy) = (Some(size), true);
+                (desk.ask, desk.busy) = (Some(kind), true);
                 self.0.1.notify_all();
             }
             desk.wake = false; // Vi väntar själva.
@@ -218,6 +233,22 @@ mod tests {
     }
 
     #[test]
+    fn ett_byte_av_lager_vantar_pa_dem_som_ar_pa_vag() {
+        let mut flight = Flight::new(3);
+        assert_eq!(flight.flying(Instant::now()), None);
+        let round = flight.left(true);
+        assert!(flight.flying(Instant::now()).is_some_and(|left| left <= SOON));
+        assert!(flight.back(round, true), "väcker");
+        assert_eq!(flight.flying(Instant::now()), None);
+        flight.left(true);
+        assert_eq!(flight.flying(Instant::now() + SOON), None, "systemet säger inget, som med ett täckt fönster");
+        // Det som programmet bad om under tiden glöms inte: när svaret blir nej frågas det genast igen.
+        flight.hold(true);
+        flight.none();
+        assert!(flight.allows(false, true, Instant::now()).is_ok());
+    }
+
+    #[test]
     fn ytorna_tar_slut_och_kommer_tillbaka() {
         let mut flight = Flight::new(3);
         let round = (0..3).map(|_| flight.left(true)).last().unwrap();
@@ -247,7 +278,7 @@ mod tests {
     fn en_yta_som_drojer_haller_inte_kvar_nagon() {
         let (slow, woken) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
         let (a, b) = (slow.clone(), woken.clone());
-        let get = move |size: [i32; 2]| {
+        let get = move |(size, _): Kind| {
             if a.load(SeqCst) {
                 std::thread::sleep(Duration::from_millis(600));
                 return None;
@@ -256,27 +287,27 @@ mod tests {
         };
         let fetch = Fetch::new(get, move || _ = b.fetch_add(1, SeqCst)).unwrap();
         let long = Duration::from_secs(5);
-        assert!(matches!(fetch.take([7, 1], long), Got::One(7)));
-        assert!(matches!(fetch.take([8, 1], long), Got::One(8)));
+        assert!(matches!(fetch.take(([7, 1], 0), long), Got::One(7)));
+        assert!(matches!(fetch.take(([8, 1], 0), long), Got::One(8)));
         assert!(!fetch.is_busy());
         slow.store(true, SeqCst);
         let begun = Instant::now();
-        assert!(matches!(fetch.take([9, 1], Duration::from_millis(10)), Got::Late));
+        assert!(matches!(fetch.take(([9, 1], 0), Duration::from_millis(10)), Got::Late));
         assert!(fetch.is_busy() && begun.elapsed() < Duration::from_millis(300), "{:?}", begun.elapsed());
         while woken.load(SeqCst) == 0 {
             assert!(begun.elapsed() < long);
             std::thread::sleep(Duration::from_millis(1));
         }
-        assert!(matches!(fetch.take([9, 1], long), Got::Nothing), "svaret hämtas en gång");
+        assert!(matches!(fetch.take(([9, 1], 0), long), Got::Nothing), "svaret hämtas en gång");
         // Storleken ändras medan ytan är på väg.
         slow.store(false, SeqCst);
-        assert!(matches!(fetch.take([1, 1], Duration::ZERO), Got::Late | Got::One(1)));
-        assert!(matches!(fetch.take([2, 1], long), Got::One(2)));
+        assert!(matches!(fetch.take(([1, 1], 0), Duration::ZERO), Got::Late | Got::One(1)));
+        assert!(matches!(fetch.take(([2, 1], 0), long), Got::One(2)));
         slow.store(true, SeqCst);
         std::thread::sleep(Duration::from_millis(50));
         let before = woken.load(SeqCst);
         // Släpps mitt i en fråga.
-        assert!(matches!(fetch.take([9, 1], Duration::from_millis(10)), Got::Late));
+        assert!(matches!(fetch.take(([9, 1], 0), Duration::from_millis(10)), Got::Late));
         let begun = Instant::now();
         drop(fetch);
         assert!(begun.elapsed() < Duration::from_millis(300), "{:?}", begun.elapsed());

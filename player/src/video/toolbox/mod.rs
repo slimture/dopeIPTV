@@ -9,6 +9,7 @@ mod surface;
 pub mod system;
 #[cfg(test)]
 mod tests;
+mod whole;
 
 use crate::video::{Pixels, Raw, Sampling, h264, hevc};
 use line::Line;
@@ -46,13 +47,14 @@ pub trait System: Send {
     type Description: Send;
     /// En igångsatt avkodare. När den är släppt har alla svar kommit.
     type Session: Send;
-    fn describe(&self, codec: Codec, sets: &[&[u8]]) -> Result<Self::Description, i32>;
+    /// I VP9 och AV1 är de innehållet i `vpcC` eller `av1C`, och storleken står i `shape`.
+    fn describe(&self, codec: Codec, shape: &Shape, sets: &[&[u8]]) -> Result<Self::Description, i32>;
     /// `card`: bara en krets duger, inte systemets programvara.
     fn open(&self, description: &Self::Description, shape: &Shape, card: bool, heard: Heard<Self::Buffer>) -> Result<Self::Session, i32>;
     /// Kan den fortsätta med den nya beskrivningen?
     fn accepts(&self, session: &Self::Session, description: &Self::Description) -> bool;
-    /// `sample` är bildens NAL-enheter, med fyra byte längd före varje. Efter
-    /// ett fel här kommer inget svar.
+    /// `sample` är bildens NAL-enheter, med fyra byte längd före varje, eller hela bilden i VP9
+    /// och AV1. Efter ett fel här kommer inget svar.
     fn decode(&self, session: &Self::Session, description: &Self::Description, sample: &[u8], number: usize) -> Result<(), i32>;
 }
 
@@ -88,6 +90,8 @@ struct Job<'a> {
     start: Start,
     /// Strömmen får ha halvbilder.
     fields: bool,
+    /// Bilden ska inte visas nu, bara andra bygga på den eller strömmen be om den senare.
+    hidden: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -122,11 +126,13 @@ pub struct Engine<S: System> {
     /// Samma startbilds nummer. H.264 har kvar äldre bilder i sitt minne, men
     /// ingen bild efter starten behöver dem.
     begun: u32,
+    /// Sekvenshuvudet i AV1, så som det låg i strömmen.
+    sequence: Option<Vec<u8>>,
 }
 
 impl<S: System> Engine<S> {
     pub fn new(system: S, codec: Codec, card: bool) -> Self {
-        Self { system, codec, card, current: None, line: Arc::default(), given: HashSet::new(), hurt: false, since: None, begun: 0 }
+        Self { system, codec, card, current: None, line: Arc::default(), given: HashSet::new(), hurt: false, since: None, begun: 0, sequence: None }
     }
 
     /// Bilderna från och med nu får ritas utan att gå genom datorns minne.
@@ -161,7 +167,7 @@ impl<S: System> Engine<S> {
         used.extend(fields.iter().map(|f| &f.pps.raw));
         let known = std::iter::once(&sps.raw).chain(first.known.iter()).collect();
         let nals = fields.iter().flat_map(|f| f.slices.iter().map(|s| &f.data[s.nal.clone()]));
-        self.submit(Job { shape, used, known, sample: sample(nals), id: first.id, poc, refs, start, fields: !sps.frame_mbs_only }, answer)
+        self.submit(Job { shape, used, known, sample: sample(nals), id: first.id, poc, refs, start, fields: !sps.frame_mbs_only, hidden: false }, answer)
     }
 
     pub fn hevc(&mut self, picture: &hevc::Picture, answer: Answer) -> Result<(), Fault> {
@@ -180,7 +186,7 @@ impl<S: System> Engine<S> {
         let used = vec![&vps.raw, &sps.raw, &picture.pps.raw];
         let known = [&vps.raw, &sps.raw].into_iter().chain(picture.known.iter()).collect();
         let nals = picture.slices.iter().map(|s| &picture.data[s.nal.clone()]);
-        self.submit(Job { shape, used, known, sample: sample(nals), id: picture.id, poc: picture.poc, refs, start, fields: false }, answer)
+        self.submit(Job { shape, used, known, sample: sample(nals), id: picture.id, poc: picture.poc, refs, start, fields: false, hidden: false }, answer)
     }
 
     fn submit(&mut self, job: Job, answer: Answer) -> Result<(), Fault> {
@@ -212,7 +218,7 @@ impl<S: System> Engine<S> {
         self.given.retain(|&id| !fresh && job.refs.contains(&Some(id)));
         self.given.insert(job.id);
         let Some(current) = &self.current else { return Err(Fault::Gone("ingen avkodare".into())) };
-        let number = self.line.push(answer, job.shape, job.start != Start::No, leading);
+        let number = self.line.push(answer, job.shape, job.start != Start::No, leading, job.hidden);
         if skip {
             self.line.heard::<S::Buffer>(number, Err(DROPPED));
         } else if let Err(code) = self.system.decode(&current.session, &current.description, &job.sample, number) {
@@ -269,7 +275,7 @@ impl<S: System> Engine<S> {
                     listed.push(set.clone());
                 }
             }
-            match self.system.describe(self.codec, &listed.iter().map(|l| &l.0[..]).collect::<Vec<_>>()) {
+            match self.system.describe(self.codec, &job.shape, &listed.iter().map(|l| &l.0[..]).collect::<Vec<_>>()) {
                 Ok(description) => return Ok((description, listed)),
                 Err(error) => code = error,
             }

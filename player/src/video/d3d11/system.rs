@@ -5,13 +5,15 @@ use std::ptr::{null, null_mut};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use super::direct::{Luid, Pool};
 use super::dxva::Dxva;
-use crate::video::card::surfaces::{self, Buffers, Mapped, Needs, Res, STAGES, System, lock};
+use super::split::{Split, Splitter};
+use crate::video::card::surfaces::{self, Buffers, Mapped, Needs, Res, STAGES, Shown, System, Visible, lock};
 use crate::video::card::{Codec, Fault};
 
-type Hresult = i32;
+pub(super) type Hresult = i32;
 
-const S_OK: Hresult = 0;
+pub(super) const S_OK: Hresult = 0;
 const OUT_OF_MEMORY: Hresult = 0x8007_000e_u32 as i32;
 /// Kortet är inte klart än, sagt på två sätt.
 const PENDING: Hresult = 0x8000_000a_u32 as i32;
@@ -19,7 +21,7 @@ const STILL_DRAWING: Hresult = 0x887a_000a_u32 as i32;
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Guid(u32, u16, u16, [u8; 8]);
+pub(super) struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
 
 const VIDEO_DEVICE: Guid = Guid(0x10ec4d5b, 0x975a, 0x4689, [0xb9, 0xe4, 0xd0, 0xaa, 0xc3, 0x0f, 0xe3, 0x33]);
 const VIDEO_CONTEXT: Guid = Guid(0x61f21c45, 0x3c0e, 0x4a74, [0x9c, 0xea, 0x67, 0x10, 0x0d, 0x9a, 0xd5, 0xe4]);
@@ -38,8 +40,8 @@ const VP9_PROFILE0: Guid = Guid(0x463707f8, 0xa1d0, 0x4585, [0x87, 0x6d, 0x83, 0
 const VP9_PROFILE2: Guid = Guid(0xa4c749ef, 0x6ecf, 0x48aa, [0x84, 0x48, 0x50, 0xa7, 0xa1, 0x16, 0x5f, 0xf7]);
 const AV1_PROFILE0: Guid = Guid(0xb8be4ccb, 0xcf53, 0x46ba, [0x8d, 0x59, 0xd6, 0xb8, 0xa6, 0xda, 0x5d, 0x2a]);
 
-const NV12: u32 = 103;
-const P010: u32 = 104;
+pub(super) const NV12: u32 = 103;
+pub(super) const P010: u32 = 104;
 
 fn profile(codec: Codec, depth: u8) -> (Guid, u32) {
     match (codec, depth > 8) {
@@ -73,17 +75,17 @@ struct DecoderConfig {
 }
 
 #[repr(C)]
-struct TextureDesc {
-    width: u32,
-    height: u32,
-    mips: u32,
-    array: u32,
-    format: u32,
-    samples: [u32; 2],
-    usage: u32,
-    bind: u32,
-    cpu: u32,
-    misc: u32,
+pub(super) struct TextureDesc {
+    pub width: u32,
+    pub height: u32,
+    pub mips: u32,
+    pub array: u32,
+    pub format: u32,
+    pub samples: [u32; 2],
+    pub usage: u32,
+    pub bind: u32,
+    pub cpu: u32,
+    pub misc: u32,
 }
 
 #[repr(C)]
@@ -112,10 +114,10 @@ struct BufferDesc {
 }
 
 #[repr(C)]
-struct MappedResource {
-    data: *mut u8,
-    row_pitch: u32,
-    depth_pitch: u32,
+pub(super) struct MappedResource {
+    pub data: *mut u8,
+    pub row_pitch: u32,
+    pub depth_pitch: u32,
 }
 
 #[repr(C)]
@@ -131,7 +133,7 @@ const _: () = assert!(size_of::<DecoderDesc>() == 28 && size_of::<DecoderConfig>
 const _: () = assert!(size_of::<BufferDesc>() == 72 && size_of::<MappedResource>() == 16 && size_of::<AdapterDesc>() == 304);
 
 /// Ett gränssnitt i COM, som släpps när det inte behövs mer.
-struct Com(*mut c_void);
+pub(super) struct Com(pub *mut c_void);
 
 // SAFETY: enheten är öppnad för flera trådar, och kontexten låser själv.
 unsafe impl Send for Com {}
@@ -149,14 +151,14 @@ impl Com {
     ///
     /// # Safety
     /// `F` ska vara funktionens typ, med `self.0` först.
-    unsafe fn method<F: Copy>(&self, slot: usize) -> F {
+    pub unsafe fn method<F: Copy>(&self, slot: usize) -> F {
         const { assert!(size_of::<F>() == size_of::<*const c_void>()) };
         // SAFETY: ett levande gränssnitt börjar med en pekare till sin tabell.
         unsafe { (*self.0.cast::<*const *const c_void>()).add(slot).cast::<F>().read() }
     }
 
     /// Ett annat gränssnitt på samma sak.
-    fn query(&self, id: &Guid) -> Option<Com> {
+    pub fn query(&self, id: &Guid) -> Option<Com> {
         let mut out = null_mut();
         // SAFETY: QueryInterface är först i alla tabeller.
         let code = unsafe { self.method::<unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> Hresult>(0)(self.0, id, &mut out) };
@@ -165,26 +167,28 @@ impl Com {
 }
 
 /// Det som ett anrop skapade.
-fn made(code: Hresult, out: *mut c_void) -> Result<Com, Hresult> {
+pub(super) fn made(code: Hresult, out: *mut c_void) -> Result<Com, Hresult> {
     if code < 0 || out.is_null() { Err(code) } else { Ok(Com(out)) }
 }
 
 /// Kortet, öppnat. Delas av alla strömmar.
-struct Device {
-    device: Com,
-    context: Com,
+pub(super) struct Device {
+    pub device: Com,
+    pub context: Com,
     video: Com,
     decoding: Com,
     name: String,
     driver: String,
+    /// Kortets nummer, som OpenGL också känner det.
+    luid: Luid,
     /// En bild ska lämnas in klart innan en annan ström börjar på sin.
-    turn: Mutex<()>,
+    pub turn: Mutex<()>,
 }
 
 type CreateDevice = unsafe extern "system" fn(*mut c_void, u32, *mut c_void, u32, *const u32, u32, u32, *mut *mut c_void, *mut u32, *mut *mut c_void) -> Hresult;
 
 impl Device {
-    fn open() -> Res<Self> {
+    pub fn open() -> Res<Self> {
         let found = crate::library::system32("d3d11.dll", c"D3D11CreateDevice").ok_or_else(|| Fault::Missing("Direct3D 11 finns inte på datorn".into()))?;
         // SAFETY: funktionen har den typen.
         let create = unsafe { std::mem::transmute::<*mut c_void, CreateDevice>(found) };
@@ -201,12 +205,12 @@ impl Device {
         let shared = device.query(&MULTITHREAD).ok_or("kortet går inte att dela mellan trådar")?;
         // SAFETY: SetMultithreadProtected.
         unsafe { shared.method::<unsafe extern "system" fn(*mut c_void, i32) -> i32>(5)(shared.0, 1) };
-        let (name, driver) = Self::name(&device).unwrap_or_else(|| ("grafikkortet".into(), String::new()));
-        Ok(Self { device, context, video, decoding, name, driver, turn: Mutex::new(()) })
+        let (name, driver, luid) = Self::name(&device).unwrap_or_else(|| ("grafikkortet".into(), String::new(), [0; 8]));
+        Ok(Self { device, context, video, decoding, name, driver, luid, turn: Mutex::new(()) })
     }
 
-    /// Kortets namn och drivrutinens version.
-    fn name(device: &Com) -> Option<(String, String)> {
+    /// Kortets namn, drivrutinens version och kortets nummer.
+    fn name(device: &Com) -> Option<(String, String, Luid)> {
         let dxgi = device.query(&DXGI_DEVICE)?;
         let mut adapter = null_mut();
         // SAFETY: IDXGIDevice::GetAdapter.
@@ -221,16 +225,18 @@ impl Device {
         let told = unsafe { adapter.method::<unsafe extern "system" fn(*mut c_void, *const Guid, *mut [u16; 4]) -> Hresult>(9)(adapter.0, &DXGI_DEVICE, &mut version) };
         let [d, c, b, a] = version;
         let driver = if told >= 0 { format!("{a}.{b}.{c}.{d}") } else { String::new() };
-        (code >= 0 && end > 0).then(|| (String::from_utf16_lossy(&desc.description[..end]), driver))
+        let mut luid = [0; 8];
+        luid.iter_mut().zip(desc.luid.iter().flat_map(|part| part.to_ne_bytes())).for_each(|(to, from)| *to = from);
+        (code >= 0 && end > 0).then(|| (String::from_utf16_lossy(&desc.description[..end]), driver, luid))
     }
 
     /// Är kortet borttaget, eller drivrutinen omstartad?
-    fn lost(&self) -> bool {
+    pub fn lost(&self) -> bool {
         // SAFETY: GetDeviceRemovedReason.
         unsafe { self.device.method::<unsafe extern "system" fn(*mut c_void) -> Hresult>(39)(self.device.0) != S_OK }
     }
 
-    fn fault(&self, what: &str, code: Hresult) -> Fault {
+    pub fn fault(&self, what: &str, code: Hresult) -> Fault {
         let lost = if self.lost() { ", kortet är borta" } else { "" };
         Fault::Gone(format!("{what} ({code:#010x}{lost})"))
     }
@@ -243,7 +249,7 @@ impl Device {
         code >= 0 && yes != 0
     }
 
-    fn texture(&self, desc: &TextureDesc) -> Result<Com, Hresult> {
+    pub fn texture(&self, desc: &TextureDesc) -> Result<Com, Hresult> {
         let mut out = null_mut();
         // SAFETY: CreateTexture2D, utan innehåll från början.
         let code = unsafe { self.device.method::<unsafe extern "system" fn(*mut c_void, *const TextureDesc, *const c_void, *mut *mut c_void) -> Hresult>(5)(self.device.0, desc, null(), &mut out) };
@@ -251,13 +257,13 @@ impl Device {
     }
 
     /// En bild i vanligt minne, som kortet kan kopiera till.
-    fn staging(&self, room: (u32, u32), format: u32) -> Result<Com, Hresult> {
+    pub fn staging(&self, room: (u32, u32), format: u32) -> Result<Com, Hresult> {
         const STAGING: u32 = 3;
         const CPU_READ: u32 = 0x20000;
         self.texture(&TextureDesc { width: room.0, height: room.1, mips: 1, array: 1, format, samples: [1, 0], usage: STAGING, bind: 0, cpu: CPU_READ, misc: 0 })
     }
 
-    fn copy(&self, to: &Com, from: &Com, slice: u32) {
+    pub fn copy(&self, to: &Com, from: &Com, slice: u32) {
         type Copy = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, u32, *mut c_void, u32, *const c_void);
         // SAFETY: CopySubresourceRegion på hela ytan, och Flush så att det börjar.
         unsafe {
@@ -266,8 +272,8 @@ impl Device {
         }
     }
 
-    /// Falskt när kortet inte är klart med bilden.
-    fn read(&self, stage: &Com, needs: &Needs, take: &mut dyn FnMut(Mapped)) -> Res<bool> {
+    /// Lämnar en bild i vanligt minne till `take`, eller falskt när kortet inte är klart med den.
+    pub fn mapped(&self, stage: &Com, take: &mut dyn FnMut(&MappedResource)) -> Res<bool> {
         type Map = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *mut MappedResource) -> Hresult;
         const READ: u32 = 1;
         const DO_NOT_WAIT: u32 = 0x100000;
@@ -280,18 +286,25 @@ impl Device {
         if code < 0 || mapped.data.is_null() {
             return Err(self.fault("bilden går inte att läsa", code));
         }
-        let pitch = mapped.row_pitch as usize;
-        let row = needs.width as usize * if needs.depth > 8 { 2 } else { 1 };
-        let (height, room) = (needs.height as usize, needs.room().1 as usize);
-        if pitch >= row {
-            // Färgerna börjar efter ytans alla rader, också dem under bilden.
-            // SAFETY: ytan är låst till Unmap, och så här ligger NV12 och P010.
-            let part = |start: usize, rows: usize| unsafe { std::slice::from_raw_parts(mapped.data.add(start * pitch).cast_const(), (rows - 1) * pitch + row) };
-            take(Mapped { luma: part(0, height), chroma: part(room, height / 2), pitch });
-        }
+        take(&mapped);
         // SAFETY: Unmap.
         unsafe { self.context.method::<unsafe extern "system" fn(*mut c_void, *mut c_void, u32)>(15)(self.context.0, stage.0, 0) };
         Ok(true)
+    }
+
+    /// Falskt när kortet inte är klart med bilden.
+    fn read(&self, stage: &Com, needs: &Needs, take: &mut dyn FnMut(Mapped)) -> Res<bool> {
+        let row = needs.width as usize * if needs.depth > 8 { 2 } else { 1 };
+        let (height, room) = (needs.height as usize, needs.room().1 as usize);
+        self.mapped(stage, &mut |mapped| {
+            let pitch = mapped.row_pitch as usize;
+            if pitch >= row {
+                // Färgerna börjar efter ytans alla rader, också dem under bilden.
+                // SAFETY: ytan är låst så länge det här pågår, och så här ligger NV12 och P010.
+                let part = |start: usize, rows: usize| unsafe { std::slice::from_raw_parts(mapped.data.add(start * pitch).cast_const(), (rows - 1) * pitch + row) };
+                take(Mapped { luma: part(0, height), chroma: part(room, height / 2), pitch });
+            }
+        })
     }
 }
 
@@ -374,7 +387,7 @@ impl System for Direct3d {
             made(code, out).map_err(|code| failed("ytorna går inte att skriva till", code))
         };
         let views = (0..needs.surfaces).map(view).collect::<Res<Vec<_>>>()?;
-        Ok(Session { device: device.clone(), needs: *needs, format, decoder, texture, views, stages: Default::default() })
+        Ok(Session { device: device.clone(), needs: *needs, format, decoder, texture, views, stages: Default::default(), pool: Pool::default(), splitter: Mutex::default() })
     }
 }
 
@@ -412,6 +425,9 @@ pub struct Session {
     views: Vec<Com>,
     /// Skapas när de behövs, för oftast räcker ett par.
     stages: [Mutex<Option<Com>>; STAGES],
+    /// Bilder som OpenGL kan få, och det som fyller dem i en viss storlek, om det går.
+    pool: Pool,
+    splitter: Mutex<Option<((u32, u32), Option<Splitter>)>>,
 }
 
 const PICTURE: u32 = 0;
@@ -507,6 +523,21 @@ impl surfaces::Session for Session {
             self.device.copy(stage, &self.texture, surface as u32);
         }
         Ok(())
+    }
+
+    fn show(&self, surface: usize, visible: Visible) -> Result<Arc<dyn Shown>, &'static str> {
+        let (device, deep, size) = (&self.device, self.needs.depth > 8, (visible.2, visible.3));
+        let shown = self.pool.take(device.luid, &self.needs, visible, |way| Ok(Arc::new(Split::new(device, way, deep, size)?)))?;
+        const FAILED: &str = "kortet kunde inte dela upp bilden";
+        let to = (&*shown.image.sheets as &dyn std::any::Any).downcast_ref::<Split>().ok_or(FAILED)?;
+        let mut place = lock(&self.splitter);
+        if place.as_ref().is_none_or(|(made_for, _)| *made_for != size) {
+            *place = Some((size, Splitter::new(device, self.format, deep, size).ok()));
+        }
+        let splitter = place.as_ref().and_then(|(_, splitter)| splitter.as_ref()).ok_or(FAILED)?;
+        let _turn = lock(&device.turn);
+        splitter.run(device, &self.texture, surface as u32, visible, to).map_err(|_| FAILED)?;
+        Ok(shown)
     }
 
     fn read(&self, stage: usize, take: &mut dyn FnMut(Mapped)) -> Res<bool> {

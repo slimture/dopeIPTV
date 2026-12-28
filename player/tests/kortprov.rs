@@ -388,6 +388,17 @@ fn memory() -> Option<i64> {
 
 #[test]
 fn manga_prov_i_rad_vaxer_inte() {
+    // Varje ny tråd kan få ett eget förråd av glibc, och de växer olika mycket från gång till gång.
+    // Det ser ut som en läcka men är det inte. Med ett enda förråd står minnet helt stilla, så
+    // provet kör om sig självt med det. glibc läser inställningen bara när programmet startar.
+    const ONE: &str = "MALLOC_ARENA_MAX";
+    if cfg!(target_os = "linux") && std::env::var_os(ONE).is_none() {
+        return alone(|| {
+            let mut again = std::process::Command::new(std::env::current_exe().unwrap());
+            again.args(["--exact", "manga_prov_i_rad_vaxer_inte", "--nocapture"]).env(ONE, "1");
+            assert!(again.status().unwrap().success());
+        });
+    }
     alone(manga_prov_i_rad_vaxer_inte_en_gang);
 }
 

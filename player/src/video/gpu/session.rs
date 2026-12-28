@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use super::super::card::SILENT;
 use super::device::{Caps, Device, Profile, Res, USAGE_BOTH, USAGE_DPB, USAGE_OUT, lock};
-use super::params::{Av1Info, Vp9Info};
+use super::params::{Av1Info, Chain, Kept, Vp9Info};
 use super::share::{Loader, Pool, Surface};
 use super::vk::*;
 use crate::video::Pixels;
@@ -93,7 +93,8 @@ pub(super) struct Shared {
     /// Något kom tillbaka till `encoders`, och till `copiers`. En var, för macOS
     /// tillåter inte att samma används med två lås.
     returned: [Condvar; 2],
-    parameters: Mutex<Vec<VkVideoSessionParametersKHR>>,
+    /// Med det som de skapades ur, som inte får försvinna före dem.
+    parameters: Mutex<Vec<(VkVideoSessionParametersKHR, Kept)>>,
     images: Mutex<Vec<(VkImage, VkDeviceMemory, Vec<VkImageView>)>>,
     memory: Mutex<Vec<VkDeviceMemory>>,
     /// Bilder som ritas från kortet, och det som hämtar dem när någon läser.
@@ -357,8 +358,8 @@ impl Drop for Shared {
             (f.vkDestroyQueryPool)(handle, self.queries, null());
             (f.vkDestroySemaphore)(handle, self.decoded, null());
             (f.vkDestroySemaphore)(handle, self.copied, null());
-            for &parameters in &*lock(&self.parameters) {
-                (f.vkDestroyVideoSessionParametersKHR)(handle, parameters, null());
+            for (parameters, _) in &*lock(&self.parameters) {
+                (f.vkDestroyVideoSessionParametersKHR)(handle, *parameters, null());
             }
             (f.vkDestroyVideoSessionKHR)(handle, self.session, null());
             for (image, memory, views) in &*lock(&self.images) {
@@ -628,8 +629,8 @@ impl Session {
         Ok(Self { shared, needs, caps, max_active, extent, slots, outputs, turn: 0, open: None, started: false, decoded: 0, copied: 0, used: Vec::new(), tasks, copies: None })
     }
 
-    /// Parametrar för en SPS och en PPS. `chain` är kedjan ur `std`.
-    pub fn parameters(&mut self, chain: *const c_void) -> Res<VkVideoSessionParametersKHR> {
+    /// Parametrar för en SPS och en PPS.
+    pub fn parameters(&mut self, chain: Chain) -> Res<VkVideoSessionParametersKHR> {
         let shared = &self.shared;
         // Gamla parametrar som inte används mer får gå.
         if self.used.len() >= 32 {
@@ -638,17 +639,17 @@ impl Session {
             self.used = keep;
             let old: Vec<(VkVideoSessionParametersKHR, u64)> = old;
             for (parameters, _) in old {
-                lock(&shared.parameters).retain(|&p| p != parameters);
                 // SAFETY: kortet är klart med alla bilder som använde dem.
                 unsafe { (shared.device.f.vkDestroyVideoSessionParametersKHR)(shared.device.handle, parameters, null()) };
+                lock(&shared.parameters).retain(|(p, _)| *p != parameters);
             }
         }
-        let info = VkVideoSessionParametersCreateInfoKHR { pNext: chain, videoSession: shared.session, ..Default::default() };
+        let info = VkVideoSessionParametersCreateInfoKHR { pNext: chain.start, videoSession: shared.session, ..Default::default() };
         let mut parameters = 0;
         // SAFETY: `chain` lever medan vi körs.
         let result = unsafe { (shared.device.f.vkCreateVideoSessionParametersKHR)(shared.device.handle, &info, null(), &mut parameters) };
         shared.device.check("vkCreateVideoSessionParametersKHR", result)?;
-        lock(&shared.parameters).push(parameters);
+        lock(&shared.parameters).push((parameters, chain.kept));
         self.used.push((parameters, self.decoded));
         Ok(parameters)
     }

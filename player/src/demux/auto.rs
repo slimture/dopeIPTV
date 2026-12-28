@@ -362,7 +362,14 @@ impl Auto {
 
     /// Är det ett format där filen kan spelas medan den skrivs?
     pub fn may_grow(&self) -> bool {
-        self.main().length.is_some() && matches!(self.main().demuxer, Some((Format::Ts, _)))
+        self.main().length.is_some() && self.main().demuxer.as_ref().is_some_and(|d| d.0 == Format::Ts || d.1.may_grow())
+    }
+
+    /// Som `rests`, för den som inte har bett om längden.
+    pub fn goes_on(&mut self) -> bool {
+        let Some(lane) = self.lanes.get_mut(&0) else { return false };
+        let plain = lane.length.is_none();
+        self.at == 0 && lane.demuxer.as_mut().is_some_and(|d| d.0 == Format::Ts && plain || d.1.rests())
     }
 
     /// Bildens fil går att spola i. Ljudets får följa med så gott det går.

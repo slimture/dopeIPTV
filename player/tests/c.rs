@@ -301,7 +301,8 @@ int main(int argc, char **argv) {
     memset(&card, 1, sizeof card);
     dope_get_try(p, &card, 8); /* Den som är byggd mot en kortare. */
     assert(card.state == DOPE_TRY_UNSUPPORTED && card.compared == 0 && card.why[0] == 1);
-    assert(dope_open(p, argv[17]) == 0);
+    /* Avkodar kortet redan finns inget att prova, så här går filmen i programvara. */
+    assert(dope_set(p, "hwdec", "no") == 0 && dope_open(p, argv[17]) == 0);
     play(p, 30);
     assert(dope_try_card(p) == 0 && dope_try_card(p) == 0);
     dope_get_try(p, &card, sizeof card);
@@ -313,6 +314,7 @@ int main(int argc, char **argv) {
     assert(card.state >= DOPE_TRY_GOOD && card.state <= DOPE_TRY_NO_ANSWER && (card.state == DOPE_TRY_GOOD) == !card.why[0]);
     assert(load.load > 0 && load.picture_ms > 0 && load.interval_ms > 39 && load.interval_ms < 41 && load.cores > 0);
     dope_stop(p);
+    assert(dope_set(p, "hwdec", "yes") == 0);
     dope_get_try(p, &card, sizeof card);
     assert(card.state == DOPE_TRY_NONE);
     assert(hdr(p) == 0);

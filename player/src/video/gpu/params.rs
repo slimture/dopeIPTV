@@ -1,4 +1,6 @@
 //! Strömmens parametrar så som Vulkan vill ha dem (StdVideo i Vulkan Video).
+use std::any::Any;
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::null;
 
@@ -6,6 +8,48 @@ use super::device::{Profile, Res};
 use super::vk::*;
 use crate::video::card::Codec;
 use crate::video::{av1, h264, hevc, vp9};
+
+/// Det som ett VkVideoSessionParametersKHR skapades ur, på fasta platser.
+///
+/// Enligt Vulkan är minnet vårt igen när anropet är klart. NVIDIA (620.85.02)
+/// läser ändå `pColorConfig` i AV1 när senare bilder avkodas, och utan den får
+/// de fel färg. Därför ligger allt i kedjan kvar lika länge som parametrarna.
+#[derive(Default)]
+pub struct Kept(RefCell<Vec<Box<dyn Any>>>);
+
+// SAFETY: pekarna i det som ligger här pekar bara på annat som ligger här, och
+// inget av det ändras.
+unsafe impl Send for Kept {}
+
+impl Kept {
+    /// Lägger `value` på en plats som gäller så länge `self` finns, också när
+    /// `self` flyttas.
+    fn put<T: 'static>(&self, value: T) -> *const T {
+        let place: Box<T> = Box::new(value);
+        // Genom en rå pekare, så att lådan får flyttas in i listan.
+        let place = Box::into_raw(place);
+        // SAFETY: pekaren kom nyss ur en låda.
+        self.0.borrow_mut().push(unsafe { Box::from_raw(place) });
+        place
+    }
+
+    /// Som `put`, för en lista. Noll när den är tom.
+    fn list<T: 'static>(&self, values: Vec<T>) -> *const T {
+        if values.is_empty() {
+            return null();
+        }
+        // Lådan är listans huvud. Det den pekar på flyttas inte med den.
+        let start = values.as_ptr();
+        self.put(values);
+        start
+    }
+}
+
+/// Kedjan för VkVideoSessionParametersCreateInfoKHR.
+pub struct Chain {
+    pub start: *const c_void,
+    pub kept: Kept,
+}
 
 /// Bit `mask` när `on`.
 fn bit(on: bool, mask: u32) -> u32 {
@@ -57,13 +101,11 @@ fn h264_scaling(lists: &h264::sps::ScalingLists) -> StdVideoH264ScalingLists {
     StdVideoH264ScalingLists { scaling_list_present_mask: 0xff, use_default_scaling_matrix_mask: 0, ScalingList4x4: lists.l4x4, ScalingList8x8: lists.l8x8 }
 }
 
-/// Bygger parametrarna och ger dem till `f`, som kedjan för
-/// VkVideoSessionParametersCreateInfoKHR.
-pub fn h264_parameters<R>(sps: &h264::Sps, pps: &h264::Pps, f: impl FnOnce(*const c_void) -> R) -> Res<R> {
+/// Parametrarna, som en kedja.
+pub fn h264_parameters(sps: &h264::Sps, pps: &h264::Pps) -> Res<Chain> {
     use StdVideoH264PpsFlags as P;
     use StdVideoH264SpsFlags as S;
-    let sps_lists = h264_scaling(&sps.scaling);
-    let pps_lists = h264_scaling(&pps.scaling);
+    let kept = Kept::default();
     let set = |n: u8| sps.constraint_flags >> (7 - n) & 1 != 0;
     let flags = bit(set(0), S::constraint_set0_flag)
         | bit(set(1), S::constraint_set1_flag)
@@ -99,8 +141,8 @@ pub fn h264_parameters<R>(sps: &h264::Sps, pps: &h264::Pps, f: impl FnOnce(*cons
         frame_crop_right_offset: sps.crop[1],
         frame_crop_top_offset: sps.crop[2],
         frame_crop_bottom_offset: sps.crop[3],
-        pOffsetForRefFrame: if sps.offset_for_ref_frame.is_empty() { null() } else { sps.offset_for_ref_frame.as_ptr() },
-        pScalingLists: if sps.scaling_matrix_present { &sps_lists } else { null() },
+        pOffsetForRefFrame: kept.list(sps.offset_for_ref_frame.to_vec()),
+        pScalingLists: if sps.scaling_matrix_present { kept.put(h264_scaling(&sps.scaling)) } else { null() },
         ..Default::default()
     };
     // Bildens listor är de som gäller, också när de kommer från sekvensen.
@@ -124,11 +166,11 @@ pub fn h264_parameters<R>(sps: &h264::Sps, pps: &h264::Pps, f: impl FnOnce(*cons
         pic_init_qs_minus26: pps.pic_init_qs_minus26,
         chroma_qp_index_offset: pps.chroma_qp_index_offset,
         second_chroma_qp_index_offset: pps.second_chroma_qp_index_offset,
-        pScalingLists: if own { &pps_lists } else { null() },
+        pScalingLists: if own { kept.put(h264_scaling(&pps.scaling)) } else { null() },
     };
-    let add = VkVideoDecodeH264SessionParametersAddInfoKHR { stdSPSCount: 1, pStdSPSs: &std_sps, stdPPSCount: 1, pStdPPSs: &std_pps, ..Default::default() };
-    let create = VkVideoDecodeH264SessionParametersCreateInfoKHR { maxStdSPSCount: 1, maxStdPPSCount: 1, pParametersAddInfo: &add, ..Default::default() };
-    Ok(f((&raw const create).cast()))
+    let add = VkVideoDecodeH264SessionParametersAddInfoKHR { stdSPSCount: 1, pStdSPSs: kept.put(std_sps), stdPPSCount: 1, pStdPPSs: kept.put(std_pps), ..Default::default() };
+    let create = VkVideoDecodeH264SessionParametersCreateInfoKHR { maxStdSPSCount: 1, maxStdPPSCount: 1, pParametersAddInfo: kept.put(add), ..Default::default() };
+    Ok(Chain { start: kept.put(create).cast(), kept })
 }
 
 fn hevc_scaling(list: &hevc::sps::ScalingList) -> StdVideoH265ScalingLists {
@@ -185,9 +227,10 @@ fn hevc_set(set: &hevc::sps::ShortTermRps) -> StdVideoH265ShortTermRefPicSet {
 }
 
 /// Som `h264_parameters`.
-pub fn hevc_parameters<R>(vps: Option<&hevc::Vps>, sps: &hevc::Sps, pps: &hevc::Pps, f: impl FnOnce(*const c_void) -> R) -> Res<R> {
+pub fn hevc_parameters(vps: Option<&hevc::Vps>, sps: &hevc::Sps, pps: &hevc::Pps) -> Res<Chain> {
     use StdVideoH265PpsFlags as P;
     use StdVideoH265SpsFlags as S;
+    let kept = Kept::default();
     let sps_tier = hevc_tier(&sps.ptl)?;
     let sps_buffers = hevc_buffers(&sps.ordering);
     // Saknas VPS i strömmen räcker det som sekvensen säger.
@@ -201,8 +244,8 @@ pub fn hevc_parameters<R>(vps: Option<&hevc::Vps>, sps: &hevc::Sps, pps: &hevc::
         ),
         vps_video_parameter_set_id: sps.vps_id,
         vps_max_sub_layers_minus1: layers - 1,
-        pDecPicBufMgr: &vps_buffers,
-        pProfileTierLevel: &vps_tier,
+        pDecPicBufMgr: kept.put(vps_buffers),
+        pProfileTierLevel: kept.put(vps_tier),
         ..Default::default()
     };
     let sps_lists = hevc_scaling(&sps.scaling_list.as_deref().cloned().unwrap_or_default());
@@ -248,11 +291,11 @@ pub fn hevc_parameters<R>(vps: Option<&hevc::Vps>, sps: &hevc::Sps, pps: &hevc::
         conf_win_right_offset: window[1],
         conf_win_top_offset: window[2],
         conf_win_bottom_offset: window[3],
-        pProfileTierLevel: &sps_tier,
-        pDecPicBufMgr: &sps_buffers,
-        pScalingLists: if sps.scaling_list_enabled { &sps_lists } else { null() },
-        pShortTermRefPicSet: if sets.is_empty() { null() } else { sets.as_ptr() },
-        pLongTermRefPicsSps: if sps.long_term_ref_pics_present { &long } else { null() },
+        pProfileTierLevel: kept.put(sps_tier),
+        pDecPicBufMgr: kept.put(sps_buffers),
+        pScalingLists: if sps.scaling_list_enabled { kept.put(sps_lists) } else { null() },
+        pShortTermRefPicSet: kept.list(sets),
+        pLongTermRefPicsSps: if sps.long_term_ref_pics_present { kept.put(long) } else { null() },
         ..Default::default()
     };
     if let Some(pcm) = &sps.pcm {
@@ -301,7 +344,7 @@ pub fn hevc_parameters<R>(vps: Option<&hevc::Vps>, sps: &hevc::Sps, pps: &hevc::
         log2_parallel_merge_level_minus2: pps.log2_parallel_merge_level - 2,
         num_tile_columns_minus1: pps.tiles.columns.len().saturating_sub(2) as u8,
         num_tile_rows_minus1: pps.tiles.rows.len().saturating_sub(2) as u8,
-        pScalingLists: pps_lists.as_ref().map_or(null(), |lists| lists),
+        pScalingLists: pps_lists.map_or(null(), |lists| kept.put(lists)),
         ..Default::default()
     };
     for (out, bounds) in [(&mut std_pps.column_width_minus1[..], &pps.tiles.columns), (&mut std_pps.row_height_minus1[..], &pps.tiles.rows)] {
@@ -314,15 +357,15 @@ pub fn hevc_parameters<R>(vps: Option<&hevc::Vps>, sps: &hevc::Sps, pps: &hevc::
     }
     let add = VkVideoDecodeH265SessionParametersAddInfoKHR {
         stdVPSCount: 1,
-        pStdVPSs: &std_vps,
+        pStdVPSs: kept.put(std_vps),
         stdSPSCount: 1,
-        pStdSPSs: &std_sps,
+        pStdSPSs: kept.put(std_sps),
         stdPPSCount: 1,
-        pStdPPSs: &std_pps,
+        pStdPPSs: kept.put(std_pps),
         ..Default::default()
     };
-    let create = VkVideoDecodeH265SessionParametersCreateInfoKHR { maxStdVPSCount: 1, maxStdSPSCount: 1, maxStdPPSCount: 1, pParametersAddInfo: &add, ..Default::default() };
-    Ok(f((&raw const create).cast()))
+    let create = VkVideoDecodeH265SessionParametersCreateInfoKHR { maxStdVPSCount: 1, maxStdSPSCount: 1, maxStdPPSCount: 1, pParametersAddInfo: kept.put(add), ..Default::default() };
+    Ok(Chain { start: kept.put(create).cast(), kept })
 }
 
 pub fn vp9_profile(header: &vp9::Header) -> Res<Profile> {
@@ -426,8 +469,9 @@ pub fn av1_profile(seq: &av1::header::SequenceHeader) -> Res<Profile> {
 }
 
 /// Som `h264_parameters`.
-pub fn av1_parameters<R>(seq: &av1::header::SequenceHeader, f: impl FnOnce(*const c_void) -> R) -> R {
+pub fn av1_parameters(seq: &av1::header::SequenceHeader) -> Chain {
     use {StdVideoAV1ColorConfigFlags as C, StdVideoAV1SequenceHeaderFlags as S};
+    let kept = Kept::default();
     let colour = StdVideoAV1ColorConfig {
         flags: StdVideoAV1ColorConfigFlags(
             bit(seq.mono_chrome, C::mono_chrome)
@@ -483,12 +527,12 @@ pub fn av1_parameters<R>(seq: &av1::header::SequenceHeader, f: impl FnOnce(*cons
         order_hint_bits_minus_1: seq.order_hint_bits_minus_1,
         seq_force_integer_mv: seq.seq_force_integer_mv,
         seq_force_screen_content_tools: seq.seq_force_screen_content_tools,
-        pColorConfig: &colour,
-        pTimingInfo: if seq.timing_info_present_flag { &timing } else { null() },
+        pColorConfig: kept.put(colour),
+        pTimingInfo: if seq.timing_info_present_flag { kept.put(timing) } else { null() },
         ..Default::default()
     };
-    let create = VkVideoDecodeAV1SessionParametersCreateInfoKHR { pStdSequenceHeader: &header, ..Default::default() };
-    f((&raw const create).cast())
+    let create = VkVideoDecodeAV1SessionParametersCreateInfoKHR { pStdSequenceHeader: kept.put(header), ..Default::default() };
+    Chain { start: kept.put(create).cast(), kept }
 }
 
 /// Det som senare bilder behöver veta om en bild.

@@ -7,12 +7,69 @@ use crate::net::{Cause, Chunk, http::Trouble};
 use crate::player::{Source, listed};
 use std::collections::VecDeque;
 use std::io::{Read, Seek, SeekFrom};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Så mycket läses i var ände av en fil för att se hur lång den är.
 const LOOK: u64 = 4 << 20;
 /// Och så mycket sparas medan det inte är klart om det går att spola.
 const HELD: usize = 64 << 20;
+
+/// Så länge väntar vi på att en fil ska bli längre, om den inte har blivit det förut.
+const FIRST: Duration = Duration::from_secs(4);
+/// Och när den har det. Många skriver bitar på sex till tio sekunder åt gången.
+const PATIENCE: Duration = Duration::from_secs(15);
+/// Så ofta frågas servern, och så många gånger om filen aldrig har vuxit.
+const ASK: Duration = Duration::from_secs(2);
+const REFUSALS: usize = 2;
+const NAP: Duration = Duration::from_millis(200);
+
+/// Väntar på ett program som fortfarande skrivs.
+#[derive(Default)]
+struct Growing {
+    grew: bool,
+    /// Allt som finns är läst, sedan dess.
+    rests: Option<Instant>,
+    asked: Option<Instant>,
+    refused: usize,
+}
+
+impl Growing {
+    /// Allt är läst. Sant när det kan komma mer, och då har vi väntat en stund.
+    fn waits(&mut self, input: &mut Source) -> bool {
+        let rested = self.rests.get_or_insert_with(Instant::now).elapsed();
+        if !self.grew && !input.is_fresh() || rested > if self.grew { PATIENCE } else { FIRST } {
+            return false;
+        }
+        match input {
+            Source::Net(feed) => {
+                if feed.length().is_none() {
+                    return false;
+                }
+                if self.asked.is_none_or(|asked| asked.elapsed() >= ASK) {
+                    if feed.more() {
+                        return true;
+                    }
+                    (self.asked, self.refused) = (Some(Instant::now()), self.refused + 1);
+                    if !self.grew && self.refused >= REFUSALS {
+                        return false;
+                    }
+                }
+                feed.cancel().sleep(NAP).is_ok()
+            }
+            Source::File(_) => {
+                std::thread::sleep(NAP);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Det kom data. Var det slut nyss har filen vuxit.
+    fn came(&mut self) {
+        self.grew |= self.rests.is_some();
+        (self.rests, self.refused) = (None, 0);
+    }
+}
 
 /// Den som får det som läses.
 pub(crate) trait Listener {
@@ -155,6 +212,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
     // En egen ström som ligger i ett stycke som bilden har lämnat. Dess tider gäller inte här.
     let mut late = None;
     let mut shut = scrambled::Wait::default();
+    let mut growing = Growing::default();
     loop {
         while let Some(jump) = demuxer.as_mut().and_then(Auto::next_jump) {
             input.go(jump)?;
@@ -163,7 +221,14 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
             feed.turn(demuxer.turn(), false);
         }
         let kind = match input.next(&mut chunk) {
-            Ok(kind) => kind,
+            // Bara den sista kan pågå än. Den som avbryter får svar i nästa varv.
+            Ok(Chunk::End) if inputs.is_empty() && start.is_none() && demuxer.as_mut().is_some_and(Auto::goes_on) && growing.waits(&mut input) => Chunk::Nothing,
+            Ok(kind) => {
+                if let Chunk::Data(_) = kind {
+                    growing.came();
+                }
+                kind
+            }
             // Vi blev avbrutna, och det är inget fel.
             Err(_) if input.cancel().is_some_and(|c| c.is_cancelled()) => return Ok(()),
             // Det som är läst är med, men det är felet som ska sägas.
@@ -174,6 +239,9 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
         };
         if let Source::Net(feed) = &input {
             length = feed.length();
+            if let (Some(demuxer), Some(length)) = (&mut demuxer, length) {
+                demuxer.grown(length, &[]);
+            }
             begins = begins.or(feed.place_in_list());
             if std::mem::replace(&mut missing, feed.missing()) != feed.missing() {
                 tap.missing(feed.missing());

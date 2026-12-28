@@ -583,6 +583,7 @@ impl Mp4Demuxer {
         (self.tracks, self.streams) = (movie.tracks, movie.streams);
         self.streams.iter_mut().for_each(|s| s.opened = opened.iter().find(|o| o.0 == s.id).and_then(|o| o.1));
         (self.duration, self.fragmented) = (movie.duration, movie.fragmented);
+        self.length.open = movie.fragmented && movie.duration.is_none();
         self.chapters = movie.chapters;
         self.tags = Some(Arc::new(movie.tags)).filter(|t| !t.is_empty());
         self.streams.iter_mut().for_each(|s| (s.lost, s.base) = (again, self.origin));
@@ -917,5 +918,22 @@ impl Demuxer for Mp4Demuxer {
 
     fn jump(&mut self) -> Option<u64> {
         self.seeking.jump.take()
+    }
+
+    fn may_grow(&self) -> bool {
+        self.length.open && self.fragmented && self.mode == Mode::Walk
+    }
+
+    fn rests(&mut self) -> bool {
+        let rests = self.may_grow() && !self.tracks.is_empty() && self.seeking.jump.is_none() && !self.seeking.active();
+        if rests {
+            self.end_waits();
+        }
+        rests
+    }
+
+    fn grown(&mut self, length: u64, _tail: &[u8]) -> bool {
+        self.lengthen(length);
+        true
     }
 }

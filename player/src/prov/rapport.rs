@@ -1,7 +1,7 @@
 //! Provar grafikkortet: samma film på kortet och i programvara, bild för bild.
 //! Rapporten går att skicka vidare. Den säger inget om filen eller vem som provade.
 use dopeplayer::demux::{Codec, Demuxer, Packet, auto::Auto};
-use dopeplayer::video::card::{Choice, Route};
+use dopeplayer::video::card::{self, Choice, Route};
 use dopeplayer::video::{Decoder, gpu};
 use std::fs::File;
 use std::hash::{DefaultHasher, Hasher};
@@ -180,6 +180,37 @@ pub fn part(number: &str) -> Res<()> {
     if sample.compare(&Choice::Auto, true, &mut std::io::stdout())? { Ok(()) } else { Err("se ovan".into()) }
 }
 
+/// En av strömmarna, eller en fil, genom VA-API, också där Vulkan annars går före: genom minnet, med
+/// farten den första gången, och direkt från kortet.
+pub fn vaapi(number: &str, times: &str) -> Res<()> {
+    let (name, codec, private, packets, again) = match number.parse::<usize>() {
+        Ok(n) => {
+            let sample = n.checked_sub(1).and_then(|n| SAMPLES.get(n)).ok_or("vilken del?")?;
+            (sample.name, sample.codec, Vec::new(), sample.packets(), sample.again)
+        }
+        Err(_) => {
+            let (codec, private, packets) = read(File::open(number).map_err(|e| e.to_string())?)?;
+            ("Egen fil", codec, private, packets, 1)
+        }
+    };
+    let times: usize = times.parse().map_err(|_| "hur många gånger?")?;
+    println!("== {name}");
+    let (copied, direct) = (card::vaapi(false)?, card::vaapi(true)?);
+    let (mut minnet, mut direkt) = (0, 0);
+    for time in 0..times {
+        minnet += usize::from(compare(codec, &private, &packets, if time == 0 { again } else { 0 }, &copied, &mut std::io::stdout())?);
+        let mut text = String::new();
+        let good = crate::direkt::run_with(codec, &packets, if time == 0 { again } else { 0 }, &direct, &mut text);
+        print!("{text}");
+        match good {
+            Ok(good) => direkt += usize::from(good),
+            Err(why) => println!("{why}"),
+        }
+    }
+    println!("RÄTT: {minnet} av {times} genom minnet, {direkt} av {times} direkt");
+    if (minnet, direkt) == (times, times) { Ok(()) } else { Err("se ovan".into()) }
+}
+
 /// Bildens paket ur filen.
 fn read(mut input: File) -> Res<(Codec, Vec<u8>, Vec<Packet>)> {
     let mut demuxer = Auto::new(None, Default::default());
@@ -300,6 +331,10 @@ pub fn compare(codec: Codec, private: &[u8], packets: &[Packet], again: usize, c
         text += &format!(", den första som skiljer är bild {at}");
     }
     text += "\n";
+    let other: Vec<_> = (0..software.count.max(card.count)).filter(|&at| card.sums.get(at) != software.sums.get(at)).collect();
+    if !other.is_empty() && other.len() <= 30 {
+        text += &format!("  bilder som skiljer: {other:?}\n");
+    }
     // Farten för sig, utan summorna. Rör sig om allt på en gång, inte i takt.
     let longer = vec![packets; again].concat();
     for (name, choice) in [("på kortet", choice), ("i programvara", &Choice::No)].into_iter().filter(|_| again > 0) {

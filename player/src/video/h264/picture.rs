@@ -198,6 +198,11 @@ impl Picture {
         !self.second_field && (self.idr || promised && self.kind == Kind::I)
     }
 
+    /// Bildordningen börjar om efter den här bilden (MMCO 5).
+    pub fn resets(&self) -> bool {
+        self.slices.first().is_some_and(|slice| matches!(&slice.header.marking, super::slice::Marking::Adaptive(ops) if ops.contains(&super::slice::Mmco::Reset)))
+    }
+
     /// Bilderna som skivorna hämtar ur, var och en för sig.
     pub fn used_refs(&self) -> Vec<u32> {
         let mut used: Vec<u32> = self.slices.iter().flat_map(|slice| slice.ref_lists.iter().flatten().flatten()).map(|r| self.refs[usize::from(r.index)].id).collect();

@@ -372,7 +372,7 @@ impl Out<'_> {
                 self.ear.restart();
             }
             let state = self.shared.lock();
-            let next = state.audio.front().map(|p| &p.item);
+            let next = state.audio.iter().map(|p| &p.item);
             if self.ear.is_shut(packet.format.as_ref().map(|f| f.0), &packet.item, next, state.locks.1.is_some()) {
                 drop(state);
                 self.finish(&mut stream)?;

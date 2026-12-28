@@ -1,11 +1,15 @@
 //! Kort på låtsas, för de system där kortet avkodar till numrerade ytor: Direct3D 11
 //! (`dxva.rs`) och VA-API (`va.rs`). Bilderna byggs av det som systemet skulle få och
 //! avkodas av vår programvara. Varje prov körs för båda.
+use super::dxgl::{self, FakeSheets};
 use super::strom::{Decoded, Soft};
 use crate::common::{Seen, play, same};
 use dopeplayer::demux::{Codec, Packet};
-use dopeplayer::video::card::surfaces::{Buffers, Card, Mapped, Needs, STAGES, Session, System, Words};
+#[cfg(target_os = "linux")]
+use dopeplayer::video::card::loan::Lend;
+use dopeplayer::video::card::surfaces::{Buffers, Card, Mapped, Needs, STAGES, Session, Shown, System, Visible, Words};
 use dopeplayer::video::card::{Choice, Engine, Fault, Maker, Reply, Route};
+use dopeplayer::video::d3d11::direct::Pool;
 use dopeplayer::video::d3d11::dxva::Dxva;
 use dopeplayer::video::vaapi::params::Va;
 use dopeplayer::video::{av1, h264, hevc, vp9};
@@ -25,6 +29,18 @@ pub enum Fail {
     Copy,
     Read,
     Hang,
+    /// Ytan går inte att lämna ut.
+    Export,
+    /// Kortet har inte plats för en bild till OpenGL.
+    Room,
+    /// Kortet delar inte upp bilden.
+    Split,
+    /// Kortet försvinner medan bilden delas upp.
+    Ready,
+    /// Bilden går inte att hämta till datorns minne.
+    Load,
+    /// Kortet blir aldrig klart med uppdelningen.
+    Never,
 }
 
 /// Hur ett låtsaskort är.
@@ -35,10 +51,15 @@ pub struct Setup {
     /// Så många gånger är bilden inte klar när någon frågar.
     pub late: usize,
     pub fail: Option<(Fail, usize)>,
+    /// Så många ytor klarar drivrutinen, eller hur många som helst.
+    pub limit: Option<u32>,
+    /// Ytorna lämnas ut som de är (bara VA-API).
+    #[cfg(target_os = "linux")]
+    pub prime: Option<super::prime::Way>,
 }
 
 pub fn setups() -> Vec<Setup> {
-    vec![Setup::default(), Setup { gap: 112, late: 2, fail: None }]
+    vec![Setup::default(), Setup { gap: 112, late: 2, ..Setup::default() }]
 }
 
 /// Bilden som just nu lämnas till kortet, så som strömmen beskriver den.
@@ -59,11 +80,32 @@ pub struct World {
     alive: AtomicUsize,
     copies: AtomicUsize,
     reads: AtomicUsize,
+    /// Försök att lämna ut en yta.
+    pub exports: AtomicUsize,
+    /// Bilder som OpenGL kan få: de som lever, och hur många gånger det är försökt.
+    pub sheets: AtomicUsize,
+    rooms: AtomicUsize,
+    pub splits: AtomicUsize,
+    asked: AtomicUsize,
+    pub loads: AtomicUsize,
 }
 
 impl World {
-    fn fails(&self, how: Fail, at: usize) -> Result<(), Fault> {
+    pub fn fails(&self, how: Fail, at: usize) -> Result<(), Fault> {
         if self.setup.fail == Some((how, at)) { Err(Fault::Gone(format!("låtsasfel: {how:?}"))) } else { Ok(()) }
+    }
+
+    /// Någon frågar om bilden till OpenGL är klar.
+    pub fn ready(&self) -> Result<(), Fault> {
+        self.fails(Fail::Ready, self.asked.fetch_add(1, Ordering::Relaxed))
+    }
+
+    pub fn hangs(&self) -> bool {
+        matches!(self.setup.fail, Some((Fail::Never, at)) if self.splits.load(Ordering::Relaxed) > at)
+    }
+
+    pub fn readable(&self) -> Result<(), Fault> {
+        self.fails(Fail::Load, self.loads.fetch_add(1, Ordering::Relaxed))
     }
 
     fn complain(&self, why: String) -> Fault {
@@ -88,6 +130,18 @@ impl<L: Language> Engine for Watch<L> {
 
     fn driver(&self) -> String {
         self.0.driver()
+    }
+
+    fn show_direct(&mut self) {
+        self.0.show_direct();
+    }
+
+    fn path(&self) -> Option<String> {
+        self.0.path()
+    }
+
+    fn waiting(&self) -> usize {
+        self.0.waiting()
     }
 
     fn h264(&mut self, fields: &[&h264::Picture], reply: Reply) -> Result<(), Fault> {
@@ -115,6 +169,8 @@ impl<L: Language> Engine for Watch<L> {
 pub trait Language: Words + Send + Sync + Sized + 'static {
     /// Namnet på den första ytan. De andra följer efter.
     const FIRST: u32;
+    /// Ytorna går att lämna ut till den som ritar.
+    const LENDS: bool = false;
     fn h264(state: &mut State, needs: &Needs, surface: usize, buffers: &Buffers, truth: &h264::Picture) -> Res<()>;
     fn hevc(state: &mut State, needs: &Needs, surface: usize, buffers: &Buffers, truth: &hevc::Picture) -> Res<()>;
     fn vp9(state: &mut State, surface: usize, buffers: &Buffers, truth: &vp9::Coded) -> Res<()>;
@@ -135,19 +191,31 @@ impl<L: Language> System for Fake<L> {
         "låtsad 1.0".into()
     }
 
+    fn limit(&self) -> u32 {
+        self.0.setup.limit.unwrap_or(u32::MAX)
+    }
+
     fn open(&self, needs: &Needs) -> Result<FakeSession<L>, Fault> {
         self.0.fails(Fail::Open, 0)?;
         let (width, height) = needs.room();
+        if self.0.setup.limit.is_some_and(|limit| needs.surfaces > limit) {
+            return Err(self.0.complain(format!("för många ytor: {}", needs.surfaces)));
+        }
         if width < needs.width || height < needs.height || width % 16 != 0 || height % 16 != 0 || !matches!(needs.depth, 8 | 10) {
             return Err(self.0.complain(format!("konstiga mått: {needs:?}")));
         }
         self.0.alive.fetch_add(1, Ordering::Relaxed);
+        #[cfg(target_os = "linux")]
+        let yard = self.0.setup.prime.filter(|_| L::LENDS).map(|way| Arc::new(super::prime::Yard::new(needs, way, self.0.setup.gap)));
         Ok(FakeSession {
             language: PhantomData,
             world: self.0.clone(),
             needs: *needs,
             state: Mutex::new(State { first: L::FIRST, soft: Soft::default(), surfaces: (0..needs.surfaces).map(|_| None).collect(), half: None, number: 0 }),
             stages: std::array::from_fn(|_| Mutex::new(None)),
+            #[cfg(target_os = "linux")]
+            yard,
+            pool: Pool::default(),
         })
     }
 }
@@ -176,6 +244,9 @@ pub struct FakeSession<L> {
     state: Mutex<State>,
     /// Bilden, hur många gånger till den inte är klar, och ytan med bildens nummer.
     stages: [Mutex<Option<(Arc<Decoded>, usize, (usize, u32))>>; STAGES],
+    #[cfg(target_os = "linux")]
+    yard: Option<Arc<super::prime::Yard>>,
+    pool: Pool,
 }
 
 impl<L> Drop for FakeSession<L> {
@@ -193,6 +264,10 @@ impl<L: Language> Session for FakeSession<L> {
         self.world.fails(Fail::Decode, self.world.decoded.fetch_add(1, Ordering::Relaxed))?;
         let truth = self.world.truth.lock().unwrap().remove(0);
         let mut state = self.state.lock().unwrap();
+        #[cfg(target_os = "linux")]
+        if let Some(yard) = &self.yard {
+            yard.begin(surface).map_err(|why| self.world.complain(why))?;
+        }
         state.number += 1;
         state.decode::<L>(&self.needs, surface, buffers, &truth).map_err(|why| self.world.complain(why))
     }
@@ -206,6 +281,22 @@ impl<L: Language> Session for FakeSession<L> {
             return Err(self.world.complain("bilden i minnet skrevs över".into()));
         }
         Ok(())
+    }
+
+    fn show(&self, surface: usize, visible: Visible) -> Result<Arc<dyn Shown>, &'static str> {
+        if L::FIRST != Dxva::FIRST {
+            return Err("det är inte skrivet");
+        }
+        let world = &self.world;
+        let shown = self.pool.take(dxgl::LUID, &self.needs, visible, |way| {
+            world.fails(Fail::Room, world.rooms.fetch_add(1, Ordering::Relaxed))?;
+            Ok(Arc::new(FakeSheets::new(world, way, self.needs.depth > 8, (visible.2, visible.3))))
+        })?;
+        world.fails(Fail::Split, world.splits.fetch_add(1, Ordering::Relaxed)).map_err(|_| "låtsasfel")?;
+        let picture = self.state.lock().unwrap().surfaces[surface].as_ref().and_then(|s| s.picture.clone()).ok_or("ytan är tom")?;
+        let sheets = (&*shown.image.sheets as &dyn std::any::Any).downcast_ref::<FakeSheets>().unwrap();
+        sheets.fill(&picture, visible, world.setup.late);
+        Ok(shown)
     }
 
     fn read(&self, stage: usize, take: &mut dyn FnMut(Mapped)) -> Result<bool, Fault> {
@@ -226,6 +317,45 @@ impl<L: Language> Session for FakeSession<L> {
         *place = None;
         self.world.reads.fetch_add(1, Ordering::Relaxed);
         self.world.fails(Fail::Read, at)?;
+        self.hand(&picture, take)?;
+        Ok(true)
+    }
+
+    const LENDS: bool = L::LENDS;
+
+    #[cfg(target_os = "linux")]
+    fn hinder(&self, visible: Visible) -> Option<&'static str> {
+        self.yard.as_ref().map_or(Some("det är valt så"), |yard| yard.hinder(visible))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn lend(&self, stage: usize, visible: Visible) -> Result<Lend, Fault> {
+        if self.world.setup.fail == Some((Fail::Hang, self.world.exports.load(Ordering::Relaxed))) {
+            return Ok(Lend::Later);
+        }
+        let mut place = self.stages[stage].lock().unwrap();
+        let (picture, late, (surface, _)) = place.as_mut().ok_or_else(|| self.world.complain("ingen bild att lämna ut".into()))?;
+        if *late > 0 {
+            *late -= 1;
+            return Ok(Lend::Later);
+        }
+        let lend = self.yard.as_ref().unwrap().lend(&self.world, *surface, picture, visible)?;
+        if matches!(lend, Lend::Ready(_)) {
+            *place = None;
+        }
+        Ok(lend)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn load(&self, surface: usize, take: &mut dyn FnMut(Mapped)) -> Result<(), Fault> {
+        let picture = self.state.lock().unwrap().surfaces[surface].as_ref().and_then(|s| s.picture.clone());
+        let picture = picture.ok_or_else(|| self.world.complain("en utlånad yta är tom".into()))?;
+        self.hand(&picture, take)
+    }
+}
+
+impl<L: Language> FakeSession<L> {
+    fn hand(&self, picture: &Decoded, take: &mut dyn FnMut(Mapped)) -> Result<(), Fault> {
         let size = if self.needs.depth > 8 { 2 } else { 1 };
         if (picture.width, picture.height, picture.luma.len()) != (self.needs.width as usize, self.needs.height as usize, picture.width * picture.height * size) {
             return Err(self.world.complain(format!("bilden är {}x{}, men {:?}", picture.width, picture.height, self.needs)));
@@ -236,7 +366,8 @@ impl<L: Language> Session for FakeSession<L> {
         let (luma, chroma) = (spread(&picture.luma), spread(&picture.chroma));
         // Efter sista raden finns inget att läsa.
         take(Mapped { luma: &luma[..luma.len() - (pitch - row)], chroma: &chroma[..chroma.len() - (pitch - row)], pitch });
-        Ok(true)
+
+        Ok(())
     }
 }
 
@@ -304,9 +435,39 @@ fn maker<L: Language>(setup: impl Fn(usize) -> Setup + Send + Sync + 'static) ->
         let mut made = made.lock().unwrap();
         let world = Arc::new(World { setup: setup(made.len()), ..World::default() });
         made.push(world.clone());
-        Ok(Box::new(Watch(Card::<Fake<L>>::new(Fake(world.clone(), PhantomData)), world)))
+        #[allow(unused_mut)]
+        let mut card = Card::<Fake<L>>::new(Fake(world.clone(), PhantomData));
+        #[cfg(target_os = "linux")]
+        if world.setup.prime.is_some() {
+            card.show_direct();
+        }
+        Ok(Box::new(Watch(card, world)))
     };
     (Arc::new(make), worlds)
+}
+
+/// Ett kort med VA-API.
+pub fn vaapi(setup: impl Fn(usize) -> Setup + Send + Sync + 'static) -> (Maker, Worlds) {
+    maker::<Va>(setup)
+}
+
+/// Direct3D 11 där bilderna stannar på kortet när någon kan rita dem därifrån.
+pub fn shown(setup: Setup) -> (Choice, Worlds) {
+    let (make, worlds) = maker::<Dxva>(move |_| setup);
+    let direct = move |codec| {
+        let mut engine = make(codec)?;
+        engine.show_direct();
+        Ok(engine)
+    };
+    (Choice::Engine(Arc::new(direct), LONG), worlds)
+}
+
+/// Inget gjordes fel, och inget är kvar på kortet.
+pub fn sound(worlds: &Worlds, what: &str) {
+    for world in worlds.lock().unwrap().iter() {
+        assert_eq!(*world.wrong.lock().unwrap(), Vec::<String>::new(), "{what}: {:?}", world.setup);
+        assert_eq!((world.alive.load(Ordering::Relaxed), world.sheets.load(Ordering::Relaxed)), (0, 0), "{what}: kortet är inte rivet, {:?}", world.setup);
+    }
 }
 
 /// Ett kort av varje sort, för den som spelar själv.

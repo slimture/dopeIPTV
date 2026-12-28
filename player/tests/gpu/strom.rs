@@ -32,6 +32,24 @@ pub enum Parameters {
 unsafe impl Send for Parameters {}
 unsafe impl Sync for Parameters {}
 
+impl Parameters {
+    /// Säger de samma sak?
+    pub fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::H264(a, b), Self::H264(c, d)) => a == c && b == d,
+            (Self::Hevc(a, b), Self::Hevc(c, d)) => a == c && b == d,
+            (Self::Av1(a), Self::Av1(b)) => {
+                let head = |s: &StdVideoAV1SequenceHeader| (s.flags, s.seq_profile, s.max_frame_width_minus_1, s.max_frame_height_minus_1, s.order_hint_bits_minus_1, s.pColorConfig);
+                let colour = |c: &StdVideoAV1ColorConfig| (c.flags, c.BitDepth, c.subsampling_x, c.subsampling_y, c.color_primaries, c.transfer_characteristics, c.matrix_coefficients);
+                let timing = |t: &StdVideoAV1TimingInfo| (t.flags, t.num_units_in_display_tick, t.time_scale, t.num_ticks_per_picture_minus_1);
+                head(&a.0) == head(&b.0) && colour(&a.1) == colour(&b.1) && a.2.as_ref().map(timing) == b.2.as_ref().map(timing)
+            }
+            (Self::None, Self::None) => true,
+            _ => false,
+        }
+    }
+}
+
 pub fn av1_parameters(info: &VkVideoDecodeAV1SessionParametersCreateInfoKHR) -> Res<Parameters> {
     let s = get(info.pStdSequenceHeader, "pStdSequenceHeader")?;
     // SAFETY: som ovan.

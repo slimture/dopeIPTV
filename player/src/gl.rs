@@ -22,8 +22,17 @@ mod outlet;
 mod overlays;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod share;
+#[cfg(target_os = "linux")]
+mod dmabuf;
+#[cfg(not(target_vendor = "apple"))]
+#[doc(hidden)]
+pub mod dx;
 #[cfg(target_os = "macos")]
 pub(crate) mod iosurface;
+#[cfg(not(target_vendor = "apple"))]
+mod hardware;
+#[cfg(not(target_vendor = "apple"))]
+mod ways;
 #[doc(hidden)]
 pub use buffer::BUFFERED;
 use buffer::Buffers;
@@ -33,8 +42,10 @@ pub use overlays::{Overlay, Overlays};
 use ease::{Ease, Watch};
 #[cfg(target_os = "macos")]
 use iosurface::Share;
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(target_vendor = "apple", not(target_os = "macos")))]
 use share::Share;
+#[cfg(not(target_vendor = "apple"))]
+use ways::Share;
 
 macro_rules! functions {
     ($($name:ident = $gl:literal ($($arg:ty),*) $(-> $out:ty)?;)*) => {
@@ -452,8 +463,18 @@ struct Source {
     /// Vad en textur ger i rött och grönt, gånger det här, är bildens värde
     /// (0 till 1023 för tio bitar). Så kan båda färgerna ligga i samma textur.
     pack: [[f32; 2]; 3],
-    /// Bilden ligger i kortets minne och har inga mellanstorlekar.
+    /// Bilden kom direkt från kortet.
     direct: bool,
+    /// Texturerna är kortets egna och har inga mellanstorlekar.
+    bare: bool,
+}
+
+impl Source {
+    /// Ljusstyrkan i en textur och båda färgerna i en annan. `whole` är värdet
+    /// på en punkt som är full.
+    fn direct(format: VideoFormat, [luma, chroma]: [u32; 2], whole: f32, bare: bool) -> Self {
+        Self { format, textures: [luma, chroma, chroma], pack: [[whole, 0.0], [whole, 0.0], [0.0, whole]], direct: true, bare }
+    }
 }
 
 pub struct Renderer {
@@ -491,6 +512,9 @@ pub struct Renderer {
     view: (View, u8),
     /// Tar emot bilder från kortet, om OpenGL kan det.
     share: Option<Share>,
+    /// Detsamma för Direct3D 11 i Windows.
+    #[cfg(not(target_vendor = "apple"))]
+    dx: Option<dx::Share>,
     /// Där bildens plan går den vägen till kortet.
     buffers: Option<Buffers>,
     /// Bilden som ligger i texturerna.
@@ -540,7 +564,7 @@ impl Renderer {
                 "#version 130\n"
             };
             let mut this = Self {
-                gl, program: 0, software: SOFTWARE.iter().any(|word| name.contains(word)), ease: Ease::default(), watch: None, flat: Flat::default(), flat_shown: None, flat_kept: None, outlet: Outlet::new(head.contains(" es")), from: 0, finished: 0, ready: Vec::new(), overlay: 0, array: 0, textures: [0; 7], dolby: None, source: Source { format: VideoFormat::default(), textures: [0; 3], pack: [[0.0; 2]; 3], direct: false }, share: None, buffers: None, recipe: None, wide: false, view: (View::default(), 0), loaded: None, planes: ([0; 3], None), painter: None, written: None,
+                gl, program: 0, software: SOFTWARE.iter().any(|word| name.contains(word)), ease: Ease::default(), watch: None, flat: Flat::default(), flat_shown: None, flat_kept: None, outlet: Outlet::new(head.contains(" es")), from: 0, finished: 0, ready: Vec::new(), overlay: 0, array: 0, textures: [0; 7], dolby: None, source: Source { format: VideoFormat::default(), textures: [0; 3], pack: [[0.0; 2]; 3], direct: false, bare: false }, share: None, #[cfg(not(target_vendor = "apple"))] dx: None, buffers: None, recipe: None, wide: false, view: (View::default(), 0), loaded: None, planes: ([0; 3], None), painter: None, written: None,
                 overlays: Arc::default(), on_card: BTreeMap::new(), overlay_uploads: 0,
                 head, figure: None, figures: 0, figure_texture: 0, upload_time: Duration::ZERO,
             };
@@ -551,6 +575,10 @@ impl Renderer {
             (this.gl.gen_framebuffers)(1, &mut this.from);
             (this.gl.gen_textures)(7, this.textures.as_mut_ptr());
             this.share = Share::new(get);
+            #[cfg(not(target_vendor = "apple"))]
+            {
+                this.dx = dx::Share::new(get);
+            }
             this.buffers = Buffers::new(get);
             let es = head.contains(" es");
             this.watch = Watch::new(get, es, if es { share::has(get, c"GL_EXT_disjoint_timer_query") } else { number(&version) >= (3, 3) || share::has(get, c"GL_ARB_timer_query") });
@@ -670,12 +698,18 @@ impl Renderer {
                 share.sweep();
                 share.textures(picture)
             };
-            if let Some([luma, chroma]) = direct {
-                // Tio bitar ligger överst i sexton.
-                let whole = if format.depth.0 > 8 { 65535.0 / f32::from(1u16 << (16 - format.depth.0)) } else { 255.0 };
-                self.source = Source { format, textures: [luma, chroma, chroma], pack: [[whole, 0.0], [whole, 0.0], [0.0, whole]], direct: true };
+            if let Some(textures) = direct {
+                self.source = Source::direct(format, textures, share.whole(format.depth.0), !share.plain());
                 return;
             }
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        // SAFETY: sammanhanget är aktivt.
+        if let Some(textures) = self.dx.as_mut().and_then(|dx| unsafe { dx.textures(picture) }) {
+            // Tio bitar ligger överst i sexton.
+            let whole = if format.depth.0 > 8 { 65535.0 / f32::from(1u16 << (16 - format.depth.0)) } else { 255.0 };
+            self.source = Source::direct(format, textures, whole, false);
+            return;
         }
         let gl = &self.gl;
         let kept = self.planes.1.is_some_and(|old| (0..3).all(|n| old.plane(n) == format.plane(n)) && old.sampling == format.sampling && old.depth == format.depth);
@@ -726,12 +760,18 @@ impl Renderer {
             (gl.pixel_store)(0x0cf2, 0);
             (gl.pixel_store)(0x0cf5, 4);
         }
-        self.source = Source { format, textures, pack: [[255.0, 65280.0]; 3], direct: false };
+        self.source = Source { format, textures, pack: [[255.0, 65280.0]; 3], direct: false, bare: false };
         self.planes.1 = Some(format);
     }
 
     /// Släpper bilden från kortet, om den som ritades sist var en sådan.
     fn release(&mut self) {
+        #[cfg(not(target_vendor = "apple"))]
+        if let Some(dx) = &mut self.dx {
+            self.loaded.take_if(|picture| matches!(&picture.pixels, Pixels::Card { owner, .. } if dx::takes(&**owner)));
+            // SAFETY: sammanhanget är aktivt.
+            unsafe { dx.sweep() };
+        }
         let Some(share) = &mut self.share else { return };
         // SAFETY: sammanhanget är aktivt.
         unsafe {
@@ -746,10 +786,17 @@ impl Renderer {
     /// om det går. För den som mäter.
     pub fn set_direct(&mut self, on: bool) -> bool {
         self.release();
-        self.share.as_mut().is_some_and(|share| {
+        #[cfg(not(target_vendor = "apple"))]
+        if let Some(dx) = &mut self.dx {
+            dx.enable(on);
+        }
+        if let Some(share) = &mut self.share {
             share.enable(on);
-            true
-        })
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        return self.share.is_some() || self.dx.is_some();
+        #[cfg(target_vendor = "apple")]
+        self.share.is_some()
     }
 
     /// Processorn ritar, så att det måste få gå fort.
@@ -1051,7 +1098,7 @@ impl Renderer {
                 self.table(DOLBY, &own.table(), dolby::TABLE.0);
                 self.dolby = Some(own.clone());
             }
-            let Source { format, textures: [t0, t1, t2], pack, direct } = self.source;
+            let Source { format, textures: [t0, t1, t2], pack, bare, .. } = self.source;
             let Some(recipe) = &self.recipe else { return };
             let (view, own) = &self.view;
             let subject = Subject { size: (format.width, format.height), aspect: format.aspect, turn: *own };
@@ -1063,7 +1110,7 @@ impl Renderer {
             let y = if turned { height - top - h } else { top };
             (self.gl.viewport)(x, y, w, h);
             let map = place.map;
-            let (smaller, deep) = (placing.smaller, (direct && !Share::PLAIN) || format.depth.0 > 8 || format.depth.1 > 8);
+            let (smaller, deep) = (placing.smaller, bare || format.depth.0 > 8 || format.depth.1 > 8);
             let sharp = view.sharpness.clamp(0.0, SHARPEST);
             // Ändrade färger hamnar mellan stegen, även med åtta bitar.
             let dither = if tone.is_some() { recipe.step } else { recipe.dither };
@@ -1156,6 +1203,10 @@ impl Drop for Renderer {
             self.release();
             if let Some(share) = &mut self.share {
                 share.end();
+            }
+            #[cfg(not(target_vendor = "apple"))]
+            if let Some(dx) = &mut self.dx {
+                dx.end();
             }
             if let Some(buffers) = &self.buffers {
                 buffers.end();

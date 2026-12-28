@@ -26,7 +26,7 @@ fn film(size: &str, count: u32) -> Vec<Packet> {
 }
 
 /// Bara ett prov i taget: vem som ritar gäller hela programmet.
-static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
 fn varje_bild_ritas_som_fran_minnet() {

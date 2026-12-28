@@ -22,6 +22,8 @@ const FEW: usize = 10;
 const MOST: usize = 20_000;
 /// Så många paket ljud räcker för att bedöma nyckeln.
 const ENOUGH: usize = 20;
+/// Och så många paket framåt jämförs varje paket med.
+const NEXT: usize = 2;
 
 /// Paketen före den första bilden.
 #[derive(Default)]
@@ -206,15 +208,16 @@ impl Ear {
         *self = Self { told: self.told, ..Self::default() };
     }
 
-    /// Ska paketet bli tystnad? `next` är paketet efter, om det har kommit.
-    pub fn is_shut(&mut self, codec: Option<Codec>, packet: &Packet, next: Option<&Packet>, locked: bool) -> bool {
+    /// Ska paketet bli tystnad? `next` är paketen efter, om de har kommit.
+    pub fn is_shut<'a>(&mut self, codec: Option<Codec>, packet: &Packet, next: impl Iterator<Item = &'a Packet>, locked: bool) -> bool {
         if packet.lock == Lock::New {
             *self = Self { turned: true, told: self.told, ..Self::default() };
         }
-        // Brus i Opus går alltid att avkoda, och är starkt.
-        let near = self.kind.or_else(|| next.map(kind)).unwrap_or_else(|| kind(packet));
+        // Brus i Opus går alltid att avkoda, och är starkt. Två paket i rad är lika av en slump
+        // var trettioandra gång, så flera jämförs.
         let shut = packet.lock == Lock::Shut;
-        self.noise = codec == Some(Codec::Opus) && locked && !self.judged && !shut && near != kind(packet);
+        let asked = codec == Some(Codec::Opus) && locked && !self.judged && !shut;
+        self.noise = asked && self.kind.into_iter().chain(next.take(NEXT).map(kind)).any(|near| near != kind(packet));
         if self.noise {
             (self.kind, self.packets) = (Some(kind(packet)), self.packets + 1);
         }
@@ -314,5 +317,36 @@ impl State {
             let old = std::mem::replace(&mut self.unread, error.map(str::to_owned));
             self.heals(old.as_deref());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn brus_i_opus_hors_inte_men_ett_byte_gor_det() {
+        let packet = |kind: u8| Packet { data: vec![kind << 3], ..Packet::default() };
+        let heard = |packets: &[Packet]| {
+            let mut ear = Ear::default();
+            packets.iter().enumerate().take(ENOUGH).filter(|(n, p)| {
+                let shut = ear.is_shut(Some(Codec::Opus), p, packets[n + 1..].iter(), true);
+                ear.kind = Some(kind(p));
+                !shut
+            }).count()
+        };
+        let mut seed = 1u32;
+        let mut leaks = 0;
+        for _ in 0..1000 {
+            let noise: Vec<Packet> = (0..ENOUGH + NEXT).map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                packet((seed >> 27) as u8)
+            }).collect();
+            leaks += heard(&noise);
+        }
+        assert!(leaks <= 5, "{leaks} av 20 000 paket brus slapp fram");
+        // Riktigt ljud som byter sort en gång blir tyst i några få paket.
+        let real: Vec<Packet> = (0..ENOUGH + NEXT).map(|n| packet(if n < 9 { 31 } else { 27 })).collect();
+        assert_eq!(heard(&real), ENOUGH - 3);
     }
 }

@@ -29,6 +29,8 @@ mod dash;
 mod hal;
 #[path = "takt/hls.rs"]
 mod hls;
+#[path = "takt/saknas.rs"]
+mod saknas;
 #[path = "takt/direkt.rs"]
 mod direkt;
 #[path = "takt/h264.rs"]
@@ -58,6 +60,8 @@ mod minns;
 mod par;
 #[path = "takt/ts.rs"]
 mod ts;
+#[path = "takt/vaxer.rs"]
+mod vaxer;
 #[path = "takt/spar.rs"]
 mod spar;
 #[allow(dead_code)]

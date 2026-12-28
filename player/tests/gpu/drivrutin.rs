@@ -122,7 +122,8 @@ enum What {
     Queries(Vec<Query>),
     Pool { family: u32, buffers: Vec<usize> },
     Session(Session),
-    Parameters { session: u64, inner: Arc<Parameters> },
+    /// `source` är adressen till kedjan som de skapades ur.
+    Parameters { session: u64, inner: Arc<Parameters>, source: usize },
 }
 
 pub struct Sheet {
@@ -521,9 +522,13 @@ impl Run<'_> {
                     }
                     Arc::new(Parameters::None)
                 } else {
-                    let What::Parameters { inner, session: owner } = state.what(*parameters)? else { return Err("inte parametrar".into()) };
+                    let What::Parameters { inner, session: owner, source } = state.what(*parameters)? else { return Err("inte parametrar".into()) };
                     if owner != session {
                         return Err("parametrarna hör till en annan session".into());
+                    }
+                    // Som NVIDIA: det som pekades ut läses igen för varje bild.
+                    if !read_parameters(*source as *const c_void)?.same(inner) {
+                        return Err("det som parametrarna skapades ur är borta".into());
                     }
                     inner.clone()
                 };
@@ -1919,6 +1924,16 @@ unsafe extern "system" fn vkBindVideoSessionMemoryKHR(device: VkDevice, session:
     VK_SUCCESS
 }
 
+fn read_parameters(source: *const c_void) -> Result<Parameters, String> {
+    let av1 = chain::<VkVideoDecodeAV1SessionParametersCreateInfoKHR>(source);
+    match (chain::<VkVideoDecodeH264SessionParametersCreateInfoKHR>(source), chain::<VkVideoDecodeH265SessionParametersCreateInfoKHR>(source)) {
+        (Some(h264), None) => strom::h264_parameters(h264),
+        (None, Some(hevc)) => strom::hevc_parameters(hevc),
+        (None, None) if av1.is_some() => strom::av1_parameters(av1.unwrap()),
+        _ => Err("parametrar för inget format".into()),
+    }
+}
+
 unsafe extern "system" fn vkCreateVideoSessionParametersKHR(
     device: VkDevice,
     info: *const VkVideoSessionParametersCreateInfoKHR,
@@ -1926,13 +1941,7 @@ unsafe extern "system" fn vkCreateVideoSessionParametersKHR(
     out: *mut VkVideoSessionParametersKHR,
 ) -> VkResult {
     let (world, info) = (&at(device).world, unsafe { &*info });
-    let av1 = chain::<VkVideoDecodeAV1SessionParametersCreateInfoKHR>(info.pNext);
-    let made = match (chain::<VkVideoDecodeH264SessionParametersCreateInfoKHR>(info.pNext), chain::<VkVideoDecodeH265SessionParametersCreateInfoKHR>(info.pNext)) {
-        (Some(h264), None) => strom::h264_parameters(h264),
-        (None, Some(hevc)) => strom::hevc_parameters(hevc),
-        (None, None) if av1.is_some() => strom::av1_parameters(av1.unwrap()),
-        _ => Err("parametrar för inget format".into()),
-    };
+    let made = read_parameters(info.pNext);
     let mut state = lock(&world.state);
     let result = made.and_then(|made| {
         let session = state.session(info.videoSession)?;
@@ -1949,7 +1958,7 @@ unsafe extern "system" fn vkCreateVideoSessionParametersKHR(
     });
     drop(state);
     match result {
-        Ok(made) => world.create(What2(What::Parameters { session: info.videoSession, inner: Arc::new(made) }), out),
+        Ok(made) => world.create(What2(What::Parameters { session: info.videoSession, inner: Arc::new(made), source: info.pNext as usize }), out),
         Err(what) => {
             world.complain(what);
             VK_ERROR_INITIALIZATION_FAILED

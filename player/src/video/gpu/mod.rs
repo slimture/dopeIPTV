@@ -21,6 +21,8 @@ pub use describe::describe_from;
 pub use describe::describe;
 pub use device::Device;
 pub(crate) use share::{Image, Surface, Viewer, refuse};
+#[cfg(not(target_vendor = "apple"))]
+pub(crate) use share::{OWN, most};
 #[doc(hidden)]
 pub use share::{Key, reachable};
 
@@ -44,13 +46,13 @@ fn parameters<S, P>(
     session: &mut Session,
     sps: &Arc<S>,
     pps: &Arc<P>,
-    make: impl FnOnce(&mut Session) -> Res<VkVideoSessionParametersKHR>,
+    make: impl FnOnce() -> Res<params::Chain>,
 ) -> Res<VkVideoSessionParametersKHR> {
     list.retain(|p| session.knows(p.handle));
     if let Some(found) = list.iter().find(|p| Arc::ptr_eq(&p.sps, sps) && Arc::ptr_eq(&p.pps, pps)) {
         return Ok(found.handle);
     }
-    let handle = make(session)?;
+    let handle = session.parameters(make()?)?;
     list.push(Parameters { sps: sps.clone(), pps: pps.clone(), handle });
     Ok(handle)
 }
@@ -64,7 +66,7 @@ fn flags<const N: usize>(list: [(bool, u32); N]) -> u32 {
     list.iter().filter(|f| f.0).map(|f| f.1).sum()
 }
 
-const INTERLACED: &str = "den är sammanflätad";
+pub(super) const INTERLACED: &str = "den är sammanflätad";
 
 /// Kortet, så som en avkodare använder det.
 pub struct Card {
@@ -216,7 +218,7 @@ impl Card {
             PicOrderCnt: picture.poc,
             ..Default::default()
         };
-        let parameters = parameters(&mut self.h264, session, sps, pps, |session| params::h264_parameters(sps, pps, |chain| session.parameters(chain))?)?;
+        let parameters = parameters(&mut self.h264, session, sps, pps, || params::h264_parameters(sps, pps))?;
         session.decode(&Job {
             own: Reference { id: picture.id, h264: own, ..Default::default() },
             refs: listed,
@@ -283,7 +285,7 @@ impl Card {
             ..Default::default()
         };
         let vps = picture.vps.as_deref();
-        let parameters = parameters(&mut self.hevc, session, sps, pps, |session| params::hevc_parameters(vps, sps, pps, |chain| session.parameters(chain))?)?;
+        let parameters = parameters(&mut self.hevc, session, sps, pps, || params::hevc_parameters(vps, sps, pps))?;
         let own = StdVideoDecodeH265ReferenceInfo { PicOrderCntVal: picture.poc, ..Default::default() };
         session.decode(&Job {
             own: Reference { id: picture.id, hevc: own, ..Default::default() },
@@ -356,7 +358,7 @@ impl Card {
                 refs.push(Reference { id: held.id, av1: params::av1_reference(&held.header), ..Default::default() });
             }
         }
-        let parameters = parameters(&mut self.av1, session, seq, seq, |session| params::av1_parameters(seq, |chain| session.parameters(chain)))?;
+        let parameters = parameters(&mut self.av1, session, seq, seq, || Ok(params::av1_parameters(seq)))?;
         session.decode(&Job {
             own: Reference { id: picture.id, av1: params::av1_reference(h), ..Default::default() },
             refs,

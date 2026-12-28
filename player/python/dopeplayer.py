@@ -196,6 +196,7 @@ def _load():
         ("dope_show_player", None, show, player),
         ("dope_show_size", None, show, c.c_uint32, c.c_int32, c.c_int32, c.c_int32),
         ("dope_show_redraw", None, show),
+        ("dope_show_hdr", None, show, c.c_int32),
         ("dope_show_black", None, show, c.c_int32),
         ("dope_show_pause", c.c_int32, show, c.c_int32),
         ("dope_show_resume", None, show),
@@ -618,6 +619,10 @@ class Show:
 
     def redraw(self):
         _lib.dope_show_redraw(self._s)
+
+    def hdr(self, on):
+        """Sant när skärmen som fönstret är på kan visa HDR. Gäller med metal på en Mac. Se dope_show_hdr."""
+        _lib.dope_show_hdr(self._s, on)
 
     def black(self, on):
         """Svart medan spelaren går vidare."""

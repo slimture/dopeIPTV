@@ -1,6 +1,6 @@
 //! Det som ställs in medan det spelas: förskjutning av ljud och text, spolning,
 //! en bild i taget och upprepning mellan två tider.
-use super::{EARLY, Event, Factor, Player, Poll, SECOND, State, ticks};
+use super::{EARLY, Event, Factor, Hop, Player, Poll, SECOND, State, ticks};
 use crate::audio::stretch::{FASTEST, SLOWEST};
 use std::time::{Duration, Instant};
 
@@ -199,7 +199,14 @@ impl Player {
 
     /// Hoppar till bilden som syns vid en tid i sekunder. Falskt när det inte går.
     pub fn seek(&self, seconds: f64) -> bool {
-        let done = self.shared.lock().jump(ticks(seconds).round() as i64);
+        let mut state = self.shared.lock();
+        let done = state.jump(ticks(seconds).round() as i64);
+        // Före den första bilden säger `FirstPicture` hur lång tid det tog.
+        if done && state.stats.first_picture.is_some() && state.has_video {
+            let unseen = state.hop.map_or(0, |hop| hop.unseen + 1);
+            state.hop = state.seek.map(|to| Hop { to, since: Instant::now(), waited: state.waited, unseen });
+        }
+        drop(state);
         self.shared.changed.notify_all();
         done
     }

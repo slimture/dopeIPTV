@@ -5,8 +5,12 @@ mod corrupt;
 #[path = "../../src/prov/direkt.rs"]
 #[allow(dead_code)]
 mod direkt;
+#[cfg(all(feature = "prov", unix, not(target_vendor = "apple")))]
+mod fran_direct3d;
 #[cfg(feature = "prov")]
 mod fran_kortet;
+#[cfg(all(feature = "prov", target_os = "linux"))]
+mod fran_ytan;
 mod fields;
 mod hand;
 mod holes;
@@ -27,6 +31,8 @@ mod random;
 #[allow(dead_code)]
 mod rapport;
 mod speed;
+#[cfg(all(feature = "prov", target_os = "linux"))]
+mod telefon;
 mod tools;
 mod writer;
 mod x264;

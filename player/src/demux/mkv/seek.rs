@@ -65,6 +65,10 @@ impl Seeking {
         !matches!(self.step, Step::Idle | Step::Header)
     }
 
+    pub fn is_idle(&self) -> bool {
+        matches!(self.step, Step::Idle)
+    }
+
     /// Är blocket i klustret på `offset` något att lämna ut? `end` är när en text slutar.
     pub fn wanted(&self, offset: u64, end: Option<i64>) -> bool {
         self.early.is_none_or(|(until, shown)| offset >= until || end.is_some_and(|end| end > shown))

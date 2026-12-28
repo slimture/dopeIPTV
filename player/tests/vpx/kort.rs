@@ -168,3 +168,41 @@ fn ytor_slumpade_strommar() {
     println!("{decoded} bilder på kortet");
     assert!(decoded > 500);
 }
+
+/// Samma strömmar genom MediaCodec, på en låtsad telefon.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn telefon() {
+    use gpu::ndk;
+    let packets = film(MOVING, 40, HIDDEN);
+    ndk::all(Codec::Vp9, &packets, "vanlig ström");
+    ndk::back(Codec::Vp9, &film(MOVING, 60, &["-g", "12"]), "vanlig ström");
+    ndk::pause(Codec::Vp9, &[&packets[..20], &packets, &packets[..7]], "uppehåll");
+    for (name, source, frames, options) in [
+        ("tio bitar", MOVING, 20, &["-pix_fmt", "yuv420p10le", "-g", "8"][..]),
+        ("segment", MOVING, 20, &["-aq-mode", "3", "-b:v", "400k"]),
+        ("udda mått", "testsrc2=size=131x75:rate=25", 12, &[]),
+    ] {
+        let packets = film(source, frames, options);
+        let software = alone(Codec::Vp9, &[], &packets);
+        for setup in ndk::setups() {
+            assert!(ndk::whole(Codec::Vp9, &packets, &software, setup, name) >= frames, "{name}");
+        }
+    }
+}
+
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn telefon_slumpade_strommar() {
+    use gpu::ndk;
+    let kinds = [BASE, Kind { profile: 2, depth: 10, ..BASE }, Kind { resize: true, ..BASE }];
+    let mut whole = 0;
+    for seed in 1..240 {
+        let packets: Vec<Packet> =
+            stream(&kinds[seed as usize % 3], seed, 12).into_iter().enumerate().map(|(n, data)| Packet { data, pts: Some(n as u64 * 3600), ..Packet::default() }).collect();
+        let software = alone(Codec::Vp9, &[], &packets);
+        whole += usize::from(ndk::either(Codec::Vp9, &packets, ndk::setups()[seed as usize % 4], &format!("slump {seed}"), |card, what| same(card, &software, what)));
+    }
+    println!("{whole} av 239 strömmar hela vägen på kretsen");
+    assert!(whole > 60);
+}
