@@ -25,6 +25,7 @@ pub mod ttml;
 mod vtt;
 pub(crate) mod windows;
 
+use crate::protect::widevine::Seal;
 use keys::{Keys, Secret};
 use std::sync::Arc;
 
@@ -266,6 +267,8 @@ pub struct Packet {
     pub data: Vec<u8>,
     /// Placeringen av en text i WebVTT. Tom för allt annat.
     pub settings: Vec<u8>,
+    /// Innehållet är låst ännu, och bara systemet kan öppna det.
+    pub seal: Option<Arc<Seal>>,
 }
 
 /// Det som alla läsare har gemensamt. Data matas in i den takt den kommer,

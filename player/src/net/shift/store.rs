@@ -170,6 +170,8 @@ struct Status {
     quit: AtomicBool,
     failures: AtomicUsize,
     error: Mutex<Option<io::Error>>,
+    /// Inget mer får skrivas.
+    sealed: AtomicBool,
 }
 
 pub struct Store {
@@ -210,10 +212,22 @@ impl Store {
     /// Biten växer inte mer, och får flyttas till disken.
     pub fn close(&self, body: &Arc<Body>) {
         if let Some((send, status)) = &self.disk {
+            if status.sealed.load(Ordering::Relaxed) {
+                return;
+            }
             let length = body.len();
             status.waiting.fetch_add(length, Ordering::Relaxed);
             let _ = send.send((Arc::downgrade(body), length));
         }
+    }
+
+    /// Det som kommer är kopieringsskyddat, så det får bara ligga i minnet. Sant första gången, när
+    /// det annars hade hamnat på disken.
+    pub fn seal(&mut self) -> bool {
+        let Some((_, status)) = &self.disk else { return false };
+        let new = !status.sealed.swap(true, Ordering::Relaxed);
+        self.most = self.most.min(MEMORY);
+        new
     }
 
     /// Finns det för mycket, när det redan är så här mycket och så långt?
@@ -252,7 +266,7 @@ fn write(folder: &Path, size: u64, bodies: &Receiver<(Weak<Body>, usize)>, statu
     let mut told = false;
     for (body, length) in bodies {
         // Är den redan kastad finns inget att spara.
-        while !status.quit.load(Ordering::Relaxed) && let Some(body) = body.upgrade() {
+        while !status.quit.load(Ordering::Relaxed) && !status.sealed.load(Ordering::Relaxed) && let Some(body) = body.upgrade() {
             match keep(folder, size, &mut room, &body) {
                 Ok(()) => {
                     told = false;
@@ -306,6 +320,26 @@ mod tests {
             assert!(since.elapsed() < Duration::from_secs(20));
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn det_kopieringsskyddade_stannar_i_minnet() {
+        let folder = folder("skydd");
+        let mut store = Store::new(&Limits { most: MEMORY + (64 << 20), folder: Some(folder.clone()), time: None });
+        assert!(store.seal() && !store.seal(), "det sägs en gång");
+        let mut all: Vec<Arc<Body>> = Vec::new();
+        for _ in 0..40 {
+            all.extend(store.add(all.last(), &[7; 100_000]));
+        }
+        all.iter().for_each(|b| store.close(b));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(all.iter().all(|b| matches!(&*b.lock(), Place::Memory(_))));
+        assert_eq!(std::fs::read_dir(&folder).unwrap().map(|f| f.unwrap().metadata().unwrap().len()).sum::<u64>(), 0);
+        // Och då gäller minnets gräns.
+        assert!(!store.is_full(MEMORY / 2, 1.0) && store.is_full(MEMORY + 1, 1.0));
+        assert!(!Store::new(&Limits { most: 1 << 20, folder: None, time: None }).seal());
+        drop((store, all));
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

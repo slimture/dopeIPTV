@@ -1,8 +1,11 @@
 //! Nycklar som användaren själv har fått och anger, eller vem som ska frågas efter dem:
 //! ClearKey. De skrivs aldrig ut, inte ens i felsökning.
 use crate::net::url::decode;
+use crate::protect::vault::Device;
+use crate::protect::widevine::{Maker, Session};
 use crate::protect::{License, System, Vault, json::Json, license::Unreadable};
 use std::fmt;
+use std::sync::Arc;
 
 type Key = [u8; 16];
 
@@ -11,6 +14,8 @@ pub struct Keys {
     given: Vec<(Option<Key>, Key)>,
     /// Licensservern, när en är angiven.
     line: Option<Result<License, Unreadable>>,
+    /// Widevine, där systemet har nycklarna.
+    device: Device,
     /// Det som är känt om strömmens skydd. Delas av alla som läser den.
     vault: Vault,
 }
@@ -18,13 +23,13 @@ pub struct Keys {
 /// Bara det givna räknas.
 impl PartialEq for Keys {
     fn eq(&self, other: &Self) -> bool {
-        (&self.given, &self.line) == (&other.given, &other.line)
+        (&self.given, &self.line, &self.device.line) == (&other.given, &other.line, &other.device.line)
     }
 }
 
 impl From<Vec<(Option<Key>, Key)>> for Keys {
     fn from(given: Vec<(Option<Key>, Key)>) -> Self {
-        Self { given, line: None, vault: Vault::default() }
+        Self { given, ..Self::default() }
     }
 }
 
@@ -63,7 +68,7 @@ impl Keys {
         }
         if line.is_some() || kodi.is_some() {
             let given = kodi.unwrap_or_default();
-            return Some(Self { given, line, vault: Vault::default() }).filter(|k| k.given.len() <= MOST);
+            return Some(Self { given, line, ..Self::default() }).filter(|k| k.given.len() <= MOST);
         }
         let text = text.strip_prefix("org.w3.clearkey|").or(text.strip_prefix("clearkey|")).unwrap_or(text).trim();
         if text.is_empty() {
@@ -81,9 +86,24 @@ impl Keys {
         keys.filter(|k| (1..=MOST).contains(&k.len())).map(Self::from)
     }
 
+    /// Låter systemet låsa upp Widevine. `line` är licensraden, och tom när strömmens egen adress
+    /// ska gälla.
+    pub fn with_widevine(mut self, line: Option<Result<License, Unreadable>>, system: Option<Maker>) -> Self {
+        self.device = Device { line, system };
+        self
+    }
+
+    /// Utan systemets nycklar: det som bara de kan öppna får inte sparas.
+    pub fn own_only(&self) -> Self {
+        Self { device: Device::default(), ..self.clone() }
+    }
+
     /// Samma nycklar, för strömmen som `vault` hör till.
     pub fn within(&self, vault: &Vault) -> Self {
         vault.equip(&self.given, self.line.clone());
+        if self.device.system.is_some() {
+            vault.equip_device(self.device.clone());
+        }
         Self { vault: vault.clone(), ..self.clone() }
     }
 
@@ -93,11 +113,16 @@ impl Keys {
 
     /// Samma ström, men med en nyckel som gäller vad som än står i filen.
     pub fn listed(&self, key: Key) -> Self {
-        Self { given: vec![(None, key)], line: None, vault: self.vault.clone() }
+        Self { given: vec![(None, key)], vault: self.vault.clone(), ..Self::default() }
     }
 
     pub fn is_empty(&self) -> bool {
         self.given.is_empty()
+    }
+
+    /// Sessionen som har nyckeln, när det är systemet som låser upp.
+    pub fn session(&self, id: &Key) -> Option<Arc<Session>> {
+        self.device.system.as_ref().and_then(|_| self.vault.session(id))
     }
 
     /// En given nyckel går före en från licensservern.

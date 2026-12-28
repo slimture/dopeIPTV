@@ -100,11 +100,15 @@ typedef struct dope_info {
                          * bara när ljudet skickas orört till en förstärkare ("passthrough") */
     /* Hur strömmen är låst: DOPE_SYSTEM-bitar, för samma ström kan gå att öppna med flera.
      * 0 är olåst eller okänt. Står kvar efter ett fel, så att programmet kan skriva sin egen
-     * text om vilket skydd det var. Här öppnas bara det som går med nycklar (ClearKey). */
+     * text om vilket skydd det var. Här öppnas det som går med nycklar (ClearKey), och på Android
+     * Widevine genom systemet, se dope_protected_window. */
     int32_t protection;
     int32_t license;      /* hur det gick att få en nyckel från licensservern: ett DOPE_LICENSE */
     int32_t license_code; /* HTTP-koden när license är DOPE_LICENSE_REFUSED, annars 0 */
     int32_t reserved2;
+    /* Widevines nivå på enheten, när den används: "L1" (skyddat ända till skärmen) eller "L3"
+     * (programvara). Systemet väljer, och tjänsten ger ofta bara låg upplösning till L3. Annars tom. */
+    char protection_level[8];
 } dope_info;
 
 #define DOPE_SYSTEM_CLEARKEY 1
@@ -117,11 +121,12 @@ typedef struct dope_info {
 #define DOPE_LICENSE_NONE 0       /* ingen har behövts, det finns ingen att fråga, eller så får
                                    * den inte frågas enligt "license" */
 #define DOPE_LICENSE_GRANTED 1
-#define DOPE_LICENSE_UNREADABLE 2 /* licensraden i "clearkey" ber om något som inte stöds */
+#define DOPE_LICENSE_UNREADABLE 2 /* licensraden i "clearkey" eller "widevine" ber om något som inte stöds */
 #define DOPE_LICENSE_REFUSED 3    /* servern nekade */
 #define DOPE_LICENSE_SILENT 4     /* servern gick inte att nå. dope_reason är då nätets orsak */
 #define DOPE_LICENSE_WRONG 5      /* svaret var ingen licens */
 #define DOPE_LICENSE_MISSING 6    /* svaret saknade nyckeln */
+#define DOPE_LICENSE_UNSUPPORTED 7 /* enheten har inget Widevine som går att använda */
 
 #define DOPE_MATRIX_RGB 1
 #define DOPE_MATRIX_DOLBY 2 /* Dolby Vision profil 5. De andra profilerna har bilden i 2020 */
@@ -161,8 +166,12 @@ void dope_free(dope_player *player);
  * "drm" och "drm_legacy" för org.w3.clearkey. Rubrikerna skickas bara till den adressen. Utan
  * något här frågas den server som strömmen själv anger, om den gör det. De gäller tills de
  * byts eller töms, och syns aldrig i felmeddelanden. Hur det gick står i dope_get_info.
- * "license": vem som får frågas efter nycklar. "stream" är det vanliga: servern i "clearkey",
- * och annars den som strömmen själv anger. "given" är bara servern i "clearkey", aldrig en
+ * "widevine": licensservern för det som är låst med Widevine, som "adress|rubriker" eller Kodis
+ * "drm" och "drm_legacy" för com.widevine.alpha. Rubrikerna skickas bara till den adressen. Tomt
+ * är den server som strömmen själv anger, utan rubriker. Används bara på Android, där systemet har
+ * nycklarna: se dope_protected_window. Går att sätta överallt. Gäller från nästa dope_open.
+ * "license": vem som får frågas efter nycklar. "stream" är det vanliga: servern i "clearkey"
+ * eller "widevine", och annars den som strömmen själv anger. "given" är bara den angivna, aldrig en
  * som strömmen anger. "no" är ingen alls. Nycklar som står i "clearkey" fungerar alltid. En
  * KODIPROP-rad i strömmens egen lista läses aldrig. Frågan går genom "proxy" som allt annat. Gäller
  * uppspelning, inspelning, "timeshift", ljud från en egen adress, dope_look och dope_picture.
@@ -808,6 +817,34 @@ void dope_swapped(dope_player *player);
 void dope_gl_hdr(dope_gl *gl, int32_t on);
 /* Ska göras medan sammanhanget finns kvar. NULL går bra. */
 void dope_gl_free(dope_gl *gl);
+
+/* Kopieringsskyddat med Widevine på Android. Systemet har nycklarna, låser upp och avkodar, och
+ * ritar bilden rakt i ett fönster. Den kommer aldrig hit som punkter. dopeplayer hämtar licensen
+ * ("widevine" i dope_set) på strömmens enda förbindelse, håller takten och spelar ljudet. Bara
+ * låsta strömmar rör Widevine. Går det inte står orsaken i dope_error, och då spelas inte heller
+ * ljudet ensamt.
+ *
+ * Fönstret: med dope_show_android behövs inget mer, för den lånar ut sitt fönster så länge det
+ * behövs. Annars ska appen lämna ett eget här: window är ANativeWindow från en SurfaceView
+ * (ANativeWindow_fromSurface), inte en TextureView, som ofta blir svart, och inget annat får rita i
+ * det (varken OpenGL eller lockCanvas). Det gäller tills det byts. NULL tar tillbaka det, och ska
+ * göras i surfaceDestroyed. Efter 1 används det förra inte mer. 0 om systemet inte släppte det på
+ * fem sekunder. Får sättas när som helst, och betyder inget för det som inte är låst. Saknas fönstret
+ * säger dope_error det efter en och en halv sekund. Efter ett byte kommer bilden vid nästa nyckelbild.
+ *
+ * Det här går inte medan det spelas, och nekas:
+ * - Bildinställningar ("brightness" till "rotate" i dope_set): -1. De som redan är satta gör inget.
+ *   Appen ger fönstret rätt form själv, med aspect_w och aspect_h i dope_get_media.
+ * - dope_still ger NULL. dope_next_frame eller dope_wait_frame ska anropas som vanligt, för det är då
+ *   bilden visas i fönstret, men dope_next_frame ger aldrig någon bild och dope_gl_draw har inget att
+ *   rita. dope_show_android sköter det själv. Skyltar och undertexter ritas inte: lägg appens egna i en vy ovanpå.
+ * - Inspelning, också en som redan pågår: "bilden är kopieringsskyddad: den går bara att visa".
+ *   dope_record_open och dope_look låser aldrig upp Widevine.
+ * - "timeshift-folder": det sparas bara i minnet, låst som det kom, och dope_event säger det.
+ * dope_show_black och dope_show_pause tar tillbaka fönstret, och bilden kommer igen vid nästa nyckelbild.
+ *
+ * På andra system görs inget med fönstret, och det sägs att Widevine inte stöds. */
+int32_t dope_protected_window(dope_player *player, void *window);
 
 /* Visar bilden på en egen tråd i spelaren, så att programmet aldrig står i vägen: den väntar på
  * nästa bild, ritar och byter buffert själv. För ett program i till exempel Python, där en egen

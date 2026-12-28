@@ -2,6 +2,7 @@
 use super::feed::{Feed, Gap, Stop};
 use super::locked::Ear;
 use super::pulse::{Event, SETTLE};
+use super::sealed::{Halt, Voice};
 use super::trim::Trim;
 use super::{OpenSink, SECOND, Shared, Timed, ticks};
 use crate::audio::decoder::{Decoder, Sound};
@@ -10,8 +11,9 @@ use crate::audio::mix::Joint;
 use crate::audio::mp2::Format;
 use crate::audio::passthrough::{Burst, Kind, Kinds, Line, Packer, Unsuited};
 use crate::audio::stretch::Stretch;
-use crate::demux::{Codec, Packet};
+use crate::demux::{AudioInfo, Codec, Packet};
 use crate::net::Cause;
+use crate::protect::widevine::Seal;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -83,6 +85,8 @@ struct Stream {
     codec: Codec,
     private: Arc<[u8]>,
     way: Way,
+    /// Systemets avkodare, när bara den kan låsa upp ljudet. Då är `way` det som den lämnar.
+    voice: Option<Voice>,
     /// Det senaste som gick orört.
     kind: Kind,
     /// Det som strömmen inte går att skicka som.
@@ -100,7 +104,14 @@ struct Stream {
 impl Stream {
     fn new(codec: Codec, private: Arc<[u8]>) -> Result<Self, String> {
         let way = Way::Decode(Box::new(Decoder::new(codec, &private)?));
-        Ok(Self { codec, private, way, kind: Kind::Ac3, unsuited: Kinds::default(), fed: 0, good: 0, bad: 0, times: VecDeque::new(), expected: None, trim: Trim::default() })
+        Ok(Self { codec, private, way, voice: None, kind: Kind::Ac3, unsuited: Kinds::default(), fed: 0, good: 0, bad: 0, times: VecDeque::new(), expected: None, trim: Trim::default() })
+    }
+
+    fn sealed(format: &super::Format, info: Option<AudioInfo>, seal: &Seal) -> Result<Self, String> {
+        Ok(Self {
+            codec: format.0, private: format.1.clone(), way: Way::Decode(Box::new(Decoder::finished())), voice: Some(Voice::new(format, info, &seal.vault)?), kind: Kind::Ac3,
+            unsuited: Kinds::default(), fed: 0, good: 0, bad: 0, times: VecDeque::new(), expected: None, trim: Trim::default(),
+        })
     }
 
     fn push(&mut self, time: Option<i64>, packet: &Packet) {
@@ -109,11 +120,17 @@ impl Stream {
                 Way::Decode(decoder) => decoder.reset(),
                 Way::Pass(packer) => packer.reset(),
             }
+            self.voice.iter().for_each(Voice::flush);
             self.times.clear();
             self.expected = None;
         }
         self.times.extend(time.map(|time| (self.fed, time)));
         self.trim.push(self.fed, packet.trim_start, packet.trim_end);
+        if let (Some(voice), Some(seal)) = (&mut self.voice, &packet.seal) {
+            voice.push(packet, seal, time, self.fed);
+            self.fed += packet.data.len() as u64;
+            return;
+        }
         self.fed += packet.data.len() as u64;
         match &mut self.way {
             Way::Decode(decoder) => decoder.push(&packet.data),
@@ -373,7 +390,7 @@ impl Out<'_> {
             }
             let state = self.shared.lock();
             let next = state.audio.iter().map(|p| &p.item);
-            if self.ear.is_shut(packet.format.as_ref().map(|f| f.0), &packet.item, next, state.locks.1.is_some()) {
+            if self.ear.is_shut(packet.format.as_ref().map(|f| f.0), &packet.item, next, state.locks.1.is_some() && packet.item.seal.is_none()) {
                 drop(state);
                 self.finish(&mut stream)?;
                 playing = None;
@@ -382,10 +399,14 @@ impl Out<'_> {
             }
             drop(state);
             // Formatet kan bytas mitt i en sändning.
-            if packet.begins || packet.format != playing || stream.as_ref().is_some_and(|s| s.trim.ends() && packet.item.trim_end == 0) {
+            if packet.begins || packet.format != playing || stream.as_ref().is_some_and(|s| s.trim.ends() && packet.item.trim_end == 0 || s.voice.is_some() != packet.item.seal.is_some()) {
                 self.finish(&mut stream)?;
                 self.joining |= packet.begins;
-                stream = match packet.format.as_ref().map(|(codec, private, _)| Stream::new(*codec, private.clone())) {
+                let info = self.shared.lock().tracks.iter().find(|t| t.id == packet.item.track).and_then(|t| t.audio);
+                stream = match packet.format.as_ref().map(|format| match &packet.item.seal {
+                    Some(seal) => Stream::sealed(format, info, seal),
+                    None => Stream::new(format.0, format.1.clone()),
+                }) {
                     Some(Ok(stream)) => {
                         self.refused = false;
                         // Ett fel i spåret före gäller inte det nya.
@@ -406,12 +427,25 @@ impl Out<'_> {
                 };
                 playing = packet.format.clone();
             }
+            if let (Some(sealed), Some(seal)) = (&mut stream, &packet.item.seal)
+                && let Some(halt) = self.admit(sealed, seal)?
+            {
+                stream = None;
+                self.refused = true;
+                let mut state = self.shared.lock();
+                // Samma licens gäller ofta bilden, och då är det den som ska nämnas.
+                if state.error.is_none() {
+                    (state.error, state.cause) = (Some(format!("Ljudet: {}", halt.text)), Some(halt.cause));
+                }
+            }
             if let Some(stream) = &mut stream {
                 self.steer(stream);
                 stream.push(packet.time, &packet.item);
                 (stream.good, stream.bad) = (0, 0);
                 while self.next_sound(stream, false)? {}
-                self.ear.hears(self.shared, &packet.item, (stream.good, stream.bad));
+                if stream.voice.is_none() {
+                    self.ear.hears(self.shared, &packet.item, (stream.good, stream.bad));
+                }
             }
         }
         self.finish(&mut stream)?;
@@ -428,6 +462,23 @@ impl Out<'_> {
         Ok(())
     }
 
+    /// Väntar tills systemets avkodare kan ta nästa paket, och spelar det som blir klart under
+    /// tiden. Säger varför när det aldrig går.
+    fn admit(&mut self, stream: &mut Stream, seal: &Seal) -> Result<Option<Halt>, Interrupted> {
+        loop {
+            self.steer(stream);
+            while self.next_sound(stream, false)? {}
+            match stream.voice.as_mut().map(|voice| voice.ready(seal)) {
+                None | Some(Ok(true)) => return Ok(None),
+                Some(Err(halt)) => return Ok(Some(halt)),
+                Some(Ok(false)) => {}
+            }
+            self.shared.changed.notify_all(); // En ny licens kan behöva hämtas.
+            self.hold()?;
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// Tystnad så länge som paketet skulle ha hörts, så att bilden går vidare.
     fn hush(&mut self, packet: &Timed<Packet>) -> Result<(), Interrupted> {
         self.ear.hush(self.shared);
@@ -441,6 +492,11 @@ impl Out<'_> {
     fn finish(&mut self, stream: &mut Option<Stream>) -> Result<(), Interrupted> {
         let Some(mut stream) = stream.take() else { return Ok(()) };
         self.steer(&mut stream);
+        while stream.voice.as_mut().is_some_and(|voice| !voice.finish()) {
+            while self.next_sound(&mut stream, false)? {}
+            self.hold()?;
+            std::thread::sleep(Duration::from_millis(5));
+        }
         while self.next_sound(&mut stream, true)? {}
         for (format, time, pcm) in stream.trim.finish() {
             self.frame(format, time, pcm)?;
@@ -453,7 +509,7 @@ impl Out<'_> {
         let settings = self.feed.settings();
         let normal = self.shared.lock().speed.0 == 1.0;
         // Orört ljud har bara en fart.
-        let allowed = if normal { settings.passthrough.without(stream.unsuited) } else { Kinds::default() };
+        let allowed = if normal && stream.voice.is_none() { settings.passthrough.without(stream.unsuited) } else { Kinds::default() };
         let passes = allowed.suits(stream.codec);
         self.shared.lock().untouched = passes;
         let position = match &mut stream.way {
@@ -488,6 +544,9 @@ impl Out<'_> {
         let packer = match &mut stream.way {
             Way::Pass(packer) => packer,
             Way::Decode(decoder) => {
+                while let Some(sound) = stream.voice.as_ref().and_then(Voice::sound) {
+                    decoder.ready(sound.tag.unwrap_or(stream.fed), Format { rate: sound.rate, channels: sound.channels }, sound.pcm);
+                }
                 let before = decoder.damaged();
                 let Some(sound) = decoder.next_frame(end) else { return Ok(false) };
                 if sound.is_ok() && decoder.damaged() == before { stream.good += 1 } else { stream.bad += 1 }

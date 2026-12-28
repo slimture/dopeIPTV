@@ -474,6 +474,10 @@ impl Screen for Egl {
         self.dresser.iter_mut().for_each(|d| d.window(window));
     }
 
+    fn lends(&self) -> bool {
+        cfg!(target_os = "android")
+    }
+
     fn size(&mut self, size: [i32; 2]) {
         #[cfg(target_os = "linux")]
         if self.size != size && !self.middle.is_null() {

@@ -76,6 +76,8 @@ def test_a_locked_stream_says_what_locks_it():
     assert say(1 | 2) == say(32) == say(16) == say(0) == say(2, reason=1) == ""
     assert [say(1, n) for n in (0, 1)] == ["", ""]
     assert {say(1, n, 7) for n in range(2, 7)} == {tr("diag_license_failed")}
+    # Widevine is Android's alone: the lock named, not a server that failed.
+    assert say(2, dope_core.dopeplayer.LICENSE_UNSUPPORTED) == tr("diag_protected", drm="Widevine")
     assert dope_core._lock_words(None, dope_core._KEY) == ""
 
 

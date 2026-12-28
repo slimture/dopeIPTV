@@ -23,6 +23,7 @@ mod measure;
 mod pace;
 pub mod pulse;
 mod record;
+pub mod sealed;
 mod reel;
 mod refused;
 mod songs;
@@ -39,6 +40,7 @@ use crate::audio::{Sink, decoder, effects::Wanted, scope::Scope};
 use crate::demux::{chapters::{self, Chapter}, keys::Keys, Codec, ColourInfo, Demuxer, Lock, Packet, PageKind, TextPage, Track, auto::Auto};
 use crate::net::patience::{Supply, WORTH};
 use crate::net::{Cause, Chunk, Feed, Listed, cancel::Cancel, http::{Note, Notes, Trouble}, shift::Tail};
+use crate::protect::widevine::Stage;
 use crate::protect::{Protection, Vault};
 use crate::record::{Recording, Tap};
 use crate::text::{self, Cue, Look};
@@ -728,6 +730,8 @@ struct Shared {
     card: Mutex<card::Choice>,
     /// Så många byte får avkodaren ta till bilder i datorns minne.
     memory_limit: AtomicUsize,
+    /// Fönstret som kopieringsskyddade bilder ritas i.
+    stage: Mutex<Stage>,
     /// Det som hörs, för den som ritar musiken.
     tape: Mutex<tape::Tape>,
     /// Väcker den som frågar efter bilder, när den sover för att `Player::rests` sa ja.
@@ -790,7 +794,7 @@ impl Player {
 
     /// Utan något att spela än, så att allt kan ställas in före `change`.
     pub fn new(sink: OpenSink) -> Self {
-        let shared = Arc::new(Shared { state: Mutex::default(), changed: Condvar::new(), effects: Mutex::default(), scope: Scope::default(), wishes: Mutex::default(), keys: Mutex::default(), memory: Mutex::default(), start: Mutex::default(), video: AtomicBool::new(true), deinterlace: AtomicU8::new(Deinterlace::default() as u8), card: Mutex::default(), memory_limit: AtomicUsize::new(budget::USUAL), tape: Mutex::default(), waker: Mutex::default() });
+        let shared = Arc::new(Shared { state: Mutex::default(), changed: Condvar::new(), effects: Mutex::default(), scope: Scope::default(), wishes: Mutex::default(), keys: Mutex::default(), memory: Mutex::default(), start: Mutex::default(), video: AtomicBool::new(true), deinterlace: AtomicU8::new(Deinterlace::default() as u8), card: Mutex::default(), memory_limit: AtomicUsize::new(budget::USUAL), stage: Mutex::default(), tape: Mutex::default(), waker: Mutex::default() });
         tidy::begin();
         let s = shared.clone();
         std::thread::spawn(move || decode_pictures(&s));
@@ -802,6 +806,16 @@ impl Player {
     /// Nycklarna till krypterade filmer och kanaler. Gäller från nästa `change`.
     pub fn set_keys(&self, keys: Keys) {
         *self.shared.keys.lock().unwrap_or_else(|e| e.into_inner()) = keys;
+    }
+
+    /// Vem som har fönstret som kopieringsskyddade bilder ritas i. Gäller från nästa sådan.
+    pub fn set_stage(&self, stage: Stage) {
+        *self.shared.stage.lock().unwrap_or_else(|e| e.into_inner()) = stage;
+    }
+
+    /// Sant när systemet låser upp det som spelas. Då går det varken att spara eller ändra.
+    pub fn is_sealed(&self) -> bool {
+        self.shared.lock().vault.is_sealed()
     }
 
     /// Det `memory` sade förra gången om kanalen i nästa `change`. Falskt om
@@ -1139,6 +1153,11 @@ impl Player {
         }
         let over = matches!(result, Poll::Ended) && s.has_next();
         drop(state);
+        if let Poll::Show(picture) = &result
+            && let Pixels::Card { owner, .. } = &picture.pixels
+        {
+            owner.present();
+        }
         if over && let Some(next) = self.go_on() {
             return next;
         }
@@ -1341,6 +1360,15 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 }
             } else if state.has_next() {
                 state = shared.wait_for(state, gapless::NAP);
+            } else if item.keys.vault().is_sealed() {
+                // Licensen kan behöva förnyas medan resten spelas.
+                if item.keys.vault().has_work() && let Source::Net(feed) = &mut item.input {
+                    drop(state);
+                    feed.license();
+                    state = shared.lock();
+                    shared.changed.notify_all();
+                }
+                state = shared.wait_for(state, Duration::from_millis(500));
             } else {
                 state = shared.wait(state);
             }
@@ -1619,7 +1647,10 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 // I webbradio kan nästa låt ha sin egen beskrivning.
                 state.meet(shared, demuxer, *latest);
                 let shut = packet.lock == Lock::Shut;
-                if !shut {
+                if packet.seal.is_some() && state.tap.is_some() {
+                    state.untap(Some(crate::record::Fail::new(Cause::Key, sealed::SEALED)));
+                }
+                if !shut && packet.seal.is_none() {
                     state.note_layer(&packet);
                     state.note_objects(&packet);
                 }
@@ -1677,7 +1708,7 @@ fn read(shared: &Shared, input: Source, number: u64) {
                     let shown = time;
                     let time = if hidden { Some(HIDDEN as i64) } else { time };
                     let format = state.picture.clone();
-                    if let Some(format) = format.as_ref() {
+                    if let Some(format) = format.as_ref().filter(|_| packet.seal.is_none()) {
                         let found = state.captions.push(format, &packet, shown, fresh);
                         texted |= !found.0.is_empty();
                         state.captioned(shared, found);
@@ -1844,6 +1875,9 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 (state.window, state.range) = (feed.window(), feed.range()); // Sändningen går vidare medan vi väntar.
                 state.can_seek |= state.window.is_some();
             }
+            if keys.vault().has_work() {
+                break; // En licens ska förnyas, och det är vår förbindelse som används.
+            }
         }
     }
 }
@@ -1853,6 +1887,8 @@ enum Job {
     Packet(Timed<Packet>),
     /// Ett paket som ingen nyckel finns till.
     Shut,
+    /// Ett som bara systemet kan öppna.
+    Sealed,
     /// Bilder har blivit färdiga sedan sist.
     Collect,
     /// Lämna ut allt, för nästa paket börjar något nytt eller är något annat.
@@ -1916,7 +1952,8 @@ fn show(shared: &Shared, epoch: u64, arrival: &mut Arrival, shots: &mut Vec<Shot
                 arrival.finish(&mut state);
             }
         }
-        arrival.arrived = true;
+        // Den före behövs inte mer. En som ligger i kretsen håller annars kvar sin avkodare.
+        (arrival.before, arrival.arrived) = (None, true);
         if state.leaps_over(shot.time + shot.length, Instant::now()) {
             continue;
         }
@@ -1953,6 +1990,7 @@ fn decode_pictures(shared: &Arc<Shared>) {
     let mut tap = trial::Tap::default();
     let work = Arc::new(effort::Effort::default());
     effort::join(Some(work.clone()));
+    let mut film = sealed::Film::default();
     let (mut before, mut refused, mut input) = (locked::Before::default(), refused::Refused::default(), 0);
     loop {
         let job = {
@@ -1966,6 +2004,9 @@ fn decode_pictures(shared: &Arc<Shared>) {
                 }
                 if decoder.as_ref().is_some_and(Decoder::ready) {
                     break Job::Collect;
+                }
+                if state.video.front().is_some_and(|p| p.item.seal.is_some()) {
+                    break if decoder.is_some() { Job::Flush } else { Job::Sealed };
                 }
                 let changed = |p: &Timed<Packet>| decoder.is_some() && (p.format != playing || p.item.lock == Lock::Shut);
                 if state.video.front_mut().is_some_and(|p| std::mem::take(&mut p.fresh) || changed(p)) {
@@ -2024,8 +2065,15 @@ fn decode_pictures(shared: &Arc<Shared>) {
                 before.shut(shared, epoch);
                 continue;
             }
+            Job::Sealed => {
+                if film.play(shared, epoch, &mut arrival) == sealed::Over::Other {
+                    continue;
+                }
+                finished = true;
+            }
             Job::Packet(mut packet) => {
                 if decoder.is_none() {
+                    film.close();
                     playing = packet.format.take();
                     playing.iter().for_each(|format| refused.begins(format));
                     decoder = playing.as_ref().and_then(|(codec, private, _)| Decoder::new(*codec, private));

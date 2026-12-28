@@ -60,6 +60,14 @@ pub trait Card: Memory {
     fn spare(&self) -> usize {
         0
     }
+
+    /// Bilden är framme på skärmen, för den som själv ritar i fönstret.
+    fn present(&self) {}
+
+    /// Sant när punkterna aldrig går att läsa, för att bilden är kopieringsskyddad.
+    fn is_sealed(&self) -> bool {
+        false
+    }
 }
 
 macro_rules! own_planes {
@@ -338,6 +346,11 @@ impl Picture {
             Pixels::Card { owner, at } => (owner.plane(index), at),
         };
         plane.window((at.0 >> sx, at.1 >> sy), self.format.plane(index))
+    }
+
+    /// Är den kopieringsskyddad? Då ritar systemet den själv, och den har inga punkter.
+    pub fn is_sealed(&self) -> bool {
+        matches!(&self.pixels, Pixels::Card { owner, .. } if owner.is_sealed())
     }
 
     /// Har bilden färger som bara `dolby` kan reda ut? Annars är den vanlig HDR, och `dolby` bara gör den finare.

@@ -173,6 +173,7 @@ fn srt_med_losenord_och_genom_ett_daligt_nat() {
                 let mut feed = Feed::new(&format!("srt://127.0.0.1:{}{ours}", relay.port), options).unwrap();
                 let begun = Instant::now();
                 let (data, events) = until_closed(&mut feed, &mut sender);
+                println!("{name}: {} bytes på {:?}, början {:02x?}, {events:?}", data.len(), begun.elapsed(), &data[..data.len().min(16)]);
                 let got = decoded(&data);
                 println!("{name}: {} bytes, {} av {} bilder på {:?}, {} paket tappade på vägen", data.len(), got.0.len(), right.0.len(), begun.elapsed(), relay.dropped.load(Ordering::SeqCst));
                 assert_eq!(events, [], "{name}");

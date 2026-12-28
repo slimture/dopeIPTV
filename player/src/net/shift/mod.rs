@@ -32,6 +32,8 @@ const APART: i64 = SECOND / 5;
 /// Så länge får läsaren vänta innan den får veta att inget har kommit. Under
 /// tiden kan någon vilja spola.
 const NAP: Duration = Duration::from_millis(100);
+/// Det kopieringsskyddade hamnar aldrig i en fil.
+const ONLY_MEMORY: &str = "sändningen är kopieringsskyddad och sparas bara i minnet";
 
 /// Det som sparas för en sändning.
 fn limits(options: &Options) -> Limits {
@@ -215,6 +217,9 @@ impl Shift {
                 if let Ok(chunk) = result && chunk != Chunk::Nothing {
                     ring.add(chunk, &part, &mut scanner);
                     s.changed.notify_all();
+                }
+                if feed.is_sealed() && ring.store.seal() {
+                    feed.note(Note::Disk(ONLY_MEMORY.into()));
                 }
                 if let Some(error) = ring.store.trouble() {
                     feed.note(Note::Disk(crate::record::explain(&error)));

@@ -10,6 +10,7 @@ use super::{Mark, Painted, Screen, Shared, Showing};
 use crate::block::Block;
 use crate::apple::objc::{Own, Raw, send};
 use crate::metal::{Renderer, brightest, timed};
+use std::collections::BTreeMap;
 use std::ffi::{CStr, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::null;
@@ -28,8 +29,32 @@ pub static WORKS: Mutex<Vec<[Instant; 3]>> = Mutex::new(Vec::new());
 /// Alla lämnade ytor, också omritningar: när de lämnades och syntes. Bara medan `MARKS` samlar.
 pub static SEEN: Mutex<Vec<(Instant, Option<Instant>)>> = Mutex::new(Vec::new());
 
+/// Vad systemet svarade om en lämnad yta. Det som saknas har det inte sagt något om.
+#[derive(Clone, Copy, Debug)]
+pub struct Answer {
+    pub handed: Instant,
+    /// Den begärda tiden.
+    pub due: Option<Instant>,
+    /// När kortet blev klart.
+    pub drawn: Option<Instant>,
+    /// När beskedet om att den syntes kom, och när den gjorde det. Inget om den aldrig syntes.
+    pub told: Option<(Instant, Option<Instant>)>,
+}
+
+/// Alla lämnade ytor i en visning, efter nummer. Bara medan `MARKS` samlar.
+pub static ANSWERS: Mutex<BTreeMap<u64, Answer>> = Mutex::new(BTreeMap::new());
+
+fn note(surface: u64, change: impl FnOnce(&mut Answer)) {
+    if let Some(answer) = ANSWERS.lock().unwrap_or_else(PoisonError::into_inner).get_mut(&surface) {
+        change(answer);
+    }
+}
+
 /// Så långt får ritningen vänta på en yta. När ytorna räcker till tar det tiondels ms.
 const PATIENCE: Duration = Duration::from_millis(30);
+/// Men inte alls när kortet är klart och skärmen har låtit bli att visa något på så länge. Då är
+/// fönstret nog gömt, och medan ritningen väntar släpps inga bilder fram i tid.
+const STILL: Duration = Duration::from_millis(50);
 
 fn open(flight: &Mutex<Flight>) -> MutexGuard<'_, Flight> {
     flight.lock().unwrap_or_else(PoisonError::into_inner)
@@ -163,6 +188,7 @@ impl Screen for Metal {
             Fetch::new(get, move || shared.iter().for_each(|s| s.wake())).ok()
         });
         open(&self.flight).forget();
+        self.shared.iter().for_each(|shared| shared.sight().forget());
     }
 
     fn hdr(&mut self, on: bool) {
@@ -212,8 +238,9 @@ impl Screen for Metal {
         let timed = fresh && ahead > 0;
         let at = super::in_turn(asked, timed.then(|| mark.wanted + Duration::from_millis(ahead.into())));
         let mut told = true;
-        let leave = |drawable: Raw, parts: timed::Parts| {
-            (mark.swap, mark.draw, mark.upload, mark.handed) = (parts.wait, parts.draw, parts.upload, Instant::now());
+        let leave = |drawable: Raw, work: Raw, parts: timed::Parts| {
+            // Det som bilden redan har väntat på skärmen är med från början.
+            (mark.swap, mark.draw, mark.upload, mark.handed) = (mark.swap + parts.wait, parts.draw, parts.upload, Instant::now());
             *handed = Some(mark.handed);
             // SAFETY: ytan lever, och blocket är av den sort som metoden vill ha.
             unsafe {
@@ -223,17 +250,29 @@ impl Screen for Metal {
                 }
                 let round = open(flight).left(timed);
                 let (flight, shared) = (flight.clone(), shared.clone());
+                let surface = shared.as_ref().map_or(0, |shared| shared.sight().left(at, mark.handed));
+                if super::MARKS.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
+                    let answer = Answer { handed: mark.handed, due: at, drawn: None, told: None };
+                    ANSWERS.lock().unwrap_or_else(PoisonError::into_inner).insert(surface, answer);
+                }
+                if let Some(shared) = shared.clone() {
+                    let block = Block::new1(move |work: Raw| {
+                        let at = timed::worked(work).map(|[_, to]| to);
+                        shared.sight().drawn(surface, at);
+                        note(surface, |answer| answer.drawn = at);
+                    });
+                    send!(work, c"addCompletedHandler:", block.raw() => *const c_void);
+                }
                 // Körs i en av systemets trådar, och får aldrig gå sönder.
                 let block = Block::new1(move |drawable: Raw| {
                     let seen = timed::seen(drawable);
                     if super::MARKS.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
                         SEEN.lock().unwrap_or_else(PoisonError::into_inner).push((mark.handed, seen));
                     }
+                    note(surface, |answer| answer.told = Some((Instant::now(), seen)));
                     let wake = open(&flight).back(round, timed);
                     let Some(shared) = &shared else { return };
-                    if fresh && seen.is_some() {
-                        shared.seen(&Mark { seen, ..mark });
-                    }
+                    shared.told(surface, &Mark { seen, ..mark }, fresh);
                     if wake {
                         shared.wake();
                     }
@@ -243,7 +282,8 @@ impl Screen for Metal {
         };
         let round = order.as_ref().map_or(0, |o| o.dress.round());
         let mut late = false;
-        let next = || match fetch.take((*size, round), PATIENCE) {
+        let still = shared.as_ref().is_some_and(|shared| shared.sight().quiet(Instant::now()) >= STILL);
+        let next = || match fetch.take((*size, round), if still { Duration::ZERO } else { PATIENCE }) {
             Got::One(drawable) => Some(drawable),
             Got::Late => {
                 late = true;

@@ -626,7 +626,7 @@ impl Feed {
                 _ => Source::Shifted(Shift::new(inner, options)),
             };
         }
-        if self.client.vault.is_waiting() && let Some(chunk) = self.unlock()? {
+        if self.client.vault.has_work() && let Some(chunk) = self.unlock()? {
             return Ok(chunk);
         }
         if !self.head.is_empty() {
@@ -659,6 +659,18 @@ impl Feed {
         }
     }
 
+    /// Låser systemet upp det här? Då får det inte sparas i en fil.
+    pub(super) fn is_sealed(&self) -> bool {
+        self.client.vault.is_sealed()
+    }
+
+    /// Hämtar det som väntar hos licensservern när allt redan är läst.
+    pub fn license(&mut self) {
+        if !matches!(self.source, Source::Shifted(_) | Source::ShiftedList(_) | Source::Follow(_)) {
+            let _ = license::fetch(&mut self.client);
+        }
+    }
+
     /// Läsaren väntar på en nyckel. Den hämtas på strömmens egen förbindelse, som alltid är den
     /// enda, och sedan går det vidare där det var. Inget när det är någon annans sak.
     fn unlock(&mut self) -> Result<Option<Chunk>, Error> {
@@ -684,7 +696,7 @@ impl Feed {
                 self.pass(read)?;
             }
             // En annan tråd har förbindelsen.
-            Source::Shifted(_) | Source::ShiftedList(_) | Source::Follow(_) => {}
+            Source::Shifted(_) | Source::ShiftedList(_) | Source::Follow(_) if self.client.vault.is_waiting() => {}
             _ => return Ok(None),
         }
         self.client.cancel().check()?;

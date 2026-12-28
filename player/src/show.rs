@@ -15,6 +15,7 @@ mod wide;
 pub(crate) mod dress;
 #[cfg(any(test, target_os = "macos"))]
 mod flight;
+pub(crate) mod sight;
 #[cfg(target_os = "macos")]
 pub mod mac;
 #[cfg(target_os = "macos")]
@@ -25,14 +26,20 @@ mod dxgi;
 pub mod wgl;
 #[cfg(any(test, windows))]
 mod chain;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../tests/common/mod.rs"]
+mod common;
 
 use crate::audio::urgent;
 use crate::c::{self, Handle, Showing};
+use sight::Sight;
 use crate::gl::Renderer;
+use crate::protect::widevine::Stage;
 use crate::video::Picture;
 use std::ffi::{CStr, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{NonNull, null_mut};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -95,6 +102,10 @@ pub trait Screen: Send {
     fn ready(&mut self, _asked: bool, _fresh: bool) -> Result<(), Duration> {
         Ok(())
     }
+    /// Går fönstret att låna ut till systemets avkodare, för det som är kopieringsskyddat?
+    fn lends(&self) -> bool {
+        false
+    }
     /// Ritar och lämnar bilden. Är den ny räknar den som ser den synas `mark`.
     fn paint(&mut self, _picture: Showing, _mark: Mark, _fresh: bool) -> Painted {
         Painted::Failed
@@ -122,6 +133,7 @@ pub struct Mark {
     pub begun: Instant,
     pub lock: Duration,
     pub draw: Duration,
+    /// Med väntan på en ledig yta, när skärmen ritar själv.
     pub swap: Duration,
     pub upload: Duration,
     /// När vi var klara med den.
@@ -133,6 +145,10 @@ pub struct Mark {
 
 /// Alla nya bilder, för den som mäter (`tests/fonster_mac.rs`). Annars tom.
 pub static MARKS: Mutex<Option<Vec<Mark>>> = Mutex::new(None);
+
+/// Så många bilder aldrig hann ritas medan fönstret var gömt, och räknas därför inte som tappade.
+/// För den som mäter.
+pub static SKIPPED: AtomicU64 = AtomicU64::new(0);
 
 /// Det som programmet får veta, `dope_show_numbers` i huvudfilen.
 #[repr(C)]
@@ -187,6 +203,8 @@ struct State {
     /// Spelaren som tråden använder, och om den ritar just nu.
     held: Shown,
     drawing: bool,
+    /// Systemets avkodare har fönstret, och ritar i det.
+    lent: bool,
     /// När den bild som väntar på att ritas kom, och när den förra visades.
     since: Option<Instant>,
     last: Option<Instant>,
@@ -227,6 +245,8 @@ pub struct Shared {
     woken: Condvar,
     /// Tråden släppte spelaren, eller slutade rita.
     settled: Condvar,
+    /// Det som skärmen säger om varje yta. Tas aldrig samtidigt som `state`.
+    sight: Mutex<Sight>,
 }
 
 impl Shared {
@@ -259,6 +279,23 @@ impl Shared {
         self.state().tally(mark);
     }
 
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn sight(&self) -> MutexGuard<'_, Sight> {
+        self.sight.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Systemet säger när en yta syntes, eller att den aldrig gjorde det. `fresh`: den hade en ny bild.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn told(&self, surface: u64, mark: &Mark, fresh: bool) {
+        let gone = self.sight().back(surface, mark.seen, Instant::now());
+        if gone {
+            self.state().last = None; // Fönstret var gömt, och den tiden är inget glapp.
+        }
+        if fresh && mark.seen.is_some() {
+            self.seen(mark);
+        }
+    }
+
     fn settle(&self, state: &mut State) {
         (state.held, state.drawing) = (Shown(null_mut()), false);
         self.settled.notify_all();
@@ -283,9 +320,9 @@ impl Show {
     pub fn on(screen: Box<dyn Screen>, window: usize) -> Result<Self, String> {
         let state = State {
             player: Shown(null_mut()), window: (window, 1), attached: (0, 0), target: Target::default(), black: false, hdr: false, pauses: 0, redraw: true, changed: false, quit: false, held: Shown(null_mut()),
-            drawing: false, since: None, last: None, era: 0, asked: false, numbers: Numbers { running: 1, ..Numbers::default() },
+            drawing: false, lent: false, since: None, last: None, era: 0, asked: false, numbers: Numbers { running: 1, ..Numbers::default() },
         };
-        let shared = Arc::new(Shared { state: Mutex::new(state), woken: Condvar::new(), settled: Condvar::new() });
+        let shared = Arc::new(Shared { state: Mutex::new(state), woken: Condvar::new(), settled: Condvar::new(), sight: Mutex::default() });
         let (tell, told) = mpsc::channel();
         let own = shared.clone();
         let run = move || {
@@ -295,7 +332,7 @@ impl Show {
             // Går något sönder ska programmet få veta det, och inte vänta för alltid.
             let whole = catch_unwind(AssertUnwindSafe(|| serve(&own, &mut *screen, &tell)));
             let mut state = own.state();
-            (state.numbers.running, state.since, state.attached) = (0, None, (0, u64::MAX));
+            (state.numbers.running, state.since, state.attached, state.lent) = (0, None, (0, u64::MAX), false);
             own.settle(&mut state);
             drop(state);
             if whole.is_err() {
@@ -379,7 +416,11 @@ impl Show {
     pub fn pause(&self, most: Duration) -> bool {
         let mut state = self.shared.state();
         state.pauses += 1; // Först, så att ingen ny bild börjar.
-        let (mut state, late) = self.shared.settled.wait_timeout_while(state, most, |s| s.drawing).unwrap_or_else(PoisonError::into_inner);
+        if state.lent {
+            state.changed = true;
+            self.shared.woken.notify_one();
+        }
+        let (mut state, late) = self.shared.settled.wait_timeout_while(state, most, |s| s.drawing || s.lent).unwrap_or_else(PoisonError::into_inner);
         if late.timed_out() {
             state.pauses -= 1;
         }
@@ -432,7 +473,37 @@ fn attach(shared: &Shared, screen: &mut dyn Screen) {
     }
 }
 
-fn serve(shared: &Shared, screen: &mut dyn Screen, tell: &mpsc::Sender<Result<(), String>>) {
+/// Fönstret är utlånat till den som ritar det kopieringsskyddade i den här spelaren.
+struct Loan {
+    stage: Stage,
+    player: Shown,
+}
+
+impl Loan {
+    /// Vi finns för den här spelaren, så det är värt att vänta på fönstret.
+    fn offer(shared: &Arc<Shared>, player: Shown) -> Option<Stage> {
+        // SAFETY: spelaren är `held`.
+        let stage = unsafe { c::stage(player.0) }?;
+        let shared = Arc::downgrade(shared);
+        stage.offer(Some(Arc::new(move || {
+            if let Some(shared) = shared.upgrade() {
+                shared.wake();
+            }
+        })));
+        Some(stage)
+    }
+}
+
+/// Tar tillbaka fönstret, och ritar i det själv igen.
+fn reclaim(shared: &Shared, screen: &mut dyn Screen, loan: Loan) {
+    loan.stage.take_back();
+    screen.window(shared.state().attached.0);
+    let mut state = shared.state();
+    (state.lent, state.redraw) = (false, true);
+    shared.settled.notify_all();
+}
+
+fn serve(shared: &Arc<Shared>, screen: &mut dyn Screen, tell: &mpsc::Sender<Result<(), String>>) {
     attach(shared, screen);
     if screen.paints() {
         let _ = tell.send(Ok(()));
@@ -471,16 +542,31 @@ fn serve(shared: &Shared, screen: &mut dyn Screen, tell: &mpsc::Sender<Result<()
     }
 }
 
-fn draw_all(shared: &Shared, screen: &mut dyn Screen, mut renderer: Option<&mut Renderer>) {
+fn draw_all(shared: &Arc<Shared>, screen: &mut dyn Screen, mut renderer: Option<&mut Renderer>) {
     // När tråden borde ha vaknat för nästa bild.
     let mut wanted: Option<Instant> = None;
     // Inget har gått att visa sedan dess.
     let mut failing: Option<Instant> = None;
     // När den bild som väntar på att ritas skulle visas.
     let mut aim: Option<Instant> = None;
+    // Spelaren som vi har erbjudit fönstret, och om den har det.
+    let mut offered: Option<(Shown, Stage)> = None;
+    let mut loan: Option<Loan> = None;
+    // Sedan dess har en ny bild väntat på att skärmen ska ta emot den.
+    let mut stuck: Option<Instant> = None;
     loop {
         let mut state = shared.state();
+        let over = |l: &mut Loan| state.quit || state.black || state.pauses > 0 || state.window != state.attached || state.player != l.player || !l.stage.wants();
+        if let Some(loan) = loan.take_if(over) {
+            // Den som byter spelare eller fönster väntar på oss medan avkodaren släpper det.
+            drop(state);
+            reclaim(shared, screen, loan);
+            continue;
+        }
         shared.settle(&mut state);
+        if let Some((_, stage)) = offered.take_if(|o| state.quit || o.0 != state.player) {
+            stage.offer(None);
+        }
         if state.quit {
             return;
         }
@@ -493,10 +579,23 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, mut renderer: Option<&mut 
         state.changed = false;
         let player = state.player;
         state.held = player;
+        let whole = state.window.0 != 0 && state.pauses == 0 && !state.black;
         drop(state);
+        if screen.lends() && !player.0.is_null() {
+            if offered.is_none() {
+                offered = Loan::offer(shared, player).map(|stage| (player, stage));
+            }
+            if let Some((_, stage)) = offered.as_ref().filter(|o| whole && loan.is_none() && o.1.wants()) {
+                screen.window(0);
+                let mut state = shared.state();
+                state.lent = true;
+                stage.lend(state.attached.0);
+                loan = Some(Loan { stage: stage.clone(), player });
+            }
+        }
 
         // SAFETY: `held` gör att den som byter spelare väntar.
-        let due = unsafe { c::due(player.0) };
+        let due = unsafe { c::due(player.0, Some(&shared.sight)) };
         let now = Instant::now();
         let woke = wanted.take();
         let late = woke.map_or(Duration::ZERO, |wanted| now.saturating_duration_since(wanted));
@@ -511,6 +610,15 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, mut renderer: Option<&mut 
             }
             Some(Err(_)) | None => {}
         }
+        if loan.is_some() {
+            // Systemet har redan visat bilden. Vi räknar den bara.
+            state.redraw = false;
+            if let Some(since) = state.since.take() {
+                let zero = Duration::ZERO;
+                let mark = Mark { wanted: aim.take().unwrap_or(since), late, begun: now, lock: zero, draw: zero, swap: zero, upload: zero, handed: now, seen: None, era: state.era };
+                state.tally(&mark);
+            }
+        }
         let mut wait = match due {
             Some(Ok(_)) => Duration::ZERO,
             Some(Err(wait)) => wait.min(LONG),
@@ -523,6 +631,7 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, mut renderer: Option<&mut 
             let fresh = state.since.is_some() && !state.black;
             if let Err(most) = screen.ready(std::mem::take(&mut state.asked), fresh) {
                 (can, wait) = (false, wait.min(most));
+                stuck = stuck.or(Some(now)).filter(|_| fresh);
             }
         }
         if !can {
@@ -542,7 +651,7 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, mut renderer: Option<&mut 
         drop(state);
         // Spelarens lås kan vara upptaget en stund. En paus ska inte behöva vänta på det.
         // SAFETY: som ovan.
-        let picture = unsafe { c::showing(if hidden { null_mut() } else { player.0 }) };
+        let picture = unsafe { c::showing(if hidden { null_mut() } else { player.0 }, Some(&shared.sight)) };
         let mut state = shared.state();
         if !open(&state) {
             state.redraw = true;
@@ -567,7 +676,9 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, mut renderer: Option<&mut 
         let wanted_at = aim.take().unwrap_or(begun);
         let Some(renderer) = renderer.as_deref_mut() else {
             let zero = Duration::ZERO;
-            let mark = Mark { wanted: wanted_at, late, begun, lock: zero, draw: zero, swap: zero, upload: zero, handed: begun, seen: None, era };
+            // Räknas bara när det är en bild ur filmen som har väntat.
+            let waited = stuck.filter(|_| since.is_some()).map_or(zero, |stuck| begun.saturating_duration_since(stuck));
+            let mark = Mark { wanted: wanted_at, late, begun, lock: zero, draw: zero, swap: waited, upload: zero, handed: begun, seen: None, era };
             let painted = screen.paint(picture, mark, since.is_some() && !hidden);
             if painted == Painted::Failed {
                 if failed() {
@@ -589,9 +700,11 @@ fn draw_all(shared: &Shared, screen: &mut dyn Screen, mut renderer: Option<&mut 
                 state.redraw = true;
                 if state.since.is_some() {
                     aim = Some(wanted_at); // Den ska fortfarande synas då.
+                    stuck = stuck.filter(|_| since.is_some()).or(Some(begun));
                 }
                 continue;
             }
+            stuck = None;
             state.numbers.drawn += 1;
             if since.is_some() {
                 state.since = None;
@@ -791,6 +904,91 @@ mod tests {
         until("tråden slutar", 8, || show.numbers().running == 0);
     }
 
+    /// En skärm som lånar ut sitt fönster, som på Android.
+    struct Lender(Arc<Mutex<Vec<usize>>>, Arc<AtomicUsize>);
+
+    impl Screen for Lender {
+        fn address(&self, _: &CStr) -> *const c_void {
+            unreachable!()
+        }
+        fn begin(&mut self) -> bool {
+            unreachable!()
+        }
+        fn swap(&mut self) -> bool {
+            unreachable!()
+        }
+        fn end(&mut self) {}
+        fn leave(&mut self) {}
+        fn paints(&self) -> bool {
+            true
+        }
+        fn lends(&self) -> bool {
+            true
+        }
+        fn window(&mut self, window: usize) {
+            self.0.lock().unwrap().push(window);
+        }
+        fn paint(&mut self, _: Showing, _: Mark, _: bool) -> Painted {
+            assert_ne!(self.0.lock().unwrap().last(), Some(&0), "ritar i ett utlånat fönster");
+            self.1.fetch_add(1, SeqCst);
+            Painted::Done
+        }
+    }
+
+    #[test]
+    fn fonstret_lanas_ut_till_det_kopieringsskyddade() {
+        let (windows, painted) = (Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicUsize::new(0)));
+        // SAFETY: spelaren släpps sist, efter visningen.
+        unsafe {
+            let player = c::dope_new(c"null".as_ptr());
+            let stage = c::stage(player).unwrap();
+            let show = Show::on(Box::new(Lender(windows.clone(), painted.clone())), 5).unwrap();
+            show.set_target(0, 64, 36, false);
+            show.set_player(player);
+            until("det vanliga", 2, || painted.load(SeqCst) > 0);
+            // En avkodare som släpper fönstret så fort någon vill ha det tillbaka, och tar det igen.
+            let (quit, had) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Vec::new())));
+            let decoder = std::thread::spawn({
+                let (stage, quit, had) = (stage.clone(), quit.clone(), had.clone());
+                move || {
+                    let _want = stage.want();
+                    while let Some(grip) = stage.take(&|| quit.load(SeqCst)).unwrap() {
+                        had.lock().unwrap().push(grip.window);
+                        while !grip.is_revoked() && !quit.load(SeqCst) {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                    }
+                }
+            });
+            let times = |n: usize| until("lånet", 5, || had.lock().unwrap().len() == n);
+            times(1);
+            assert_eq!(windows.lock().unwrap().last(), Some(&0));
+            // Den som pausar får vänta tills fönstret är tillbaka, och det svarta ritar vi själva.
+            assert!(show.pause(Duration::from_secs(3)));
+            assert_eq!(windows.lock().unwrap().last(), Some(&5));
+            show.resume();
+            times(2);
+            let before = painted.load(SeqCst);
+            show.set_black(true);
+            until("det svarta", 3, || painted.load(SeqCst) > before);
+            show.set_black(false);
+            times(3);
+            // Ytan försvinner och en ny kommer.
+            assert!(show.set_window(0, Duration::from_secs(3)));
+            assert!(show.set_window(6, Duration::from_secs(3)));
+            times(4);
+            assert_eq!(*had.lock().unwrap(), [5, 5, 5, 6]);
+            // Slutar det skyddade ritar vi igen, utan att någon ber om det.
+            let before = painted.load(SeqCst);
+            quit.store(true, SeqCst);
+            decoder.join().unwrap();
+            until("det vanliga igen", 3, || painted.load(SeqCst) > before);
+            assert_eq!(windows.lock().unwrap().last(), Some(&6));
+            drop(show);
+            c::dope_free(player);
+        }
+    }
+
     /// En skärm med ytor som ibland inte finns, och där frågan då hänger en sekund, som i Metal.
     struct Slow {
         flight: flight::Flight,
@@ -860,6 +1058,170 @@ mod tests {
             until("syns igen", 10, || painted.load(SeqCst) > 0);
             println!("bad om det: {asks}, {:?}", begun.elapsed());
             assert!(begun.elapsed() < Duration::from_millis(1500), "{asks}: {:?}", begun.elapsed());
+        }
+    }
+
+    /// En skärm med tre ytor, som en Mac: en egen tråd visar dem, säger när de syntes och ger dem
+    /// tillbaka. Är fönstret gömt gör den det bara ibland.
+    #[cfg(target_os = "linux")]
+    struct Covered {
+        flight: Arc<Mutex<flight::Flight>>,
+        fetch: Option<flight::Fetch<()>>,
+        glass: Arc<Glass>,
+        shared: Option<Arc<Shared>>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    /// En lämnad yta: dess nummer, varv, när den får synas, bilden och om den är ny.
+    #[cfg(target_os = "linux")]
+    type Handed = (u64, u64, Instant, Mark, bool);
+
+    #[cfg(target_os = "linux")]
+    #[derive(Default)]
+    struct Glass {
+        /// Så många ytor är ute, och de som är lämnade.
+        out: Mutex<(usize, std::collections::VecDeque<Handed>)>,
+        free: Condvar,
+        hidden: AtomicBool,
+        quit: AtomicBool,
+        /// Så många ms tar det för datorn att rita.
+        work: AtomicUsize,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Glass {
+        fn run(&self, shared: &Shared, flight: &Mutex<flight::Flight>) {
+            // Uppehållen i ett gömt fönster, i ms, ur en riktig spellogg.
+            let mut gaps = [325, 1467, 60, 996, 90, 1004].into_iter().cycle();
+            let mut next = Instant::now();
+            while !self.quit.load(SeqCst) {
+                std::thread::sleep(Duration::from_millis(8));
+                let hidden = self.hidden.load(SeqCst);
+                let now = Instant::now();
+                if hidden && now < next {
+                    continue;
+                }
+                next = now + Duration::from_millis(if hidden { gaps.next().unwrap() } else { 0 });
+                let mut out = self.out.lock().unwrap();
+                let ready = out.1.iter().take_while(|s| s.2 <= now).count();
+                let taken: Vec<Handed> = out.1.drain(..if hidden { ready } else { ready.min(1) }).collect();
+                out.0 -= taken.len();
+                drop(out);
+                self.free.notify_all();
+                let last = taken.last().map(|s| s.0);
+                for (surface, round, _, mark, fresh) in taken {
+                    let wake = flight.lock().unwrap().back(round, true);
+                    shared.told(surface, &Mark { seen: (Some(surface) == last).then_some(now), ..mark }, fresh);
+                    if wake {
+                        shared.wake();
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Screen for Covered {
+        fn address(&self, _: &CStr) -> *const c_void {
+            unreachable!()
+        }
+        fn begin(&mut self) -> bool {
+            unreachable!()
+        }
+        fn swap(&mut self) -> bool {
+            unreachable!()
+        }
+        fn end(&mut self) {}
+        fn leave(&mut self) {
+            self.glass.quit.store(true, SeqCst);
+            self.thread.take().unwrap().join().unwrap();
+        }
+        fn paints(&self) -> bool {
+            true
+        }
+        fn meet(&mut self, shared: &Arc<Shared>) {
+            self.shared = Some(shared.clone());
+            let (glass, own) = (self.glass.clone(), shared.clone());
+            let get = move |_| {
+                let (mut out, late) = glass.free.wait_timeout_while(glass.out.lock().unwrap(), Duration::from_secs(1), |out| out.0 >= 3).unwrap();
+                out.0 += usize::from(!late.timed_out());
+                (!late.timed_out()).then_some(())
+            };
+            self.fetch = flight::Fetch::new(get, move || own.wake()).ok();
+            let (glass, shared, flight) = (self.glass.clone(), shared.clone(), self.flight.clone());
+            self.thread = Some(std::thread::spawn(move || glass.run(&shared, &flight)));
+        }
+        fn ready(&mut self, asked: bool, fresh: bool) -> Result<(), Duration> {
+            self.flight.lock().unwrap().ready(self.fetch.as_ref(), asked, fresh)
+        }
+        fn paint(&mut self, _: Showing, mut mark: Mark, fresh: bool) -> Painted {
+            match self.fetch.as_ref().unwrap().take(([1, 1], 0), Duration::from_millis(30)) {
+                flight::Got::One(()) => {
+                    std::thread::sleep(Duration::from_millis(self.glass.work.load(SeqCst) as u64));
+                    mark.handed = Instant::now();
+                    let due = mark.wanted + Duration::from_millis(25);
+                    let shared = self.shared.as_ref().unwrap();
+                    let surface = shared.sight().left(Some(due), mark.handed);
+                    shared.sight().drawn(surface, Some(mark.handed));
+                    let round = self.flight.lock().unwrap().left(true);
+                    self.glass.out.lock().unwrap().1.push_back((surface, round, due.max(mark.handed), mark, fresh));
+                    return Painted::Done;
+                }
+                flight::Got::Late => return Painted::Later,
+                flight::Got::Nothing => self.flight.lock().unwrap().none(),
+            }
+            Painted::Gone
+        }
+    }
+
+    /// Hela vägen med en riktig spelare: gömt, synligt och gömt igen. Det som en långsam dator tappar
+    /// medan fönstret syns räknas, och ljudet och filmen går vidare hela tiden.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ett_gomt_fonster_tappar_inget_och_ger_inget_glapp() {
+        let film = common::Temp::with("gomt.ts", &common::ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=64x36:r=50,format=yuv420p", "-t", "40", "-c:v", "libx264", "-preset", "ultrafast", "-f", "mpegts"], &[]));
+        let address = std::ffi::CString::new(film.0.clone()).unwrap();
+        let glass = Arc::new(Glass::default());
+        let screen = Covered { flight: Arc::new(Mutex::new(flight::Flight::new(3))), fetch: None, glass: glass.clone(), shared: None, thread: None };
+        let show = Show::on(Box::new(screen), 1).unwrap();
+        show.set_target(0, 64, 36, false);
+        // SAFETY: spelaren släpps sist, när visningen har bytt bort den.
+        unsafe {
+            let player = c::dope_new(c"finnsinte".as_ptr());
+            show.set_player(player);
+            assert_eq!(c::dope_open(player, address.as_ptr()), 0);
+            std::thread::sleep(Duration::from_secs(1));
+            let state = || {
+                let mut out = std::mem::zeroed();
+                c::dope_get_state(player, &mut out);
+                out
+            };
+            let part = |what: &str, hidden: bool, work: usize, seconds: u64| {
+                (glass.hidden.store(hidden, SeqCst), glass.work.store(work, SeqCst));
+                std::thread::sleep(Duration::from_millis(100));
+                (show.numbers(), std::thread::sleep(Duration::from_secs(seconds)));
+                // Det som skärmen gör nu hör till nästa del, och det som väntar på svar till den här.
+                (glass.hidden.store(false, SeqCst), glass.work.store(0, SeqCst));
+                let longest = show.numbers().longest_ms;
+                std::thread::sleep(Duration::from_millis(1600));
+                let now: c::State = state();
+                let counts = [now.dropped, show.shared.sight().spared, now.shown, now.stalls];
+                println!("{what}: tappade, gömda, framsläppta och stopp hittills {counts:?}, längsta glapp {longest:.0} ms");
+                (counts, longest)
+            };
+            let (seen, _) = part("syns", false, 0, 2);
+            let (gone, worst) = part("gömt", true, 0, 7);
+            let (slow, _) = part("syns, långsam dator", false, 45, 3);
+            let (again, _) = part("gömt igen", true, 0, 7);
+            show.set_player(null_mut());
+            c::dope_free(player);
+            let more = |a: [u64; 4], b: [u64; 4]| [0, 1, 2, 3].map(|n| b[n] - a[n]);
+            let (gone, slow, again) = (more(seen, gone), more(gone, slow), more(slow, again));
+            assert!(gone[1] >= 5 && gone[0] <= 3 + gone[1] / 4 && worst < 300.0, "gömt: {gone:?}, {worst}");
+            assert!(slow[0] > 40 && slow[1] == 0, "syns: {slow:?}");
+            assert!(again[1] >= 5 && again[0] <= 3 + again[1] / 4, "gömt igen: {again:?}");
+            // 8,7 s av filmen, i 50 bilder i sekunden, fast nästan inget gick att visa.
+            assert!(gone[2] > 400 && gone[3] == 0, "filmen stod still: {gone:?}");
         }
     }
 

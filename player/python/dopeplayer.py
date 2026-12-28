@@ -66,12 +66,13 @@ class Info(c.Structure):
         ("container", c.c_char * 20), ("reserved", c.c_int32),
         *[(name, c.c_int32) for name in ("depth", "sampling", "matrix", "primaries", "transfer", "range", "dolby_vision", "atmos",
                                             "protection", "license", "license_code", "reserved2")],
+        ("protection_level", c.c_char * 8),
     ]
 
 
 # protection i Info är bitar, och license är ett av de andra.
 SYSTEM_CLEARKEY, SYSTEM_WIDEVINE, SYSTEM_PLAYREADY, SYSTEM_FAIRPLAY, SYSTEM_UNKNOWN, SYSTEM_COMMON = (1 << n for n in range(6))
-LICENSE_NONE, LICENSE_GRANTED, LICENSE_UNREADABLE, LICENSE_REFUSED, LICENSE_SILENT, LICENSE_WRONG, LICENSE_MISSING = range(7)
+LICENSE_NONE, LICENSE_GRANTED, LICENSE_UNREADABLE, LICENSE_REFUSED, LICENSE_SILENT, LICENSE_WRONG, LICENSE_MISSING, LICENSE_UNSUPPORTED = range(8)
 
 
 class Load(c.Structure):

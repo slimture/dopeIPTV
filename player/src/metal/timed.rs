@@ -125,6 +125,16 @@ pub(crate) unsafe fn tells(drawable: Raw) -> bool {
     unsafe { send!(drawable, c"respondsToSelector:", selector(c"addPresentedHandler:") => Raw; i8) != 0 }
 }
 
+/// När kortet började och slutade med arbetet, eller inget om det inte gick.
+///
+/// # Safety
+/// `work` är en levande MTLCommandBuffer som är klar.
+pub(crate) unsafe fn worked(work: Raw) -> Option<[Instant; 2]> {
+    // SAFETY: enligt ovan.
+    let (state, from, to, now) = unsafe { (send!(work, c"status"; usize), send!(work, c"GPUStartTime"; f64), send!(work, c"GPUEndTime"; f64), CACurrentMediaTime()) };
+    (state == 4).then_some([moment(from, now)?, moment(to, now)?])
+}
+
 impl Renderer {
     pub(crate) fn device(&self) -> &Own {
         &self.device
@@ -143,19 +153,18 @@ impl Renderer {
     /// När kortet började och slutade rita det senaste, om det är klart. För den som mäter.
     pub(crate) fn worked(&self) -> Option<[Instant; 2]> {
         let work = self.slots[self.slot].work.as_ref().filter(|_| self.finished() == Some(true))?.raw();
-        // SAFETY: arbetet lever.
-        let (from, to, now) = unsafe { (send!(work, c"GPUStartTime"; f64), send!(work, c"GPUEndTime"; f64), CACurrentMediaTime()) };
-        Some([moment(from, now)?, moment(to, now)?])
+        // SAFETY: arbetet lever och är klart.
+        unsafe { worked(work) }
     }
 
     /// Som `present`, men lagret är redan inställt med `set_up`, och bilden visas vid `at`, eller
-    /// så fort det går. `next` ger ytan, och `last` får den precis innan den lämnas. Falskt när det
-    /// inte finns någon.
+    /// så fort det går. `next` ger ytan, och `last` får den och kortets arbete precis
+    /// innan de lämnas. Falskt när det inte finns någon.
     ///
     /// # Safety
     /// Ytan kommer från ett CAMetalLayer på samma kort, och bara den här tråden ritar i den.
     pub(crate) unsafe fn hand_over(
-        &mut self, next: impl FnOnce() -> Option<Own>, picture: Option<&Arc<Picture>>, text: Option<&Arc<Vec<Cue>>>, at: Option<Instant>, last: impl FnOnce(Raw, Parts),
+        &mut self, next: impl FnOnce() -> Option<Own>, picture: Option<&Arc<Picture>>, text: Option<&Arc<Vec<Cue>>>, at: Option<Instant>, last: impl FnOnce(Raw, Raw, Parts),
     ) -> Result<bool, String> {
         let _pool = Pool::new();
         let begun = Instant::now();
@@ -176,7 +185,7 @@ impl Renderer {
             let wide = target.format == BGR10A2;
             let work = self.encode(&target, wide, picture, text)?;
             let upload = if new.is_some() { loaded - begun } else { Duration::ZERO };
-            last(drawable, Parts { wait: given - loaded, draw: loaded - begun + given.elapsed(), upload });
+            last(drawable, work.raw(), Parts { wait: given - loaded, draw: loaded - begun + given.elapsed(), upload });
             match at.and_then(host) {
                 Some(at) => send!(work.raw(), c"presentDrawable:atTime:", drawable => Raw, at => f64),
                 None => send!(work.raw(), c"presentDrawable:", drawable => Raw),

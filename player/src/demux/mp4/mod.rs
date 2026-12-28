@@ -364,9 +364,13 @@ impl Stream {
         }
         let mut data = data.to_vec();
         let mut lock = Lock::Same;
-        if self.guard.is_some() {
+        let mut seal = None;
+        if let Some(guard) = &self.guard {
             let id = next.secret.as_ref().and_then(Secret::key);
-            if next.secret.is_some_and(|s| s.open(keys, &mut data)) {
+            if matches!(self.medium, Medium::Video | Medium::Audio) && (id.is_some() || guard.is_sealed(keys)) {
+                seal = next.secret.as_ref().and_then(|s| s.seal(keys, data.len(), guard.key())).map(Arc::new);
+            }
+            if seal.is_some() || next.secret.is_some_and(|s| s.open(keys, &mut data)) {
                 self.closed = 0;
                 if id.is_some() && self.opened.replace(id.unwrap_or_default()).is_some_and(|old| Some(old) != id) {
                     lock = Lock::New;
@@ -381,7 +385,7 @@ impl Stream {
                 data.clear();
             }
         }
-        if self.signed {
+        if self.signed && seal.is_none() {
             data.iter_mut().for_each(|b| *b ^= 0x80);
         }
         let packet = Packet {
@@ -398,6 +402,7 @@ impl Stream {
             lock,
             data: Vec::new(),
             settings: if self.ttml { self.place_of(&next.sample).to_string().into_bytes() } else { Vec::new() },
+            seal,
         };
         if !self.webvtt {
             return out.push_back(Packet { data, ..packet });
@@ -545,7 +550,7 @@ impl Mp4Demuxer {
         } else {
             return false;
         };
-        let ids: Vec<_> = ids.into_iter().filter(|id| self.keys.get(id).is_none()).collect();
+        let ids: Vec<_> = ids.into_iter().filter(|id| self.keys.get(id).is_none() && self.keys.session(id).is_none()).collect();
         if ids.is_empty() {
             return false;
         }

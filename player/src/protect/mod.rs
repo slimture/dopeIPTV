@@ -1,13 +1,15 @@
 //! Vilket skydd en ström har: systemet, namnen på nycklarna, det systemet behöver för att
 //! be om dem (`pssh`) och var licensen finns. Här läses bara det som står i listorna och
-//! filerna. Att låsa upp är någon annans sak: `demux::mp4` för ClearKey, och för Widevine
-//! och FairPlay systemets egen del i telefonen.
+//! filerna. Att låsa upp är någon annans sak: `demux::mp4` för ClearKey, `widevine` för Widevine
+//! på Android, och för FairPlay systemets egen del i telefonen.
 //!
 //! Efter ISO 23001-7 (`pssh`, `tenc`, `cenc:default_KID`), DASH-IF:s riktlinjer för
 //! innehållsskydd (`Laurl`), RFC 8216 (`KEYFORMAT`) och W3C:s format för `cenc`.
 pub mod json;
 pub mod license;
 pub(crate) mod vault;
+#[doc(hidden)]
+pub mod widevine;
 
 use std::fmt;
 pub use license::License;

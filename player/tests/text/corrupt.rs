@@ -60,6 +60,7 @@ fn packet(data: Vec<u8>) -> Packet {
         data,
         settings: Vec::new(),
         placed: false,
+        seal: None,
     }
 }
 

@@ -4,6 +4,7 @@
 //! Den som läser filen märker att en nyckel saknas, men det är den som har förbindelsen
 //! som frågar licensservern: många konton tillåter bara en. Därför lämnas en beställning
 //! här (`want`), och läsaren väntar med det låsta tills den är besvarad.
+use super::widevine::{self, Maker, Module, Session};
 use super::{Id, License, Protection, System, Systems, license::Unreadable};
 use crate::net::Cause;
 use crate::net::url::Url;
@@ -14,6 +15,8 @@ use std::time::{Duration, Instant};
 /// Så många olika skydd sparas. En sändning kan byta hur ofta som helst.
 const MOST: usize = 64;
 const MOST_KEYS: usize = 1000;
+/// Så många sessioner har vi öppna hos systemet. Det har inte plats för hur många som helst.
+const MOST_SESSIONS: usize = 8;
 /// Så länge väntar den som inte själv har en förbindelse på att någon annan ska fråga. Den
 /// som spelar in ur minnet kan vara ensam kvar.
 const LONELY: Duration = Duration::from_secs(15);
@@ -53,10 +56,22 @@ pub enum Outcome {
     Wrong,
     /// Svaret var en licens, men utan nyckeln.
     Missing,
+    /// Enheten har inget Widevine som går att använda.
+    Unsupported,
+}
+
+/// Vem som ställer frågan och tar emot svaret.
+#[derive(Clone)]
+pub enum Way {
+    /// Vi själva.
+    Clear,
+    /// Systemets Widevine. En session som redan finns ska bara få en ny licens.
+    System { pssh: Vec<u8>, session: Option<Arc<Session>> },
 }
 
 /// En fråga till licensservern.
 pub struct Order {
+    pub way: Way,
     pub ids: Vec<Id>,
     pub url: Url,
     pub headers: Vec<(String, String)>,
@@ -68,6 +83,16 @@ struct Failed {
     id: Id,
     until: Instant,
     wait: Duration,
+}
+
+/// Vart en fråga ska.
+type Route = (Way, Url, Vec<(String, String)>);
+
+/// Det som användaren har angett om Widevine, och vägen till systemet.
+#[derive(Clone, Default)]
+pub(crate) struct Device {
+    pub line: Option<Result<License, Unreadable>>,
+    pub system: Option<Maker>,
 }
 
 #[derive(Default)]
@@ -89,6 +114,16 @@ struct State {
     row: u32,
     quiet: Option<Instant>,
     outcome: Option<Outcome>,
+    device: Device,
+    /// Det senaste som strömmen sade att en licens för Widevine ska gälla.
+    pssh: Vec<u8>,
+    module: Option<Arc<Module>>,
+    /// Vilken session som har nyckeln.
+    opened: Vec<(Id, Arc<Session>)>,
+    /// Strömmen har låsts upp av systemet. Då får inget av den sparas.
+    sealed: bool,
+    /// Tidigast då försöker vi förnya en licens igen.
+    renew_after: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -99,6 +134,15 @@ struct Shared {
 
 #[derive(Clone, Default)]
 pub struct Vault(Arc<Shared>);
+
+/// Samma ström, inte samma innehåll.
+impl PartialEq for Vault {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Vault {}
 
 /// Varken nycklar eller adresser.
 impl fmt::Debug for Vault {
@@ -117,31 +161,90 @@ impl State {
         given(&self.given, id).or_else(|| self.keys.iter().find(|k| k.0 == *id).map(|k| k.1))
     }
 
+    fn session(&self, id: &Id) -> Option<&Arc<Session>> {
+        self.opened.iter().find(|o| o.0 == *id).map(|o| &o.1)
+    }
+
+    fn is_known(&self, id: &Id) -> bool {
+        self.key(id).is_some() || self.session(id).is_some_and(|s| !s.is_lost())
+    }
+
+    /// Adressen som strömmen själv säger.
+    fn stated(&self, system: System, ids: &[Id]) -> Option<Url> {
+        let known = self.seen.iter().rev().filter(|p| p.system == system);
+        let known = known.filter_map(|p| Some((p, Url::parse(p.address.as_deref()?).ok()?)));
+        // En sändning kan ha en adress för varje nyckel.
+        known.max_by_key(|(p, _)| p.ids.iter().any(|id| ids.contains(id))).map(|(_, url)| url)
+    }
+
+    /// Det som licensen ska gälla: skyddet som nämner nyckeln, annars det som strömmen sade sist.
+    fn pssh(&self, ids: &[Id]) -> Option<Vec<u8>> {
+        let mut ours = self.seen.iter().rev().filter(|p| p.system == System::Widevine && !p.pssh.is_empty());
+        let has = |p: &&Protection| p.ids.iter().chain(&widevine::ids(&p.pssh)).any(|id| ids.contains(id));
+        ours.find(has).map(|p| p.pssh.clone()).or_else(|| Some(self.pssh.clone()).filter(|p| !p.is_empty()))
+    }
+
     /// Vart frågan ska: licensraden först, annars den adress som strömmen själv säger. Då följer
     /// inga av radens rubriker med.
-    fn address(&self, ids: &[Id]) -> Result<Option<(Url, Vec<(String, String)>)>, Unreadable> {
+    fn route(&self, ids: &[Id]) -> Result<Option<Route>, Unreadable> {
         if self.licensing == Licensing::No {
             return Ok(None);
         }
         match &self.line {
             Some(Err(why)) => return Err(*why),
-            Some(Ok(line)) if line.system == System::ClearKey => return Ok(Some((line.url.clone(), line.headers.clone()))),
+            Some(Ok(line)) if line.system == System::ClearKey => return Ok(Some((Way::Clear, line.url.clone(), line.headers.clone()))),
             Some(Ok(_)) => return Ok(None),
-            None if self.licensing == Licensing::Given => return Ok(None),
             None => {}
         }
-        let known = self.seen.iter().rev().filter(|p| p.system == System::ClearKey);
-        let known = known.filter_map(|p| Some((p, Url::parse(p.address.as_deref()?).ok()?)));
-        // En sändning kan ha en adress för varje nyckel.
-        let best = known.max_by_key(|(p, _)| p.ids.iter().any(|id| ids.contains(id)));
-        Ok(best.map(|(_, url)| (url, Vec::new())))
+        let pssh = self.device.system.as_ref().and_then(|_| self.pssh(ids));
+        let system = |pssh: Vec<u8>| {
+            let session = self.opened.iter().find(|o| o.1.pssh == pssh).map(|o| o.1.clone());
+            Way::System { pssh, session }
+        };
+        match (&self.device.line, pssh.clone()) {
+            (Some(Err(why)), Some(_)) => return Err(*why),
+            (Some(Ok(line)), Some(pssh)) => return Ok(Some((system(pssh), line.url.clone(), line.headers.clone()))),
+            _ => {}
+        }
+        if self.licensing == Licensing::Given {
+            return Ok(None);
+        }
+        if let Some(url) = self.stated(System::ClearKey, ids) {
+            return Ok(Some((Way::Clear, url, Vec::new())));
+        }
+        Ok(pssh.and_then(|pssh| Some((system(pssh), self.stated(System::Widevine, ids)?, Vec::new()))))
+    }
+
+    fn open(&mut self, ids: &[Id], session: &Arc<Session>) {
+        self.sealed = true;
+        self.opened.retain(|o| !ids.contains(&o.0));
+        self.opened.extend(ids.iter().map(|id| (*id, session.clone())));
+        if self.opened.len() > MOST_KEYS {
+            self.opened.remove(0);
+        }
+        // Den äldsta sessionen får gå. Används den ännu lever den tills det är klart.
+        let mut all: Vec<Arc<Session>> = Vec::new();
+        for (_, session) in self.opened.iter().rev() {
+            if !all.iter().any(|s| Arc::ptr_eq(s, session)) {
+                all.push(session.clone());
+            }
+        }
+        all.truncate(MOST_SESSIONS);
+        self.opened.retain(|o| all.iter().any(|s| Arc::ptr_eq(s, &o.1)));
+    }
+
+    /// Den som systemet vill ha en ny licens till.
+    fn due(&self) -> Option<Arc<Session>> {
+        let ready = self.renew_after.is_none_or(|at| at <= Instant::now());
+        self.opened.iter().find(|o| ready && o.1.is_due() && !o.1.is_lost()).map(|o| o.1.clone())
     }
 
     fn settle(&mut self, ids: &[Id], result: Result<Vec<(Id, Id)>, Outcome>) {
         let now = Instant::now();
         let mut outcome = result.as_ref().err().copied().unwrap_or(Outcome::Granted);
-        // Kom det nycklar över huvud taget är servern på vår sida.
-        self.row = if result.as_ref().is_ok_and(|keys| !keys.is_empty()) { 0 } else { self.row.saturating_add(1) };
+        // Kom det nycklar över huvud taget är servern på vår sida. Systemets nycklar syns i sessionen.
+        let granted = result.as_ref().is_ok_and(|keys| !keys.is_empty() || ids.iter().any(|id| self.session(id).is_some()));
+        self.row = if granted { 0 } else { self.row.saturating_add(1) };
         self.quiet = self.row.checked_sub(PATIENCE).map(|more| now + (AGAIN * (1 << more.min(8))).min(LATEST));
         for (id, key) in result.unwrap_or_default() {
             self.keys.retain(|k| k.0 != id);
@@ -152,7 +255,7 @@ impl State {
         }
         for id in ids {
             let before = self.failed.iter().position(|f| f.id == *id).map(|at| self.failed.remove(at));
-            if self.key(id).is_some() {
+            if self.is_known(id) {
                 continue;
             }
             if outcome == Outcome::Granted {
@@ -189,6 +292,9 @@ impl Vault {
         }
         let mut state = self.lock();
         for protection in found {
+            if protection.system == System::Widevine && !protection.pssh.is_empty() {
+                state.pssh.clone_from(&protection.pssh);
+            }
             if state.seen.contains(&protection) {
                 continue;
             }
@@ -225,6 +331,61 @@ impl Vault {
         (state.given, state.line) = (given.to_vec(), line);
     }
 
+    /// Som `equip`, för Widevine. `system` finns bara där enheten kan ha det.
+    pub(crate) fn equip_device(&self, device: Device) {
+        self.lock().device = device;
+    }
+
+    /// Sessionen som har nyckeln, när det är systemet som låser upp. Den kan vara förlorad, och då
+    /// är en ny på väg.
+    pub(crate) fn session(&self, id: &Id) -> Option<Arc<Session>> {
+        self.lock().session(id).cloned()
+    }
+
+    /// Sant när systemet låser upp strömmen. Då får inget av den sparas.
+    pub fn is_sealed(&self) -> bool {
+        self.lock().sealed
+    }
+
+    /// Widevines nivå på enheten, "L1" eller "L3". Tom när det inte används.
+    pub fn level(&self) -> String {
+        self.lock().module.as_ref().map(|m| m.level().into()).unwrap_or_default()
+    }
+
+    /// Systemets modul, som görs första gången den behövs.
+    pub(crate) fn module(&self, stop: &dyn Fn() -> bool) -> Result<Arc<Module>, widevine::Trouble> {
+        let maker = {
+            let state = self.lock();
+            if let Some(module) = &state.module {
+                return Ok(module.clone());
+            }
+            state.device.system.clone().ok_or(widevine::Trouble::Missing)?
+        };
+        let ndk = maker().map_err(|_| widevine::Trouble::Missing)?;
+        let module = Module::new(&ndk, stop)?;
+        self.lock().module = Some(module.clone());
+        Ok(module)
+    }
+
+    /// Sessionen gick förlorad. Det som den hade nycklarna till behöver en ny.
+    pub(crate) fn lose(&self, session: &Arc<Session>) {
+        session.lose();
+        let ids: Vec<Id> = self.lock().opened.iter().filter(|o| Arc::ptr_eq(&o.1, session)).map(|o| o.0).collect();
+        self.want(&ids);
+    }
+
+    /// Är nyckeln beställd och på väg?
+    pub(crate) fn is_wanted(&self, id: &Id) -> bool {
+        self.lock().wanted.contains(id)
+    }
+
+    /// Finns något att fråga licensservern om? Också en licens som ska förnyas, och den väntar
+    /// ingen på.
+    pub(crate) fn has_work(&self) -> bool {
+        let state = self.lock();
+        !state.wanted.is_empty() || !state.taken && state.due().is_some()
+    }
+
     /// Den som anropar har en förbindelse, och tar hand om beställningarna.
     pub(crate) fn serve(&self) {
         self.lock().served = true;
@@ -242,17 +403,22 @@ impl Vault {
         }
         let mut state = self.lock();
         let now = Instant::now();
-        let ids: Vec<Id> = ids.iter().copied().filter(|id| state.key(id).is_none() && !state.failed.iter().any(|f| f.id == *id && f.until > now)).collect();
-        if ids.is_empty() || state.quiet.is_some_and(|until| until > now) {
+        let ids: Vec<Id> = ids.iter().copied().filter(|id| !state.is_known(id) && !state.failed.iter().any(|f| f.id == *id && f.until > now)).collect();
+        if ids.is_empty() {
             return false;
         }
-        match state.address(&ids) {
+        match state.route(&ids) {
             Err(Unreadable) => {
                 state.outcome = Some(Outcome::Unreadable);
                 return false;
             }
             Ok(None) => return false,
-            Ok(Some(_)) if !state.served => return false,
+            // Samma licens som en vi redan har. Mer än den ger inte servern.
+            Ok(Some((Way::System { session: Some(session), .. }, ..))) if !session.is_lost() => {
+                state.open(&ids, &session);
+                return false;
+            }
+            Ok(Some(_)) if !state.served || state.quiet.is_some_and(|until| until > now) => return false,
             Ok(Some(_)) => {}
         }
         for id in ids {
@@ -290,17 +456,42 @@ impl Vault {
     /// Beställningen, om ingen annan har tagit den.
     pub(crate) fn take(&self) -> Option<Order> {
         let mut state = self.lock();
-        if state.taken || state.wanted.is_empty() {
+        if state.taken {
             return None;
         }
-        let ids = state.wanted.clone();
-        let Ok(Some((url, headers))) = state.address(&ids) else {
+        if state.wanted.is_empty() {
+            let session = state.due()?;
+            let ids: Vec<Id> = state.opened.iter().filter(|o| Arc::ptr_eq(&o.1, &session)).map(|o| o.0).collect();
+            let Ok(Some((Way::System { pssh, .. }, url, headers))) = state.route(&ids) else {
+                state.renew_after = Some(Instant::now() + LATEST);
+                return None;
+            };
+            state.taken = true;
+            return Some(Order { way: Way::System { pssh, session: Some(session) }, ids, url, headers, patient: false });
+        }
+        // En licens åt gången: den första nyckeln, och de andra som hör till samma.
+        let mut ids = state.wanted.clone();
+        let mut route = state.route(&ids[..1]);
+        if let Ok(Some((Way::System { pssh, session }, ..))) = &mut route {
+            ids.retain(|id| *id == state.wanted[0] || matches!(state.route(&[*id]), Ok(Some((Way::System { pssh: other, .. }, ..))) if other == *pssh));
+            if let Some(session) = session.take().filter(|s| !s.is_lost()) {
+                // Den kom medan de här väntade.
+                state.open(&ids, &session);
+                state.settle(&ids, Ok(Vec::new()));
+                drop(state);
+                self.0.changed.notify_all();
+                return self.take();
+            }
+        } else {
+            route = state.route(&ids);
+        }
+        let Ok(Some((way, url, headers))) = route else {
             state.settle(&ids, Err(Outcome::Missing));
             return None;
         };
         state.taken = true;
         let patient = state.row == 0 && !state.failed.iter().any(|f| ids.contains(&f.id));
-        Some(Order { ids, url, headers, patient })
+        Some(Order { way, ids, url, headers, patient })
     }
 
     /// Den som tog beställningen blev avbruten.
@@ -311,6 +502,29 @@ impl Vault {
 
     pub(crate) fn answer(&self, ids: &[Id], result: Result<Vec<(Id, Id)>, Outcome>) {
         self.lock().settle(ids, result);
+        self.0.changed.notify_all();
+    }
+
+    /// Som `answer`, när systemet har nycklarna.
+    pub(crate) fn answer_session(&self, order: &Order, result: Result<Arc<Session>, Outcome>) {
+        let mut state = self.lock();
+        let renewal = !state.wanted.iter().any(|id| order.ids.contains(id));
+        match result {
+            Ok(session) => {
+                state.renew_after = None;
+                if !renewal {
+                    state.open(&order.ids, &session);
+                }
+                state.settle(&order.ids, Ok(Vec::new()));
+            }
+            // Den gamla licensen kan gälla ännu. Är den slut märks det när bilden ska låsas upp.
+            Err(_) if renewal => {
+                state.renew_after = Some(Instant::now() + AGAIN);
+                (state.taken, state.lonely) = (false, Duration::ZERO);
+            }
+            Err(outcome) => state.settle(&order.ids, Err(outcome)),
+        }
+        drop(state);
         self.0.changed.notify_all();
     }
 
@@ -325,7 +539,18 @@ impl Vault {
             Some(Outcome::Silent(_)) => "licensservern svarade inte".into(),
             Some(Outcome::Wrong) => "licensserverns svar går inte att förstå".into(),
             Some(Outcome::Missing) => "licensen saknar nyckeln".into(),
+            Some(Outcome::Unsupported) => return format!("{what} är låst med Widevine, som enheten inte har stöd för"),
             _ if given => "nyckeln passar inte".into(),
+            _ if state.device.system.is_some() && systems.has(System::Widevine) && !systems.has(System::ClearKey) => {
+                let lacks = match &state.device.line {
+                    _ if state.pssh.is_empty() => "strömmen säger inte vilken licens den behöver",
+                    None => "adressen till licensen saknas",
+                    Some(_) if state.licensing == Licensing::No => "ingen licens får hämtas",
+                    Some(_) if !state.served => "licensen hämtas bara till strömmar från nätet",
+                    Some(_) => "nyckeln saknas",
+                };
+                return format!("{what} är låst med Widevine och {lacks}");
+            }
             _ if !systems.has(System::ClearKey) && !systems.foreign().is_empty() => {
                 return format!("{what} är låst med {}, som inte stöds här", systems.foreign());
             }
@@ -418,6 +643,45 @@ mod tests {
         let vault = Vault::new(Licensing::No);
         vault.equip(&[], License::parse(Some(System::ClearKey), "https://rad/b||b{SSM}|"));
         assert!(!vault.want(&[[1; 16]]) && vault.outcome().is_none());
+    }
+
+    #[test]
+    fn widevine_fragas_bara_dar_systemet_finns() {
+        let wide = |n: u8| Protection { address: Some(format!("https://strom/{n}")), ..Protection::from_data(System::Widevine, widevine::drm::SYSTEM, &[&[0x12, 16][..], &[n; 16]].concat()) };
+        let maker: Maker = Arc::new(|| Err("finns inte".into()));
+        let line = || License::parse(Some(System::Widevine), "https://rad/w|X=1");
+        let ask = |licensing, line, system, seen: Vec<Protection>| {
+            let vault = Vault::new(licensing);
+            vault.lock().device = Device { line, system };
+            vault.serve();
+            vault.note(seen);
+            vault.want(&[[1; 16]]);
+            vault.take().map(|o| (matches!(o.way, Way::System { .. }), o.url.host, o.headers.len()))
+        };
+        let system = || Some(maker.clone());
+        use Licensing::*;
+        assert_eq!(ask(Stream, line(), None, vec![wide(1)]), None, "utan systemet");
+        assert_eq!(ask(Stream, line(), system(), vec![wide(1)]), Some((true, "rad".into(), 1)));
+        assert_eq!(ask(Stream, None, system(), vec![wide(1)]), Some((true, "strom".into(), 0)));
+        assert_eq!(ask(Given, line(), system(), vec![wide(1)]), Some((true, "rad".into(), 1)));
+        assert_eq!(ask(Given, None, system(), vec![wide(1)]), None);
+        assert_eq!(ask(No, line(), system(), vec![wide(1)]), None);
+        // ClearKey går före när ingen har angett en rad för Widevine, för då kan vi göra allt själva.
+        assert_eq!(ask(Stream, None, system(), vec![wide(1), clear("https://egen/a", [1; 16])]), Some((false, "egen".into(), 0)));
+        assert_eq!(ask(Stream, line(), system(), vec![wide(1), clear("https://egen/a", [1; 16])]), Some((true, "rad".into(), 1)));
+        // Två licenser frågas var för sig, och bara om det som strömmen har sagt.
+        let vault = Vault::default();
+        vault.lock().device = Device { line: line(), system: system() };
+        vault.serve();
+        vault.note([wide(1), wide(2)]);
+        assert!(vault.want(&[[1; 16], [2; 16]]));
+        for n in [1, 2] {
+            let order = vault.take().unwrap();
+            assert!(order.ids == [[n; 16]] && matches!(&order.way, Way::System { pssh, session: None } if *pssh == wide(n).pssh));
+            vault.answer_session(&order, Err(Outcome::Refused(403)));
+        }
+        assert!(vault.take().is_none() && !vault.is_sealed() && !vault.want(&[[1; 16]]));
+        assert_eq!(vault.module(&|| false).err(), Some(widevine::Trouble::Missing));
     }
 
     #[test]

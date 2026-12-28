@@ -25,6 +25,10 @@ mod av1;
 mod krypt;
 #[path = "takt/licens.rs"]
 mod licens;
+#[path = "common/drm.rs"]
+mod drm;
+#[path = "takt/widevine.rs"]
+mod widevine;
 #[path = "takt/ttml.rs"]
 mod ttml;
 #[path = "takt/dash.rs"]

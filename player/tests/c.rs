@@ -83,6 +83,8 @@ int main(int argc, char **argv) {
     assert(dope_set(p, "clearkey", "00112233445566778899aabbccddeeff:00112233445566778899aabbccddeeff") == 0);
     assert(dope_set(p, "license", "given") == 0 && dope_set(p, "license", "no") == 0 && dope_set(p, "license", "ja") == -1);
     assert(dope_set(p, "license", "stream") == 0 && dope_set(p, "license", "") == 0);
+    assert(dope_set(p, "widevine", "http://127.0.0.1:1/licens|X-Rad=ja") == 0 && dope_set(p, "widevine", "inte en adress") == -1 && dope_set(p, "widevine", "") == 0);
+    assert(dope_protected_window(p, &hdr) == 1 && dope_protected_window(p, NULL) == 1 && dope_protected_window(NULL, NULL) == 0);
     assert(dope_set(p, "clearkey", "inte en nyckel") == -1 && dope_set(p, "clearkey", "https://a/b") == 0 && dope_set(p, "clearkey", "") == 0);
     assert(dope_set(p, "hwdec", "kanske") == -1 && dope_set(p, "hwdec", "no") == 0 && dope_set(p, "hwdec", "yes") == 0);
     assert(dope_set(p, "video-memory", "63") == -1 && dope_set(p, "video-memory", "x") == -1 && dope_set(p, "video-memory", "512") == 0 && dope_set(p, "video-memory", "") == 0);
@@ -142,7 +144,7 @@ int main(int argc, char **argv) {
         assert(info.depth == 8 && info.dolby_vision == 0x01010101 && info.atmos == 0x01010101);
         dope_get_info(p, &info, sizeof info);
         assert(info.dolby_vision == 0 && info.atmos == 0);
-        assert(info.protection == 0 && info.license == DOPE_LICENSE_NONE && info.license_code == 0 && info.reserved2 == 0);
+        assert(info.protection == 0 && info.license == DOPE_LICENSE_NONE && info.license_code == 0 && info.reserved2 == 0 && info.protection_level[0] == 0);
         assert(is_picture(p, 8, 420, big ? 709 : 601, 709, DOPE_TRANSFER_SDR, DOPE_RANGE_LIMITED));
         dope_get_info(p, &info, sizeof info);
         assert(!strcmp(info.container, "MPEG-TS") && info.video_bitrate > 1000000 && info.video_bitrate < 8000000);

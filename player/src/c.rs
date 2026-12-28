@@ -13,19 +13,22 @@ use crate::net::tls::{self, Tls, host::{Functions, Host}};
 use crate::net::url::{Url, is_address};
 use crate::net::{Cause, Feed, Options};
 use crate::demux::{Codec, keys::Keys};
-use crate::protect::{Licensing, Outcome};
+use crate::protect::license::Unreadable;
+use crate::protect::widevine::{Maker, Stage};
+use crate::protect::{License, Licensing, Outcome, System};
 use crate::draw::{figure::{self, Figure, Figures}, font::Fonts, fonts, still::Still, subtitles::Subtitles, view::{SHARPEST, Shape, View, Zoom}};
 use crate::player::memory::Memory;
 use crate::player::tracks::{Choice, Id, Kind, Pick, Wishes};
 use crate::player::unplayable;
 use crate::player::{Deinterlace, FASTEST_DISPLAY, SLOWEST_DISPLAY, MOST_BEHIND, MOST_DELAY, MOST_SOUND_DELAY, Player, Poll, Source, TextFrom, can_show};
 use crate::record::Fail;
-use crate::show::Shared;
+use crate::show::{SKIPPED, Shared, sight::Sight};
 use crate::text::{Cue, Look, Rgba};
 use crate::video::{Matrix, Picture, Primaries, Sampling, Transfer, card, tone::{self, Mapping}};
 use crate::gl::{Overlay, Overlays, Renderer};
 #[cfg(target_vendor = "apple")]
 use crate::metal::Renderer as Metal;
+use std::collections::VecDeque;
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,7 +43,7 @@ const MOST_MEMORY: usize = 65536;
 const MOST_DISK: usize = 4 << 20;
 
 /// Sist: hur många gånger någon har öppnat eller stoppat.
-pub struct Handle(Mutex<Inner>, Arc<Bell>, AtomicU64);
+pub struct Handle(Mutex<Inner>, Arc<Bell>, AtomicU64, Stage);
 
 /// Väcker den som väntar på nästa bild när något annat än tiden kan ha ändrat den.
 #[derive(Default)]
@@ -64,10 +67,13 @@ impl Bell {
 /// Räknar bilderna som byts mot nästa innan de har ritats, för att den som ritar
 /// inte hinner. En dold bild ritas inte alls, och då är inget tappat.
 #[derive(Default)]
-struct Undrawn {
+pub(crate) struct Undrawn {
     /// Bilden som visas nu har inte ritats.
     waiting: bool,
-    missed: u64,
+    /// När var och en byttes, sedan den förra ritningen.
+    missed: VecDeque<Instant>,
+    /// De som räknas om fönstret syntes då.
+    held: VecDeque<Instant>,
     last: Option<Instant>,
     /// Skärmen tog inte emot bilden.
     refused: Option<Instant>,
@@ -81,24 +87,52 @@ impl Undrawn {
     const REFUSED: Duration = Duration::from_millis(200);
 
     /// Skärmen tog inte emot bilden som skulle ritas. `gone`: den har sagt att den inte tar emot någon.
-    fn refused(&mut self, gone: bool, now: Instant) {
+    pub(crate) fn refused(&mut self, gone: bool, now: Instant) {
         self.refused = Some(now);
         if gone {
             self.last = None;
         }
     }
 
-    fn replaced(&mut self) {
-        self.missed += u64::from(std::mem::replace(&mut self.waiting, true));
+    pub(crate) fn replaced(&mut self, now: Instant) {
+        if std::mem::replace(&mut self.waiting, true) {
+            self.missed.push_back(now);
+        }
+        // Efter så lång tid är det en paus, och då räknas de inte.
+        while self.missed.front().is_some_and(|&at| now.saturating_duration_since(at) >= Self::HIDDEN) {
+            self.missed.pop_front();
+        }
     }
 
-    /// Bilden ritas nu. Ger hur många som har missats sedan förra gången.
-    fn drawing(&mut self, now: Instant) -> u64 {
+    /// Bilden ritas nu. De som har missats sedan förra gången räknas sedan av `seen`.
+    pub(crate) fn drawing(&mut self, now: Instant) {
         self.waiting = false;
         let missed = std::mem::take(&mut self.missed);
         let last = self.last.replace(now);
         let last = last.filter(|_| self.refused.take().is_none_or(|at| now.saturating_duration_since(at) < Self::REFUSED));
-        if last.is_some_and(|last| now.saturating_duration_since(last) < Self::HIDDEN) { missed } else { 0 }
+        if last.is_some_and(|last| now.saturating_duration_since(last) < Self::HIDDEN) {
+            self.held.extend(missed);
+        }
+    }
+
+    /// Så många av dem är tappade. De som byttes medan fönstret var gömt är det inte, och de som
+    /// `sight` inte kan svara på än får vänta. Utan `sight` räknas alla genast.
+    pub(crate) fn seen(&mut self, sight: Option<&Mutex<Sight>>, now: Instant) -> u64 {
+        if self.held.is_empty() {
+            return 0;
+        }
+        let Some(sight) = sight else { return std::mem::take(&mut self.held).len() as u64 };
+        let mut sight = sight.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut count, mut skipped) = (0, 0);
+        self.held.retain(|&at| {
+            let saw = sight.saw(at, now);
+            count += u64::from(saw == Some(true));
+            skipped += u64::from(saw == Some(false));
+            saw.is_none()
+        });
+        sight.spared += skipped;
+        SKIPPED.fetch_add(skipped, Ordering::Relaxed);
+        count
     }
 }
 
@@ -147,6 +181,9 @@ struct Inner {
     wishes: Wishes,
     only_forced: bool,
     keys: Keys,
+    /// Licensraden för Widevine, och fönstret som systemet ritar sådana bilder i.
+    widevine: Option<Result<License, Unreadable>>,
+    stage: Stage,
     /// Ljudet till nästa adress, från en egen, med sina egna rader.
     beside: Option<String>,
     beside_headers: Vec<(String, String)>,
@@ -180,10 +217,10 @@ pub struct State {
     can_seek: i32,
     ended: i32,
     first_frame_ms: i32,
-    shown: u64,
-    dropped: u64,
+    pub(crate) shown: u64,
+    pub(crate) dropped: u64,
     damaged: u64,
-    stalls: u64,
+    pub(crate) stalls: u64,
     reconnects: u64,
 }
 
@@ -282,7 +319,24 @@ fn source(address: &str, opened: Option<std::io::Result<std::fs::File>>, options
 }
 
 impl Inner {
+    /// En kopieringsskyddad bild ritar systemet själv, så den går inte att ändra. Det sägs hellre än
+    /// att inget händer.
     fn set(&mut self, name: &str, value: &str) -> Result<(), ()> {
+        const LOOKS: [&str; 11] = ["brightness", "contrast", "saturation", "gamma", "sharpen", "tone-mapping", "target-peak", "aspect", "zoom", "crop", "rotate"];
+        if LOOKS.contains(&name) && self.picture.as_ref().is_some_and(|p| p.is_sealed()) {
+            let before = std::mem::take(&mut self.view);
+            let result = self.choose(name, value);
+            let usual = self.view == View::default();
+            self.view = before;
+            result?;
+            if !usual {
+                return Err(());
+            }
+        }
+        self.choose(name, value)
+    }
+
+    fn choose(&mut self, name: &str, value: &str) -> Result<(), ()> {
         match name {
             "user-agent" if value.is_empty() => self.options.user_agent = Options::default().user_agent,
             "user-agent" => self.options.user_agent = value.into(),
@@ -313,6 +367,8 @@ impl Inner {
                 };
                 self.player.iter().for_each(|p| p.only_forced_text(self.only_forced));
             }
+            "widevine" if value.is_empty() => self.widevine = None,
+            "widevine" => self.widevine = Some(License::parse(Some(System::Widevine), value).ok_or(())?),
             "clearkey" => self.keys = Keys::parse(value).ok_or(())?,
             "license" => {
                 self.options.license = match value {
@@ -585,9 +641,10 @@ impl Inner {
             player.wish(self.wishes.clone());
             player.only_forced_text(self.only_forced);
             player.set_text_look(self.look);
+            player.set_stage(self.stage.clone());
             player
         });
-        player.set_keys(self.keys.clone());
+        player.set_keys(self.keys.clone().with_widevine(self.widevine.clone(), system()));
         player.recall(&self.memory.take().unwrap_or_default());
         player.start_at(self.start.take());
         player.change(source);
@@ -618,12 +675,20 @@ impl Inner {
         match poll {
             Some(Poll::Show(picture)) => {
                 self.picture = Some(picture.clone());
-                self.undrawn.replaced();
+                if !picture.is_sealed() {
+                    self.undrawn.replaced(Instant::now()); // Annars ritar systemet den, och inte den som frågar.
+                }
                 Ok(picture)
             }
             Some(Poll::Wait(time)) => Err(time),
             Some(Poll::Ended) | None => Err(IDLE),
         }
+    }
+
+    /// Räknar dem som aldrig hann ritas. Ger hur många, och sekunderna mellan bilderna.
+    fn count_undrawn(&mut self, sight: Option<&Mutex<Sight>>) -> Option<(u64, f64)> {
+        let missed = self.undrawn.seen(sight, Instant::now());
+        self.player.as_ref().filter(|_| missed > 0).and_then(|player| Some((missed, player.undrawn(missed)?)))
     }
 
     /// Händer inget med bilden förrän någon ringer i `Bell`? Efter slutet går klockan
@@ -676,6 +741,14 @@ impl Inner {
     }
 }
 
+/// Systemets Widevine finns bara på Android. På andra system sägs det att skyddet inte stöds.
+fn system() -> Option<Maker> {
+    #[cfg(target_os = "android")]
+    return Some(Arc::new(crate::protect::widevine::ndk::system));
+    #[cfg(not(target_os = "android"))]
+    None
+}
+
 /// Bildens form på skärmen.
 fn shape(picture: &Picture) -> [i32; 2] {
     let f = picture.format;
@@ -713,12 +786,13 @@ pub unsafe extern "C" fn dope_new(device: *const c_char) -> *mut Handle {
     let device = unsafe { string(device) }.unwrap_or_else(|| "default".into());
     guard(std::ptr::null_mut(), || {
         let bell = Arc::<Bell>::default();
+        let stage = Stage::default();
         let inner = Inner {
             bell: bell.clone(),
             sound: Control::new(output::Wishes { device, ..Default::default() }), options: Options::default(), verify: true, authorities: String::new(), host: None, volume: 1.0, deinterlace: Deinterlace::Auto, most_behind: None, card: card::Choice::No, video_memory: None, display: (None, false), drawn: None, undrawn: Undrawn::default(), figures: None, figure_color: BLUE, figured: None, speed: 1.0, delays: [0.0; 2], view: View::default(), look: Look::default(), home: None, player: None, picture: None, plain: None, text: None,
-            overlays: Arc::default(), covered: false, wishes: Wishes::default(), only_forced: false, keys: Keys::default(), memory: None, start: None, beside: None, beside_headers: Vec::new(), ended: false, record: Default::default(), music: Default::default(), error: None,
+            overlays: Arc::default(), covered: false, wishes: Wishes::default(), only_forced: false, keys: Keys::default(), widevine: None, stage: stage.clone(), memory: None, start: None, beside: None, beside_headers: Vec::new(), ended: false, record: Default::default(), music: Default::default(), error: None,
         };
-        Box::into_raw(Box::new(Handle(Mutex::new(inner), bell, AtomicU64::new(0))))
+        Box::into_raw(Box::new(Handle(Mutex::new(inner), bell, AtomicU64::new(0), stage)))
     })
 }
 
@@ -896,7 +970,7 @@ pub unsafe extern "C" fn dope_still(handle: *mut Handle, text: i32, size: *mut u
         }
         let shown = with(handle, None, |p| {
             let player = p.player.as_ref()?;
-            Some((p.picture.clone()?, player.turn(), player.text().filter(|_| text != 0), p.view))
+            Some((p.picture.clone().filter(|p| !p.is_sealed())?, player.turn(), player.text().filter(|_| text != 0), p.view))
         });
         let png = guard(None, || {
             let (picture, turn, text, view) = shown.flatten()?;
@@ -975,6 +1049,7 @@ pub unsafe extern "C" fn dope_volume(handle: *mut Handle, volume: f64) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_next_frame(handle: *mut Handle, out: *mut Frame, wait_ms: *mut i32) -> i32 {
     let next = |p: &mut Inner| match p.next() {
+        Ok(picture) if picture.is_sealed() => (None, 1),
         Ok(picture) => (Some(frame(p.plain.insert(picture.plain()))), 0),
         Err(wait) => (None, wait.as_micros().div_ceil(1000) as i32),
     };
@@ -1080,14 +1155,15 @@ unsafe fn write_text(text: &str, out: *mut c_char, size: usize) -> usize {
 }
 
 /// Ska något ritas nu? `Ok(true)` är en ny bild och `Ok(false)` något annat, som en undertext.
-/// Annars hur länge det går att vänta, om ingen ringer i `Bell` under tiden.
+/// Annars hur länge det går att vänta, om ingen ringer i `Bell` under tiden. `sight` som i `showing`.
 ///
 /// # Safety
 /// Som `with`.
-pub(crate) unsafe fn due(handle: *const Handle) -> Option<Result<bool, Duration>> {
+pub(crate) unsafe fn due(handle: *const Handle, sight: Option<&Mutex<Sight>>) -> Option<Result<bool, Duration>> {
     // SAFETY: enligt ovan.
     unsafe {
         with(handle, Err(Duration::MAX), |p| {
+            p.count_undrawn(sight);
             let next = p.next().map(|_| true).map_err(|wait| if p.rests() { Duration::MAX } else { wait });
             let covered = std::mem::take(&mut p.covered);
             if p.text_changed() || covered {
@@ -1103,6 +1179,24 @@ pub(crate) unsafe fn due(handle: *const Handle) -> Option<Result<bool, Duration>
             }
         })
     }
+}
+
+/// Den som delar ut fönstret till det som systemet ritar.
+///
+/// # Safety
+/// Som `with`.
+pub(crate) unsafe fn stage(handle: *const Handle) -> Option<Stage> {
+    // SAFETY: enligt ovan.
+    unsafe { handle.as_ref() }.map(|handle| handle.3.clone())
+}
+
+/// # Safety
+/// Som `dope_new`. `window` är noll eller ett ANativeWindow som lever tills det har bytts bort.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dope_protected_window(handle: *mut Handle, window: *mut c_void) -> i32 {
+    // Spelarens lås tas inte: den kan vara upptagen, och avkodaren ska släppa det gamla ändå.
+    // SAFETY: enligt huvudfilen.
+    unsafe { stage(handle) }.is_some_and(|stage| guard(false, || stage.give(window as usize))).into()
 }
 
 /// Säger till vem som ska väckas när något annat än bilden ändras.
@@ -1127,7 +1221,7 @@ pub unsafe extern "C" fn dope_wait_frame(handle: *mut Handle, timeout_ms: i32) -
         *bell.rung.lock().unwrap_or_else(|e| e.into_inner()) = false;
         // Låset släpps mellan varven, så att andra kan styra under tiden.
         // SAFETY: enligt huvudfilen.
-        let next = unsafe { due(handle) };
+        let next = unsafe { due(handle, None) };
         let Some(Err(wait)) = next else { return next.is_some().into() };
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -1264,6 +1358,7 @@ pub struct Info {
     license: i32,
     license_code: i32,
     reserved2: i32,
+    protection_level: [u8; 8],
 }
 
 /// Bilden i tal: bitar, färgens täthet, matris, grundfärger, överföring och räckvidd.
@@ -1321,6 +1416,7 @@ pub unsafe extern "C" fn dope_get_info(handle: *mut Handle, out: *mut Info, size
             Some(Outcome::Silent(_)) => (4, 0),
             Some(Outcome::Wrong) => (5, 0),
             Some(Outcome::Missing) => (6, 0),
+            Some(Outcome::Unsupported) => (7, 0),
         };
         let info = Info {
             av_sync: info.sync.unwrap_or(f64::NAN),
@@ -1340,6 +1436,7 @@ pub unsafe extern "C" fn dope_get_info(handle: *mut Handle, out: *mut Info, size
             license,
             license_code,
             reserved2: 0,
+            protection_level: fixed(&info.level),
         };
         if !out.is_null() {
             let known = size.min(size_of::<Info>());
@@ -1527,7 +1624,7 @@ pub unsafe extern "C" fn dope_gl_draw(
 ) {
     // SAFETY: enligt ovan. Låset hålls inte medan det ritas.
     unsafe {
-        let now = showing(handle);
+        let now = showing(handle, None);
         match gl.as_mut() {
             Some(gl) => paint(gl, handle, now, framebuffer, [width, height], turned != 0),
             None => drop(with(handle, (), |p| p.drawn = Some(Instant::now()))),
@@ -1661,22 +1758,22 @@ pub(crate) unsafe fn refused(handle: *const Handle, gone: bool) {
     unsafe { with(handle, (), |p| p.undrawn.refused(gone, Instant::now())) };
 }
 
-/// Låset hålls inte medan det ritas.
+/// Låset hålls inte medan det ritas. `sight` är vad skärmen säger om fönstret, om den säger något.
 ///
 /// # Safety
 /// Som `with`.
-pub(crate) unsafe fn showing(handle: *const Handle) -> Showing {
+pub(crate) unsafe fn showing(handle: *const Handle, sight: Option<&Mutex<Sight>>) -> Showing {
     // SAFETY: enligt ovan.
     unsafe {
         with(handle, Default::default(), |p| {
             p.text_changed();
-            let missed = p.undrawn.drawing(Instant::now());
-            let missed = p.player.as_ref().filter(|_| missed > 0).and_then(|player| Some((missed, player.undrawn(missed)?)));
+            p.undrawn.drawing(Instant::now());
+            let missed = p.count_undrawn(sight);
             let heard = || p.player.as_ref()?.heard(figure::WINDOW);
             let figure = p.figures.as_mut().filter(|_| p.picture.is_none()).zip(heard());
             let figure = figure.map(|(figures, (rate, heard, time))| Arc::new(figures.next(&heard, rate, time)));
             let view = (p.view, p.player.as_ref().map_or(0, Player::turn));
-            Showing { picture: p.picture.clone(), text: p.text.clone(), view, overlays: p.overlays.clone(), figure, missed }
+            Showing { picture: p.picture.clone().filter(|p| !p.is_sealed()), text: p.text.clone(), view, overlays: p.overlays.clone(), figure, missed }
         })
     }
     .unwrap_or_default()
@@ -1690,7 +1787,7 @@ pub(crate) unsafe fn showing(handle: *const Handle) -> Showing {
 pub unsafe extern "C" fn dope_metal_draw(metal: *mut Metal, handle: *mut Handle, layer: *const c_void, width: i32, height: i32) -> i32 {
     // SAFETY: enligt ovan.
     unsafe {
-        let now = showing(handle);
+        let now = showing(handle, None);
         let Some(metal) = metal.as_mut().filter(|_| !layer.is_null()) else { return -1 };
         let (width, height) = (width.max(0) as usize, height.max(0) as usize);
         let (picture, text) = now.set_up(metal);
@@ -1744,35 +1841,86 @@ pub unsafe extern "C" fn dope_metal_free(metal: *mut Metal) {
 mod tests {
     use super::*;
 
+    /// En bild som systemet ritar själv.
+    struct Closed;
+
+    impl crate::video::Memory for Closed {
+        fn plane(&self, _: usize) -> crate::video::View<'_> {
+            panic!("ingen får läsa den")
+        }
+    }
+
+    impl crate::video::Card for Closed {
+        fn any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn is_sealed(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn det_kopieringsskyddade_gar_varken_att_andra_eller_spara() {
+        // SAFETY: spelaren är vår, och släpps sist.
+        unsafe {
+            let p = dope_new(c"null".as_ptr());
+            assert_eq!(dope_set(p, c"brightness".as_ptr(), c"20".as_ptr()), 0);
+            let format = crate::video::VideoFormat { width: 320, height: 240, aspect: (4, 3), ..Default::default() };
+            let picture = Picture {
+                format, kind: crate::video::Kind::P, pixels: crate::video::Pixels::Card { owner: Arc::new(Closed), at: (0, 0) }, pts: None, progressive: true, top_first: true,
+                repeat_first: false, damaged: false, dolby: None,
+            };
+            with(p, (), |p| p.picture = Some(Arc::new(picture)));
+            for (name, value, usual) in [(c"brightness", c"10", c"0"), (c"zoom", c"fill", c""), (c"rotate", c"90", c""), (c"sharpen", c"1", c"0"), (c"aspect", c"4:3", c"")] {
+                assert_eq!((dope_set(p, name.as_ptr(), value.as_ptr()), dope_set(p, name.as_ptr(), usual.as_ptr())), (-1, 0), "{name:?}");
+            }
+            assert_eq!((dope_set(p, c"text-size".as_ptr(), c"2".as_ptr()), dope_set(p, c"zoom".as_ptr(), c"x".as_ptr())), (0, -1));
+            let mut size = 7;
+            assert!(dope_still(p, 1, &mut size).is_null());
+            assert!(showing(p, None).picture.is_none());
+            // Inget av det nekade blev kvar, och det som gick att ta tillbaka är borta.
+            with(p, (), |p| {
+                assert!(p.view == View::default());
+                p.picture = None;
+            });
+            assert_eq!(dope_set(p, c"zoom".as_ptr(), c"fill".as_ptr()), 0);
+            dope_free(p);
+        }
+    }
+
     #[test]
     fn bara_det_som_ritaren_inte_hann_ar_tappat() {
         let (mut u, start) = (Undrawn::default(), Instant::now());
+        fn draw(u: &mut Undrawn, now: Instant) -> u64 {
+            u.drawing(now);
+            u.seen(None, now)
+        }
         let at = |ms: u64| start + Duration::from_millis(ms);
         // Den första ritas aldrig, men ingen ritade då.
-        (0..3).for_each(|_| u.replaced());
-        assert_eq!(u.drawing(at(0)), 0);
-        u.replaced();
-        assert_eq!((u.drawing(at(20)), u.drawing(at(25))), (0, 0), "samma bild får ritas två gånger");
-        (0..3).for_each(|_| u.replaced());
-        assert_eq!(u.drawing(at(80)), 2);
+        (0..3).for_each(|_| u.replaced(at(0)));
+        assert_eq!(draw(&mut u, at(0)), 0);
+        u.replaced(at(20));
+        assert_eq!((draw(&mut u, at(20)), draw(&mut u, at(25))), (0, 0), "samma bild får ritas två gånger");
+        (0..3).for_each(|_| u.replaced(at(80)));
+        assert_eq!(draw(&mut u, at(80)), 2);
         // Fönstret var dolt en stund.
-        (0..200).for_each(|_| u.replaced());
-        assert_eq!(u.drawing(at(4080)), 0);
-        (0..2).for_each(|_| u.replaced());
-        assert_eq!(u.drawing(at(4120)), 1);
+        (0..200).for_each(|_| u.replaced(at(4080)));
+        assert_eq!(draw(&mut u, at(4080)), 0);
+        (0..2).for_each(|_| u.replaced(at(4120)));
+        assert_eq!(draw(&mut u, at(4120)), 1);
         // En yta som dröjer lite ändrar inget.
         u.refused(false, at(4150));
-        (0..3).for_each(|_| u.replaced());
-        assert_eq!(u.drawing(at(4180)), 2);
+        (0..3).for_each(|_| u.replaced(at(4180)));
+        assert_eq!(draw(&mut u, at(4180)), 2);
         // Frågan hängde länge, och sedan fanns det ingen yta. Så är det när fönstret är täckt.
         u.refused(false, at(4200));
-        (0..40).for_each(|_| u.replaced());
-        assert_eq!(u.drawing(at(5000)), 0);
+        (0..40).for_each(|_| u.replaced(at(5000)));
+        assert_eq!(draw(&mut u, at(5000)), 0);
         u.refused(true, at(5000));
-        (0..3).for_each(|_| u.replaced());
-        assert_eq!(u.drawing(at(5050)), 0);
-        (0..3).for_each(|_| u.replaced());
-        assert_eq!(u.drawing(at(5110)), 2, "nu syns det igen");
+        (0..3).for_each(|_| u.replaced(at(5050)));
+        assert_eq!(draw(&mut u, at(5050)), 0);
+        (0..3).for_each(|_| u.replaced(at(5110)));
+        assert_eq!(draw(&mut u, at(5110)), 2, "nu syns det igen");
     }
 
     /// En mapp på nätet som inte svarar: allt annat ska gå att göra, och det som öppnades

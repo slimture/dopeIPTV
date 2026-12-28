@@ -252,7 +252,8 @@ def _key_server(options: dict[str, Any]) -> str:
 def _lock_words(info: Any, reason: int) -> str:
     """Why a locked stream does not play, in the app's words: "" where the
     player's own reason says it better."""
-    if getattr(info, "license", 0) > dopeplayer.LICENSE_GRANTED:
+    # A system this computer does not have is named below, not a server that failed.
+    if dopeplayer.LICENSE_GRANTED < getattr(info, "license", 0) != dopeplayer.LICENSE_UNSUPPORTED:
         return tr("diag_license_failed")
     lock = getattr(info, "protection", 0)
     names = [name for bit, name in _DRMS if lock & bit]

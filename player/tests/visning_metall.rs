@@ -680,11 +680,13 @@ fn byter_pausar_och_andrar_storlek() {
 
         // Under en paus ritas inget.
         assert_eq!((dope_show_pause(show, 5000), dope_show_pause(show, 5000)), (1, 1));
-        let asked = layer.asked();
+        // En yta kan redan vara på väg i sin egen tråd när pausen börjar. Den ritas inte.
+        std::thread::sleep(Duration::from_millis(100));
+        let (asked, drawn) = (layer.asked(), numbers(show).drawn);
         dope_show_size(show, 0, 128, 72, 0);
         dope_show_redraw(show);
         std::thread::sleep(Duration::from_millis(300));
-        assert_eq!(layer.asked(), asked, "ritade under en paus");
+        assert_eq!((layer.asked(), numbers(show).drawn), (asked, drawn), "ritade under en paus");
         assert!(numbers(show).times[0] > 150.0, "en bild väntar");
         dope_show_resume(show);
         dope_show_resume(show);

@@ -23,7 +23,7 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod mac {
     use super::common::{Temp, ffmpeg};
-    use dopeplayer::show::{MARKS, Mark, metal::{AHEAD, SEEN, WORKS}};
+    use dopeplayer::show::{MARKS, Mark, SKIPPED, metal::{AHEAD, ANSWERS, Answer, SEEN, WORKS}};
     use std::collections::BTreeMap;
     use std::ffi::{CStr, CString, c_char, c_void};
     use std::ptr::{null, null_mut};
@@ -35,6 +35,9 @@ mod mac {
     #[repr(C)]
     #[derive(Clone, Copy)]
     struct Rect(f64, f64, f64, f64);
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Point(f64, f64);
 
     #[link(name = "objc", kind = "dylib")]
     unsafe extern "C" {
@@ -84,12 +87,21 @@ mod mac {
         running: i32,
         reserved: i32,
     }
+    #[repr(C)]
+    #[derive(Default)]
+    struct State {
+        times: [f64; 2],
+        flags: [i32; 5],
+        /// Visade, tappade, skadade, stopp och omkopplingar.
+        counts: [u64; 5],
+    }
     unsafe extern "C" {
         fn dope_new(device: *const c_char) -> Raw;
         fn dope_free(player: Raw);
         fn dope_volume(player: Raw, volume: f64);
         fn dope_set(player: Raw, name: *const c_char, value: *const c_char) -> i32;
         fn dope_open(player: Raw, address: *const c_char) -> i32;
+        fn dope_get_state(player: Raw, out: *mut State);
         fn dope_show_mac(context: Raw, error: *mut c_char, size: usize) -> Raw;
         fn dope_show_metal(layer: Raw, error: *mut c_char, size: usize) -> Raw;
         fn dope_show_player(show: Raw, player: Raw);
@@ -481,6 +493,152 @@ mod mac {
         }
     }
 
+    /// Vad som ligger över fönstret i en del av `hidden`, och hur länge.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Over {
+        Nothing,
+        /// Ett annat fönster täcker halva bilden.
+        Half,
+        /// Ett annat fönster täcker allt, med god marginal.
+        All,
+        /// Fönstret själv är borttaget från skärmen.
+        Gone,
+        /// Fönstret ligger utanför skärmen.
+        Outside,
+    }
+
+    /// Så länge är gränsen i `src/show/sight.rs`, i ms.
+    const GAP: f64 = 250.0;
+
+    /// Räknas bilder som tappade i ett gömt fönster, och bara då inte? Varje del mäts för sig, och
+    /// systemets svar om varje yta skrivs ut. Raderna som avgör börjar med `GÖMT`.
+    fn hidden(address: &CStr) -> Vec<String> {
+        // SAFETY: huvudtråden, och typerna är metodernas.
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let made = |at: Rect| {
+                let window = send!(send!(class(c"NSWindow"), c"alloc"), c"initWithContentRect:styleMask:backing:defer:", at => Rect, 1 => usize, 2 => usize, 0 => i8);
+                send!(window, c"setReleasedWhenClosed:", 0 => i8);
+                window
+            };
+            let [window, half, all] = [Rect(80.0, 80.0, 640.0, 360.0), Rect(40.0, 40.0, 360.0, 440.0), Rect(40.0, 40.0, 720.0, 440.0)].map(made);
+            let view = send!(window, c"contentView");
+            let scale = send!(f64; window, c"backingScaleFactor");
+            let layer = send!(send!(class(c"CAMetalLayer"), c"alloc"), c"init");
+            send!(layer, c"setContentsScale:", scale => f64);
+            send!(view, c"setLayer:", layer => Raw);
+            send!(view, c"setWantsLayer:", 1 => i8);
+            let mut error = [0 as c_char; 300];
+            let show = dope_show_metal(layer, error.as_mut_ptr(), error.len());
+            assert!(!show.is_null(), "{}", CStr::from_ptr(error.as_ptr()).to_string_lossy());
+            dope_show_size(show, 0, (640.0 * scale) as i32, (360.0 * scale) as i32, 0);
+            send!(window, c"orderFrontRegardless");
+            let player = dope_new(null());
+            dope_volume(player, 0.0);
+            dope_show_player(show, player);
+            assert_eq!(dope_open(player, address.as_ptr()), 0);
+            pump(2.0);
+            let dropped = || {
+                let mut out = State::default();
+                dope_get_state(player, &mut out);
+                out.counts[1]
+            };
+            let mut lines = Vec::new();
+            // Med 150 ms i förväg räcker tre ytor bara till ungefär 20 bilder i sekunden, så då tappas
+            // bilder på riktigt fast fönstret syns. De ska räknas.
+            let parts = [
+                (Over::Nothing, 25, 4.0), (Over::All, 25, 20.0), (Over::Nothing, 25, 4.0), (Over::Half, 25, 6.0), (Over::All, 25, 10.0), (Over::Nothing, 25, 4.0),
+                (Over::Gone, 25, 8.0), (Over::Nothing, 25, 4.0), (Over::Outside, 25, 8.0), (Over::Nothing, 25, 4.0),
+                (Over::Nothing, 150, 4.0), (Over::Half, 150, 4.0),
+            ];
+            for (over, ahead, time) in parts {
+                AHEAD.store(ahead, Relaxed);
+                let corner = if over == Over::Outside { Point(-9000.0, -9000.0) } else { Point(80.0, 80.0) };
+                send!(window, c"setFrameOrigin:", corner => Point);
+                if over == Over::Gone {
+                    send!(window, c"orderOut:", null_mut() => Raw);
+                } else {
+                    send!(window, c"orderFrontRegardless");
+                }
+                for (cover, on) in [(half, over == Over::Half), (all, over == Over::All)] {
+                    if on {
+                        send!(cover, c"orderFrontRegardless");
+                    } else {
+                        send!(cover, c"orderOut:", null_mut() => Raw);
+                    }
+                }
+                // Bytet själv hör inte till någon del, och det som väntar på svar får sitt.
+                pump(1.5);
+                *MARKS.lock().unwrap() = Some(Vec::new());
+                ANSWERS.lock().unwrap().clear();
+                let (from, skipped, mut out) = (dropped(), SKIPPED.load(Relaxed), Numbers::default());
+                dope_show_get(show, &mut out, size_of::<Numbers>());
+                let (mut longest, mut state, begun) = (0f64, [0usize; 2], Instant::now());
+                let before = [out.shown, out.drawn];
+                // Var annan sekund, som appen gör till sin spellogg.
+                while begun.elapsed().as_secs_f64() < time {
+                    pump(2.0);
+                    dope_show_get(show, &mut out, size_of::<Numbers>());
+                    longest = longest.max(out.times[1]);
+                    let sight = Sight::of(window);
+                    state[usize::from(sight.state & 2 != 0)] += 1;
+                    if sight.asleep || matches!(sight.session, Some([true, _]) | Some([_, false])) {
+                        lines.push(format!("GÖMT OGILTIG: skärmen sov eller var låst. {sight}"));
+                    }
+                }
+                let (lost, spared) = (dropped() - from, SKIPPED.load(Relaxed) - skipped);
+                let marks = MARKS.lock().unwrap().take().unwrap_or_default();
+                let answers: Vec<Answer> = ANSWERS.lock().unwrap().values().copied().collect();
+                let ms = |to: Instant, from: Instant| to.saturating_duration_since(from).as_secs_f64() * 1e3 - from.saturating_duration_since(to).as_secs_f64() * 1e3;
+                let seen: Vec<(&Answer, Instant)> = answers.iter().filter_map(|a| Some((a, a.told?.1?))).collect();
+                let never = answers.iter().filter(|a| matches!(a.told, Some((_, None)))).count();
+                let silent = answers.iter().filter(|a| a.told.is_none()).count();
+                let ready = |a: &Answer| a.drawn.map(|at| at.max(a.due.unwrap_or(at)));
+                let took = seen.iter().filter_map(|(a, at)| Some(ms(*at, ready(a)?))).collect::<Vec<_>>();
+                let mut times: Vec<Instant> = seen.iter().map(|s| s.1).collect();
+                times.sort();
+                let gaps: Vec<f64> = times.windows(2).map(|w| ms(w[1], w[0])).collect();
+                let long = gaps.iter().filter(|&&gap| gap >= GAP).count();
+                let worst = took.iter().copied().fold(0.0, f64::max);
+                println!("MÄTT {over:?}, {ahead} ms i förväg, {time:.0} s: occlusionState sa gömt {} gånger och synligt {}", state[0], state[1]);
+                println!("MÄTT   ytor: {} lämnade, {} syntes, {never} aldrig, {silent} utan besked. Nya bilder {}, ritade {}", answers.len(), seen.len(), out.shown - before[0], out.drawn - before[1]);
+                println!("MÄTT   ms (mitten/95 %/sämst): lämnad till klar på kortet {}, redo till synlig {}, beskedet efter det {}", of(answers.iter().filter_map(|a| Some(ms(a.drawn?, a.handed))).collect()), of(took), of(seen.iter().filter_map(|(a, at)| Some(ms(a.told?.0, *at))).collect()));
+                println!("MÄTT   mellan två som syntes {}, varav {long} på minst {GAP:.0} ms. Väntan på skärmen {}", of(gaps), of(marks.iter().map(|m| m.swap.as_secs_f64() * 1e3).collect()));
+                // De ytor som låg runt varje långt uppehåll, med alla tider räknade från att de lämnades.
+                let odd: Vec<&Answer> = answers.iter().filter(|a| a.told.is_none_or(|t| t.1.is_none()) || ready(a).zip(a.told.and_then(|t| t.1)).is_some_and(|(r, s)| ms(s, r) >= GAP)).collect();
+                for a in odd.iter().take(8) {
+                    let after = |at: Option<Instant>| at.map_or("-".into(), |at| format!("{:.0}", ms(at, a.handed)));
+                    println!("MÄTT   yta lämnad {:.0} ms in: begärd {}, klar {}, syntes {}, besked {}", ms(a.handed, begun), after(a.due), after(a.drawn), after(a.told.and_then(|t| t.1)), after(a.told.map(|t| t.0)));
+                }
+                // De sista är på väg när mätningen slutar, och säger inget om fönstret.
+                let end = Instant::now();
+                let unheard = answers.iter().filter(|a| a.told.is_none() && ms(end, a.handed) > 150.0).count();
+                let covered = matches!(over, Over::All | Over::Gone | Over::Outside);
+                let good = match (over, ahead) {
+                    _ if covered && long == 0 && never + unheard == 0 && lost <= 5 => "OAVGJORT, systemet visade allt fast fönstret var gömt",
+                    _ if covered && lost <= 5 => "RÄTT",
+                    (_, 150) if lost < 20 => "OAVGJORT, inget tappades på riktigt",
+                    (Over::Nothing | Over::Half, 150) if spared == 0 => "RÄTT",
+                    (Over::Nothing | Over::Half, 25) if spared == 0 && worst < GAP => "RÄTT",
+                    _ => "FEL",
+                };
+                let line = format!("GÖMT {good}: {over:?}, {ahead} ms i förväg: {lost} räknades som tappade, {spared} räknades inte för att fönstret var gömt, längsta glapp som appen får {longest:.0} ms, redo till synlig som mest {worst:.0} ms");
+                println!("{line}");
+                lines.push(line);
+            }
+            AHEAD.store(25, Relaxed);
+            dope_show_free(show);
+            dope_free(player);
+            for window in [half, all, window] {
+                send!(window, c"close");
+                send!(window, c"release");
+            }
+            send!(layer, c"release");
+            objc_autoreleasePoolPop(pool);
+            lines
+        }
+    }
+
     /// Vanlig film, HDR, vanlig igen, och HDR på en skärm som sägs vara vanlig, i samma fönster. Ställs
     /// lagret om, och tänder systemet det ljusare läget? Ger falskt när något är fel.
     fn bright(films: [&CStr; 2]) -> bool {
@@ -595,6 +753,20 @@ mod mac {
                 CVDisplayLinkRelease(link);
                 objc_autoreleasePoolPop(outer);
                 all.iter().for_each(|told| println!("{told}"));
+                return println!("MÄTT klart.");
+            }
+            // Med `gomt` som filter mäts bara vad som räknas medan fönstret är gömt.
+            if std::env::args().any(|a| a == "gomt") {
+                let source = format!("testsrc2=s={SMALL}:r=50,format=yuv420p");
+                let film = Temp::with("fonster-gomt.ts", &ffmpeg(&["-f", "lavfi", "-i", &source, "-t", "150", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "2M", "-f", "mpegts"], &[]));
+                let address = CString::new(film.0.clone()).unwrap();
+                AHEAD.store(25, Relaxed);
+                let all = hidden(&address);
+                CVDisplayLinkStop(link);
+                CVDisplayLinkRelease(link);
+                objc_autoreleasePoolPop(outer);
+                all.iter().for_each(|told| println!("{told}"));
+                assert!(!all.iter().any(|told| told.starts_with("GÖMT FEL")), "se raderna som börjar med GÖMT FEL");
                 return println!("MÄTT klart.");
             }
             // Med `hdr` som filter mäts bara bytet mellan vanlig bild och HDR.

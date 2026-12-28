@@ -93,6 +93,9 @@ impl Player {
             return Err("det spelas redan in".into());
         }
         let state = self.shared.lock();
+        if state.vault.is_sealed() {
+            return Err(Fail::new(crate::net::Cause::Key, super::sealed::SEALED));
+        }
         if state.started.is_none() || state.gave_up || state.read && state.video.is_empty() && state.audio.is_empty() {
             return Err("det finns inget att spela in".into());
         }
@@ -105,7 +108,7 @@ impl Player {
         let net = state.net;
         drop(state); // Disken kan vara långsam, och det som spelas ska inte vänta på den.
         if let Some((feed, trouble)) = kept {
-            let keys = self.shared.keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let keys = self.shared.keys.lock().unwrap_or_else(|e| e.into_inner()).own_only();
             let new = start_with(vec![Source::Net(Box::new(feed))], goal, keys, options, Some(trouble), Some(self.told()))?;
             *recording = Some(new);
             return Ok(());

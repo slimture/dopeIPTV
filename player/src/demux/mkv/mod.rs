@@ -454,6 +454,7 @@ impl MkvDemuxer {
                 lock: Lock::Same,
                 data,
                 settings,
+                seal: None,
             };
             let Some(order) = &mut stream.order else {
                 self.out.push_back(packet);

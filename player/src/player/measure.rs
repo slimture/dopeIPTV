@@ -25,6 +25,8 @@ pub struct Info {
     /// Hur strömmen är låst, och hur det gick att få nyckeln från en licensserver.
     pub systems: Systems,
     pub license: Option<Outcome>,
+    /// Widevines nivå på enheten, "L1" eller "L3". Tom när det inte används.
+    pub level: String,
 }
 
 #[derive(Default)]
@@ -112,7 +114,7 @@ impl Player {
         let container = s.heard_container();
         let vault = s.vault.clone();
         let m = &mut s.measured;
-        Info { sync: m.sync, video_rate: m.video_rate(), received: m.net_rate(Instant::now()), container, systems: vault.systems(), license: vault.outcome() }
+        Info { sync: m.sync, video_rate: m.video_rate(), received: m.net_rate(Instant::now()), container, systems: vault.systems(), license: vault.outcome(), level: vault.level() }
     }
 }
 

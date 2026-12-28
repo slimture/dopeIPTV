@@ -24,6 +24,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - A channel cast to an Apple TV no longer stands still when the provider's stream
   comes in lumps: the TV reads it from the app's rewind buffer, about 20 seconds
   behind live, over the same one connection to the provider.
+- On a Mac, pictures nobody saw because the window was wholly hidden are no longer
+  counted as dropped in the player's statistics.
 - The downloads are smaller: about half the size on Windows and Mac and as a .deb,
   about a quarter less as an AppImage.
 - The network buffer setting is gone. The player measures how evenly each

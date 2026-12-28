@@ -2,6 +2,7 @@
 use super::boxes::{Boxes, Fields, Kind, find};
 use crate::demux::keys::Keys;
 use crate::net::aes::{Cbc, Ctr};
+use crate::protect::widevine::Seal;
 use crate::protect::{Protection, System};
 use std::sync::Arc;
 
@@ -170,7 +171,12 @@ impl Guard {
     }
 
     pub fn can_open(&self, keys: &Keys) -> bool {
-        !self.usual.protected || keys.get(&self.usual.id).is_some()
+        !self.usual.protected || keys.get(&self.usual.id).is_some() || keys.session(&self.usual.id).is_some()
+    }
+
+    /// Sant när det är systemet som låser upp spåret. Då går också de öppna proven dit.
+    pub fn is_sealed(&self, keys: &Keys) -> bool {
+        self.usual.protected && keys.get(&self.usual.id).is_none() && keys.session(&self.usual.id).is_some()
     }
 
     /// Namnet på nyckeln som gäller när biten inte säger något annat.
@@ -296,6 +302,33 @@ impl Secret {
     /// Namnet på nyckeln, om provet är låst.
     pub fn key(&self) -> Option<[u8; 16]> {
         self.lock.protected.then_some(self.lock.id)
+    }
+
+    /// Provet som det är, för systemet att låsa upp. Inget när det inte har nyckeln, eller när
+    /// delarna inte ryms. `usual` är spårets egen nyckel, för ett öppet prov.
+    pub fn seal(&self, keys: &Keys, size: usize, usual: [u8; 16]) -> Option<Seal> {
+        let id = self.key().unwrap_or(usual);
+        if keys.get(&id).is_some() || keys.session(&id).is_none() {
+            return None;
+        }
+        let size = u32::try_from(size).ok()?;
+        let mut parts: Vec<_> = self.parts.iter().map(|&(open, locked)| (u32::from(open), locked)).collect();
+        if !self.lock.protected {
+            parts = vec![(size, 0)];
+        } else if parts.is_empty() {
+            parts = vec![(0, size)];
+        }
+        let used = parts.iter().try_fold(0u32, |sum, p| sum.checked_add(p.0)?.checked_add(p.1))?;
+        match size.checked_sub(used)? {
+            0 => {}
+            rest => parts.push((rest, 0)),
+        }
+        let pattern = match (self.scheme, self.lock.crypt as u32, self.lock.skip as u32) {
+            (Scheme::Cenc | Scheme::Cbc1, ..) | (_, 0, _) | (_, _, 0) => (0, 0),
+            (_, crypt, skip) => (crypt, skip),
+        };
+        let chained = matches!(self.scheme, Scheme::Cbc1 | Scheme::Cbcs);
+        Some(Seal { vault: keys.vault().clone(), id, iv: self.iv, chained, pattern, parts })
     }
 
     /// Falskt när nyckeln saknas eller delarna inte ryms.

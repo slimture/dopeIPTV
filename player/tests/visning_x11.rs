@@ -15,9 +15,19 @@ unsafe extern "C" {
     fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
 }
 
+#[repr(C)]
+#[derive(Default)]
+struct State {
+    times: [f64; 2],
+    flags: [i32; 5],
+    /// Visade, tappade, skadade, stopp och omkopplingar.
+    counts: [u64; 5],
+}
+
 #[allow(improper_ctypes)]
 unsafe extern "C" {
     fn dope_new(device: *const c_char) -> *mut c_void;
+    fn dope_get_state(player: *mut c_void, out: *mut State);
     fn dope_free(player: *mut c_void);
     fn dope_open(player: *mut c_void, address: *const c_char) -> i32;
     fn dope_show_x11(display: *const c_char, window: u64, error: *mut c_char, size: usize) -> *mut Show;
@@ -52,7 +62,9 @@ impl Drop for Server {
 
 /// En egen skärm, om det finns något som kan ge en.
 fn server() -> Option<Server> {
-    let number = 200 + std::process::id() % 300;
+    // Proven går samtidigt i samma program, så var och en behöver sitt eget nummer.
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let number = 200 + std::process::id() % 300 + 300 * NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name = format!(":{number}");
     let port = (22000 + number).to_string();
     // GLX i Xvnc klarar inte alla drivrutiner, och spelaren använder EGL.
@@ -183,5 +195,53 @@ fn spelar_i_ett_fonster_som_byts_och_forsvinner() {
             assert!(dope_show_x11(display, window, text.as_mut_ptr(), text.len()).is_null());
             println!("{}", CStr::from_ptr(text.as_ptr()).to_string_lossy());
         }
+    }
+}
+
+/// Bytet väntar inte på skärmen, så ett fönster under ett annat ritas som vanligt. Det som mättes på
+/// en Mac, att bilder räknas som tappade i ett gömt fönster, kan därför inte hända här.
+#[test]
+fn ett_gomt_fonster_tappar_inget() {
+    let Some(server) = server() else {
+        println!("Xvnc finns inte här, så inget provades");
+        return;
+    };
+    let film = Temp::with("gomt-x11.ts", &ffmpeg(&["-f", "lavfi", "-i", "color=red:s=320x180:r=50,format=yuv420p", "-t", "20", "-c:v", "mpeg2video", "-f", "mpegts"], &[]));
+    let address = CString::new(film.0.clone()).unwrap();
+    let screen = Screen::open(&server.1);
+    let window = screen.window(0, 320, 180);
+    let mut text = [0 as c_char; 200];
+    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    unsafe {
+        let show = dope_show_x11(server.1.as_ptr(), window, text.as_mut_ptr(), text.len());
+        assert!(!show.is_null(), "{}", CStr::from_ptr(text.as_ptr()).to_string_lossy());
+        let player = dope_new(c"finnsinte".as_ptr());
+        dope_show_size(show, 0, 320, 180, 1);
+        dope_show_player(show, player);
+        assert_eq!(dope_open(player, address.as_ptr()), 0);
+        screen.wait("bilden", window, 160, 90, red);
+        let measure = |what: &str| {
+            std::thread::sleep(Duration::from_millis(300));
+            let get = || {
+                let mut state = State::default();
+                dope_get_state(player, &mut state);
+                (state.counts[1], numbers(show))
+            };
+            let before = get();
+            std::thread::sleep(Duration::from_secs(3));
+            let after = get();
+            let (dropped, drawn) = (after.0 - before.0, after.1.drawn - before.1.drawn);
+            println!("{what}: {drawn} ritade på 3 s, {dropped} tappade, längsta glapp {:.0} ms", after.1.longest_ms);
+            (dropped, drawn)
+        };
+        let seen = measure("syns");
+        let over = screen.window(0, 640, 480);
+        let gone = measure("helt gömt");
+        screen.destroy(over);
+        let again = measure("syns igen");
+        assert!(gone.1 > 100, "det gömda ritas inte som vanligt");
+        assert!(gone.0 <= seen.0.max(again.0) + 3, "{} tappade i det gömda, mot {} och {}", gone.0, seen.0, again.0);
+        dope_show_free(show);
+        dope_free(player);
     }
 }

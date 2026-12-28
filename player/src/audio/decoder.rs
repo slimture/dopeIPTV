@@ -177,6 +177,8 @@ enum Kind {
     /// Och om det redan är sagt att strömmen inte går att spela.
     Aac(aac::Decoder, bool),
     Packets(Queue),
+    /// Någon annan har avkodat det.
+    Ready(VecDeque<(u64, Raw)>),
 }
 
 /// Starkare än så är inget riktigt ljud, om det kommer plötsligt.
@@ -241,6 +243,22 @@ impl Decoder {
         Ok(decoder)
     }
 
+    /// För ljud som systemet avkodar. Det lämnas med `ready`.
+    pub fn finished() -> Self {
+        let mut decoder = Self {
+            kind: Kind::Ready(VecDeque::new()), settings: Settings::default(), joint: Joint::default(), damaged: 0, broken: false, gain: None, recent: 0.0, wild: false, bursts: 0,
+        };
+        decoder.set(Settings::default());
+        decoder
+    }
+
+    /// Färdigt ljud, med kanalerna i samma ordning som i en WAV-fil. `position` är var paketet började.
+    pub fn ready(&mut self, position: u64, format: Format, pcm: Vec<f32>) {
+        if let Kind::Ready(queue) = &mut self.kind {
+            queue.push_back((position, Raw::new(format, super::layout::wave(format.channels), pcm)));
+        }
+    }
+
     /// Gäller från nästa ram.
     pub fn set(&mut self, settings: Settings) {
         self.settings = settings;
@@ -269,6 +287,7 @@ impl Decoder {
                 q.waiting.push_back((q.fed, data.to_vec()));
                 q.fed += data.len() as u64;
             }
+            Kind::Ready(_) => {}
         }
     }
 
@@ -284,6 +303,7 @@ impl Decoder {
                 q.waiting.clear();
                 q.decoder.reset();
             }
+            Kind::Ready(queue) => queue.clear(),
         }
     }
 
@@ -361,6 +381,7 @@ impl Decoder {
                 };
                 return Some(decoded.map(|raw| (position, raw)));
             },
+            Kind::Ready(queue) => queue.pop_front().map(Ok),
         }
     }
 
@@ -373,6 +394,7 @@ impl Decoder {
             Kind::TrueHd(d) => d.damaged(),
             Kind::Aac(d, _) => d.damaged + d.skipped,
             Kind::Packets(q) => q.decoder.damaged(),
+            Kind::Ready(_) => 0,
         }
     }
 
