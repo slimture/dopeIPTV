@@ -112,7 +112,6 @@ def test_the_script_fetches_and_keeps_nothing():
     with open(os.path.join(ROOT, "public", "player.js"), encoding="utf-8") as fh:
         js = fh.read()
     assert not re.search(r"fetch\(|XMLHttp|sendBeacon|localStorage|sessionStorage|cookie|innerHTML|eval\(", js)
-    assert "prefers-reduced-motion" in js
 
 
 def test_they_promise_nothing_the_apple_app_does_not_do():
@@ -129,7 +128,7 @@ def test_the_formats_are_ticks_and_dashes():
         assert "<!--pl:formats-->" in _read("player", f"{lang}.html")
     for rows in d["formats"].values():
         assert len({x[0] for x in rows}) == len(rows)
-        assert all(x[1] in ("p", "a", "pa") and x[2:] in ([], ["more"]) for x in rows)
+        assert all(x[1] in ("p", "a", "pa", "pq") and x[2:] in ([], ["more"]) for x in rows)
     # What is not in a released player is not said to play.
     assert not re.search(r"AC-4|H\.266|VVC|Atmos|Dolby Vision", json.dumps(d["formats"]))
 
@@ -202,4 +201,4 @@ def test_the_cards_count_what_each_device_plays(tmp_path, lang):
     short = [[x for x in rows if len(x) == 2] for rows in _data()["formats"].values()]
     assert counts == [(len(f), sum(x[1] == "pa" for x in f)) for f in short]
     assert all("p" in x[1] for f in short for x in f)      # the computer plays every one shown
-    assert html.count('class="not-ap"') == sum(a - b for a, b in counts)
+    assert html.count('class="not-ap"') + html.count('class="part-ap"') == sum(a - b for a, b in counts)

@@ -1744,7 +1744,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
         | [.value[] | select(.[2] == null)] as $f | ([$f[] | select(.[1] == "pa")] | length) as $ap
         | "<div class=\"pk-card\"><div class=\"pk-top\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">\($look[$k][1])</svg><b data-pc=\"\($f | length)\" data-ap=\"\($ap)\" aria-hidden=\"true\">\($f | length)</b></div>"
           + "<h3>\($w[$k] | h)</h3><p>\($w[$look[$k][0]] | h)</p><ul>"
-          + ([$f[] | "<li\(if .[1] == "p" then " class=\"not-ap\"" else "" end)>\(.[0] | h)\(if .[1] == "p" then "<span class=\"sr-only\"> (\($w.not_ap | h))</span>" else "" end)</li>"] | add)
+          + ([$f[] | "<li\({p: " class=\"not-ap\"", pq: " class=\"part-ap\""}[.[1]] // "")>\(.[0] | h)\({p: $w.not_ap, pq: $w.part_ap}[.[1]] | if . then "<span class=\"sr-only\"> (\(h))</span>" else "" end)</li>"] | add)
           + "</ul></div>\n"] | add) + "</div>\n";
   # What it plays: a group a table, a format a row, a tick or a dash a column.
   def pl_formats($P; $w):
@@ -1756,7 +1756,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     + ([$P.formats | to_entries[]
         | "<table><thead><tr><th scope=\"col\">\($w[.key] | h)</th><th scope=\"col\">\($w.col_pc | h)</th><th scope=\"col\">\($w.col_ap | h)</th></tr></thead><tbody>\n"
           + ([.value[]
-              | "<tr><th scope=\"row\">\(.[0] | h)</th>\(cell(.[1] | contains("p")))\(cell(.[1] | contains("a")))</tr>\n"] | add)
+              | "<tr><th scope=\"row\">\(.[0] | h)</th>\(cell(.[1] | contains("p")))\(if .[1] == "pq" then "<td class=\"is-part\">\($w.partly | h)</td>" else cell(.[1] | contains("a")) end)</tr>\n"] | add)
           + "</tbody></table>\n"] | add) + "</div>\n";
   def pl_compare($P; $w; $bl):
     [("pc", "mac") as $m | ("all", "1", "2", "4k") as $v
@@ -1788,7 +1788,6 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
            + "<link rel=\"alternate\" hreflang=\"x-default\" href=\"\($SITE + $path | h)\">\n"),
          nav: nav("player"),
          note: (if $bl == $lang then "" else "      <p class=\"legal-note\">\(t("tp_only_en") | h)</p>\n" end),
-         lens: ([(3, 8, 12) | "            <button type=\"button\" data-n=\"\(.)\" aria-pressed=\"\(. == 8)\">\(. as $n | $w.sec | gsub("%N%"; "\($n)") | h)</button>\n"] | add),
          formats: pl_cards($P; $w),
          compare: pl_compare($P; $w; $bl),
          dots: ([$P.dots | to_entries[] | . as $g | range($g.value) | "<i class=\"g\($g.key + 1)\"></i>"] | add),
