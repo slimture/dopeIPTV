@@ -3799,7 +3799,7 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 .own-bar.is-need rect { fill: var(--muted); }
 [dir="rtl"] .own-bar { transform: scaleX(-1); }
 /* What it does in the background, in words. */
-.bg { margin: 72px auto 0; padding: 0; list-style: none; font-size: clamp(31px, 6.2vw, 76px); font-weight: 700; line-height: 1.16; letter-spacing: -.04em; }
+.bg { margin: 52px auto 0; padding: 0; list-style: none; font-size: clamp(31px, 5.2vw, 64px); font-weight: 700; line-height: 1.16; letter-spacing: -.04em; }
 .bg li { text-wrap: balance; }
 .bg span { padding-bottom: .1em; background: linear-gradient(90deg, #4c8dff, #b45cd6 55%, #ff7a59); -webkit-background-clip: text; background-clip: text; color: var(--text); }
 .bg li:last-child span { color: transparent; }
@@ -3865,18 +3865,27 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 @media (max-width: 1000px) { .own-facts { gap: 14px; } .own-fast { width: 100%; max-width: 620px; margin: 0 auto; box-sizing: border-box; } }
 
 /* -- the front page's blocks, each a tone of its own ---------------------- */
-/* A flat tone out to the section's edges, never faded into the next one, so
-   it shows where a block ends - in dark mode too, where all were near black. */
+/* Each begins in the tone of the block before it (--from) and turns slowly
+   into its own: no edge between two, and still a block each. The glows end
+   inside their block, so its last line is its flat tone. */
 .front { --t-tvm: #121d33; --t-own: #211834; --t-srv: #0f282e; --t-ap: #222226; --t-an: #13261c; --t-mus: #301a2c; --t-rev: #2a2219; --t-dl: #18233a; --t-card: #2e2447; --t-feat: #1b1b1e; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .front { --t-tvm: #e3ecfa; --t-own: #f0eafc; --t-srv: #def1f2; --t-ap: #fbfbfd; --t-an: #e2f3e7; --t-mus: #fbe7f0; --t-rev: #fbf1dc; --t-dl: #e6eefb; --t-card: #ffffff; --t-feat: #fbfbfd; } }
 :root[data-theme="light"] .front { --t-tvm: #e3ecfa; --t-own: #f0eafc; --t-srv: #def1f2; --t-ap: #fbfbfd; --t-an: #e2f3e7; --t-mus: #fbe7f0; --t-rev: #fbf1dc; --t-dl: #e6eefb; --t-card: #ffffff; --t-feat: #fbfbfd; }
-.front #tvmode { background: radial-gradient(ellipse at 22% 50%, color-mix(in srgb, var(--accent) 14%, var(--t-tvm)) 0%, var(--t-tvm) 64%); }
-.front #features { background: var(--t-feat); }
-.front #own { background: radial-gradient(ellipse at 78% 50%, color-mix(in srgb, #b0568f 16%, var(--t-own)) 0%, var(--t-own) 66%); }
+.front main > section { --turn: linear-gradient(var(--from, var(--bg)), transparent clamp(180px, 26vw, 340px)); }
+.front #tvmode { background: var(--turn), radial-gradient(48% 48% at 24% 50%, color-mix(in srgb, var(--accent) 14%, var(--t-tvm)), var(--t-tvm)); }
+.front #features { --from: var(--t-tvm); background: var(--turn), var(--t-feat); }
+.front #own { --from: var(--t-feat); background: var(--turn), radial-gradient(48% 48% at 74% 50%, color-mix(in srgb, #b0568f 16%, var(--t-own)), var(--t-own)); }
 .front #own .own-fast { background: var(--t-card); }
-.front #server.srv { background: radial-gradient(ellipse at 50% 46%, var(--srv-1) 0%, var(--t-srv) 66%); }
-.front #apple { background: var(--t-ap); }
-.front #android { background: var(--t-an); }
-.front #music { background: radial-gradient(ellipse at 82% 62%, var(--mus-1) 0%, var(--t-mus) 66%); }
-.front #reviews { background: var(--t-rev); }
-.front #download { background: var(--t-dl); }
+.front #server.srv { --from: var(--t-own); background: var(--turn), radial-gradient(62% 48% at 50% 48%, var(--srv-1), var(--t-srv)); }
+.front #apple { --from: var(--t-srv); background: var(--turn), var(--t-ap); }
+.front #android { --from: var(--t-ap); background: var(--turn), var(--t-an); }
+.front #music { --from: var(--t-an); background: var(--turn), radial-gradient(48% 48% at 74% 50%, var(--mus-1), var(--t-mus)); }
+.front #reviews { --from: var(--t-mus); background: var(--turn), var(--t-rev); }
+.front #download { --from: var(--t-mus); background: var(--turn), var(--t-dl); }
+.front #reviews ~ #download { --from: var(--t-rev); }
+.front #support { --from: var(--t-dl); background: var(--turn), var(--bg); }
+/* A phone has the downloads last, after what the app is built on. */
+.is-phone .front #support { --from: var(--t-mus); }
+.is-phone .front #reviews ~ #support { --from: var(--t-rev); }
+.is-phone .front #built { background: var(--bg); }
+.is-phone .front #download { --from: var(--bg); }
