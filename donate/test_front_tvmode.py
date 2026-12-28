@@ -19,7 +19,7 @@ SITE = os.path.join(ROOT, "site")
 
 pytestmark = front_server.pytestmark
 
-KEYS = ["tvm_h", "tvm_p", "tvm_remote", "tvm_phone", "tvm_sofa", "tvm_link"]
+KEYS = ["tvm_h", "tvm_p", "tvm_link"]
 
 release = front_server.release
 
@@ -82,7 +82,7 @@ def test_the_help_has_the_item_it_links_to():
 def test_the_features_show_recording_in_its_place(release):
     page = front_server._front(release, "en")
     feats = _section(page, "features")
-    hrefs = re.findall(r'<a class="tile" href="([^"]+)"', feats)
+    hrefs = re.findall(r'<a class="tl" href="([^"]+)"', feats)
     assert hrefs == ["/features/#f-rewind", "/features/#f-mv", "/features/#f-rec"]
     with open(os.path.join(SITE, "features.json"), encoding="utf-8") as fh:
         keys = json.load(fh)

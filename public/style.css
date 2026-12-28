@@ -289,31 +289,11 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 .split-more { margin: 26px 0 0; }
 /* Words first, the picture on the other side: the music, after the Android app's section. */
 .split-flip { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-.tvm-list { list-style: none; display: grid; gap: 14px; margin: 26px 0 0; padding: 0; }
-.tvm-list li { display: flex; align-items: center; gap: 12px; font-size: 1.05rem; }
-.tvm-ico { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8;
-  stroke-linecap: round; stroke-linejoin: round; }
 #tvmode { background: radial-gradient(ellipse at 22% 50%, color-mix(in srgb, var(--accent) 13%, var(--band-tvm)) 0%, var(--band-tvm) 64%); }
 #tvmode .wrap { max-width: 1240px; }
 
 /* Three things it does, each a picture to its row in the full list; what
    it works with under them, in words a search finds. */
-.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
-.tile { display: block; border-radius: 16px; }
-.tile img { width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 14px;
-  box-shadow: 0 0 0 1px var(--line); transition: transform .3s ease, box-shadow .3s ease; }
-.tile:hover img { transform: translateY(-3px);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--line)), 0 26px 50px -32px rgba(0, 0, 0, .6); }
-.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
-.tile-text { display: block; margin-top: 18px; }
-.tile h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-family: var(--display);
-  font-size: 1.2rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; }
-.tile h3 .arr { width: 18px; height: 18px; flex: none; color: var(--accent); fill: none; stroke: currentColor;
-  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s ease; }
-.tile:hover h3 .arr { transform: translateX(3px); }
-[dir="rtl"] .tile h3 .arr { transform: scaleX(-1); }
-[dir="rtl"] .tile:hover h3 .arr { transform: scaleX(-1) translateX(3px); }
-.tile p { margin: 6px 0 0; color: var(--muted); font-size: 15.5px; line-height: 1.5; }
 .works { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 6px 18px;
   max-width: 920px; margin: 56px auto 0; text-align: center; }
 .works b { font-size: 14px; font-weight: 600; }
@@ -448,8 +428,7 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .textlink .arr, .tile img, .tile h3 .arr, .hv-tab { transition: none; }
-  .tile:hover img { transform: none; }
+  .textlink .arr, .hv-tab { transition: none; }
 }
 @media (max-width: 1000px) {
   .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 48px; }
@@ -462,12 +441,6 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   .split { grid-template-columns: minmax(0, 1fr); gap: 36px; }
   .split-text { order: -1; text-align: center; }
   .split-lede { margin-inline: auto; }
-  .tvm-list { width: fit-content; max-width: 100%; margin-inline: auto; text-align: start; }
-  .tiles { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .tile { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 18px; align-items: center; }
-  .tile-text { margin: 0; }
-  .tile h3 { font-size: 1.08rem; }
-  .tile p { font-size: 14.5px; }
 }
 @media (max-width: 640px) {
   .hero .trust { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-items: start;
@@ -478,7 +451,6 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   #server .srv-list { grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 44px; }
   .views-tabs { gap: 2px; }
   .hv-tab { padding: 7px 10px; font-size: 14px; gap: 6px; }
-  .tile { grid-template-columns: minmax(0, 1fr); }
 }
 /* On a phone every part of the front page reads the same way: its heading
    and its words in the middle, the same room above and below each, and the
@@ -489,9 +461,6 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   .front .hero + #tvmode { padding-top: 48px; }
   .front .split { gap: 32px; }
   .front .split-more { margin-top: 22px; }
-  .front .tiles { gap: 40px; }
-  .front .tile-text { text-align: center; }
-  .front .tile h3 { justify-content: center; }
   .front .works { margin-top: 44px; }
   .front .fl-more { margin-top: 28px; }
   .front .apsec-text { text-align: center; }
@@ -3855,6 +3824,28 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 }
 @keyframes own-grow { from { transform: scaleX(0); } }
 @media (max-width: 1000px) { .own-facts { gap: 14px; } .own-fast { width: 100%; max-width: 620px; margin: 0 auto; box-sizing: border-box; } }
+
+/* Three things it does, each drawn (render.jq tiles). */
+.tls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.tl { display: block; padding: 34px 24px 36px; border-radius: 26px; background: var(--t-grey); text-align: center; transition: transform .25s ease; }
+.tl:hover { transform: translateY(-3px); }
+.tl:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.tl-art { display: block; width: 100%; max-width: 270px; height: auto; margin: 0 auto; }
+.tl-art .off { fill: var(--line-2); }
+.tl-art .on { fill: var(--accent); }
+.tl-art .knob { fill: var(--text); }
+.tl-art .ln { fill: none; stroke: var(--text); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.tl-art .ring { fill: none; stroke: var(--line-2); stroke-width: 8; }
+.tl-art .rec { fill: var(--live); }
+.tl-text { display: block; margin-top: 22px; }
+.tl h3 { margin: 0; font-family: var(--display); font-size: 1.4rem; letter-spacing: -.025em; line-height: 1.2; }
+.tl p { margin: 6px 0 0; color: var(--muted); font-size: 17px; line-height: 1.45; }
+@media (max-width: 860px) {
+  .tls { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .tl { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 18px; align-items: center; padding: 18px 20px 18px 14px; border-radius: 20px; text-align: start; }
+  .tl-text { margin: 0; } .tl h3 { font-size: 1.15rem; } .tl p { margin-top: 3px; font-size: 15.5px; }
+}
+@media (prefers-reduced-motion: reduce) { .tl { transition: none; } .tl:hover { transform: none; } }
 
 /* -- the front page's blocks, each a tone of its own ---------------------- */
 /* A colour for three alone - dopeplayer, the home server, the music -, two

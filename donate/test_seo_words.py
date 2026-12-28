@@ -115,10 +115,6 @@ def test_every_picture_on_the_front_page_has_words(release, lang):
                and 'class="hv ' not in i for i in imgs)
     # TV mode's own section, by its title.
     assert any("feat-tv.webp" in i and alt(i) == w["feat_tv_h"] for i in imgs)
-    # Three of the features, each by its title, on to its row in the list.
-    for k in ("c1", "mv", "c4"):
-        title = w[f"feat_{k}_h"]
-        assert any(f"feat-{k}.webp" in img and f'alt="{title}"' in img for img in imgs), k
     # The Apple app's three, each a device's own words.
     for shot, key in (("appletv-guide", "apple_alt_guide"), ("ipad-home", "apple_alt_home"),
                       ("iphone-channels", "apple_alt_channels")):

@@ -954,16 +954,17 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     pic_img("feat-music"; 960; 1600; 1000; t("hv_music_alt"); "(max-width: 860px) 94vw, 700px";
             " loading=\"lazy\" decoding=\"async\"") as $img
     | if $img == "" then "" else "      <div class=\"split-pic\">\($img)</div>\n" end;
-  # Three things it does, each to its row in the full list (/features/);
-  # TV mode has its own section higher up.
+  # Three things it does, each a drawing and a line, on to its row in the
+  # full list (/features/) - no picture of the app: the page has those above.
   def tiles:
-    "      <div class=\"tiles\">\n"
+    {c1: "<rect class=\"off\" x=\"40\" y=\"116\" width=\"240\" height=\"10\" rx=\"5\"/><rect class=\"on\" x=\"40\" y=\"116\" width=\"120\" height=\"10\" rx=\"5\"/><circle class=\"knob\" cx=\"160\" cy=\"121\" r=\"13\"/><path class=\"ln\" d=\"M137 44a28 28 0 1 1-5 24M134 26v19h19\"/>",
+     mv: "<rect class=\"off\" x=\"64\" y=\"25\" width=\"60\" height=\"36\" rx=\"7\"/><rect class=\"on\" x=\"130\" y=\"25\" width=\"60\" height=\"36\" rx=\"7\"/><rect class=\"off\" x=\"196\" y=\"25\" width=\"60\" height=\"36\" rx=\"7\"/><rect class=\"off\" x=\"64\" y=\"67\" width=\"60\" height=\"36\" rx=\"7\"/><rect class=\"off\" x=\"130\" y=\"67\" width=\"60\" height=\"36\" rx=\"7\"/><rect class=\"off\" x=\"196\" y=\"67\" width=\"60\" height=\"36\" rx=\"7\"/><rect class=\"off\" x=\"64\" y=\"109\" width=\"60\" height=\"36\" rx=\"7\"/><rect class=\"off\" x=\"130\" y=\"109\" width=\"60\" height=\"36\" rx=\"7\"/><rect class=\"off\" x=\"196\" y=\"109\" width=\"60\" height=\"36\" rx=\"7\"/>",
+     c4: "<circle class=\"ring\" cx=\"160\" cy=\"85\" r=\"50\"/><circle class=\"rec\" cx=\"160\" cy=\"85\" r=\"31\"/>"} as $art
+    | "      <div class=\"tls\">\n"
     + ([[["c1", "rewind"], ["mv", "mv"], ["c4", "rec"]][] | . as [$k, $f]
-        | "        <a class=\"tile\" href=\"/features/#f-\($f)\">"
-          + pic_img("feat-\($k)"; 960; 1600; 1000; t("feat_\($k)_h") | gsub("&amp;"; "&");
-                    "(max-width: 860px) 94vw, 420px"; " loading=\"lazy\" decoding=\"async\"")
-          + "<span class=\"tile-text\"><h3>\(t("feat_\($k)_h"))<svg class=\"arr\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 12h13M13 7l5 5-5 5\"/></svg></h3>"
-          + "<p>\(t("feat_\($k)_p"))</p></span></a>\n"] | add)
+        | "        <a class=\"tl\" href=\"/features/#f-\($f)\">"
+          + "<svg class=\"tl-art\" viewBox=\"0 0 320 170\" aria-hidden=\"true\" focusable=\"false\">\($art[$k])</svg>"
+          + "<span class=\"tl-text\"><h3>\(t("feat_\($k)_h"))</h3><p>\(t("feat_\($k)_s") | h)</p></span></a>\n"] | add)
     + "      </div>\n";
   # json_encode(..., JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), which
   # still writes U+2028 and U+2029 escaped - and <, > and & escaped as
