@@ -53,7 +53,8 @@ def test_the_table_has_every_setting_the_player_has():
     """A name new in the player fails here until it is described in CHOICES,
     or kept from the person in NOT_HERE."""
     source = (ROOT / "src" / "c.rs").read_text(encoding="utf-8")
-    body = source[source.index("fn set(&mut self"):] if "fn set(&mut self" in source else source[source.index("fn set("):]
+    # The names are in choose; before the player had it, in set itself.
+    body = source[source.index("fn choose(&mut self" if "fn choose(&mut self" in source else "fn set(&mut self"):]
     body = body[:re.search(r"\n    }\n", body).end()]
     # The arms of the outermost match alone.
     arms = re.findall(r"^            ((?:\"[a-z-]+\"(?: \| )?)+)(?: if .*?)? =>", body, re.M)

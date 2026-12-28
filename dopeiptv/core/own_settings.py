@@ -48,7 +48,7 @@ MAX_LINES = 2000
 _NET, _KEYS, _APP = "own_no_net", "own_no_keys", "own_no_app"
 NOT_HERE: dict[str, str] = {
     "user-agent": _NET, "proxy": _NET, "tls-verify": _NET, "tls-ca-file": _NET, "header:": _NET,
-    "clearkey": _KEYS, "license": _KEYS, "memory": _APP, "relay": _APP, "relay-reason": _APP,
+    "clearkey": _KEYS, "license": _KEYS, "widevine": _KEYS, "memory": _APP, "relay": _APP, "relay-reason": _APP,
     "audio-address": _APP, "timeshift-folder": _APP, "start": _APP, "follow-schemes": _NET,
     "simulate": "own_no_simulate", "reconnect": "own_no_reconnect",
 }
