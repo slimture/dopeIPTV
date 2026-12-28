@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
-<title>Spelaren, inifrån · dopeIPTV</title>
-<meta name="description" content="Så är spelarna i dopeIPTV byggda, så håller de liv i en enda anslutning, och det här mäter testerna.">
+<title>dopeplayer, inifrån · dopeIPTV</title>
+<meta name="description" content="Så är dopeplayer byggd, så håller den liv i en enda anslutning, och det här mäter testerna.">
 <meta name="theme-color" content="#151517">
 <meta name="robots" content="noindex,nofollow">
 <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
@@ -12,7 +12,7 @@
 <link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <link rel="stylesheet" href="/style.css?v=34ae6d69e2">
-<link rel="stylesheet" href="/test/test.css?v=91846e1422">
+<link rel="stylesheet" href="/test/test.css?v=6ea2779b28">
 </head>
 <body>
 <header class="bar">
@@ -62,8 +62,8 @@
   <section class="legal-top">
     <div class="wrap">
       <div class="legal-head" lang="sv" dir="ltr">
-        <p class="pl-back"><a href="/test/sv/player/">Spelaren</a></p>
-        <h1>Spelaren, inifrån</h1>
+        <p class="pl-back"><a href="/test/sv/player/">dopeplayer</a></p>
+        <h1>dopeplayer, inifrån</h1>
         <p class="legal-lede">För den som vill veta hur det fungerar.</p>
       </div>
     </div>
@@ -76,7 +76,7 @@
           <summary>Innehåll</summary>
           <nav class="legal-toc" aria-label="Innehåll">
 <ol>
-<li><a href="#two">Två spelare, en idé</a></li>
+<li><a href="#two">Två dopeplayer, en idé</a></li>
 <li><a href="#computer">På datorn</a></li>
 <li><a href="#apple">På iPhone, iPad och Apple TV</a></li>
 <li><a href="#plays">Vad de spelar</a></li>
@@ -92,12 +92,12 @@
       <article class="legal tp-doc pl-doc" lang="sv" dir="ltr">
 
 
-<h2 id="two">Två spelare, en idé</h2>
-<p>En tv-kanal över internet är ojämnare än den ser ut. Data kommer i klumpar, anslutningen bryts, och de flesta konton tillåter bara en anslutning åt gången. En spelare som är gjord för filer ger upp eller börjar om. Våra är gjorda för just det här.</p>
-<p>De är två, eftersom enheterna är olika. Datorappen har en spelare som är skriven från grunden. Apparna för iPhone, iPad och Apple TV använder så mycket som möjligt av det Apple har byggt in, med vår egen motor framför. Idén är densamma: en anslutning, och en bild som fortsätter.</p>
+<h2 id="two">Två dopeplayer, en idé</h2>
+<p>En tv-kanal över internet är ojämnare än den ser ut. Data kommer i klumpar, anslutningen bryts, och de flesta konton tillåter bara en anslutning åt gången. En spelare som är gjord för filer ger upp eller börjar om. dopeplayer är gjord för just det här.</p>
+<p>dopeplayer finns i två utföranden, eftersom enheterna är olika. Datorappens är skriven från grunden. Apparna för iPhone, iPad och Apple TV använder så mycket som möjligt av det Apple har byggt in, med vår egen motor framför. Idén är densamma: en anslutning, och en bild som fortsätter.</p>
 
 <h2 id="computer">På datorn</h2>
-<p>Spelaren för Linux, macOS och Windows är skriven i Rust och använder bara Rusts eget standardbibliotek. Den läser strömmen, avkodar bild och ljud, ritar undertexter och spelar in. Från systemet tar den ljudutgången, krypteringen och grafikkortet.</p>
+<p>dopeplayer för Linux, macOS och Windows är skriven i Rust och använder bara Rusts eget standardbibliotek. Den läser strömmen, avkodar bild och ljud, ritar undertexter och spelar in. Från systemet tar den ljudutgången, krypteringen och grafikkortet.</p>
 <ol class="tp-flow">
 <li><b>Läsa</b> En tråd håller den enda anslutningen och delar upp strömmen i bild, ljud och text.</li>
 <li><b>Avkoda</b> Grafikkortet gör det när det kan: Vulkan Video eller VA-API på Linux, VideoToolbox på Mac, Direct3D 11 eller Vulkan Video på Windows. Annars gör processorn det.</li>
@@ -198,13 +198,13 @@
 </figure>
 
 <h2 id="ffmpeg">Mot FFmpeg</h2>
-<p>Vi lät vår spelare och FFmpeg 9.1 avkoda samma filmer så fort de kunde, i programvara och utan att visa bilden. AV1 avkodades med dav1d på FFmpegs sida. FFmpeg är motorn i många spelare, så det säger var vår egen avkodning står.</p>
+<p>Vi lät dopeplayer och FFmpeg 9.1 avkoda samma filmer så fort de kunde, i programvara och utan att visa bilden. AV1 avkodades med dav1d på FFmpegs sida. FFmpeg är motorn i många spelare, så det säger var vår egen avkodning står.</p>
 <ul>
 <li><strong>Dator med Linux.</strong> AMD Ryzen 9 5900X, tre varv var. Programmen låstes till en, två eller tio av tolv kärnor.</li>
 <li><strong>Mac.</strong> M1 Pro med åtta kärnor, fem varv var. macOS låter inget låsas till kärnor, så där begränsades trådarna.</li>
 <li><strong>Filmerna.</strong> En per format, 32 sekunder lång: 1080p50, 1080i50 och 4K i 50 bilder per sekund.</li>
 </ul>
-<details class="pl-how pl-all"><summary>Alla tal: Pc med Linux</summary><div class="pl-wide"><table><thead><tr><th scope="col">Format</th><th scope="col">Kärnor</th><th scope="col">Vår, bilder/s</th><th scope="col">FFmpeg, bilder/s</th><th scope="col">Vår, processortid</th><th scope="col">FFmpeg, processortid</th></tr></thead><tbody>
+<details class="pl-how pl-all"><summary>Alla tal: Pc med Linux</summary><div class="pl-wide"><table><thead><tr><th scope="col">Format</th><th scope="col">Kärnor</th><th scope="col">dopeplayer, bilder/s</th><th scope="col">FFmpeg, bilder/s</th><th scope="col">dopeplayer, processortid</th><th scope="col">FFmpeg, processortid</th></tr></thead><tbody>
 <tr><th scope="row">H.264</th><td>1</td><td><b>319</b> (318–319)</td><td><b>299</b> (296–300)</td><td>5,0 s</td><td>5,3 s</td></tr>
 <tr><th scope="row">H.264</th><td>2</td><td><b>565</b> (564–578)</td><td><b>487</b> (480–498)</td><td>5,1 s</td><td>5,6 s</td></tr>
 <tr><th scope="row">H.264</th><td>Alla</td><td><b>1 895</b> (1 876–1 906)</td><td><b>1 650</b> (1 647–1 656)</td><td>8,0 s</td><td>8,7 s</td></tr>
@@ -230,7 +230,7 @@
 <tr><th scope="row">VP9 10 bit</th><td>4K, alla</td><td><b>358</b> (356–362)</td><td><b>277</b> (276–277)</td><td>60,1 s</td><td>39,4 s</td></tr>
 <tr><th scope="row">AV1 10 bit</th><td>4K, alla</td><td><b>236</b> (236–236)</td><td><b>211</b> (210–212)</td><td>62,2 s</td><td>38,5 s</td></tr>
 </tbody></table></div></details>
-<details class="pl-how pl-all"><summary>Alla tal: Mac</summary><div class="pl-wide"><table><thead><tr><th scope="col">Format</th><th scope="col">Kärnor</th><th scope="col">Vår, bilder/s</th><th scope="col">FFmpeg, bilder/s</th><th scope="col">Vår, processortid</th><th scope="col">FFmpeg, processortid</th></tr></thead><tbody>
+<details class="pl-how pl-all"><summary>Alla tal: Mac</summary><div class="pl-wide"><table><thead><tr><th scope="col">Format</th><th scope="col">Kärnor</th><th scope="col">dopeplayer, bilder/s</th><th scope="col">FFmpeg, bilder/s</th><th scope="col">dopeplayer, processortid</th><th scope="col">FFmpeg, processortid</th></tr></thead><tbody>
 <tr><th scope="row">H.264</th><td>1</td><td><b>307</b> (287–311)</td><td><b>259</b> (255–261)</td><td>5,2 s</td><td>6,3 s</td></tr>
 <tr><th scope="row">H.264</th><td>Alla</td><td><b>1 587</b> (1 576–1 598)</td><td><b>1 220</b> (1 182–1 227)</td><td>6,1 s</td><td>7,3 s</td></tr>
 <tr><th scope="row">H.264 1080i</th><td>1</td><td><b>197</b> (196–198)</td><td><b>165</b> (162–165)</td><td>4,1 s</td><td>4,9 s</td></tr>
@@ -318,6 +318,6 @@
   </div>
 </footer>
 <script src="/nav.js?v=1a37fd9592" defer></script>
-<div class="tst"><nav aria-label="Test"><a href="/test/sv/">Framsidan</a><a href="/test/sv/player/">Spelaren</a><a href="/test/sv/player/tech/" aria-current="page">Tekniken</a><a href="/test/player/tech/" lang="en" hreflang="en">English</a></nav></div>
+<div class="tst"><nav aria-label="Test"><a href="/test/sv/">Framsidan</a><a href="/test/sv/player/">dopeplayer</a><a href="/test/sv/player/tech/" aria-current="page">Tekniken</a><a href="/test/player/tech/" lang="en" hreflang="en">English</a></nav></div>
 </body>
 </html>

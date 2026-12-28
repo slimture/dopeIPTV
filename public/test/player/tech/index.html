@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
-<title>The player, inside · dopeIPTV</title>
-<meta name="description" content="How the players in dopeIPTV are built, how they keep one connection alive, and what their tests measure.">
+<title>Inside dopeplayer · dopeIPTV</title>
+<meta name="description" content="How dopeplayer is built, how it keeps one connection alive, and what its tests measure.">
 <meta name="theme-color" content="#151517">
 <meta name="robots" content="noindex,nofollow">
 <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
@@ -12,7 +12,7 @@
 <link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <link rel="stylesheet" href="/style.css?v=34ae6d69e2">
-<link rel="stylesheet" href="/test/test.css?v=91846e1422">
+<link rel="stylesheet" href="/test/test.css?v=6ea2779b28">
 </head>
 <body>
 <header class="bar">
@@ -62,8 +62,8 @@
   <section class="legal-top">
     <div class="wrap">
       <div class="legal-head" lang="en" dir="ltr">
-        <p class="pl-back"><a href="/test/player/">The player</a></p>
-        <h1>The player, inside</h1>
+        <p class="pl-back"><a href="/test/player/">dopeplayer</a></p>
+        <h1>Inside dopeplayer</h1>
         <p class="legal-lede">For those who want to know how it works.</p>
       </div>
     </div>
@@ -76,7 +76,7 @@
           <summary>Contents</summary>
           <nav class="legal-toc" aria-label="Contents">
 <ol>
-<li><a href="#two">Two players, one idea</a></li>
+<li><a href="#two">Two dopeplayers, one idea</a></li>
 <li><a href="#computer">On the computer</a></li>
 <li><a href="#apple">On iPhone, iPad and Apple TV</a></li>
 <li><a href="#plays">What they play</a></li>
@@ -92,12 +92,12 @@
       <article class="legal tp-doc pl-doc" lang="en" dir="ltr">
 
 
-<h2 id="two">Two players, one idea</h2>
-<p>A TV channel over the internet is less even than it looks. The data comes in lumps, the connection drops, and most accounts allow only one connection at a time. A player made for files gives up or starts over. Ours are made for this.</p>
-<p>There are two of them, because the devices are different. The computer app has a player written from the ground up. The apps for iPhone, iPad and Apple TV use as much as they can of what Apple has built in, with our own engine in front of it. The idea is the same: one connection, and a picture that goes on.</p>
+<h2 id="two">Two dopeplayers, one idea</h2>
+<p>A TV channel over the internet is less even than it looks. The data comes in lumps, the connection drops, and most accounts allow only one connection at a time. A player made for files gives up or starts over. dopeplayer is made for this.</p>
+<p>dopeplayer comes in two forms, because the devices are different. The computer app's is written from the ground up. The apps for iPhone, iPad and Apple TV use as much as they can of what Apple has built in, with our own engine in front of it. The idea is the same: one connection, and a picture that goes on.</p>
 
 <h2 id="computer">On the computer</h2>
-<p>The player for Linux, macOS and Windows is written in Rust and uses only Rust's standard library. It reads the stream, decodes picture and sound, draws subtitles and records. From the system it takes the sound output, the encryption and the graphics card.</p>
+<p>dopeplayer for Linux, macOS and Windows is written in Rust and uses only Rust's standard library. It reads the stream, decodes picture and sound, draws subtitles and records. From the system it takes the sound output, the encryption and the graphics card.</p>
 <ol class="tp-flow">
 <li><b>Read</b> One thread keeps the only connection and splits the stream into picture, sound and text.</li>
 <li><b>Decode</b> The graphics card does it where it can: Vulkan Video or VA-API on Linux, VideoToolbox on a Mac, Direct3D 11 or Vulkan Video on Windows. Otherwise the processor does.</li>
@@ -198,13 +198,13 @@
 </figure>
 
 <h2 id="ffmpeg">Against FFmpeg</h2>
-<p>We let our player and FFmpeg 9.1 decode the same films as fast as they could, in software and without showing the picture. On FFmpeg's side AV1 was decoded by dav1d. FFmpeg is the engine in many players, so this says where our own decoding stands.</p>
+<p>We let dopeplayer and FFmpeg 9.1 decode the same films as fast as they could, in software and without showing the picture. On FFmpeg's side AV1 was decoded by dav1d. FFmpeg is the engine in many players, so this says where our own decoding stands.</p>
 <ul>
 <li><strong>PC with Linux.</strong> AMD Ryzen 9 5900X, three runs each. The programs were held to one, two or ten of its twelve cores.</li>
 <li><strong>Mac.</strong> M1 Pro with eight cores, five runs each. macOS lets nothing be held to a core, so the threads were limited there.</li>
 <li><strong>The films.</strong> One per format, 32 seconds long: 1080p50, 1080i50 and 4K at 50 pictures a second.</li>
 </ul>
-<details class="pl-how pl-all"><summary>All the numbers: PC with Linux</summary><div class="pl-wide"><table><thead><tr><th scope="col">Format</th><th scope="col">Cores</th><th scope="col">Ours, pictures/s</th><th scope="col">FFmpeg, pictures/s</th><th scope="col">Ours, processor time</th><th scope="col">FFmpeg, processor time</th></tr></thead><tbody>
+<details class="pl-how pl-all"><summary>All the numbers: PC with Linux</summary><div class="pl-wide"><table><thead><tr><th scope="col">Format</th><th scope="col">Cores</th><th scope="col">dopeplayer, pictures/s</th><th scope="col">FFmpeg, pictures/s</th><th scope="col">dopeplayer, processor time</th><th scope="col">FFmpeg, processor time</th></tr></thead><tbody>
 <tr><th scope="row">H.264</th><td>1</td><td><b>319</b> (318–319)</td><td><b>299</b> (296–300)</td><td>5.0 s</td><td>5.3 s</td></tr>
 <tr><th scope="row">H.264</th><td>2</td><td><b>565</b> (564–578)</td><td><b>487</b> (480–498)</td><td>5.1 s</td><td>5.6 s</td></tr>
 <tr><th scope="row">H.264</th><td>All</td><td><b>1,895</b> (1,876–1,906)</td><td><b>1,650</b> (1,647–1,656)</td><td>8.0 s</td><td>8.7 s</td></tr>
@@ -230,7 +230,7 @@
 <tr><th scope="row">VP9 10 bit</th><td>4K, all</td><td><b>358</b> (356–362)</td><td><b>277</b> (276–277)</td><td>60.1 s</td><td>39.4 s</td></tr>
 <tr><th scope="row">AV1 10 bit</th><td>4K, all</td><td><b>236</b> (236–236)</td><td><b>211</b> (210–212)</td><td>62.2 s</td><td>38.5 s</td></tr>
 </tbody></table></div></details>
-<details class="pl-how pl-all"><summary>All the numbers: Mac</summary><div class="pl-wide"><table><thead><tr><th scope="col">Format</th><th scope="col">Cores</th><th scope="col">Ours, pictures/s</th><th scope="col">FFmpeg, pictures/s</th><th scope="col">Ours, processor time</th><th scope="col">FFmpeg, processor time</th></tr></thead><tbody>
+<details class="pl-how pl-all"><summary>All the numbers: Mac</summary><div class="pl-wide"><table><thead><tr><th scope="col">Format</th><th scope="col">Cores</th><th scope="col">dopeplayer, pictures/s</th><th scope="col">FFmpeg, pictures/s</th><th scope="col">dopeplayer, processor time</th><th scope="col">FFmpeg, processor time</th></tr></thead><tbody>
 <tr><th scope="row">H.264</th><td>1</td><td><b>307</b> (287–311)</td><td><b>259</b> (255–261)</td><td>5.2 s</td><td>6.3 s</td></tr>
 <tr><th scope="row">H.264</th><td>All</td><td><b>1,587</b> (1,576–1,598)</td><td><b>1,220</b> (1,182–1,227)</td><td>6.1 s</td><td>7.3 s</td></tr>
 <tr><th scope="row">H.264 1080i</th><td>1</td><td><b>197</b> (196–198)</td><td><b>165</b> (162–165)</td><td>4.1 s</td><td>4.9 s</td></tr>
@@ -318,6 +318,6 @@
   </div>
 </footer>
 <script src="/nav.js?v=1a37fd9592" defer></script>
-<div class="tst"><nav aria-label="Test"><a href="/test/">Front page</a><a href="/test/player/">The player</a><a href="/test/player/tech/" aria-current="page">Inside</a><a href="/test/sv/player/tech/" lang="sv" hreflang="sv">Svenska</a></nav></div>
+<div class="tst"><nav aria-label="Test"><a href="/test/">Front page</a><a href="/test/player/">dopeplayer</a><a href="/test/player/tech/" aria-current="page">Inside</a><a href="/test/sv/player/tech/" lang="sv" hreflang="sv">Svenska</a></nav></div>
 </body>
 </html>
