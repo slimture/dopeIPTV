@@ -4591,6 +4591,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "tv_leave_again": {"en": "Press Back again to leave TV mode"},
     "tv_fav_added": {"en": "{name} added to favorites"},
     "tv_fav_removed": {"en": "{name} removed from favorites"},
+    "tv_dl_none": {"en": "Nothing downloaded yet. Go to a film or a series and press the key that says {button} at the bottom of the screen."},
     "tv_volume": {"en": "Volume {n}%"},
     "tv_muted": {"en": "Sound off"},
     "tv_paused": {"en": "Paused"},

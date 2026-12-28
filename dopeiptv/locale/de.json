@@ -2802,6 +2802,7 @@
   "tv_hint": "OK öffnet · Zurück geht zurück",
   "tv_fav_added": "{name} zu den Favoriten hinzugefügt",
   "tv_fav_removed": "{name} aus den Favoriten entfernt",
+  "tv_dl_none": "Noch nichts heruntergeladen. Geh zu einem Film oder einer Serie und drück die Taste, neben der unten am Bildschirm „{button}“ steht.",
   "tv_volume": "Lautstärke {n} %",
   "tv_muted": "Ton aus",
   "tv_paused": "Pausiert",

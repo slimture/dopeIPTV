@@ -331,6 +331,7 @@ class _DownloadsMixin:
                     self._dl_render_running()
                 if self._dl_detail_of is not None:
                     self._dl_detail_show(*self._dl_detail_of)
+                self._dl_tv_changed()
             busy = bool(jobs) or bool(d.dirty) or not d.scanned
             want = TICK_MS if busy else IDLE_TICK_MS
             if self._dl_timer is not None and self._dl_timer.interval() != want:
@@ -546,6 +547,14 @@ class _DownloadsMixin:
 
     # -- what is said ------------------------------------------------------------------
 
+    def _dl_say(self, text: str, ms: int) -> None:
+        """Passing words about a download - on TV mode's own page while it
+        shows, whose viewer never sees the window's line."""
+        if getattr(self, "_tv_on", False) and not getattr(self, "_tv_watching", False):
+            self._tv_say(text, ms)
+        else:
+            self._show_toast(text, ms)
+
     def _dl_why(self, job: dl.Job) -> str:
         key = WHY_KEYS.get(job.why, "dl_why_other")
         if key == "dl_why_status":
@@ -609,7 +618,7 @@ class _DownloadsMixin:
             said = tr("dl_done", title=job.title)
             if job.missing:
                 said += "\n" + tr("dl_done_gaps")
-            self._show_toast(said, 8000 if job.missing else 4000)
+            self._dl_say(said, 8000 if job.missing else 4000)
             return
         if not self._dl_jobs_seen([job]):
             return                      # its row in the place says it to who may see it
@@ -723,10 +732,16 @@ class _DownloadsMixin:
             shown = self._dl_detail_of
             if shown is not None:
                 self._dl_detail_show(*shown)    # a running one's progress too
+        self._dl_tv_changed()
         if files or listed:
             nav = getattr(self, "_refresh_nav_status", None)
             if callable(nav):
                 nav()
+
+    def _dl_tv_changed(self) -> None:
+        fn = getattr(self, "_tvl_downloads_changed", None)
+        if callable(fn):
+            fn()
 
     def _dl_pills_changed(self) -> None:
         """A file came or went: the cards and episode rows say it again."""
@@ -899,7 +914,7 @@ class _DownloadsMixin:
             if job is not None:
                 made.append(job)
         if made:
-            self._show_toast(tr("dl_queued", title=made[0].title) if len(made) == 1
+            self._dl_say(tr("dl_queued", title=made[0].title) if len(made) == 1
                              else tr("dl_queued_n", n=len(made)), 3000)
             self._dl_tick()
         return made
@@ -997,7 +1012,7 @@ class _DownloadsMixin:
         the PIN asked for a locked category's, the connection asked about
         first when the account has no room."""
         if privacy.private():
-            self._show_toast(tr("dl_private_no"), 5000)
+            self._dl_say(tr("dl_private_no"), 5000)
             return []
         if any(_srv(r) for r in rows):
             return self._dl_srv_queue(rows)
@@ -1022,7 +1037,7 @@ class _DownloadsMixin:
         if not made:
             if rows and not any(self._dl_allowed(kind, r, series, src) for r in rows
                                 if isinstance(r, dict)):
-                self._show_toast(tr("profile_kids_not_here"), 4000)
+                self._dl_say(tr("profile_kids_not_here"), 4000)
             return []
         if not self._dl_ask_room(made):
             for j in made:              # Cancel, or the question closed: none of them
@@ -1036,9 +1051,9 @@ class _DownloadsMixin:
                 keep(series)
         self._dl_tick()                 # the beat back to every second
         if len(made) == 1:
-            self._show_toast(tr("dl_queued", title=made[0].title), 3000)
+            self._dl_say(tr("dl_queued", title=made[0].title), 3000)
         else:
-            self._show_toast(tr("dl_queued_n", n=len(made)), 3000)
+            self._dl_say(tr("dl_queued_n", n=len(made)), 3000)
         self._dl_tick()
         return made
 
@@ -1091,7 +1106,7 @@ class _DownloadsMixin:
         if sid is None or not self._dl_allowed("episode", {}, series, source):
             return
         if privacy.private():
-            self._show_toast(tr("dl_private_no"), 5000)
+            self._dl_say(tr("dl_private_no"), 5000)
             return
         if not self._dl_lock_may("episode", {}, series, source):
             return
@@ -1120,7 +1135,7 @@ class _DownloadsMixin:
             self._dl_queue_many("episode", eps, series, source)
 
         run_async(self.pool, ask, done,
-                  lambda _e: self._show_toast(tr("err_series_open"), 4000))
+                  lambda _e: self._dl_say(tr("err_series_open"), 4000))
 
     # -- the menus ---------------------------------------------------------------------------
 
@@ -1231,7 +1246,7 @@ class _DownloadsMixin:
 
     def _dl_resume(self, job_id: str) -> None:
         if privacy.private():
-            self._show_toast(tr("dl_private_no"), 5000)
+            self._dl_say(tr("dl_private_no"), 5000)
             return
         self.downloads.resume(job_id)
         job = self.downloads.job(job_id)
@@ -1329,7 +1344,7 @@ class _DownloadsMixin:
         downloaded episodes as the queue autoplay goes on with), another
         source's as a file of its own."""
         if not self._dl_on_disk(item):
-            self._show_toast(tr("dl_missing"), 4000)
+            self._dl_say(tr("dl_missing"), 4000)
             return
         row = dl.as_row(item)
         icon = row.get("stream_icon") or None

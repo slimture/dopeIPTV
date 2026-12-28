@@ -2802,6 +2802,7 @@
   "tv_hint": "OK 打开 · 返回 后退",
   "tv_fav_added": "已将 {name} 加入收藏",
   "tv_fav_removed": "已将 {name} 移出收藏",
+  "tv_dl_none": "还没有下载任何内容。选中一部电影或剧集，然后按屏幕底部标有“{button}”的按键。",
   "tv_volume": "音量 {n}%",
   "tv_muted": "已静音",
   "tv_paused": "已暂停",

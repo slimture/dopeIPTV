@@ -2802,6 +2802,7 @@
   "tv_hint": "OK opent · Terug gaat terug",
   "tv_fav_added": "{name} toegevoegd aan favorieten",
   "tv_fav_removed": "{name} verwijderd uit favorieten",
+  "tv_dl_none": "Nog niets gedownload. Ga naar een film of serie en druk op de toets waar onder in het scherm ‘{button}’ bij staat.",
   "tv_volume": "Volume {n}%",
   "tv_muted": "Geluid uit",
   "tv_paused": "Gepauzeerd",

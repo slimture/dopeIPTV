@@ -2802,6 +2802,7 @@
   "tv_hint": "OK abre · Voltar volta",
   "tv_fav_added": "{name} adicionado aos favoritos",
   "tv_fav_removed": "{name} removido dos favoritos",
+  "tv_dl_none": "Ainda não há nada baixado. Vá até um filme ou uma série e pressione a tecla indicada como “{button}” na parte inferior da tela.",
   "tv_volume": "Volume {n}%",
   "tv_muted": "Sem som",
   "tv_paused": "Pausado",

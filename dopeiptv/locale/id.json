@@ -2802,6 +2802,7 @@
   "tv_hint": "OK membuka · Kembali untuk kembali",
   "tv_fav_added": "{name} ditambahkan ke favorit",
   "tv_fav_removed": "{name} dihapus dari favorit",
+  "tv_dl_none": "Belum ada yang diunduh. Buka film atau serial lalu tekan tombol bertanda “{button}” di bagian bawah layar.",
   "tv_volume": "Volume {n}%",
   "tv_muted": "Suara mati",
   "tv_paused": "Dijeda",

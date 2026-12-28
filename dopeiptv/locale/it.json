@@ -2802,6 +2802,7 @@
   "tv_hint": "OK apre · Indietro torna",
   "tv_fav_added": "{name} aggiunto ai preferiti",
   "tv_fav_removed": "{name} rimosso dai preferiti",
+  "tv_dl_none": "Ancora niente di scaricato. Vai su un film o una serie e premi il tasto indicato con «{button}» in fondo allo schermo.",
   "tv_volume": "Volume {n}%",
   "tv_muted": "Audio disattivato",
   "tv_paused": "In pausa",

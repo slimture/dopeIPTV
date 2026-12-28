@@ -204,9 +204,25 @@ class LibraryScreen(TvScreen):
         return self.list if cat in LISTED else self.grid
 
     def _show(self, rows: list[dict], cat: str, note: str, keep: bool = False) -> None:
-        self.rows = rows
         view = self._view_for(cat)
+        old, self.rows = self.rows, rows
         at = view.row() if keep and view.count() else 0
+        if keep and rows and all(r.get("_id") for r in rows) \
+                and self.stack.currentWidget() is view:
+            ids = [r["_id"] for r in rows]
+            if ids == [r.get("_id") for r in old] and view.items() == old:
+                # The same titles, further on: drawn again where they stand.
+                for a, b in zip(old, rows, strict=True):
+                    a.clear()
+                    a.update(b)
+                self.rows = old
+                view.viewport().update()
+                return
+            # The focus stays on its title - a download that is done becomes
+            # its film or its series -, else where it was.
+            cur = old[at] if 0 <= at < len(old) else {}
+            at = next((ids.index(i) for i in (cur.get("_id"), cur.get("_done_id"))
+                       if i in ids), min(at, len(rows) - 1))
         self.stack.setCurrentWidget(view)
         if isinstance(view, TvList):
             view.set_items(rows, "rec", at)
@@ -216,6 +232,37 @@ class LibraryScreen(TvScreen):
                 view.set_row(at)
         self.note.setVisible(not rows)
         self.note.setText(note or tr("tv_nothing_here"))
+        if keep and not rows and self.page.current == self.key \
+                and self.page.focus_widget() in (None, *self.views):
+            self.page.set_focus(self.cats)      # its last title is gone
+
+    def downloads_changed(self) -> None:
+        """A download moved on, was added or is gone (the window's beat):
+        Downloads read again where it shows, the focus kept."""
+        if self.page.current != self.key or self.where != tl.HERE \
+                or self._timer.isActive() or self.category() != tl.DOWNLOADS:
+            return
+        self.load_items(keep=True)
+        if self.opened is not None and not self.rows:
+            self.opened = None                  # the series' last episode deleted
+            self.load_items(keep=True)
+            shown = self.shown()
+            if isinstance(shown, (TvGrid, TvList)) and shown.count():
+                self.page.set_focus(shown)
+
+    def download_target(self, cur: QWidget | None) -> tuple | None:
+        if cur not in self.views:
+            return None
+        it = cur.current_item()      # type: ignore[union-attr]
+        if not isinstance(it, dict):
+            return None
+        if it.get("_dl_job"):
+            return ("job", it["_dl_job"])
+        if it.get("_dl") is not None:
+            return ("item", it["_dl"])
+        if it.get("_dl_series"):
+            return ("items", it["_dl_series"], str(it.get("name") or ""))
+        return ("server", it) if self.where == tl.SERVER and it.get("_srvlib") else None
 
     def open_folder(self, row: dict) -> None:
         """A series' episodes or an album's songs, in place of the posters."""

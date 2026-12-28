@@ -41,6 +41,15 @@ def _minutes(seconds: Any) -> str:
 
 
 
+def _dl_id(item: Any) -> str:
+    return "dl:" + "|".join(item.ident)
+
+
+def dl_size(item: Any) -> str:
+    from .mw_downloads import size_text
+    return size_text(item.size)
+
+
 def _tl() -> Any:
     """core/tv_library, loaded the first time the library is shown."""
     from ..core import tv_library
@@ -116,7 +125,7 @@ class _TvLibraryMixin:
     def _tvl_here_rows(self, cat: str, opened: dict | None, done: Done) -> None:
         kids = self._tvl_kids()
         if cat == _tl().DOWNLOADS:
-            done(self._tvl_downloads(opened), "")
+            done(self._tvl_downloads(opened), tr("tv_dl_none", button=tr("dl_download")))
             return
         if kids:
             done([], "")
@@ -337,7 +346,7 @@ class _TvLibraryMixin:
         if opened is not None:
             src, key = opened.get("_dl_series") or ("", "")
             eps = self._dl_episodes_of(src, key)
-            return [{"name": self._dl_episode_title(i), "_dl": i,
+            return [{"name": self._dl_episode_title(i), "_dl": i, "_id": _dl_id(i),
                      "stream_icon": dl.as_row(i).get("stream_icon") or ""} for i in eps]
         rows: list[dict] = []
         groups: dict[tuple[str, str], list] = {}
@@ -345,15 +354,154 @@ class _TvLibraryMixin:
             if i.kind == "episode":
                 groups.setdefault((i.source, self._dl_series_key(i)), []).append(i)
             elif i.kind == "movie":
-                rows.append({"name": i.title, "_dl": i,
+                rows.append({"name": i.title, "_dl": i, "_id": _dl_id(i),
                              "stream_icon": dl.as_row(i).get("stream_icon") or ""})
         for (src, key), eps in groups.items():
             first = eps[0]
             rows.append({"name": str(first.info.get("series_title") or first.title),
-                         "_dl_series": (src, key), "_open": True,
+                         "_dl_series": (src, key), "_open": True, "_id": f"dls:{src}|{key}",
                          "stream_icon": str(dl.series_row(first).get("stream_icon") or "")})
         rows.sort(key=lambda r: str(r["name"]).casefold())
+        return self._tvl_dl_jobs() + rows
+
+    def _tvl_dl_jobs(self) -> list[dict]:
+        """The downloads still to come, first among the downloaded: each
+        with how it goes, as its card in the window's place has it."""
+        from ..core import downloads as dl
+        rows = []
+        for j in self._dl_jobs_seen(self.downloads.jobs()):
+            state = self._dl_state_text(j)
+            if j.state == dl.RUNNING and j.total:
+                state = tr("dl_state_running", pct=round(100 * (j.progress or 0.0)))
+            series = str(j.meta.get("series_id") or j.meta.get("series_title") or "")
+            rows.append({"name": j.title, "_dl_job": j.id, "_id": "job:" + j.id, "_state": state,
+                         "_frac": j.progress if j.state == dl.RUNNING else None,
+                         "_done_id": f"dls:{j.source}|{series}" if j.kind == "episode"
+                         else "dl:" + "|".join(j.ident),
+                         "stream_icon": (j.series_poster or j.poster) if j.kind == "episode"
+                         else j.poster})
         return rows
+
+    def _tvl_downloads_changed(self) -> None:
+        """(mw_downloads' beat) The downloads moved on: the Library's list
+        of them and the red key's word, while TV mode's page shows."""
+        if not getattr(self, "_tv_on", False) or getattr(self, "_tv_watching", False):
+            return
+        page = getattr(self, "_tv_page", None)
+        if page is None or sip.isdeleted(page):
+            return
+        screen = page.screens.get("library")
+        if screen is not None:
+            screen.downloads_changed()
+        page.refresh_red()
+
+    # -- a title's downloads, from the remote ------------------------------------------------
+    def _tv_dl_may(self, target: tuple) -> bool:
+        """Whether the red key has anything of downloads to offer for what
+        the focus is on: a kids profile only what its lists show. No menu
+        is made here - asked at every step of the focus."""
+        if getattr(self, "downloads", None) is None:
+            return False
+        what, row = target[0], target[1]
+        if what == "movie":
+            return bool(self._dl_allowed("movie", row))
+        if what == "series":
+            return row.get("series_id") is not None and bool(self._dl_allowed("episode", {}, row))
+        if what == "episode":
+            return row.get("id") is not None and bool(self._dl_allowed("episode", row, target[2]))
+        if what == "continue":
+            got = self._tv_dl_continue(row)
+            return got is not None and bool(self._dl_allowed(*got))
+        if what == "server":
+            return bool(self._dl_srv_kind(row))
+        return what in ("job", "item", "items")
+
+    def _tv_dl_continue(self, it: dict) -> tuple[str, dict, dict | None] | None:
+        """A Continue watching row as a download needs it (it carries its id
+        as _key, its file's ending in its address): (kind, row, series)."""
+        from ..core import mitt
+        kind = {"vod": mitt.FILM, "movie": mitt.FILM,
+                "episode": mitt.EPISODE}.get(str(it.get("_kind") or ""))
+        if kind is None:
+            return None
+        row = self._mitt_dl_row(mitt.Entry(kind, str(it.get("_key") or ""),
+                                           str(it.get("name") or ""), it))
+        ctx = row.get("_series_ctx") if isinstance(row.get("_series_ctx"), dict) else None
+        return ("movie" if kind == mitt.FILM else "episode"), row, ctx
+
+    def _tv_dl_menu(self, target: tuple) -> None:
+        """The red key on a title: what its download may do, in the same
+        words and through the same actions as its menu in the window
+        (mw_downloads), asked as TV mode asks."""
+        if not getattr(self, "_tv_on", False) or not self._tv_dl_may(target):
+            return
+        from PyQt6.QtWidgets import QMenu
+        # The window's own menu, never shown: its actions are the choices.
+        menu = QMenu(self)
+        try:
+            title, about = self._tv_dl_fill(menu, target)
+            acts = [a for a in menu.actions() if not a.isSeparator() and a.text()]
+            if not acts:
+                return
+            if not any(a.isEnabled() for a in acts):
+                self._dl_say(tr("dl_private_no"), 5000)
+                return
+            acts = [a for a in acts if a.isEnabled()]
+            risky = {tr("dl_delete"), tr("dl_cancel")}
+            idx = self._tv_ask(title, about, [(a.text(), "danger" if a.text() in risky else "normal")
+                                              for a in acts] + [(tr("common_close"), "normal")])
+            if idx is not None and 0 <= idx < len(acts):
+                acts[idx].trigger()
+        finally:
+            menu.deleteLater()
+        self._tvl_downloads_changed()
+
+    def _tv_dl_fill(self, menu: Any, target: tuple) -> tuple[str, str]:
+        """*target*'s actions into *menu*: (the question's title, a line)."""
+        from functools import partial
+        what, row = target[0], target[1]
+        if what == "job":
+            job = self.downloads.job(row)
+            if job is None:
+                return "", ""
+            if self._dl_rest_of(job) is not None:
+                menu.addAction(tr("dl_start_now"), self._dl_start_now)
+            self._dl_job_actions(menu, job)
+            return job.title, self._dl_state_text(job)
+        if what == "item":
+            menu.addAction(tr("dl_delete"), partial(self._dl_delete_asked, row))
+            return row.title, ""
+        if what == "items":
+            items = self._dl_episodes_of(*row)
+            if items:
+                menu.addAction(tr("dl_delete"), partial(self._dl_delete_many_asked, target[2], items))
+            return target[2], ""
+        name = str(row.get("name") or row.get("title") or "")
+        if what == "series":
+            self._dl_series_actions(menu, row)
+            return name, ""
+        series: dict | None = None
+        if what == "server":
+            kind = self._dl_srv_kind(row)
+        elif what == "continue":
+            kind, row, series = self._tv_dl_continue(row) or ("movie", row, None)
+        else:
+            kind = what
+            series = target[2] if what == "episode" else None
+        self._dl_title_actions(menu, kind, row, series)
+        if what == "episode":
+            season, every = target[3], target[4]
+            from ..core import privacy
+            for words, eps in (("dl_season", season), ("dl_all_episodes", every)):
+                if len(eps) > 1:
+                    act = menu.addAction(tr(words), partial(self._dl_queue_many, "episode",
+                                                            list(eps), dict(series or {})))
+                    act.setEnabled(not privacy.private())
+        job = self._dl_job_for(kind, row)
+        hit = self._dl_find(kind, row)
+        about = (self._dl_state_text(job) if job is not None else
+                 tr("dl_downloaded_size", size=dl_size(hit)) if hit is not None else "")
+        return name, about
 
     def _tvl_radio(self) -> list[dict]:
         from .mw_radio import station_sub
@@ -489,6 +637,8 @@ class _TvLibraryMixin:
                 item = row.get("_dl")
                 if item is not None:
                     self._dl_play(item)
+                elif row.get("_dl_job"):        # one still on its way: what it may do
+                    self._tv_dl_menu(("job", row["_dl_job"]))
             elif cat == _tl().RADIO:
                 self._radio_play(row)
             elif cat == _tl().RECORDINGS:

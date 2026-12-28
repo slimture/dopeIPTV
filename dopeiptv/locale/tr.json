@@ -2802,6 +2802,7 @@
   "tv_hint": "OK açar · Geri, geri gider",
   "tv_fav_added": "{name} favorilere eklendi",
   "tv_fav_removed": "{name} favorilerden çıkarıldı",
+  "tv_dl_none": "Henüz indirilen bir şey yok. Bir filme veya diziye gidip ekranın altında “{button}” yazan tuşa basın.",
   "tv_volume": "Ses %{n}",
   "tv_muted": "Ses kapalı",
   "tv_paused": "Duraklatıldı",

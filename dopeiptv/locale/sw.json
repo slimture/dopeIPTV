@@ -2802,6 +2802,7 @@
   "tv_hint": "OK hufungua · Rudi hurudi nyuma",
   "tv_fav_added": "{name} imeongezwa kwenye vipendwa",
   "tv_fav_removed": "{name} imeondolewa kwenye vipendwa",
+  "tv_dl_none": "Bado hakuna kilichopakuliwa. Nenda kwenye filamu au mfululizo na ubonyeze kitufe kilichoandikwa “{button}” chini ya skrini.",
   "tv_volume": "Sauti {n}%",
   "tv_muted": "Sauti imezimwa",
   "tv_paused": "Imesitishwa",

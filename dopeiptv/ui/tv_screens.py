@@ -554,6 +554,21 @@ class MediaScreen(TvScreen):
             out.append(shown)
         return out
 
+    def download_target(self, cur: QWidget | None) -> tuple | None:
+        if cur is self.grid:
+            it = self.grid.current_item()
+            if not isinstance(it, dict):
+                return None
+            return ("movie", it) if self.kind == "vod" else ("series", it)
+        if self.series is None:
+            return None
+        if cur is self.episodes and isinstance(self.episodes.current_item(), dict):
+            season = (self.seasons[self.season_at].episodes
+                      if len(self.seasons) > 1 and 0 <= self.season_at < len(self.seasons) else [])
+            return ("episode", self.episodes.current_item(), self.series, list(season),
+                    [e for s in self.seasons for e in s.episodes])
+        return None
+
     def move(self, cur: QWidget, direction: str) -> bool:
         if (cur is self.episodes and direction in ("left", "right")
                 and len(self.seasons) > 1):

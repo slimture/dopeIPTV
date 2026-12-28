@@ -2809,6 +2809,7 @@
   "tv_hint": "OK öppnar · Tillbaka går tillbaka",
   "tv_fav_added": "{name} har lagts till i favoriterna",
   "tv_fav_removed": "{name} har tagits bort från favoriterna",
+  "tv_dl_none": "Inget nedladdat än. Gå till en film eller en serie och tryck på knappen som det står {button} vid längst ner på skärmen.",
   "tv_volume": "Volym {n} %",
   "tv_muted": "Ljud av",
   "tv_paused": "Pausad",

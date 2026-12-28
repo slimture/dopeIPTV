@@ -213,6 +213,15 @@ class TvScreen(QWidget):
             return cur.current_item()
         return None
 
+    def download_target(self, cur: QWidget | None) -> tuple | None:
+        """The title the focus is on whose downloads the red key opens
+        (the window's _tv_dl_menu says what each is), or None."""
+        if isinstance(cur, TvTile) and isinstance(cur.payload, tuple) \
+                and cur.payload[0] in ("movie", "series", "continue") \
+                and isinstance(cur.payload[1], dict):
+            return cur.payload[:2]
+        return None
+
     def _title(self, text: str) -> QLabel:
         lbl = QLabel(text)
         lbl.setTextFormat(Qt.TextFormat.PlainText)      # a category's, a series' name
@@ -1326,6 +1335,7 @@ class TvPage(QWidget):
         foot.addWidget(self.hint)
         outer.addLayout(foot)
         self.flash_lbl = QLabel("", self)
+        self.flash_lbl.setTextFormat(Qt.TextFormat.PlainText)   # a title's name in it
         self.flash_lbl.setFont(font(34, bold=True))
         self.flash_lbl.setStyleSheet(
             f"background:{P['accent']}; color:{P['on_accent']};"
@@ -1485,7 +1495,11 @@ class TvPage(QWidget):
 
     def flash(self, text: str, ms: int = 2000) -> None:
         """A word over the page's corner: a number typed, a favorite added."""
-        self.flash_lbl.setText(text)
+        lbl = self.flash_lbl
+        room = int(self.width() * (1 - 2 * self.SAFE)) - 2 * px(24)
+        lbl.setText("\n".join(
+            QFontMetrics(lbl.font()).elidedText(line, Qt.TextElideMode.ElideRight, max(px(200), room))
+            for line in text.split("\n")))
         self.flash_lbl.adjustSize()
         self._place_flash()
         self.flash_lbl.show()
@@ -1597,6 +1611,20 @@ class TvPage(QWidget):
         if w not in self.tabs and w is not self.now and self.current:
             self._last[self.current] = w
         w.update()
+        self.refresh_red()
+
+    def _download_target(self) -> tuple | None:
+        """What the red key downloads here, where it may be downloaded."""
+        scr = self.screens.get(self.current)
+        got = scr.download_target(self.focus_widget()) if scr is not None else None
+        may = getattr(self.window, "_tv_dl_may", None)
+        return got if got is not None and callable(may) and may(got) else None
+
+    def refresh_red(self) -> None:
+        """The red key's word: a favourite, on a film or a series its
+        download."""
+        self.legend.set_label("red", tr("dl_download") if self._download_target() is not None
+                              else tr("tv_key_fav"))
 
     def focus_into(self) -> None:
         """The focus into the screen: where it was last, else its first
@@ -1730,6 +1758,8 @@ class TvPage(QWidget):
             it = scr.focused_item(cur) if scr is not None else None
             if it is not None:
                 self.window._tv_toggle_favorite(it)
+            elif (target := self._download_target()) is not None:
+                self.window._tv_dl_menu(target)
             return True
         return False
 

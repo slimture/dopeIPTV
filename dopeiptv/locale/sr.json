@@ -2802,6 +2802,7 @@
   "tv_hint": "OK otvara · Nazad vraća",
   "tv_fav_added": "{name} dodat u favorite",
   "tv_fav_removed": "{name} uklonjen iz favorita",
+  "tv_dl_none": "Još ništa nije preuzeto. Idi na film ili seriju i pritisni taster pored kog na dnu ekrana piše „{button}“.",
   "tv_volume": "Jačina zvuka {n}%",
   "tv_muted": "Zvuk isključen",
   "tv_paused": "Pauzirano",

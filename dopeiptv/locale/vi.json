@@ -2802,6 +2802,7 @@
   "tv_hint": "OK để mở · Quay lại để trở lại",
   "tv_fav_added": "Đã thêm {name} vào yêu thích",
   "tv_fav_removed": "Đã bỏ {name} khỏi yêu thích",
+  "tv_dl_none": "Chưa tải xuống nội dung nào. Hãy chọn một bộ phim hoặc loạt phim rồi nhấn phím có ghi “{button}” ở cuối màn hình.",
   "tv_volume": "Âm lượng {n}%",
   "tv_muted": "Tắt tiếng",
   "tv_paused": "Đã tạm dừng",

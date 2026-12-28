@@ -2802,6 +2802,7 @@
   "tv_hint": "OK otwiera · Wstecz cofa",
   "tv_fav_added": "Dodano {name} do ulubionych",
   "tv_fav_removed": "Usunięto {name} z ulubionych",
+  "tv_dl_none": "Nic jeszcze nie pobrano. Przejdź do filmu lub serialu i naciśnij przycisk opisany „{button}” u dołu ekranu.",
   "tv_volume": "Głośność {n}%",
   "tv_muted": "Dźwięk wyłączony",
   "tv_paused": "Wstrzymano",

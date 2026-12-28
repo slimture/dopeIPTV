@@ -459,6 +459,15 @@ class ColourLegend(QWidget):
             self._pad = dict(pad)
             self.update()
 
+    def set_label(self, key: str, text: str) -> None:
+        """Another word for one key: what it does where the focus is."""
+        if self._labels.get(key) != text:
+            self._labels = {**self._labels, key: text}
+            self.update()
+
+    def label(self, key: str) -> str:
+        return self._labels.get(key, "")
+
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -663,7 +672,8 @@ class TvList(QListView):
 
 
 class TvPosterDelegate(QStyledItemDelegate):
-    """A poster in the grid with its title under it."""
+    """A poster in the grid with its title under it - and over its foot, for
+    one still on its way (``_state``), how it goes and the bar of it."""
 
     def __init__(self, view: "TvGrid", loader, art_fn) -> None:
         super().__init__(view)
@@ -687,6 +697,8 @@ class TvPosterDelegate(QStyledItemDelegate):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         draw_image(p, img, self._images.get(self._art_fn(it)), False, name)
+        if it.get("_state"):
+            self._paint_state(p, img, str(it["_state"]), it.get("_frac"))
         if focus:
             draw_ring(p, img.adjusted(-ring / 2, -ring / 2, ring / 2, ring / 2),
                       px(12) + ring / 2)
@@ -696,6 +708,24 @@ class TvPosterDelegate(QStyledItemDelegate):
         fm = p.fontMetrics()
         p.drawText(text, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    fm.elidedText(name, Qt.TextElideMode.ElideRight, int(text.width())))
+        p.restore()
+
+    @staticmethod
+    def _paint_state(p: QPainter, img: QRectF, words: str, frac: float | None) -> None:
+        pad = px(12)
+        h = min(px(100), img.height() / 2)
+        band = QRectF(img.x(), img.bottom() - h, img.width(), h)
+        p.save()
+        p.setClipPath(_rounded(img, px(12)))
+        p.fillRect(band, colour("pane", 0.92))
+        p.setPen(colour("text"))
+        p.setFont(font(21, bold=True))
+        p.drawText(band.adjusted(pad, px(8), -pad, -px(22)),
+                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                       | Qt.TextFlag.TextWordWrap), words)
+        if frac is not None:
+            draw_bar(p, QRectF(band.x() + pad, band.bottom() - px(16),
+                               band.width() - 2 * pad, px(6)), frac)
         p.restore()
 
 
@@ -708,6 +738,7 @@ class TvGrid(QListView):
     def __init__(self, loader=None, art_fn=None, parent=None) -> None:
         super().__init__(parent)
         self.model_ = ChannelListModel(self)
+        self.model_.describe = self._words
         self.setModel(self.model_)
         self.setViewMode(QListView.ViewMode.IconMode)
         self.setFlow(QListView.Flow.LeftToRight)
@@ -725,6 +756,12 @@ class TvGrid(QListView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setStyleSheet("QListView { background: transparent; border: none; }")
+
+    @staticmethod
+    def _words(it: dict, _kind: str) -> str:
+        """What a screen reader says for a poster: its title and how it goes."""
+        return ", ".join(x for x in (str(it.get("name") or it.get("title") or "?"),
+                                     str(it.get("_state") or "")) if x)
 
     def set_scale(self, scale: float) -> None:
         """The posters *scale* times their normal size (core/view_size:
