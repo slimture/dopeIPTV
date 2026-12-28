@@ -12,7 +12,7 @@
 <link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <link rel="stylesheet" href="/style.css?v=34ae6d69e2">
-<link rel="stylesheet" href="/test/test.css?v=1d379d890f">
+<link rel="stylesheet" href="/test/test.css?v=ae1b475952">
 </head>
 <body>
 <header class="bar">
@@ -59,37 +59,26 @@
 <div id="feedback-i18n" hidden data-title="Skicka feedback" data-intro="En idé, något som inte fungerar, något du gillar – det går till dem som gör dopeIPTV." data-topic="Vad gäller det?" data-bug="Något fungerar inte" data-idea="En idé" data-like="Något jag gillar" data-question="En fråga" data-where="Var?" data-app="Appen" data-site="Den här webbplatsen" data-ph="Vad vill du berätta?" data-send="Skicka" data-sent="Tack – det har skickats." data-failed="Det gick inte att skicka just nu – försök igen om en stund." data-wait="Feedback skickades nyss – vänta en minut innan nästa." data-privacy="Inget som identifierar dig skickas: inget namn, ingen e-post. Adresser och e-postadresser i texten tas bort." data-close="Stäng" data-answer="Jag vill ha svar" data-answernote="En slumpkod stannar i den här webbläsaren – ingen e-post, inget konto. Svaret visas på hjälpsidan." data-sentanswer="Tack – det har skickats. Svaret visas på hjälpsidan, i den här webbläsaren." data-toanswers="Se dina frågor"></div>
 
 <main id="top" class="pv" lang="sv" dir="ltr" data-dev="pc">
-  <!-- The player, to try rather than to read (render.jq page_player; its words
-       and numbers site/player.json; what moves public/player.js). Without
-       script every picture stands in its last state. -->
-  <svg class="pv-defs" aria-hidden="true" focusable="false"><defs><linearGradient id="pv-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27306e"/><stop offset=".55" stop-color="#b0568f"/><stop offset="1" stop-color="#ff9d6b"/></linearGradient></defs></svg>
-
+  <!-- The player: what a person gets from it first, then how fast it is, how it
+       does beside FFmpeg and what it plays (render.jq page_player; its words
+       and numbers site/player.json). -->
   <section class="pv-hero">
     <div class="wrap">
       <h1><span class="pv-grad" lang="en" translate="no">dopeplayer</span></h1>
       <p class="pv-tag">Vår egen spelare.</p>
-      <p class="pv-lede">Den sitter i dopeIPTV och är gjord för tv över internet.</p>
-      <div class="pv-demo" id="pv-demo" data-on="Ansluten. Några sekunder är alltid lästa i förväg." data-off="Anslutningen är borta. Bilden spelas ur reserven." data-empty="Reserven är slut. Bilden väntar." data-back="Tillbaka efter %N% s. Bilden stannade aldrig." data-back2="Tillbaka efter %N% s. Bilden stod still i %M% s.">
-        <div class="pv-tv">
-          <svg class="pv-scene" viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><rect width="640" height="360" fill="url(#pv-sky)"/><circle class="pv-sun" cx="120" cy="150" r="34" fill="#ffd27a"/><path d="M0 250 Q110 150 230 235 T470 215 T640 240 V360 H0Z" fill="#4a3a86"/><path d="M0 295 Q150 215 300 285 T640 270 V360 H0Z" fill="#2c2560"/><path d="M0 330 Q200 285 380 325 T640 315 V360 H0Z" fill="#171638"/></svg>
-          <span class="pv-clock" aria-hidden="true">0:00</span>
-          <span class="pv-wait" aria-hidden="true"></span>
-        </div>
-        <div class="pv-line" aria-hidden="true"><span class="pv-end">Din skärm</span><span class="pv-wire"><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="pv-end">Leverantör</span></div>
-        <div class="pv-meter"><span class="pv-k">I reserv</span><span class="pv-bar" aria-hidden="true"><i></i></span><b class="pv-left">10 s</b></div>
-        <div class="pv-meter pv-tries"><span class="pv-k">Nya försök</span><span class="pv-dots" aria-hidden="true"></span></div>
-        <p class="pv-msg" role="status">Ansluten. Några sekunder är alltid lästa i förväg.</p>
-        <div class="pv-ctl">
-          <span class="pv-pick" role="group" aria-label="Leverantören är borta i"><span class="pv-k">Leverantören är borta i</span>
-            <button type="button" data-n="3" aria-pressed="false">3 s</button>
-            <button type="button" data-n="8" aria-pressed="true">8 s</button>
-            <button type="button" data-n="12" aria-pressed="false">12 s</button>
-          </span>
-          <button type="button" class="btn primary pv-go">Testa ett avbrott</button>
-        </div>
-      </div>
-      <p class="pv-more"><a href="/test/sv/player/tech/#network">Mer om nätverket</a></p>
-      <p class="pv-fine">En förenklad bild av hur det fungerar, med 10 sekunder i reserv.</p>
+      <p class="pv-lede">Den arbetar i bakgrunden, så att du bara kan titta.</p>
+      <ol class="bg">
+        <li class="bg-you"><h2>Du väljer kanal</h2><div class="bg-box bg-ch" aria-hidden="true"><span><i></i>Nyheter</span><span class="is-on"><i></i>Natur</span><span><i></i>Sport</span></div></li>
+        <li class="bg-it"><h2>dopeplayer gör resten</h2><ul class="bg-box bg-job"><li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 12.5l4 4 8-9"/></svg><span>Hämtar kanalen från din leverantör</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 12.5l4 4 8-9"/></svg><span>Känner igen formatet</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 12.5l4 4 8-9"/></svg><span>Packar upp bild och ljud</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 12.5l4 4 8-9"/></svg><span>Håller bild och ljud i takt</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 12.5l4 4 8-9"/></svg><span>Läser några sekunder i förväg</span></li></ul></li>
+        <li class="bg-see"><h2>Du tittar</h2><div class="bg-box bg-tv" aria-hidden="true"><svg viewBox="0 0 640 400" preserveAspectRatio="xMidYMid slice" focusable="false"><defs><linearGradient id="pv-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27306e"/><stop offset=".55" stop-color="#b0568f"/><stop offset="1" stop-color="#ff9d6b"/></linearGradient></defs><rect width="640" height="400" fill="url(#pv-sky)"/><circle cx="430" cy="140" r="46" fill="#ffd27a"/><path d="M0 280 Q110 180 230 265 T470 245 T640 270 V400 H0Z" fill="#4a3a86"/><path d="M0 325 Q150 245 300 315 T640 300 V400 H0Z" fill="#2c2560"/><path d="M0 362 Q200 315 380 355 T640 345 V400 H0Z" fill="#171638"/></svg></div></li>
+      </ol>
+      <h2 class="bg-h">Det här märker du.</h2>
+      <ul class="pv-why">
+        <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12c2.5-5 5-5 7.5 0s5 5 7.5 0"/></svg><h3>Bilden flyter på</h3><p>Den läser några sekunder i förväg, så ett kort avbrott behöver inte synas.</p></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="13" rx="2.4"/><path d="M10 8.8v5.4l4.5-2.7zM9 21h6"/></svg><h3>Spelar nästan allt</h3><p>Tv-kanaler, filmer och dina egna filer.</p></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7"/></svg><h3>En anslutning räcker</h3><p>Pausa och spola bakåt i sändningen utan att kontot behöver en till.</p></li>
+      </ul>
+      <p class="pv-more"><a href="/test/sv/player/tech/#network">Så fungerar det</a></p>
     </div>
   </section>
 
@@ -115,7 +104,6 @@
       <div class="pv-tile pv-wide"><b class="pv-num">50</b><span>av 50 bilder visade, varje sekund</span><span class="pv-fps" aria-hidden="true"><i></i></span></div>
       <div class="pv-tile"><b class="pv-num">0</b><span>tappade bilder</span></div>
       <div class="pv-tile"><b class="pv-num">0,1 s</b><span>till första bilden, från en fil</span></div>
-      <div class="pv-tile pv-full pv-one"><b class="pv-num">1</b><span>anslutning räcker för dopeplayer.</span></div>
     </div>
   </section>
 
@@ -197,58 +185,17 @@
     </div>
   </section>
 
-  <section class="pv-sec" id="pv-plays">
+  <section class="pv-sec" id="pv-plays" data-for="pc">
     <div class="wrap">
-      <h2>Formaten den spelar.</h2>
-      <p class="pv-lede">Från vanliga kanaler till 4K-filmer med HDR.</p>
-      <div class="pf">
-<table><thead><tr><th scope="col">Bild</th><th scope="col">Dator</th><th scope="col">Apple</th></tr></thead><tbody>
-<tr><th scope="row">H.264</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">HEVC</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">HDR10</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">HLG</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">AV1</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">Nej</span></td></tr>
-<tr><th scope="row">VP9</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">Nej</span></td></tr>
-<tr><th scope="row">VP8</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">Nej</span></td></tr>
-<tr><th scope="row">MPEG-2</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">MPEG-4</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">VC-1</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">WMV</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-</tbody></table>
-<table><thead><tr><th scope="col">Ljud</th><th scope="col">Dator</th><th scope="col">Apple</th></tr></thead><tbody>
-<tr><th scope="row">AAC</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">AC-3</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">E-AC-3</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">DTS</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">TrueHD</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">MP3</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">Opus</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">FLAC</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">Vorbis</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">Nej</span></td></tr>
-<tr><th scope="row">ALAC</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">Nej</span></td></tr>
-<tr><th scope="row">WMA</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">Nej</span></td></tr>
-</tbody></table>
-<table><thead><tr><th scope="col">Filer och strömmar</th><th scope="col">Dator</th><th scope="col">Apple</th></tr></thead><tbody>
-<tr><th scope="row">MPEG-TS</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">HLS</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">DASH</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">Nej</span></td></tr>
-<tr><th scope="row">MP4</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">MKV</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">AVI</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">FLV</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-</tbody></table>
-<table><thead><tr><th scope="col">Undertexter</th><th scope="col">Dator</th><th scope="col">Apple</th></tr></thead><tbody>
-<tr><th scope="row">Teletext</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">DVB</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">PGS</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">VobSub</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">SRT</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td></tr>
-<tr><th scope="row">ASS</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">Nej</span></td></tr>
-<tr><th scope="row">WebVTT</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">Nej</span></td></tr>
-<tr><th scope="row">CEA-608</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Ja</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">Nej</span></td></tr>
-</tbody></table>
+      <h2>Formaten.</h2>
+      <div class="pv-seg" role="group" aria-label="Visa för"><button type="button" data-for="pc" aria-pressed="true">Linux, Mac, Windows</button><button type="button" data-for="ap" aria-pressed="false">iPhone, iPad, Apple TV</button></div>
+      <div class="pk">
+<div class="pk-card"><div class="pk-top"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="12" rx="2.4"/><path d="M9 20.5h6"/></svg><b data-pc="11" data-ap="8" aria-hidden="true">11</b></div><h3>Bild</h3><p>Från vanliga kanaler till 4K med HDR.</p><ul><li>H.264</li><li>HEVC</li><li>HDR10</li><li>HLG</li><li class="part-ap">AV1<span class="sr-only"> (bara delvis på iPhone, iPad och Apple TV)</span></li><li class="not-ap">VP9<span class="sr-only"> (inte på iPhone, iPad och Apple TV)</span></li><li class="not-ap">VP8<span class="sr-only"> (inte på iPhone, iPad och Apple TV)</span></li><li>MPEG-2</li><li>MPEG-4</li><li>VC-1</li><li>WMV</li></ul></div>
+<div class="pk-card"><div class="pk-top"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3"/></svg><b data-pc="11" data-ap="9" aria-hidden="true">11</b></div><h3>Ljud</h3><p>Stereo, surround och musik.</p><ul><li>AAC</li><li>AC-3</li><li>E-AC-3</li><li>DTS</li><li>TrueHD</li><li>MP3</li><li>Opus</li><li>FLAC</li><li class="not-ap">Vorbis<span class="sr-only"> (inte på iPhone, iPad och Apple TV)</span></li><li>ALAC</li><li class="not-ap">WMA<span class="sr-only"> (inte på iPhone, iPad och Apple TV)</span></li></ul></div>
+<div class="pk-card"><div class="pk-top"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2l2 2.4H18a2.5 2.5 0 0 1 2.5 2.5v6.6A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z"/></svg><b data-pc="7" data-ap="6" aria-hidden="true">7</b></div><h3>Filer och strömmar</h3><p>Kanaler, filmer och dina egna filer.</p><ul><li>MPEG-TS</li><li>HLS</li><li class="not-ap">DASH<span class="sr-only"> (inte på iPhone, iPad och Apple TV)</span></li><li>MP4</li><li>MKV</li><li>AVI</li><li>FLV</li></ul></div>
+<div class="pk-card"><div class="pk-top"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2.4"/><path d="M7 15h5M15 15h2M7 11.5h2M12 11.5h5"/></svg><b data-pc="8" data-ap="7" aria-hidden="true">8</b></div><h3>Undertexter</h3><p>Från text-tv till filmer på skiva.</p><ul><li>Teletext</li><li>DVB</li><li>PGS</li><li>VobSub</li><li>SRT</li><li>ASS</li><li>WebVTT</li><li class="part-ap">CEA-608<span class="sr-only"> (bara delvis på iPhone, iPad och Apple TV)</span></li></ul></div>
 </div>
-      <p class="pv-fine">Apple är iPhone, iPad och Apple TV.</p>
+      <p class="pv-fine pk-fine">Överstruket: spelas inte där. Streckat: spelas delvis.</p>
       <p class="pv-more"><a href="/test/sv/player/tech/#plays">Allt som dopeplayer spelar</a></p>
     </div>
   </section>
@@ -256,7 +203,7 @@
   <section class="pv-sec pv-alt" id="pv-how">
     <div class="wrap">
       <h2>Så arbetar dopeplayer.</h2>
-      <div class="pv-seg" role="group" aria-label="Enhet"><button type="button" data-dev="pc" aria-pressed="true">Dator</button><button type="button" data-dev="apple" aria-pressed="false">iPhone, iPad, Apple TV</button></div>
+      <div class="pv-seg" role="group" aria-label="Enhet"><button type="button" data-dev="pc" aria-pressed="true">Linux, Mac, Windows</button><button type="button" data-dev="apple" aria-pressed="false">iPhone, iPad, Apple TV</button></div>
       <ol class="pv-steps">
         <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7h6M3 12h10M3 17h6M15 8l4 4-4 4"/></svg><b>Läsa</b><span class="for-pc">Vår egen läsare, skriven i Rust</span><span class="for-apple">Vår egen motor, en anslutning</span></li>
         <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg><b>Avkoda</b><span class="for-pc">Grafikkortet, eller våra egna avkodare</span><span class="for-apple">Enhetens eget chip, eller programvara</span></li>
@@ -331,7 +278,7 @@
   </div>
 </footer>
 <script src="/nav.js?v=1a37fd9592" defer></script>
-<script src="/test/player.js?v=bdc36799bc" defer></script>
+<script src="/test/player.js?v=98f7357a3f" defer></script>
 <div class="tst"><nav aria-label="Test"><a href="/test/sv/">Framsidan</a><a href="/test/sv/player/" aria-current="page">dopeplayer</a><a href="/test/sv/player/tech/">Tekniken</a><a href="/test/player/" lang="en" hreflang="en">English</a></nav></div>
 </body>
 </html>
