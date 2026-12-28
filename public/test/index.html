@@ -15,7 +15,7 @@
 <link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <link rel="stylesheet" href="/style.css?v=34ae6d69e2">
-<link rel="stylesheet" href="/test/test.css?v=6ea2779b28">
+<link rel="stylesheet" href="/test/test.css?v=1d379d890f">
 </head>
 <body class="front" data-copy="Copy" data-copied="Copied">
 <header class="bar">
@@ -167,26 +167,30 @@
     </div>
   </section>
 
-  <!-- The app's own player: a small picture of what it does when the
-       connection goes, moved by style.css alone; the whole story is /player/. -->
+  <!-- The app's own player: how fast it is, beside what a channel needs (the
+       numbers are site/player.json's, compare); the whole story is /player/. -->
   <section id="own" class="own">
     <div class="wrap split split-flip">
       <div class="split-text">
         <h2><span class="pv-grad" lang="en" translate="no">dopeplayer</span></h2>
         <p class="own-tag">Our own player.</p>
-        <p class="split-lede">It is the player in dopeIPTV, made for television over the internet. It keeps a few seconds in reserve, so a short break need not show on the screen.</p>
+        <p class="split-lede">It is the player in dopeIPTV, made for television over the internet. It can handle far more pictures than a channel sends, so there is plenty to spare.</p>
         <ul class="own-facts">
-          <li><b>1</b><span>connection is enough</span></li>
+          <li><b>0.1 s</b><span>to the first picture, from a file</span></li>
           <li><b>0</b><span>pictures dropped in our test</span></li>
-          <li><b>0.1 s</b><span>to the first picture in our test</span></li>
+          <li><b>1</b><span>connection is enough</span></li>
         </ul>
         <p class="split-more"><a class="textlink" href="/test/player/">Meet dopeplayer<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
       </div>
-      <div class="own-demo" aria-hidden="true">
-        <svg class="pv-defs" focusable="false"><defs><linearGradient id="own-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27306e"/><stop offset=".55" stop-color="#b0568f"/><stop offset="1" stop-color="#ff9d6b"/></linearGradient></defs></svg>
-        <div class="pv-tv"><svg class="pv-scene" viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><rect width="640" height="360" fill="url(#own-sky)"/><circle class="pv-sun" cx="120" cy="150" r="34" fill="#ffd27a"/><path d="M0 250 Q110 150 230 235 T470 215 T640 240 V360 H0Z" fill="#4a3a86"/><path d="M0 295 Q150 215 300 285 T640 270 V360 H0Z" fill="#2c2560"/><path d="M0 330 Q200 285 380 325 T640 315 V360 H0Z" fill="#171638"/></svg></div>
-        <div class="own-line"><span class="own-wire"><i></i><i></i><i></i><i></i></span><span class="own-cut"></span></div>
-        <div class="own-res"><span>Reserve</span><span class="pv-bar"><i></i></span></div>
+      <div class="own-fast">
+        <p class="own-big"><b class="pv-grad">38×</b><span>as fast as a TV channel needs</span></p>
+        <p class="own-unit">Pictures a second</p>
+        <ul class="own-rows">
+          <li><span>What a TV channel needs</span><b>50</b><svg class="own-bar is-need" aria-hidden="true" focusable="false"><rect width="2.64%" height="100%" rx="9"/></svg></li>
+          <li><span>dopeplayer in Full HD</span><b>1,895</b><svg class="own-bar" aria-hidden="true" focusable="false"><rect width="100%" height="100%" rx="9"/></svg></li>
+          <li><span>dopeplayer in 4K</span><b>508</b><svg class="own-bar" aria-hidden="true" focusable="false"><rect width="26.82%" height="100%" rx="9"/></svg></li>
+        </ul>
+        <p class="own-fine">H.264 on our test computer, without help from the graphics card.</p>
       </div>
     </div>
   </section>

@@ -12,7 +12,7 @@
 <link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <link rel="stylesheet" href="/style.css?v=34ae6d69e2">
-<link rel="stylesheet" href="/test/test.css?v=6ea2779b28">
+<link rel="stylesheet" href="/test/test.css?v=1d379d890f">
 </head>
 <body>
 <header class="bar">
@@ -82,7 +82,6 @@
 <li><a href="#plays">What they play</a></li>
 <li><a href="#network">The network</a></li>
 <li><a href="#tests">How they are tested</a></li>
-<li><a href="#numbers">What the measurements say</a></li>
 <li><a href="#ffmpeg">Against FFmpeg</a></li>
 <li><a href="#limits">What the numbers do not say</a></li>
 </ol>
@@ -110,18 +109,62 @@
 <p>What Apple's player cannot decode at all goes to a software player built on FFmpeg, the only third-party library in the app. FFmpeg never opens a connection there; the app does all the fetching itself. HEVC and 4K still go to the device's own decoder.</p>
 
 <h2 id="plays">What they play</h2>
-<div class="pl-table" tabindex="0" role="region" aria-label="What they play">
-<table>
-<thead><tr><th scope="col"></th><th scope="col">Computer</th><th scope="col">iPhone, iPad and Apple TV</th></tr></thead>
-<tbody>
-<tr><th scope="row">Picture</th><td data-for="Computer">H.264, HEVC, AV1, VP9, VP8, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td><td data-for="iPhone, iPad and Apple TV">H.264, HEVC with HDR10 and HLG, MPEG-1, MPEG-2, MPEG-4, VC-1, WMV</td></tr>
-<tr><th scope="row">Sound</th><td data-for="Computer">AAC, AC-3, E-AC-3, DTS, TrueHD, MP2, MP3, Opus, Vorbis, FLAC, ALAC, WMA, PCM</td><td data-for="iPhone, iPad and Apple TV">AAC, AC-3, E-AC-3, DTS, TrueHD, MPEG audio, Opus, FLAC, PCM</td></tr>
-<tr><th scope="row">Containers</th><td data-for="Computer">MPEG-TS, HLS, DASH, MP4, Matroska, AVI, FLV, ASF, MPEG-PS</td><td data-for="iPhone, iPad and Apple TV">MPEG-TS, HLS, MP4, Matroska, AVI, FLV, MOV, MPEG-PS</td></tr>
-<tr><th scope="row">Subtitles</th><td data-for="Computer">Teletext, DVB, PGS, VobSub, SRT, ASS, WebVTT, CEA-608 and 708</td><td data-for="iPhone, iPad and Apple TV">Teletext, DVB, PGS, VobSub, text in Matroska</td></tr>
-<tr><th scope="row">Live</th><td data-for="Computer">Pause and go back, catch-up, recording from the same connection</td><td data-for="iPhone, iPad and Apple TV">Pause and go back, catch-up, a preview on Apple TV</td></tr>
-</tbody>
-</table>
+<div class="pf">
+<table><thead><tr><th scope="col">Picture</th><th scope="col">Computer</th><th scope="col">Apple</th></tr></thead><tbody>
+<tr><th scope="row">H.264</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">HEVC</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">HDR10</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">HLG</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">AV1</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">No</span></td></tr>
+<tr><th scope="row">VP9</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">No</span></td></tr>
+<tr><th scope="row">VP8</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">No</span></td></tr>
+<tr><th scope="row">MPEG-2</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">MPEG-1</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">MPEG-4</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">VC-1</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">WMV</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+</tbody></table>
+<table><thead><tr><th scope="col">Sound</th><th scope="col">Computer</th><th scope="col">Apple</th></tr></thead><tbody>
+<tr><th scope="row">AAC</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">AC-3</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">E-AC-3</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">DTS</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">TrueHD</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">MP3</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">MP2</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">Opus</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">FLAC</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">Vorbis</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">No</span></td></tr>
+<tr><th scope="row">ALAC</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">No</span></td></tr>
+<tr><th scope="row">WMA</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">No</span></td></tr>
+<tr><th scope="row">PCM</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+</tbody></table>
+<table><thead><tr><th scope="col">Files and streams</th><th scope="col">Computer</th><th scope="col">Apple</th></tr></thead><tbody>
+<tr><th scope="row">MPEG-TS</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">HLS</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">DASH</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">No</span></td></tr>
+<tr><th scope="row">MP4</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">MKV</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">AVI</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">FLV</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">MOV</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">MPEG-PS</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">ASF</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">No</span></td></tr>
+</tbody></table>
+<table><thead><tr><th scope="col">Subtitles</th><th scope="col">Computer</th><th scope="col">Apple</th></tr></thead><tbody>
+<tr><th scope="row">Teletext</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">DVB</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">PGS</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">VobSub</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">SRT</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td></tr>
+<tr><th scope="row">ASS</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">No</span></td></tr>
+<tr><th scope="row">WebVTT</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">No</span></td></tr>
+<tr><th scope="row">CEA-608</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">No</span></td></tr>
+<tr><th scope="row">CEA-708</th><td class="is-yes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg><span class="sr-only">Yes</span></td><td class="is-no"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 12h8"/></svg><span class="sr-only">No</span></td></tr>
+</tbody></table>
 </div>
+
+<p>Apple is iPhone, iPad and Apple TV. Pausing, going back and catch-up work everywhere. The computer can also record from the same connection, and Apple TV has previews.</p>
 
 <h2 id="network">The network</h2>
 <h3>One connection</h3>
@@ -177,25 +220,6 @@
 <li><strong>A stand-in provider.</strong> It sends at the speed the stream plays, and does what bad servers do.</li>
 <li><strong>Damaged data.</strong> Lost and doubled packets, clocks that start over, files cut off in the middle.</li>
 </ul>
-
-<h2 id="numbers">What the measurements say</h2>
-<p>Some tests also measure. These two show what a change did in the Apple apps' player.</p>
-<figure class="pl-fig">
-<figcaption><b>Time to the first picture</b> <span>Seconds, HEVC in a provider&#039;s HLS, in the Apple apps&#039; player. Shorter is better.</span></figcaption>
-<ul class="pl-rows">
-<li><span class="pl-name">Before</span><svg class="pl-mark pl-was" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="90%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">9.0 s</span></li>
-<li><span class="pl-name">After</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="43%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">4.3 s</span></li>
-</ul>
-<details class="pl-how"><summary>About these numbers</summary><p>One measurement before and one after the change, with a synthetic stream, on 6 December 2026. It shows what the change did; it is no promise for every channel.</p></details>
-</figure>
-<figure class="pl-fig">
-<figcaption><b>Needless reconnections in a minute</b> <span>A provider that sends six seconds at once and then goes quiet. Fewer is better.</span></figcaption>
-<ul class="pl-rows">
-<li><span class="pl-name">Before</span><svg class="pl-mark pl-was" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="90%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">9</span></li>
-<li><span class="pl-name">After</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/></svg><span class="pl-val">0</span></li>
-</ul>
-<details class="pl-how"><summary>About these numbers</summary><p>One measurement before and one after the change, with a stand-in provider and the Apple player running on a Mac, on 29 November 2026. Before, the picture stood still for 2.4 to 4.3 seconds again and again; after, at most once, for 2.8 to 4.1 seconds.</p></details>
-</figure>
 
 <h2 id="ffmpeg">Against FFmpeg</h2>
 <p>We let dopeplayer and FFmpeg 9.1 decode the same films as fast as they could, in software and without showing the picture. On FFmpeg's side AV1 was decoded by dav1d. FFmpeg is the engine in many players, so this says where our own decoding stands.</p>
