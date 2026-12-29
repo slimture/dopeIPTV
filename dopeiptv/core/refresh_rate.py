@@ -76,7 +76,7 @@ class Output(NamedTuple):
 
 
 def fps_ok(fps: Any) -> float | None:
-    """A video's frame rate as mpv says it, when it is one."""
+    """A video's frame rate as the player says it, when it is one."""
     try:
         f = float(fps)
     except (TypeError, ValueError, OverflowError):
@@ -107,7 +107,7 @@ def pick(rates: list[float], fps: Any, current: float) -> float | None:
 
 
 class Steady:
-    """A frame rate mpv only estimates (no container's): taken once it has
+    """A frame rate the player only estimates (no container's): taken once it has
     stood still - within ``TOLERANCE`` - for ``LOOKS`` looks in a row, so an
     estimate still settling, or one that never does, switches nothing."""
 

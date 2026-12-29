@@ -2,10 +2,10 @@
 
 An iHeart music channel in an M3U is an address like any TV channel's - no
 file extension says it is music - so whether it has a picture is known only
-once mpv has opened it and listed its tracks. That is read here: on mpv's
+once the player has opened it and listed its tracks. That is read here: on the player's
 file-loaded event for the file play() opened, and on later changes of its
 track list (a stream that turns out to have a picture after all). Both
-arrive on mpv's event thread and reach the window's thread through a
+arrive on the player's event thread and reach the window's thread through a
 signal; nothing polls and nothing is probed. It only reads and says so
 (``audio_only_changed``); the window decides what to draw."""
 from __future__ import annotations
@@ -35,14 +35,14 @@ class AudioOnlyMixin:
 
     def _ao_arm(self, core, path: str) -> None:
         """Expect *path* on *core*, which play() is about to open. Hooks
-        each core once; the callbacks only hand on what mpv said."""
+        each core once; the callbacks only hand on what the player said."""
         self._ao_reset(path)
         ref = getattr(self, "_ao_core", None)
         if ref is not None and ref() is core:
             return
         me, core_ref = weakref.ref(self), weakref.ref(core)
 
-        def loaded(_event) -> None:                 # mpv's event thread
+        def loaded(_event) -> None:                 # the player's event thread
             player, mpv_core = me(), core_ref()
             if player is not None and mpv_core is not None:
                 try:
@@ -50,7 +50,7 @@ class AudioOnlyMixin:
                 except (RuntimeError, AttributeError):
                     pass
 
-        def tracks(_name, _value) -> None:          # mpv's event thread
+        def tracks(_name, _value) -> None:          # the player's event thread
             player = me()
             if player is not None:
                 try:
@@ -70,7 +70,7 @@ class AudioOnlyMixin:
         self._ao_core = core_ref
 
     def _ao_on_event(self, kind: str, path: str) -> None:
-        """(the window's thread) mpv opened a file or changed its tracks:
+        """(the window's thread) the player opened a file or changed its tracks:
         said once each time the answer changes, and only for the file
         play() opened - never an earlier stream's late event, never before
         that file's own file-loaded."""

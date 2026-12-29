@@ -54,8 +54,8 @@ LOGIN_WORDS = frozenset((
 
 
 def address_scheme(address: str) -> str:
-    """What ffmpeg would read *address* with, as ffmpeg itself decides it
-    (libavformat's url_find_protocol): the word before the first colon, in
+    """What a program would read *address* with, as ffmpeg decides it
+    (url_find_protocol): the word before the first colon, in
     lower case - "" for a file's own path, a Windows drive's too."""
     text = str(address or "")
     n = 0

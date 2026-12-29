@@ -1,10 +1,10 @@
 """The app's own relay on loopback for a recording of the home server - or
 a file of its library (``<key>/<l_ id>.<format>``, core/server_link.
 open_library_file), or a song of its music (``<key>/<t_ id>.<format>``,
-core/server_songs.open_file) -: mpv
+core/server_songs.open_file) -: the player
 plays ``http://127.0.0.1:<port>/<key>/<recording id>.<format>`` and the
 relay asks the paired server for it over TLS to its pin alone
-(core/server_link.open_file) - mpv itself cannot pin a key. A live channel
+(core/server_link.open_file) - the player itself cannot pin a key. A live channel
 watched through the server (core/server_watch.py) is read the same way by
 the rewind buffer: ``<key>/w_<alias>.ts``, an alias of the relay's own for
 the server's session (``watch``, ``point``, ``forget``), its stream opened
@@ -16,7 +16,7 @@ nothing else on the computer or the network can ask it for anything; a
 request under a Host that is not this computer's, or that a web page sent
 (core/home_gate.cross_site), is refused. It hands on GET and HEAD alone,
 one ``Range`` of its own form and nothing else of the request - never a
-header of mpv's to the server, never the device's token to mpv; of the
+header of the player's to the server, never the device's token to the player; of the
 answer only its status (200, 206, 416), its length and range (checked),
 ``Accept-Ranges`` and a type of its own by the recording's format. The
 recording is read as it comes, ``CHUNK`` at a time.
@@ -29,7 +29,7 @@ addresses loaded the window holds it (``hold``): a recording paused for
 longer than that - the server's own connection long gone - goes on from the
 same address when it is played again; let go as that playback ends, it is
 closed (``close``) unless an external player was handed an address. The key
-is in no program's arguments: the in-app player is libmpv, in this very
+is in no program's arguments: the in-app player is in this very
 process; an external player is handed the address in a private file
 (media/players.py).
 """
@@ -280,7 +280,7 @@ class Relay:
         self.paired = paired
         self.idle_s = idle_s
         self.key = secrets.token_urlsafe(24)
-        register_secrets(self.key)      # an address mpv logs never says it
+        register_secrets(self.key)      # an address the player logs never says it
         self._active = 0
         self._held = False
         self._last = time.monotonic()

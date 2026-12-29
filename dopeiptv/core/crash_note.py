@@ -1,6 +1,6 @@
 """What played when the app went down, in technical words alone, no Qt.
 
-A crash outside Python - in libmpv, FFmpeg, a graphics driver, Qt's own
+A crash outside Python - in the player, a graphics driver, Qt's own
 threads - is told at the next start from the file the native crash handler
 wrote (core/report's crash file, 0600 in a 0700 folder), and that told
 nothing of what played: the run that went down kept its log in memory alone
@@ -13,12 +13,12 @@ plays, that file holds a few lines of it, ahead of what the handler writes:
   computer, a server on this computer, the app's bridge or another proxy,
   straight from its server, a file) - ``kind_words``, ``ROUTES``;
 - its container, its video and sound codecs and the picture's size;
-- the hardware decoding asked of mpv and what decodes the picture now;
+- the hardware decoding asked of the player and what decodes the picture now;
 - where the picture is drawn and the window system;
 - what plays beside it (the music core, multiview's cells).
 
 Never its name, its address, its source, the account or anything of the
-person: every word mpv says is cut to a word of its own kind (``word``:
+person: every word the player says is cut to a word of its own kind (``word``:
 letters, digits and a few signs, no ":" or "@" - an address cannot pass),
 and the window hands nothing while what plays is private or the demo keeps
 nothing (ui/mw_crash_note.py). ``Note`` writes the lines only when they
@@ -45,13 +45,13 @@ ROUTES = {"buffer": "from the rewind buffer on this computer",
           "proxy": "through a proxy",
           "direct": "straight from its server",
           "file": "from a file"}
-#: The longest word mpv's say is cut to.
+#: The longest word the player's say is cut to.
 WORD_MAX = 48
 _WORD = re.compile(r"[^A-Za-z0-9 ,._+()\-]")
 
 
 def word(value: Any, most: int = WORD_MAX) -> str:
-    """A word mpv said - a codec, a container, a decoder - as the note may
+    """A word the player said - a codec, a container, a decoder - as the note may
     hold it: only letters, digits, spaces and , . _ + ( ) -, at most
     *most* characters; "" for nothing, a boolean or a number's absence."""
     if value is None or isinstance(value, bool):

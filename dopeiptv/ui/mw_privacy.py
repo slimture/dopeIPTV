@@ -261,7 +261,7 @@ class _PrivacyMixin:
                 mark = getattr(p, "dvr_mark_private", None)
                 if callable(mark):
                     mark()
-                # A buffer on the disk - the app's or mpv's own - holds
+                # A buffer on the disk - the app's or the player's own - holds
                 # nothing more of it: the channel opened again, its buffer
                 # in memory out of a disk's reach, or none (core/dvr_pool).
                 self._private_reopen_if_on_disk("the channel's buffer is on the disk")

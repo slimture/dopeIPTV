@@ -200,7 +200,7 @@ class _BuildDetailMixin:
             self.player.timeshift_seek.connect(self._on_timeshift_seek)
             self.player.program_seek.connect(self._seek_program)
             self.player.track_selected.connect(self._on_track_selected)
-            # Keep the player pane visible on stop - mpv clears to black -
+            # Keep the player pane visible on stop - the player clears to black -
             # instead of hiding it, so the window just goes black.
             # Casting sits in the player's own options menu too, next to the
             # audio and subtitle tracks - the natural place to look for it
@@ -249,7 +249,7 @@ class _BuildDetailMixin:
             self.player.next_song = self._np_next_song
             self.player.gapless_moved.connect(self._np_gapless_moved)
             # A stream that turns out to be sound alone (an iHeart channel
-            # in an M3U) gets the visualiser too, once mpv lists its tracks.
+            # in an M3U) gets the visualiser too, once the player lists its tracks.
             self.player.audio_only_changed.connect(self._on_audio_only)
             # Night mode's key in the player's menu (the window's keys), and
             # one notice however it was switched (mw_shortcuts).
@@ -301,7 +301,7 @@ class _BuildDetailMixin:
             dl.insertWidget(dl.indexOf(self.player) + 1, self._player_resize)
 
         self.stream_error = QLabel("")
-        self.stream_error.setTextFormat(Qt.TextFormat.PlainText)    # the server's, mpv's words
+        self.stream_error.setTextFormat(Qt.TextFormat.PlainText)    # the server's, the player's words
         self.stream_error.setStyleSheet(
             f"color:{P['error']}; font-size:12px;")
         self.stream_error.setWordWrap(True)

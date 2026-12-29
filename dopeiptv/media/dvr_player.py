@@ -1,14 +1,14 @@
 """The player's side of the application-kept rewind buffer (DvrSession).
 
 With Settings -> Playback -> "Rewind with dopeIPTV's own buffer" on, a live
-channel in the TS format is no longer opened by mpv: a DvrSession reads it
-from the provider into its store, and mpv plays the session's local server.
+channel in the TS format is no longer opened by the player: a DvrSession reads it
+from the provider into its store, and the player plays the session's local server.
 current_url stays the provider's address, so history, recording and the
 app's reconnect see the channel as before.
 
 The DVR row works in the session's time - wall-clock seconds since it began
-- instead of mpv's: the position is where the opened segment began plus
-mpv's position in it. A seek within what mpv holds is mpv's own; anything
+- instead of the player's: the position is where the opened segment began plus
+the player's position in it. A seek within what the player holds is the player's own; anything
 further opens the local stream at another segment, which is quick, and never
 touches the provider. An end of file (a reconnect gap in the store) moves on
 to what follows; a stall is answered from the store. Only when the session's
@@ -206,7 +206,7 @@ class DvrPlayerMixin:
             return False
         if parts.path.lower().endswith(".m3u8"):
             # An HLS playlist the buffer cannot read - but for an encrypted
-            # one the app's own ffmpeg decrypts into it (core/decrypt_here).
+            # one the app's own player decrypts into it (core/decrypt_here).
             from ..core import decrypt_here
             return decrypt_here.ready(url)
         return True
@@ -263,7 +263,7 @@ class DvrPlayerMixin:
     # -- start and end ---------------------------------------------------------
 
     def _dvr_start(self, url: str, key: str | None = None) -> str | None:
-        """Start (or resume) the session for *url*; the address mpv should
+        """Start (or resume) the session for *url*; the address the player should
         play, or None to play the provider's as before."""
         armed, self._dvr_from = self._dvr_from, None
         wall = armed[1] if armed and armed[0] == key else None
@@ -293,7 +293,7 @@ class DvrPlayerMixin:
             from ..core.dvr_ingest import NotAStream
             from ..core.dvr_pool import NoPrivateBuffer
             if isinstance(e, NotAStream):
-                # Its provider sent a page or a message, not a stream: mpv
+                # Its provider sent a page or a message, not a stream: the player
                 # opens the address itself and says what it found.
                 self._dvr_hls_hint = e.hls
                 log.info("DVR: %s, not a stream - %s", e,
@@ -339,7 +339,7 @@ class DvrPlayerMixin:
 
     def _dvr_adopt(self, session: "DvrSession") -> str | None:
         """Play *session*, which server mode streams already: its local
-        server, no second provider connection. The address mpv plays, or
+        server, no second provider connection. The address the player plays, or
         None to play as before."""
         pool = self._dvr_pool
         if pool is None or session.closed:
@@ -487,7 +487,7 @@ class DvrPlayerMixin:
             self._dvr_open_wall = server.last_opened_t0
             # A live start: the server picked the segment, and the run it is
             # in is what an end of file goes on from. Without it the run was
-            # found from a time - where it was opened plus mpv's position -
+            # found from a time - where it was opened plus the player's position -
             # which a provider's bursts carry past the next run's start: no
             # run came after that one, and the picture stood still for good.
             if self._dvr_open_seq is None:
@@ -495,7 +495,7 @@ class DvrPlayerMixin:
         return self._dvr_open_wall
 
     def _dvr_pos(self, pos: float | None) -> float | None:
-        """mpv's position in the session's time."""
+        """The player's position in the session's time."""
         opened = self._dvr_resolve_open()
         if opened is None or pos is None:
             return None
@@ -547,7 +547,7 @@ class DvrPlayerMixin:
             return False
 
     def _dvr_seek(self, target: float, window: BufferWindow) -> None:
-        """Go to *target* (session time): in what mpv holds, else from the
+        """Go to *target* (session time): in what the player holds, else from the
         store."""
         session, m = self._dvr, self.video.mpv
         if session is None or m is None:
@@ -585,8 +585,8 @@ class DvrPlayerMixin:
         self._stall_since = 0.0
         url = session.url_for(seg)
         try:
-            # The app's own file, said to the open guard: a libmpv without
-            # playlist-path tells it by its address (media/open_guard.py).
+            # The app's own file, said to the open guard
+            # (media/open_guard.py).
             from . import open_guard
             open_guard.again(m, url)
         except Exception as e:
@@ -676,7 +676,7 @@ class DvrPlayerMixin:
         self._dvr_on_eof()
 
     def _dvr_on_stall(self) -> bool:
-        """mpv sat starved: answer from the store, where it was. True when
+        """The player sat starved: answer from the store, where it was. True when
         handled; False to let the app reconnect (its own connection gave up,
         or a recording in the player holds the stream)."""
         session = self._dvr

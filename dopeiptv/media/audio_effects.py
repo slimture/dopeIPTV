@@ -81,7 +81,7 @@ class AudioEffectsMixin:
             self._vis_now = want
             card = getattr(self, "_np_card", None)
             if card is not None:
-                # The graph owned aid1. Without it mpv can report EOF
+                # The graph owned aid1. Without it the player can report EOF
                 # with no audio selected. Re-selecting an unchanged option
                 # is a no-op on a second toggle, so explicitly reset it first.
                 if not on and playing and card.showing and card.showing.music and not m.aid:

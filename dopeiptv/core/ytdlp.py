@@ -67,8 +67,8 @@ _TAG_FILE = "release.txt"
 #: is none of the app's (an older app's, unpinned) and is not run.
 _MARK_FILE = "pinned.txt"
 _TAG_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}")
-#: The format the app asks for when it resolves an address itself (a libmpv
-#: without the ytdl hook), quality first: picture and sound in one stream
+#: The format the app asks for when it resolves an address,
+#: quality first: picture and sound in one stream
 #: from 720p up to 1080p - a live stream's HLS is, at those sizes -, else
 #: the best picture up to 1080p with the best sound beside it - YouTube now
 #: mostly offers the two apart, and its one stream with both (format 18)
@@ -472,7 +472,7 @@ def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
     "title", "live", "headers"} - "url" the picture's address (or the one
     stream with picture and sound, or sound alone), "audio" the sound's own
     address where yt-dlp picked the two apart, else "" (``read_answer``).
-    For a libmpv without the ytdl hook. The app's own copy is hashed against
+    For any address the app plays through it. The app's own copy is hashed against
     its mark first; while offline mode refuses *url* nothing runs - yt-dlp
     goes to the page itself. A page that fails leaves yt-dlp's last
     warnings in the log, scrubbed - never in what the person is told - and

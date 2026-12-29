@@ -3,7 +3,7 @@ answered the way the server asks: basic or digest.
 
 requests alone only sends a basic login from the address, so a Tvheadend
 channel (digest by default) failed with 401 wherever the app fetched the
-stream itself - the rewind buffer's ingest - while mpv, which answers both,
+stream itself - the rewind buffer's ingest - while the player, which answers both,
 played it. The player and this now agree. Basic still goes with the first
 request, as it always did: only a 401 asking for digest changes that.
 """

@@ -2,7 +2,7 @@
 programme from the archive plays at, from half speed to twice it.
 
 Seven steps (``SPEEDS``) and nothing in between, so the keys and the menu
-always land on one of them. mpv keeps the pitch at any of them (its
+always land on one of them. The player keeps the pitch at any of them (its
 audio-pitch-correction, on by default - the player never turns it off),
 so voices stay voices. Only what has a length or is played from the
 archive is offered it (``offered``): a live channel at its live edge has
@@ -71,7 +71,7 @@ def label(speed: Any, point: str = ".") -> str:
 
 def offered(seek_mode: str, duration: Any, playing: bool = True) -> bool:
     """Whether a speed may be chosen for what plays: something plays, in a
-    mode of MODES - and, for a title, with a length mpv knows (a web
+    mode of MODES - and, for a title, with a length the player knows (a web
     stream or a radio station in the title's mode has none)."""
     if not playing or seek_mode not in MODES:
         return False

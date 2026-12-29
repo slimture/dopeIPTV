@@ -2,8 +2,8 @@
 
 Which subtitle track a stream opens with, and whether it shows: a film or
 an episode opens with a track chosen and hidden, so turning subtitles on
-is only showing it - mpv answers a track chosen during playback with a
-refresh seek, seconds of frozen picture from a slow panel (_sub_defaults,
+is only showing it - a track chosen during playback would drop what is
+buffered and ask a slow panel again: seconds of frozen picture (_sub_defaults,
 then _apply_sub_rule once the tracks are known). The one-shot choices the
 window arms for the next play() (a title's remembered tracks, its subtitle
 files, which channel it is), a subtitle file loaded into what plays (a
@@ -101,7 +101,7 @@ def _subtitle_to_load(path: str) -> str:
     """*path*, or a copy of it without the right-to-left marks a file
     translated from Arabic or Hebrew can keep around every line
     (subtitle_text.py). The copy goes to the cache under the same file
-    name, so mpv still reads a language from it."""
+    name, so the player still reads a language from it."""
     try:
         if os.path.getsize(path) > _SUB_FIX_MAX_BYTES:
             return path
@@ -136,7 +136,7 @@ def _subtitle_to_load(path: str) -> str:
 def shown_title(t: dict) -> str:
     """A track's own title as the menus show it - none for an external track
     that is no file of this computer's (its external-filename an address,
-    or not told): mpv names it by the address's last part, which for a web
+    or not told): the player names it by the address's last part, which for a web
     page's sound yt-dlp found (core/ytdlp.resolve) holds its tokens and the
     person's own IP address. A subtitle file the person added keeps its."""
     if t.get("external") and "://" in str(t.get("external-filename") or "://"):
@@ -157,7 +157,7 @@ class TracksMixin:
     def _sub_defaults(self, mode: str, live: bool, set_opt) -> None:
         """The subtitle track a stream opens with, and whether it shows.
 
-        mpv answers a subtitle track chosen during playback with a refresh
+        A subtitle track chosen during playback could cost a
         seek: it drops what it has buffered and asks for the stream again
         from a little earlier - on a film from a slow panel, five seconds or
         more of frozen picture each time subtitles were turned on. So a film
@@ -180,11 +180,11 @@ class TracksMixin:
                 _set_forced_only(m, False)
                 return
             set_opt("sid", "auto")
-            # A primary + optional fallback language: mpv's slang takes a
+            # A primary + optional fallback language: the player's slang takes a
             # comma-separated priority list, so "swe,eng" means prefer
             # Swedish subs but fall back to English when absent - each
             # language every way a stream tags it ("swe", "sv"). "On (the
-            # player's default)" takes the languages chosen too, as mpv's
+            # player's default)" takes the languages chosen too, as the player's
             # own default does: a language picked under it was ignored, and
             # easy to miss that it was. "Only forced" too: the signs of an
             # English film in the language chosen, not in the film's own.
@@ -192,7 +192,7 @@ class TracksMixin:
             _set_forced_only(m, mode == "forced")
             if mode in ("lang", "auto") and langs:
                 # A track tagged by its name alone ("swe" as its title, no
-                # language) mpv's slang never finds: the rule does.
+                # language) the player's slang never finds: the rule does.
                 self._arm_sub_rule((mode, channel_prefs.all_spellings(langs)))
             return
         set_opt("sid", "auto")
@@ -250,11 +250,11 @@ class TracksMixin:
         """The stream's tracks are known: show the track chosen hidden at
         the start if the setting would have chosen it itself - one the file
         flags default or forced, or (by language) one in a language asked
-        for. The same tracks mpv showed before tracks were chosen hidden.
+        for. The same tracks the player showed before tracks were chosen hidden.
 
         In "auto" a track in a language chosen in Settings comes first, as
-        mpv's own default has it; else the one the file flags - taken, once,
-        at the very start, what mpv itself picked before. A track tagged by
+        the player's own default has it; else the one the file flags - taken, once,
+        at the very start, what the player itself picked before. A track tagged by
         its name alone ("swe" as its title) counts as that language
         (_in_language). Subtitle tracks that come after the picture and
         sound are waited for a while (SUB_RULE_WAIT_S) before the rule
@@ -360,7 +360,7 @@ class TracksMixin:
 
     def set_web_file(self, audio: str = "", headers: dict[str, str] | None = None) -> None:
         """Arm the next play() of a web page the window asked yt-dlp for
-        itself (core/ytdlp.resolve: a libmpv without the ytdl hook): *audio*,
+        (core/ytdlp.resolve): *audio*,
         the sound's own address where yt-dlp picked it apart from the
         picture - played as an external track of that file alone, looked at
         as the picture's address is -, and the *headers* yt-dlp says its
@@ -498,7 +498,7 @@ class TracksMixin:
         it and announce the choice so the window can remember it per title.
 
         Subtitles go off by hiding the track, not by letting it go, and on by
-        showing it: choosing a track is what makes mpv drop its buffer and
+        showing it: choosing a track is what could drop the buffer and
         ask the provider again (_sub_defaults), so it happens only when the
         track asked for is another one."""
         if prop == "sid":

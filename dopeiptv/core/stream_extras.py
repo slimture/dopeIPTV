@@ -229,7 +229,7 @@ _HEX_WORD = re.compile(r"\A[0-9a-f]{1,64}\Z")
 
 
 def lavf_keys(keys: tuple[tuple[str, str], ...]) -> dict[str, str]:
-    """The player's ``demuxer-lavf-o`` for *keys*: by key id, and a default
+    """The player's keys option for *keys*: by key id, and a default
     one - the key without a key id, or the only one. Nothing for no keys."""
     out: dict[str, str] = {}
     by_id = [(kid, key) for kid, key in keys

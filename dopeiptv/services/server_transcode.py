@@ -6,7 +6,7 @@ device plays it and else made AAC (``REMUX``). No Qt.
 
 **What the device plays.** It says so in words of its own (``can``: the
 containers, picture and sound formats it plays - ``WORDS``; anything else
-ignored, at most ``CAN_MAX``); none said, it plays anything (mpv), and the
+ignored, at most ``CAN_MAX``); none said, it plays anything, and the
 file goes as it is, nothing asked of it. Otherwise the player is asked once
 what the file holds (``media_of``; kept by path, size and time,
 ``PROBES_KEPT``), and ``plan`` decides.
@@ -987,7 +987,7 @@ class Plays:
         """The plays' thread, running while there is a play. It ends itself
         under the lock, where a play is added: one that came just as it gave
         up found it alive still and was never looked at - idle for ever, its
-        ffmpeg with it."""
+        conversion with it."""
         with self._lock:
             if self._thread is not None:
                 return

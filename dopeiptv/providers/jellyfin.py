@@ -56,7 +56,7 @@ EPISODE_FIELDS = "Overview,DateCreated"
 # on the timeline (core/trickplay.py). Asked on the requests that load the
 # title anyway, never one of its own.
 PLAY_FIELDS = "Chapters,Trickplay"
-# What the app's player takes: anything (mpv), and for a server that will
+# What the app's player takes: anything, and for a server that will
 # not hand a stream over as it is, H.264/AAC over HLS.
 DEVICE_PROFILE: dict[str, Any] = {
     "MaxStreamingBitrate": 140_000_000,

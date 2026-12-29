@@ -3,10 +3,9 @@ of their own.
 
 A song started while a video plays - or a video started while a song plays -
 goes on here, beside the docked player, instead of taking its place
-(ui/mw_side_music.py decides). This is a second libmpv core that plays
+(ui/mw_side_music.py decides). This is a second player core that plays
 sound alone: no video output, no window, no render context (``vid=no``,
-``vo=null``), mpv's own scripts left out, the hook on what mpv opens by
-itself installed as on every other core (media/open_guard.py). It is made
+``vo=null``). It is made
 for the first song and ended (``close``) with the last, so nothing of it is
 held while no music plays beside a video.
 
@@ -19,7 +18,7 @@ certificate checked (core/nerd.apply_stream) - or not at all. A core plays
 one kind only: from a song to a station, or back, a new one is made, so
 nothing of the one's way out is the other's.
 
-``ended`` and ``failed`` come from mpv's event thread; Qt queues them onto
+``ended`` and ``failed`` come from the player's event thread; Qt queues them onto
 the thread the object lives on. ``ended`` is said once a song played to its
 end and the core went idle; a song replaced by the next says nothing.
 """
@@ -240,7 +239,7 @@ class SideMusic(QObject):
 
     def close(self) -> None:
         """The core ended - its sound output and memory let go. Never
-        raises; never from mpv's own thread."""
+        raises; never from the player's own thread."""
         core, self._core, self.url = self._core, None, ""
         if core is None:
             return

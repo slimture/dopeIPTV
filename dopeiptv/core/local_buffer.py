@@ -1,4 +1,4 @@
-"""Use only contiguous ranges that mpv can actually seek within its cache."""
+"""Use only contiguous ranges that the player can actually seek within its cache."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ class BufferWindow:
 
 
 # How the rewind buffer of a live channel is sized (Settings -> Playback).
-# mpv sizes it in bytes, not time: a minute of an HD channel (~8 Mbit/s), so
+# The player sizes it in bytes, not time: a minute of an HD channel (~8 Mbit/s), so
 # the setting's minutes hold for HD and a lighter channel gets more - the
 # DVR row shows the time that actually fits.
 BYTES_PER_MINUTE = 60 * 1024 * 1024
@@ -74,7 +74,7 @@ def rewind_bytes(minutes: int) -> int:
     return max(0, min(minutes, MEMORY_MAX_MINUTES)) * BYTES_PER_MINUTE
 
 
-# mpv's seekable range ends at the last keyframe it holds, so at the live
+# The player's seekable range ends at the last keyframe it holds, so at the live
 # edge the playhead runs ahead of it by up to a keyframe interval: 0.8 s with
 # a 2 s one on Linux, and IPTV channels use up to about 5 s. Half a second
 # lost the window in one poll of eight there - a dropped arrow key, a DVR row
@@ -89,7 +89,7 @@ LIVE_REOPEN_LAG = 20.0
 class LiveLag:
     """How far the end of a live channel's buffer is behind the channel.
 
-    mpv stops reading once its forward cache holds the network buffer, so
+    The player stops reading once its forward cache holds the network buffer, so
     while the user is paused or rewound the channel runs on without it: the
     end of the buffer stands still while the clock does not, and LIVE can
     only reach what had arrived. The smallest (clock - buffer end) seen is the

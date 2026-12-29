@@ -2,7 +2,7 @@
 
 It reads the live channel into the store whether anything plays it or not -
 which is the point: a pause no longer stops the download, so LIVE never has
-to reopen the provider stream. One connection, as mpv's own was; a dropped
+to reopen the provider stream. One connection, as the player's own was; a dropped
 one is opened again at once, a few times, and then given up, for the app's
 own reconnect to take over.
 
@@ -50,7 +50,7 @@ from .log import log
 if TYPE_CHECKING:
     import requests
 
-USER_AGENT = "dopeIPTV/1.0"     # what mpv sends; providers may check it
+USER_AGENT = "dopeIPTV/1.0"     # what the player sends; providers may check it
 
 
 def _hard_close(resp: "requests.Response") -> None:
@@ -339,7 +339,7 @@ def not_a_stream(head: bytes, content_type: str = "") -> str | None:
 
 def _needs_hls_hint(head: bytes, content_type: str) -> bool:
     # A relay may put an HLS playlist at a .ts address (#78). Without
-    # either hint FFmpeg can leave mpv to play its segments as separate
+    # either hint the player could be left to play its segments as separate
     # files. An ordinary M3U channel list must still open as a list.
     kind = content_type.partition(";")[0].strip().lower()
     if kind in {"application/vnd.apple.mpegurl", "application/x-mpegurl",
@@ -357,7 +357,7 @@ class _WriteFailed(Exception):
 
 class Leaving:
     """A connection to *url*'s provider that something else is letting go of
-    - mpv's own, of the film played until now: a new one waits for ``gone``
+    - the player's own, of the film played until now: a new one waits for ``gone``
     as it waits for a stopped Ingest (``_after_leaving``)."""
 
     def __init__(self, url: str) -> None:

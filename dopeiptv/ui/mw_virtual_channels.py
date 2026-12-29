@@ -283,7 +283,7 @@ class _VirtualChannelsMixin(VirtualServer):
             self.player.stop_btn.click()
             return
         now = time.time()
-        # A deliberate pause holds the picture. At natural EOF mpv also
+        # A deliberate pause holds the picture. At natural EOF the player also
         # reports paused, but the next slot should still start.
         if getattr(self.player, "_paused", False) and not getattr(self.player, "_eof_seen", False):
             # Looked at all the while, so the time the pause takes is no

@@ -162,8 +162,8 @@ def normalize_server(text: str, default_port: int) -> str:
 
 
 def with_login(url: str, user: str, password: str) -> str:
-    """*url* with the login in it, for the player and the logo loader: mpv
-    (FFmpeg) answers both a basic and a digest challenge from it, requests
+    """*url* with the login in it, for the player and the logo loader: the
+    player answers both a basic and a digest challenge from it, requests
     a basic one."""
     if not user:
         return url

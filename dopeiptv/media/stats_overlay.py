@@ -30,7 +30,7 @@ _ASPECTS = ((16 / 9, "16:9"), (4 / 3, "4:3"), (21 / 9, "21:9"), (2.39, "2.39:1")
 
 
 def aspect_name(value) -> str:
-    """mpv's aspect as people write it: 1.7777777777777777 is 16:9."""
+    """The player's aspect as people write it: 1.7777777777777777 is 16:9."""
     try:
         a = float(value)
     except (TypeError, ValueError):
@@ -198,10 +198,7 @@ class StatsOverlayMixin:
             return
 
         def prop(name, fmt=str):
-            # Read via attribute access (m.some_property) - the same form the
-            # rest of the player uses successfully. Some libmpv builds don't
-            # resolve the subscript getter for these hyphenated names, which
-            # made every stat below Video/Audio read as "—".
+            # Read as attributes (m.some_property): item access reads options.
             try:
                 v = getattr(m, name.replace("-", "_"))
                 return fmt(v) if v is not None else "—"

@@ -1,4 +1,4 @@
-"""macOS platform support: OpenGL, libmpv discovery, wakelock, player paths."""
+"""macOS platform support: OpenGL, wakelock, player paths."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any
 
 
 def setup_opengl() -> None:
-    """Request OpenGL 4.1 Core Profile (required for mpv render API on macOS)."""
+    """Request OpenGL 4.1 Core Profile (the player draws with it on macOS)."""
     from PyQt6.QtCore import Qt
     from PyQt6.QtGui import QSurfaceFormat
     from PyQt6.QtWidgets import QApplication

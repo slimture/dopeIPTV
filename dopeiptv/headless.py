@@ -1,7 +1,7 @@
 """``dopeiptv --server``: server mode without a window (services/home_server.py)
 - for a NAS, a Raspberry Pi, a container or a systemd service.
 
-No widget is imported, nor anything that draws (QtGui, mpv): only QtCore
+No widget is imported, nor anything that draws (QtGui): only QtCore
 for the settings and its event loop, plain threads for the rest. The same
 settings, sources and guides as the app - each served source's guide
 downloaded again when it is six hours old (services/guide_keeper.py) - the

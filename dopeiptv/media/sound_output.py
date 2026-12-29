@@ -1,8 +1,8 @@
 """Where the sound goes, and how loud each channel plays - the player's side.
 
 The options menu's "Sound output", in the sound's group: System default and
-the devices mpv lists (core/sound_output.py), the one in force checked; a
-pick is kept for this computer and put on the core at once - mpv opens the
+the devices the player lists (core/sound_output.py), the one in force checked; a
+pick is kept for this computer and put on the core at once - the player opens the
 new output itself. Every play() gives a core the device chosen when it has
 not had it yet (``_sync_device``: nothing written while it is the system's
 default and always was); a device that is not there now gives way to the
@@ -122,7 +122,7 @@ class SoundOutputMixin:
         self._sync_device(self.video.mpv)
 
     def fill_sound_outputs(self, menu) -> None:
-        """The options menu's "Sound output": System default and mpv's
+        """The options menu's "Sound output": System default and the player's
         devices, the one in force checked."""
         m = self.video.mpv
         if m is None:

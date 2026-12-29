@@ -4,9 +4,9 @@ While Nerd is on, for what can be sought (a film, an episode, a recording,
 one's own file - never a live channel, nor a programme from the archive,
 which is loaded anew for every seek): the options menu's "Loop from here
 (A)", "…to here (B)" - once A is set and the picture is past it - and "Stop
-looping" (mpv's ab-loop-a and ab-loop-b, which loop between them by
+looping" (the player's ab-loop-a and ab-loop-b, which loop between them by
 themselves); the loop's stretch is shaded on the seek bars. The window's
-keys step one frame forward or back while paused (mpv's frame-step and
+keys step one frame forward or back while paused (the player's frame-step and
 frame-back-step). Every stream starts with no loop: the last one's is taken
 off as the next opens (``_ab_fresh``, written only when there was one).
 
@@ -114,7 +114,7 @@ class AbLoopMixin:
 
     def frame_step(self, back: bool) -> bool:
         """One frame forward (or back) while paused - Nerd on, something that
-        can be sought. True when asked of mpv."""
+        can be sought. True when asked of the player."""
         m = self.video.mpv
         if m is None or not self.ab_offered():
             return False

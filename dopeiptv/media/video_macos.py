@@ -17,9 +17,9 @@ picture (media/video_metal.py, the first choice):
   size, place, window, screen or backing scale changed or it is shown
   again (update), lets go of a view that is going (`detach`) and of the
   context (`close`: clearDrawable);
-- the render thread makes it current, draws mpv's frame into its default
+- the render thread makes it current, draws the player's frame into its default
   framebuffer at the view's size in backing pixels and flushes it (`begin`,
-  `present`, `end`), and frees mpv's render context with it current
+  `present`, `end`), and frees the player's render context with it current
   (`free`).
 
 Both sides hold the context's CGL lock while they use it, so an update
@@ -31,9 +31,8 @@ update, setView and clearDrawable of every context is made one at a time
 (`_FLUSH`): NSOpenGLContext is not re-entrant even across contexts, which is
 why Qt's own context does the same. So the flush must not wait for vsync
 (swap interval 0) - one cell of multiview would hold every other one up -
-and mpv's render does not wait for the frame's display time while the lock
-is held either: the core is built with mpv's timing offset 0 instead
-(video_surface.build_core's *tuned*), so mpv hands each frame over at its
+and drawing does not wait for the frame's display time while the lock
+is held either: each frame is handed over at its
 time and it is flushed then. A window on screen is composited whole, so
 there is no tearing.
 
@@ -253,7 +252,7 @@ class Place(NamedTuple):
 
 def pixel_format_attrs(profile: int, accelerated: bool) -> list[int]:
     """NSOpenGLPixelFormat's attributes, 0-terminated: the profile,
-    double-buffered, 24-bit colour, no depth or stencil (mpv draws a flat
+    double-buffered, 24-bit colour, no depth or stencil (the player draws a flat
     picture), GPUs that drive no display allowed (as Qt's own context does:
     the automatic graphics switching of a Mac with two)."""
     attrs = [PFA_OPENGL_PROFILE, profile, PFA_DOUBLE_BUFFER, PFA_COLOR_SIZE, 24,
@@ -302,7 +301,7 @@ _GL: list[Any] = []
 
 def opengl() -> tuple[Any, str]:
     """The OpenGL framework through ctypes (its CGL calls and the GL
-    functions mpv asks for), loaded once; (None, why) when it cannot be."""
+    functions the player asks for), loaded once; (None, why) when it cannot be."""
     if _GL:
         return _GL[0], ""
     try:
@@ -354,7 +353,7 @@ def _main_only(what: str) -> None:
 
 
 class _Held:
-    """A GL call outside a frame (mpv's update, its render context made or
+    """A GL call outside a frame (the player's update, its render context made or
     skipped): the context's gate and CGL lock held around it."""
     __slots__ = ("_gl",)
 
@@ -388,7 +387,7 @@ class MacGL:
     window's thread decides which view it draws into). *appkit*, *objc_mod*
     and *lib* (the OpenGL framework) stand in for the real ones in tests."""
 
-    #: mpv's render does not wait for the frame's display time while the
+    #: Drawing does not wait for the frame's display time while the
     #: CGL lock is held (see the module's docstring).
     render_args: dict[str, Any] = {"block_for_target_time": False}
     #: Uneven frames are said in the log (media/frame_pace.py).
@@ -734,10 +733,10 @@ class MacGL:
             self._end_frame(True)
 
     def free(self, rctx: Any) -> None:
-        """At the render thread's end: mpv's render context freed with this
+        """At the render thread's end: the player's render context freed with this
         context current, then nothing current on this thread. Its view is
         let go of on the window's thread (close). Freed even if the gate
-        stayed busy: libmpv's core must not go before its render context."""
+        stayed busy: the player's core must not go before its render context."""
         held = self._wait_gate()
         try:
             if held:

@@ -1,6 +1,6 @@
 """Plain-language diagnosis of why a stream won't play.
 
-mpv only ever reports a generic "loading failed", which tells an end user
+What the player says of a stream that does not load tells an end user
 nothing. When playback gives up, probe the account (Xtream) and the stream URL
 and turn the result into one human sentence the UI can show - no debug mode
 required. Runs in a worker thread (it does blocking HTTP), so keep it

@@ -17,8 +17,8 @@ archive (its bar is the programme's), and not at all while Settings >
 Playback's "Show Skip intro" is off. Credits give way to the "Next episode"
 card when it is up: it offers more.
 
-Nothing is told to mpv at a stream's start (``_skip_fresh`` only forgets the
-last title's marks); a skip is one absolute seek. mpv takes it a moment
+Nothing is told to the player at a stream's start (``_skip_fresh`` only forgets the
+last title's marks); a skip is one absolute seek. The player takes it a moment
 later, so until the picture has left the stretch skipped - or ``SETTLE_S``
 has gone by - that stretch's pill stays away (``_skip_landing``): one press
 is enough, and a recap skipped into an intro offers the intro once it is
@@ -41,7 +41,7 @@ from ..i18n import tr
 SETTING = "skip_intro_show"
 #: How long the pill stays up untouched (ms).
 SHOW_MS = 8000
-#: How long a stretch just skipped stays without its pill while mpv's seek
+#: How long a stretch just skipped stays without its pill while the player's seek
 #: is on its way (s) - the position poll still reads the old place meanwhile.
 SETTLE_S = 5.0
 _WORDS = {skip_marks.INTRO: "skip_intro", skip_marks.RECAP: "skip_recap",

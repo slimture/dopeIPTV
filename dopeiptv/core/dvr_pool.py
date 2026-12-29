@@ -88,7 +88,7 @@ class DvrPool:
     MAX_FROZEN = 8
     TICK = 5.0              # seconds between checks of time and space
     # How long a channel whose provider sent a page or a message instead of
-    # a stream plays without the buffer (mpv opens it, as before the buffer).
+    # a stream plays without the buffer (the player opens it, as before the buffer).
     REFUSED_FOR = 600.0
 
     def __init__(self, base: Path, keep_seconds: float, max_bytes: int,
@@ -139,7 +139,7 @@ class DvrPool:
         it was watched before (or is being recorded), else a new one - the
         connection of source *source* (its id) from now. NotAStream for one
         whose provider sent a page or a message instead of a stream: this
-        session it plays as it did before the buffer (mpv opens the address
+        session it plays as it did before the buffer (the player opens the address
         and says what it found). *private*: watched privately from its
         start - a new session's buffer in memory where there is room.
         *ingest_factory*: a new session's connection, in place of the

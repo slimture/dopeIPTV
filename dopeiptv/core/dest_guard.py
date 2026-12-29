@@ -26,7 +26,7 @@ should not go:
   to. Asked for every redirect requests follows (``get_redirect_target``
   in core/_lazy_requests.py) and those the app follows by hand.
 
-Stream addresses the player and recorder open themselves (mpv, FFmpeg) are
+Stream addresses the player opens itself are
 judged as written by core/stream_address.py; their own DNS lookups and
 redirects are theirs - docs/SECURITY.md says so.
 

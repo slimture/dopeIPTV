@@ -1,4 +1,4 @@
-"""Embedded in-app video player (libmpv OpenGL render API)."""
+"""Embedded in-app video player: the picture, its controls, what plays."""
 
 from __future__ import annotations
 
@@ -410,7 +410,7 @@ SUB_COLORS = {"white": "#FFFFFF", "yellow": "#FFE14D", "grey": "#D0D0D0"}
 
 
 def _sub_look(s, set_opt) -> None:
-    """Style text subtitles (SRT, WebVTT...) from Settings. libass styling,
+    """Style text subtitles (SRT, WebVTT...) from Settings,
     applied to the playing stream at once - nothing is reinitialised.
     sub-scale sizes styled (ASS) subtitles too; their colours are theirs."""
     scale = str(s.value("sub_scale", "100") or "100")
@@ -418,9 +418,7 @@ def _sub_look(s, set_opt) -> None:
     set_opt("sub-color",
             SUB_COLORS.get(s.value("sub_color", "white"), "#FFFFFF"))
     box = s.value("sub_background", "false") == "true"
-    # mpv 0.38+ draws a box from sub-border-style; older builds from a
-    # sub-back-color that is not transparent. Both are set: the one a build
-    # does not have just fails (set_opt swallows it).
+    # The box is asked for by its style, and drawn in the back colour.
     set_opt("sub-border-style",
             "background-box" if box else "outline-and-shadow")
     set_opt("sub-back-color", "#B3000000" if box else "#00000000")
@@ -507,7 +505,7 @@ _PLAIN_VALUE = re.compile(r"[A-Za-z0-9._:/+-]*")
 
 def _option_value(value: str) -> str:
     """*value* as loadfile's list of options takes it whole: as it is when
-    it holds nothing that list reads as its own, else in mpv's quoting by
+    it holds nothing that list reads as its own, else in the player's quoting by
     length, ``%<bytes>%<value>`` - a comma in a user agent, an equals sign
     or a colon in an address stay the value's."""
     text = str(value)
@@ -521,7 +519,7 @@ NO_RECONNECT = {"reconnect": "no"}
 
 
 def buffer_options(url: str) -> dict[str, str]:
-    """Keep the player's own keyed loopback reads off FFmpeg's environment
+    """Keep the player's own keyed loopback reads off the environment's
     proxy. Never change the proxy of the upstream or a web playlist."""
     if os.environ.get("http_proxy") and re.fullmatch(
             r"http://127\.0\.0\.1:\d+/(?:[A-Za-z0-9_-]{24}/(?:live|s/\d+)\.ts"
@@ -537,14 +535,14 @@ def load_with_options(m, url: str, options: dict[str, str]) -> None:
               ",".join(f"{k}={_option_value(v)}" for k, v in options.items()))
 
 
-#: mpv's output that plays nothing and keeps the time: what a muted player
+#: The player's output that plays nothing and keeps the time: what a muted player
 #: opens instead of a stream to the system's sound server.
 QUIET_AO = "null"
 
 
 def ao_text(value) -> str:
-    """mpv's ``ao`` option as text to set it back: "" for its own choice,
-    else the outputs' names in order (what a user's mpv options asked)."""
+    """The player's ``ao`` option as text to set it back: "" for its own choice,
+    else the outputs' names in order (what a user's player options asked)."""
     if isinstance(value, str):
         return "" if value == QUIET_AO else value
     try:
@@ -561,7 +559,7 @@ FILE_END_WAIT = 2.0
 
 def end_file_options(m, wait: float = FILE_END_WAIT) -> bool:
     """End the file load_with_options loaded, and wait until its options
-    are back, before the next stream's are set. mpv puts back what such a
+    are back, before the next stream's are set. The player puts back what such a
     file replaced when it ends - with loadfile replace that is after the
     next stream had written its own, which were lost: the first stream
     after a web page played without Nerd's low latency, or with the buffer
@@ -610,27 +608,27 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                      SleepTimerMixin, SpeedMixin, OriginPillMixin, SnapshotMixin, ClipMixin, SoundOutputMixin,
                      AbLoopMixin, ChaptersMixin, SkipIntroMixin, ThumbsMixin, StatsOverlayMixin, TracksMixin,
                      AccountNoticeMixin, QWidget):
-    """Video pane with libmpv OpenGL rendering, control bar, and fullscreen overlay."""
+    """Video pane with the picture, a control bar, and fullscreen overlay."""
 
     _info_loaded = pyqtSignal(str)
     _info_reconfig = pyqtSignal()
-    # (mpv's event thread) what the loading indicator follows, and its value:
+    # (the player's event thread) what the loading indicator follows, and its value:
     # media/loading_overlay.py.
     _ld_event = pyqtSignal(str, object)
-    # (mpv's event thread) file-loaded with its path, or the track list
+    # (the player's event thread) file-loaded with its path, or the track list
     # changed: media/audio_only.py.
     _ao_event = pyqtSignal(str, str)
     # (the core's event thread) a ClearKey key does not fit: media/key_watch.py.
     _kw_wrong = pyqtSignal(int)
     # The stream's ClearKey key does not fit.
     keys_wrong = pyqtSignal()
-    # (mpv's event thread) a file of a start failed, or (negative) the start
+    # (the player's event thread) a file of a start failed, or (negative) the start
     # came to its picture: media/start_said.py.
     _said_event = pyqtSignal(int)
     # The stream play() opened turned out to be sound with no picture
     # (True), or to have one after all (False): once per change.
     audio_only_changed = pyqtSignal(bool)
-    # A song of one's own music mpv moved on to by itself, its path
+    # A song of one's own music the player moved on to by itself, its path
     # (media/gapless.py): the window starts it as the next song.
     gapless_moved = pyqtSignal(str)
     stream_info_changed = pyqtSignal(str, object)
@@ -698,7 +696,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # Night mode switched on or off - the options menu, the window's key or
     # Settings: the window says so.
     night_mode_changed = pyqtSignal(bool)
-    # (mpv's thread, or this one) A picture of what plays: its path, and
+    # (the player's thread, or this one) A picture of what plays: its path, and
     # whether it was saved (media/snapshot.py).
     picture_taken = pyqtSignal(str, bool)
     # The sound output chosen is not here: the system's default plays, and
@@ -713,7 +711,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     OVERLAY_HIDE_MS = 3000
     VIDEO_BOX_HEIGHT = 260
-    # How long mpv may sit idle (buffer-starved) while not paused before we
+    # How long the player may sit idle (buffer-starved) while not paused before we
     # treat the stream as frozen and ask for a reconnect.
     STALL_SECS = 12
     # Minutes a Left/Right arrow press moves the timeshift live timeline (at the
@@ -803,7 +801,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._chan_store = None
         # Sound with no picture (media/audio_only.py).
         self._ao_init()
-        # The next song handed to mpv before this one ends (media/gapless.py).
+        # The next song handed to the player before this one ends (media/gapless.py).
         self._gl_init()
         # Where the playing stream's audio delay is kept, if it is: its
         # channel's settings or (anything else) a key of its own.
@@ -851,12 +849,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             video_mode.choose_mac_way(settings.value(video_mode.MAC_KEY, ""))
         self.video = make_video_surface(self)
         # Hardware-decode preference from Settings, staged on the widget before
-        # its lazy GL init builds the mpv core (env DOPEIPTV_HWDEC still wins).
+        # its lazy GL init builds the player's core (env DOPEIPTV_HWDEC still wins).
         if settings is not None:
             self.video.hwdec_pref = str(
                 settings.value("hwdec_mode", "") or "") or None
-        # Route mpv errors through a filter so a user-initiated stop doesn't
-        # surface the "aborted / loading failed" mpv fires while it winds
+        # Route the player's errors through a filter so a user-initiated stop doesn't
+        # surface the "aborted / loading failed" the player fires while it winds
         # the stream down as a "Stream error" toast.
         self._stopping = False
         self._play_args: tuple | None = None
@@ -1214,11 +1212,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._sleep_badge_timer.setInterval(2500)
         self._sleep_badge_timer.timeout.connect(self._maybe_hide_sleep_badge)
 
-        # Black cover widget that sits over the mpv render surface when we
+        # Black cover widget that sits over the player's render surface when we
         # want the pane to be visibly black. Painted with a plain QPalette
         # background so it works even if GL cleaning is unreliable on the
         # user's compositor (Wayland's KDE/Hyprland stack sometimes still
-        # shows the last mpv frame or tearing artefacts through paintGL's
+        # shows the last player frame or tearing artefacts through paintGL's
         # glClear). setAutoFillBackground guarantees Qt fills it every paint.
         #
         # Parented to the PLAYER, not the video widget: a child widget on top
@@ -1258,7 +1256,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._ld_event.connect(self._movie_seek_event)
         # A ClearKey key that does not fit, told by the decoders.
         self._kw_init()
-        # What mpv said while a stream that never played started.
+        # What the player said while a stream that never played started.
         self._said_init()
 
         # Top-left "am I live?" badge: red LIVE at the live edge, a neutral
@@ -1502,7 +1500,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._reveal_center()
 
     def _on_playback_error(self, msg: str) -> None:
-        # Suppress the aborted-playback / "loading failed" mpv fires while a
+        # Suppress the aborted-playback / "loading failed" the player fires while a
         # user-initiated stop unwinds the current stream. Any error after
         # play() has cleared the flag is a real one and gets forwarded.
         if self._stopping:
@@ -1572,7 +1570,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._click_timer.start()
 
     def _mpv_seekable(self) -> bool:
-        """Whether the underlying mpv stream can seek (has a real duration),
+        """Whether what plays can be sought in (has a real duration),
         independent of _seek_mode - a catch-up archive segment is seekable even
         in 'timeline' mode, so arrows can fine-seek inside it."""
         if self.local_buffer_window() is not None:
@@ -1606,7 +1604,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._relative_seek(-step if back else step)
             return True
         if timeline:
-            # Timeshift live edge mpv won't fine-seek: swallow the bare arrow so
+            # Timeshift live edge the player won't fine-seek: swallow the bare arrow so
             # it doesn't swap the channel, but don't do a jarring multi-minute
             # jump - Shift+arrow steps into the archive when you want that.
             return True
@@ -1633,7 +1631,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def wheel_seek(self, notches: int) -> bool:
         """*notches* of the mouse wheel over the picture (#64): that many
-        seek steps, forward for the wheel turned up - as mpv's own wheel
+        seek steps, forward for the wheel turned up - as the player's own wheel
         does. True when it sought."""
         if not notches or not self.wheel_can_seek():
             return False
@@ -1677,11 +1675,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def _nudge_volume(self, delta: int) -> None:
         """Bump the volume by *delta* (the slider's valueChanged applies it to
-        mpv and unmutes if needed)."""
+        the player and unmutes if needed)."""
         self.vol.setValue(max(0, min(100, self.vol.value() + delta)))
 
     def _on_mpv_eof(self) -> None:
-        """mpv says the file ended normally. Raise finished() once, sharing
+        """The player says the file ended normally. Raise finished() once, sharing
         the guard with the eof-reached poll so whichever notices first wins
         and the other is a no-op."""
         try:
@@ -1690,14 +1688,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             if self._eof_seen:
                 return
             if self._gl_eof_ignored():
-                return      # mpv goes on to the next song by itself (gapless)
+                return      # the player goes on to the next song by itself (gapless)
             if self._dvr is not None and self._dvr_on_eof():
                 return      # the app's own buffer goes on from the store
             self._eof_seen = True
             log.info("eof event: %s", url_for_log(self.current_url))
             self._tell_end()
         except RuntimeError:
-            # This arrives from mpv's event thread via a queued connection,
+            # This arrives from the player's event thread via a queued connection,
             # so it can land after the player's C++ object is gone (quit
             # while a file happens to end). Nothing left to tell.
             pass
@@ -1705,7 +1703,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     def _tell_end(self) -> None:
         """What played ended: finished() - or, a film or an episode from the
         network that broke off far from its end, dropped(): its connection
-        went, and mpv says the same of both."""
+        went, and the player says the same of both."""
         at = self._broke_off()
         if at is None:
             self.finished.emit()
@@ -1895,9 +1893,9 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     def _hwdec_base(self) -> str:
         """The decode mode to use (env > setting > software default).
 
-        Default is 'no' (software), like standalone mpv: modern CPUs decode
-        even 4K 10-bit HEVC/HDR fine, and it sidesteps the driver hazards of the
-        libmpv OpenGL render API entirely. Users opt into hardware decoding from
+        Default is 'no' (software): modern CPUs decode even 4K 10-bit
+        HEVC/HDR fine, and it sidesteps the driver hazards of the graphics
+        card entirely. Users opt into hardware decoding from
         Settings > Playback (or the DOPEIPTV_HWDEC env override)."""
         return (os.environ.get("DOPEIPTV_HWDEC")
                 or (str(self._settings.value("hwdec_mode", "") or "")
@@ -1906,7 +1904,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def apply_default_options(self, load: bool = False,
                               live: bool = True) -> None:
-        """Apply persistent playback defaults from Settings to the mpv core.
+        """Apply persistent playback defaults from Settings to the player's core.
         *load*: a stream is about to open (play()), and which subtitle track
         it opens with is decided too - *live* says whether it is a channel.
         Otherwise (a Settings save) the track playing is left as it is."""
@@ -1951,7 +1949,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         for prop, value in channel_prefs.aspect_props(aspect):
             set_opt(prop, value)
 
-        # Video filters. These are plain mpv properties, applied live on the
+        # Video filters. These are plain the player properties, applied live on the
         # running core.
         #  - deinterlace (core/deinterlace.py); a channel's own Nerd setting wins.
         #  - sharpen: unsharp mask strength (0 = off).
@@ -1990,8 +1988,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def position_or_start(self) -> float:
         """Where what plays is, for those who follow it from elsewhere (the
-        home server's paired devices, ui/mw_server.py): mpv's time once the
-        stream has played, before that the start it was asked for - mpv
+        home server's paired devices, ui/mw_server.py): the player's time once the
+        stream has played, before that the start it was asked for - the player
         says 0 while it opens a film at its resume point, and a device that
         joined then read the film from its beginning, which the server never
         fetched."""
@@ -2009,7 +2007,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     # -- web pages through yt-dlp (YouTube, Twitch: ui/mw_webstreams.py) ------
 
     def _core(self):
-        """The mpv core, made now if the surface has not made it yet (as
+        """The player core, made now if the surface has not made it yet (as
         play() does)."""
         if self.video.mpv is None:
             self.video.show()
@@ -2060,7 +2058,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     def loop_next(self) -> None:
         """Arm the next play() as a file played over and over - a channel
         that is a film on a loop (the demo's, providers/demo.py): no rewind
-        buffer, mpv's loop-file for that file alone, so it starts again at
+        buffer, the player's loop-file for that file alone, so it starts again at
         its end with no reconnect. Consumed by play(), whatever it opens."""
         self._loop_armed = True
 
@@ -2072,12 +2070,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # local_buffer: a live channel, which gets the rewind buffer unless
         # Settings turned it off. own_buffer False: never dopeIPTV's own
         # (an address opened by hand, which need not be a stream at all) -
-        # mpv opens it, with mpv's own rewind. outside: an address from
+        # the player opens it, with the player's own rewind. outside: an address from
         # outside the source's lists, not on its server - none of its Nerd
         # headers, user agent, proxy or route (core/nerd.same_server).
         # An address that is no stream, whoever asks for it - a filter graph
         # or an edit list in the address itself (core/stream_address.py) -
-        # is never handed to mpv. A source's addresses are looked at where
+        # is never handed to the player. A source's addresses are looked at where
         # they are handed out; this is the last look.
         why = stream_address.refusal(url, remote=False)
         if why:
@@ -2118,7 +2116,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self.refusal = ""
         self._at_drop = False
         # A file played over and over (loop_next, one-shot): never through
-        # the rewind buffer - mpv loops the file itself.
+        # the rewind buffer - the player loops the file itself.
         self._loop_this, self._loop_armed = self._loop_armed, False
         if self._loop_this:
             local_buffer = False
@@ -2133,12 +2131,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                                                "buffer_key": buffer_key, "web": web,
                                                "own_buffer": own_buffer,
                                                "outside": outside})
-        # The song of one's own music mpv moved on to by itself (the queue's
+        # The song of one's own music the player moved on to by itself (the queue's
         # next, media/gapless.py) plays already: nothing is loaded again.
         # Anything else lets a next song go - the load below replaces it.
         if self._gl_take(url):
             return True
-        # Its steps, in the order mpv must hear them (tests/test_play_ops.py
+        # Its steps, in the order the player must hear them (tests/test_play_ops.py
         # holds every word): this stream's state, where it is read from, a
         # fresh start, the core, its base options, normal speed, the app's
         # defaults and night mode, Nerd's and the way out, the tracks kept,
@@ -2244,12 +2242,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def _play_source(self, url: str, buffer_key: str | None, live: bool,
                      local_buffer: bool, web: bool, own_buffer: bool) -> str | None:
-        """Where mpv reads it from: server mode's session of this channel,
+        """Where the player reads it from: server mode's session of this channel,
         else the app's own rewind buffer, else (None) the address itself;
         the rewind row made ready for it."""
         # A session of the app's own buffer ends here: its provider
         # connection goes before the next stream opens one. Then, where
-        # Settings asks for it, a live channel gets one: mpv plays its local
+        # Settings asks for it, a live channel gets one: the player plays its local
         # server, and the session reads the provider.
         self._end_dvr()
         # Server mode streams this channel to other devices already: its
@@ -2291,7 +2289,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # this connection - with no rewind row (local_buffer stays off).
             source = self._dvr_start(url, buffer_key)
         if leaving is not None and source is None:
-            leaving()               # mpv opens it itself, the one before closed
+            leaving()               # the player opens it itself, the one before closed
         if tuner and source is None:
             raise TunerRefused(dvb_tuner.words(url))
         self._local_buffer_enabled = local_buffer
@@ -2327,13 +2325,13 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._hide_seek_ui()
 
     def _play_core(self):
-        """The mpv core (play() started it first of all, _core_start)."""
+        """The player core (play() started it first of all, _core_start)."""
         if self.video.mpv is None:
             raise RuntimeError("OpenGL context not ready")
         return self.video.mpv
 
     def _core_start(self) -> None:
-        """The mpv core started if it was not - the window-thread surface in
+        """The player core started if it was not - the window-thread surface in
         the place of one that could not start. The event loop runs here."""
         if self.video.mpv is None:
             self.video.show()
@@ -2350,14 +2348,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def _play_base_options(self, m, title: str, local_buffer: bool) -> None:
         """What every stream starts with: the last web page's options ended,
-        picture and sound tracks on auto, its title, mpv's cache and rewind
+        picture and sound tracks on auto, its title, the player's cache and rewind
         (never on a disk for a private playback), the decoder."""
         # A web page's file had options of its own: it ends first, so
-        # that mpv does not put them back over what is set below.
+        # that the player does not put them back over what is set below.
         if self._own_file_options:
             self._own_file_options = False
             end_file_options(m)
-        # Re-enable mpv's video output in case a previous stop() set it
+        # Re-enable the player's video output in case a previous stop() set it
         # to "no" - without this the stream would play with audio only.
         # Also reset the audio track to auto: picking a specific track
         # earlier pins aid to that track *index*, and that index leaks into
@@ -2395,7 +2393,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             pass
 
     def _file_leaving(self):
-        """The film mpv reads from a provider now, as a connection on its way
+        """The film the player reads from a provider now, as a connection on its way
         out: the rewind buffer's to the same provider opens once it is closed
         (core/dvr_ingest.Leaving) - it opened some milliseconds before, two
         on an account with one. What ends the waiting, or None for none."""
@@ -2475,7 +2473,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     def _play_tracks(self, m, live: bool) -> None:
         """The tracks and subtitles kept for this title (one-shot)."""
         # Remembered per-title track choices (resume): set before load,
-        # exactly like the multiview cells do - mpv keeps a sid/aid set
+        # exactly like the multiview cells do - the player keeps a sid/aid set
         # while loading and selects that track once the file's tracks are
         # known. One-shot: consumed here so the next stream starts clean.
         pref_aid, pref_sid = self._pref_aid, self._pref_sid
@@ -2509,7 +2507,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                           _subtitle_to_load(path))
             if sub_files and pref_sid is None:
                 # Chosen for this title on purpose: shown, whatever the
-                # default subtitle mode says (mpv prefers an external
+                # default subtitle mode says (the player prefers an external
                 # track when it picks one).
                 self._sub_rule = None
                 m["sid"] = "auto"
@@ -2549,7 +2547,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         """Where it starts, what watches it (stream information, sound
         alone, the loading indicator), the load itself - a web page's and
         an RTSP stream's with their own options - and unpaused again."""
-        # Resume playback at a saved offset (in seconds) via mpv's start
+        # Resume playback at a saved offset (in seconds) via the player's start
         # option; reset it otherwise so it doesn't leak to the next file.
         # A local channel joins by its clock, even in the first second.
         # Its schedule is in milliseconds. Ordinary resume keeps its floor.
@@ -2561,7 +2559,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             m["start"] = str(self._asked_start) if self._asked_start else "none"
         except Exception:
             pass
-        # What mpv opens: the address, or the bridge's alias for a host
+        # What the player opens: the address, or the bridge's alias for a host
         # whose certificate the source pins (core/nerd.opened_for) - said to
         # the hook that judges what a playlist it answers with names
         # (media/open_guard.py).
@@ -2571,7 +2569,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._arm_stream_info(m, opened)
         except Exception as e:
             log.debug("Stream info unavailable: %s", e)
-        # Whether it is sound alone - known once mpv lists its tracks.
+        # Whether it is sound alone - known once the player lists its tracks.
         # Only read here: the window draws the visualiser for it.
         try:
             self._ao_arm(m, opened)
@@ -2620,10 +2618,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             load_with_options(m, opened, file_options)
             self._own_file_options = True
         self.current_url = url
-        # Unpause AGAIN, after the load. keep-open=yes pauses mpv when a
+        # Unpause AGAIN, after the load. keep-open=yes pauses the player when a
         # file ends, and that pause is PLAYER state, not file state: it
         # survives loading the next one. Clearing it before the load (as
-        # above) is not enough, because mpv is still sitting at the old
+        # above) is not enough, because the player is still sitting at the old
         # file's end and re-asserts it - which is why autoplay put the
         # next episode on screen and left it standing still.
         self._user_paused = False
@@ -2771,11 +2769,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self.program_seek.emit(int(self._program_to[0]))
 
     def _movie_seek_event(self, name: str, _value: object) -> None:
-        """Publish a deliberate jump only once mpv has started at its target.
+        """Publish a deliberate jump only once the player has started at its target.
 
         Immediately after the command both the old position and seeking=false
         can still be observed. A follower would consume the new counter too
-        soon. Reuse mpv's ordered events, delivered on the window thread.
+        soon. Reuse the player's ordered events, delivered on the window thread.
         """
         if name == "seek":
             self._movie_seek_seen = getattr(self, "_movie_seek_requested", 0)
@@ -3287,7 +3285,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         except Exception:
             return
         self._sync_pause_label(paused)
-        # One's own music: the next song handed to mpv, or on to it; the
+        # One's own music: the next song handed to the player, or on to it; the
         # words sung now, where Now playing shows them (media/now_playing.py).
         self._gl_poll(m)
         self._np_tick(pos, dur)
@@ -3302,7 +3300,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._update_nextup(float(pos or 0.0), float(dur or 0.0))
         self._chapters_poll(dur)           # once per stream (media/chapters.py)
         self._update_skip(float(pos or 0.0), float(dur or 0.0))
-        # Freeze watchdog: mpv reports core-idle while it has nothing to render
+        # Freeze watchdog: the player reports core-idle while it has nothing to render
         # (buffer starved / stream stalled). If that persists while we're not
         # paused, the stream has frozen - ask for a reconnect. Covers live too,
         # which returns below as non-seekable.
@@ -3310,7 +3308,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             idle = bool(m.core_idle) and self.current_url is not None
         except Exception:
             idle = False
-        # Playing: whatever mpv event did not come, nothing is loading.
+        # Playing: whatever event did not come, nothing is loading.
         if self._ld_phase is not None or self._ld_buffering:
             self._ld_poll(played is not None and self.current_url is not None
                           and not paused and not idle)
@@ -3343,7 +3341,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             if hit:
                 self._contest_told = True
                 self.contested.emit()
-        # Natural end-of-file: with keep-open=yes mpv pauses on the last frame
+        # Natural end-of-file: with keep-open=yes the player pauses on the last frame
         # and flags eof-reached. Emit finished() once so the app can autoplay
         # the next episode. (Live streams never end, so this never fires there.)
         try:
@@ -3356,7 +3354,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             if not self._eof_seen:
                 self._eof_seen = True
                 # The decisive line for "the queue stopped after one track":
-                # if this never appears, mpv never reported end-of-file and
+                # if this never appears, the player never reported end-of-file and
                 # nothing downstream was ever asked to play the next one.
                 log.info("eof reached: %s", url_for_log(self.current_url))
                 self._tell_end()
@@ -3379,7 +3377,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         seekable = (bool(dur) and dur > 1
                     and self._seek_mode not in ("live", "timeline"))
         # In 'program' mode the bar is virtual and always present: scrubbing it
-        # re-loads the archive, which briefly zeroes mpv's duration. Keep the
+        # re-loads the archive, which briefly zeroes the player's duration. Keep the
         # bar shown (with its known window) across that blip so it doesn't
         # collapse and re-stretch on every seek.
         program_bar = self._seek_mode == "program" and self._program_window > 1
@@ -3513,7 +3511,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             try:
                 m["mute"] = self._muted
                 # The sliders moved with their signals blocked, so _set_volume
-                # never ran and mpv was never told the new level. Push it here:
+                # never ran and the player was never told the new level. Push it here:
                 # a stream that STARTED while muted was handed the muted
                 # slider's 0 as its volume, and clearing the mute flag does not
                 # undo a zero volume - it stayed silent until the film was
@@ -3526,7 +3524,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def _quiet_output(self, m, reload: bool) -> None:
         """While muted the player opens no sound output of its own for the
-        next stream (mpv's null output keeps the time): a stream to the
+        next stream (the player's null output keeps the time): a stream to the
         system's sound server for every channel, even muted, made it
         renegotiate, and another program's sound (Spotify) crackled at each
         change. Muting what plays now only mutes it - the output it has
@@ -3617,28 +3615,28 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # Tell the main window first (while position/duration are still valid)
         # so it can remember this item as last-active and save its resume point.
         self.stopped.emit()
-        # Flip the video pane to blank BEFORE telling mpv to stop. On Wayland
-        # mpv's update_cb can fire once more after command("stop") is issued;
-        # if we hadn't blanked yet, that callback would repaint with an mpv
-        # context that libmpv has already begun tearing down and segfault the
+        # Flip the video pane to blank BEFORE telling the player to stop. On Wayland
+        # the player's update_cb can fire once more after command("stop") is issued;
+        # if we hadn't blanked yet, that callback would repaint with the player
+        # context that the player has already begun tearing down and segfault the
         # whole app. Blanking first makes any late repaint a harmless clear.
         self.video.set_blank(True)
         # Flag "we are stopping" so the playback-error handler ignores the
-        # aborted-playback messages libmpv fires while it winds the current
+        # aborted-playback messages the player fires while it winds the current
         # stream down - without this, a user-initiated stop shows a scary
         # "Stream error: loading failed" toast.
         self._stopping = True
         m = self.video.mpv
         if m is not None:
-            # Disable mpv's video output too, so nothing at all renders back
+            # Disable the player's video output too, so nothing at all renders back
             # through the render context - defeats the "stale last frame" and
             # "torn artefacts" the pane shows when only Qt clears the FBO.
             try:
                 m["vid"] = "no"
             except Exception:
                 pass
-            # Clear the playlist and issue stop. (Feeding mpv a null: source
-            # to force a black frame turned out to be wrong: mpv rejects it
+            # Clear the playlist and issue stop. (Feeding the player a null: source
+            # to force a black frame turned out to be wrong: the player rejects it
             # and fires a "loading failed" error that the UI showed to the
             # user on every manual stop.)
             for cmd in (("playlist-clear",), ("stop",)):
@@ -3666,8 +3664,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._sync_pause_label(True)
         self._mac_show_cursor()
         # Force several deferred repaints - the compositor sometimes ignores a
-        # single update() while it's still animating the last mpv frame, and
-        # any late mpv update_cb also just re-hits the blank branch.
+        # single update() while it's still animating the last player frame, and
+        # any late player update_cb also just re-hits the blank branch.
         QTimer.singleShot(0, self.video.update)
         QTimer.singleShot(80, self.video.update)
         QTimer.singleShot(240, self.video.update)

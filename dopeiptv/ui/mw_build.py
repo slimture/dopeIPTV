@@ -997,7 +997,7 @@ class _BuildMixin(_BuildDetailMixin):
         self._resume_timer.timeout.connect(self._ow_tick)
         self._resume_timer.start(12_000)
         # High-water playback progress (percent) of the current title. Kept
-        # up to date by the resume timer because mpv stops reporting a
+        # up to date by the resume timer because the player stops reporting a
         # position once the file has ended - without this, a title watched
         # to the very end would read as 0% at auto-mark time.
         self._playback_max_pct = 0.0

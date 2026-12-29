@@ -413,8 +413,7 @@ class _WebStreamsMixin:
         lp = getattr(self, "_last_playback", None) or {}
         live = ytdlp.looks_live(url)
         if not name and lp.get("key") == url:
-            # The page's own title, as the hook gave it to mpv, or as yt-dlp
-            # said it when the app asked.
+            # The page's own title, as yt-dlp said it when the app asked.
             shown = str(lp.get("title") or "")
             name = (self._web_playing_title(lp)
                     or ("" if shown == ytdlp.display_name(url) else shown))
@@ -429,7 +428,7 @@ class _WebStreamsMixin:
             self.list_model.refresh_all()
 
     def _web_playing_title(self, lp: dict) -> str:
-        """The page's own title, as the hook gave it to mpv."""
+        """The page's own title, as yt-dlp said it."""
         try:
             title = str(self.player.video.mpv.media_title or "")
         except Exception:      # no player, no core, nothing playing

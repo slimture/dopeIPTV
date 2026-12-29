@@ -1,7 +1,7 @@
 """The rolling store of an application-kept live rewind buffer.
 
 A live channel's MPEG-TS bytes go into short segment files, a run of them
-per provider connection. Readers - the local server mpv plays from - take
+per provider connection. Readers - the local server the player plays from - take
 the bytes from any segment on, following new ones as they arrive, and
 stop where their run ends, so a reconnect gap is never played across. Old
 segments go by time, by a byte cap, and when the disk runs low; a segment
@@ -400,7 +400,7 @@ class SegmentStore:
 
     def live_segment(self, lead: float, *, current: bool = False) -> Segment | None:
         """Where to join live: the segment *lead* seconds behind the newest
-        byte, within the newest run, so mpv has something to start from."""
+        byte, within the newest run, so the player has something to start from."""
         with self._cond:
             if not self._segs or (current and not self._live_data()):
                 return None

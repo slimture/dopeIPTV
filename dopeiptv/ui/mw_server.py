@@ -785,7 +785,7 @@ class _ServerMixin:
 
     def _server_player_ended(self) -> bool:
         """The player holds, on its last frame, a film, an episode or a file
-        that played to its end (mpv's keep-open) - never a live channel,
+        that played to its end (the player's keep-open) - never a live channel,
         whose end is the app's reconnect. Nothing plays then and nothing is
         read of its account: to a paired device the window is idle, and its
         connection is free - else an ended film kept the account from every

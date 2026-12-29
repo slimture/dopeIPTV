@@ -312,15 +312,12 @@ def _install_crash_hooks() -> None:
     sys.excepthook = _hook
     threading.excepthook = _thread_hook
     sys.unraisablehook = _unraisable_hook
-    # C-level crashes (segfault before qFatal, mpv, GL) - dump a
+    # C-level crashes (segfault before qFatal, the player, GL) - dump a
     # native backtrace to stderr.
     #
-    # NOT on Windows: libmpv/ffmpeg raise benign first-chance SEH exceptions
-    # (code 0xe24c4a02) as part of normal playback, and faulthandler's
-    # all-threads stack walk in response to each one itself access-violates,
-    # turning harmless exceptions into a hard crash the moment you play a
-    # stream. Linux/macOS never raise those SEH exceptions, so faulthandler is
-    # kept there unchanged.
+    # NOT on Windows: programs' own libraries raise benign first-chance SEH
+    # exceptions there, and faulthandler's all-threads stack walk in response
+    # to each one itself access-violates - a hard crash of a harmless one.
     if sys.platform != "win32":
         # From a terminal, to it; otherwise to a file in the log folder,
         # which the next start reads and offers to send (Help > reports).
@@ -978,9 +975,9 @@ def main() -> int:
 
     rc = app.exec()
     # After the event loop returns, MainWindow.closeEvent has already torn down
-    # mpv, recording, casting and flushed all persistence. Letting the Python
-    # interpreter then garbage-collect the Qt object tree (notably the libmpv
-    # QOpenGLWidget) can segfault on shutdown - the C++ objects get freed in an
+    # the player, recording, casting and flushed all persistence. Letting the Python
+    # interpreter then garbage-collect the Qt object tree (the picture's
+    # QOpenGLWidget among it) can segfault on shutdown - the C++ objects get freed in an
     # order sip/PyQt don't guarantee, especially on newer Pythons. Everything
     # important is already released, so exit hard and skip that GC teardown.
     sys.stdout.flush()

@@ -140,7 +140,7 @@ class _ListsMixin(_SmartFoldersMixin):
         that mode. Fail-open: a probe that errors (or an all-empty result) leaves
         every mode shown, so a transient hiccup or an uncategorised provider
         never blanks a working section. Purely nav visibility - no effect on
-        playback or the mpv/VLC player."""
+        playback."""
         if not self.client:
             return
         self._avail_gen += 1

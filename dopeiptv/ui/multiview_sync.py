@@ -1,4 +1,4 @@
-"""Alignment of already playing multiview cells, only in mpv's cache.
+"""Alignment of already playing multiview cells, only in the player's cache.
 
 Read the players when the menu opens and at activation. Only a group the
 viewer explicitly locked is sampled on the window's existing state timer.

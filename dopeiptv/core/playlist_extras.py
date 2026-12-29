@@ -82,7 +82,7 @@ _PAIR_SPLIT = re.compile(r"[,\s]+")
 @dataclass(frozen=True)
 class Extras:
     """One channel's extras. *headers*: every header but the user agent and
-    the referrer, which mpv takes as options of their own; *keys*: (key id
+    the referrer, which the player takes as options of their own; *keys*: (key id
     in lower-case hex or "" for a key without one, key in lower-case hex);
     *license_url* and *license_headers*: a ClearKey key server; *clearkey*:
     the playlist says the stream is ClearKey-encrypted (with or without a key

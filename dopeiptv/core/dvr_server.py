@@ -1,9 +1,9 @@
-"""The local server mpv plays an application-kept rewind buffer from.
+"""The local server the player plays an application-kept rewind buffer from.
 
 Loopback only, on a port the system picks, and every path starts with a
 token made for this session: nothing else on the machine - or the network -
 can ask it for anything, and no provider address or account is in a URL it
-serves. mpv sees a plain HTTP live TS stream, as from a provider: no length
+serves. The player sees a plain HTTP live TS stream, as from a provider: no length
 and no ranges, so it never tries to seek in it itself.
 """
 from __future__ import annotations
@@ -22,11 +22,11 @@ from .log import log
 from .exclusive_bind import ExclusiveBindMixin, IdleTimeoutMixin
 
 _PATH = re.compile(r"^/([A-Za-z0-9_-]+)/(?:s/(\d+)|(live))\.ts$")
-# Join live this far behind the newest byte, so mpv has something to start from.
+# Join live this far behind the newest byte, so the player has something to start from.
 LIVE_LEAD = 4.0
 # How long a live request may wait for the provider's first bytes.
 FIRST_DATA_WAIT = 25.0
-# mpv hanging up: a seek, a channel change, or giving up on a slow start.
+# The player hanging up: a seek, a channel change, or giving up on a slow start.
 _GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError,
          socket.timeout)
 
@@ -42,7 +42,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
         return      # not onto the app's stderr
 
     def _not_found(self) -> None:
-        # A live request waits up to FIRST_DATA_WAIT for the provider; mpv
+        # A live request waits up to FIRST_DATA_WAIT for the provider; the player
         # has often hung up by then (the channel was changed), and the 404
         # to a closed socket raised out of the handler.
         try:
@@ -97,7 +97,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                 if m.group(2):
                     owner.finished.update((int(m.group(2)), seq))
         except (*_GONE, OSError):
-            pass        # mpv went away (a seek, a channel change)
+            pass        # the player went away (a seek, a channel change)
         finally:
             reader.close()
 
@@ -112,7 +112,7 @@ class _Server(ExclusiveBindMixin, ThreadingHTTPServer):
 
     def handle_error(self, request, client_address) -> None:
         # socketserver's own prints a traceback on the terminal for every
-        # request that fails - a whole screen for mpv hanging up.
+        # request that fails - a whole screen for the player hanging up.
         exc = sys.exc_info()[1]
         if isinstance(exc, _GONE):
             return

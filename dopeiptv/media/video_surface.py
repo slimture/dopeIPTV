@@ -1,5 +1,5 @@
-"""The video surface: the widget mpv draws into (libmpv's OpenGL render
-API) and the plain raster mirror the Linux pop-out shows of it."""
+"""The video surface: the widget the player draws into (its OpenGL render
+context) and the plain raster mirror the Linux pop-out shows of it."""
 
 from __future__ import annotations
 
@@ -34,12 +34,10 @@ def hwdec_choice(owner) -> str:
 
 def gui_render_tuned() -> bool:
     """DOPEIPTV_GUI_RENDER=tuned: the window-thread surface (_MpvGLWidget)
-    without the waits it puts on the window's thread - mpv's render does not
-    block until the frame's display time (and mpv hands the frame over at
-    that time instead of 50 ms early, so sound and picture stay together),
-    the window's swap does not wait for vsync, and a repaint is asked only
-    when mpv has a new frame. Off unless asked for: without it this surface
-    is exactly what it always was."""
+    without the waits it puts on the window's thread - the window's swap does
+    not wait for vsync, and a repaint is asked only when the player has a new
+    frame. Off unless asked for: without it this surface is exactly what it
+    always was."""
     return os.environ.get("DOPEIPTV_GUI_RENDER", "").strip().lower() == "tuned"
 
 
@@ -129,11 +127,11 @@ def _shut_down_all() -> None:
 
 
 class _MpvGLWidget(QOpenGLWidget):
-    """Video surface that owns the mpv render context."""
+    """Video surface that owns the player's render context."""
 
     frame_ready = pyqtSignal()
     playback_error = pyqtSignal(str)
-    # mpv's end-file event said the file ended normally. The authoritative
+    # The player's end-file event said the file ended normally. The authoritative
     # end-of-playback signal; the polled eof-reached property is the backup.
     eof_event = pyqtSignal()
     video_mouse_press = pyqtSignal(object)
@@ -159,10 +157,10 @@ class _MpvGLWidget(QOpenGLWidget):
         self.mpv = None
         self._ctx = None
         self.frameSwapped.connect(self._swapped)
-        # A MIRROR surface (macOS pop-out) owns no mpv and no render context:
+        # A MIRROR surface (macOS pop-out) owns no player and no render context:
         # it renders the OWNER widget's render context into its own FBO, so the
         # same stream shows in a second window without ever reparenting (and
-        # freezing) the real GL surface. mpv only allows one render context per
+        # freezing) the real GL surface. The player only allows one render context per
         # stream, and it renders in any context that shares GL resources with
         # the one it was created against (AA_ShareOpenGLContexts guarantees
         # that here).
@@ -170,9 +168,9 @@ class _MpvGLWidget(QOpenGLWidget):
         if mirror_of is None:
             stop_at_exit(self)
         # Set on the DOCKED surface while a macOS mirror pop-out is showing the
-        # stream: the docked surface then skips mpv rendering (the mirror is the
+        # stream: the docked surface then skips the player's rendering (the mirror is the
         # sole renderer) so the GPU isn't doing the work twice - what made the
-        # pop-out laggy and drove mpv's frame-drop count up.
+        # pop-out laggy and drove the player's frame-drop count up.
         self._render_suspended = False
         self._gl_init_error: str | None = None
         self._blank = False
@@ -208,13 +206,13 @@ class _MpvGLWidget(QOpenGLWidget):
             self.update()
 
     def _has_new_frame(self) -> bool:
-        """Tuned: whether mpv has a frame to show (or one to draw again) -
+        """Tuned: whether the player has a frame to show (or one to draw again) -
         its update callback also comes for things that need no repaint.
         When in doubt, yes."""
         ctx = self._ctx
         if ctx is None:
             return True
-        # mpv may do GL work in update(): this widget's context is current
+        # The player may do GL work in update(): this widget's context is current
         # for it, as for the render.
         try:
             self.makeCurrent()
@@ -231,7 +229,7 @@ class _MpvGLWidget(QOpenGLWidget):
             self.update()
 
     def set_blank(self, blank: bool) -> None:
-        """When blanked, paint solid black instead of mpv's last frame. Used on
+        """When blanked, paint solid black instead of the player's last frame. Used on
         stop so the pane clears instead of freezing on the final image."""
         self._blank = blank
         self.update()
@@ -242,7 +240,7 @@ class _MpvGLWidget(QOpenGLWidget):
 
     def keyPressEvent(self, event) -> None:
         # Plain (unmodified) Left/Right seek and Up/Down volume when the video
-        # has focus (mpv-style). Ctrl+Left/Right stays a channel zap, so only
+        # has focus (as players do). Ctrl+Left/Right stays a channel zap, so only
         # claim the unmodified presses.
         if (event.key() in self._PLAYER_KEYS
                 and event.modifiers() == Qt.KeyboardModifier.NoModifier):
@@ -362,7 +360,7 @@ class _MpvGLWidget(QOpenGLWidget):
         else:
             log.warning("no GL context in initializeGL")
         # A *repeat* initializeGL means the GL context was recreated. Keep the
-        # mpv instance untouched - a fresh instance would tear down the playing
+        # the player's instance untouched - a fresh instance would tear down the playing
         # stream ("Stream error: loading failed" on a window move) - and
         # ALWAYS rebuild the render context against the new context, so the
         # video re-binds without ever interrupting playback or audio.
@@ -379,7 +377,7 @@ class _MpvGLWidget(QOpenGLWidget):
                 self._ctx = None
                 log.error("VID render context rebuild FAILED: %s", e)
             return
-        # Building the mpv render context can fail hard on a weak or
+        # Building the player's render context can fail hard on a weak or
         # software-only GL stack (typically a VM with no GPU acceleration).
         # This runs inside a Qt virtual override (initializeGL), and if the
         # exception were allowed to propagate out of it PyQt aborts the whole
@@ -415,18 +413,18 @@ class _MpvGLWidget(QOpenGLWidget):
         _register_error_callback(self.mpv, self)
 
     def _create_render_context(self) -> None:
-        """Build the mpv OpenGL render context against the CURRENT GL context.
+        """Build the player's OpenGL render context against the CURRENT GL context.
         Split out from _build_mpv_render so it can be rebuilt when the GL
         context is recreated (widget reparent / monitor change) WITHOUT
-        recreating the mpv instance - the stream and audio never stop."""
+        recreating the player's instance - the stream and audio never stop."""
         self._proc_address_fn = _libmpv.MpvGlGetProcAddressFn(
             self._get_proc_address)
         self._ctx = _libmpv.MpvRenderContext(
             self.mpv, opengl_init_params={"get_proc_address": self._proc_address_fn})
-        # mpv fires this render-update callback from its OWN render thread.
+        # The player fires this render-update callback from its OWN render thread.
         # On Linux/macOS emitting a Qt signal from there is fine (Qt posts a
         # queued repaint). On Windows that cross-thread signal emit access-
-        # violates inside libmpv's callback wrapper, so there we set no update
+        # violates inside the callback's wrapper, so there we set no update
         # callback and instead drive repaints from a main-thread timer
         # (poll-render): slightly more GPU when idle, but rock-solid.
         if sys.platform == "win32":
@@ -441,7 +439,7 @@ class _MpvGLWidget(QOpenGLWidget):
     def _free_render_context(self, reason: str = "aboutToBeDestroyed") -> None:
         """Free just the render context - called when its GL context is about
         to be destroyed (reparent, close), and from shutdown. Never touches the
-        mpv instance, so playback/audio continue; paintGL paints black while
+        the player's instance, so playback/audio continue; paintGL paints black while
         _ctx is None, and the next initializeGL rebuilds it."""
         ctx = self._ctx
         self._ctx = None
@@ -470,10 +468,10 @@ class _MpvGLWidget(QOpenGLWidget):
                    "fbo": self.defaultFramebufferObject()})
 
     def _paint_mirror(self) -> None:
-        """Render the OWNER's mpv render context into this mirror's own FBO
+        """Render the OWNER's player render context into this mirror's own FBO
         (macOS pop-out). Only one of the two surfaces is on screen at a time
-        (the docked one is hidden while popped out), so mpv still sees one
-        present per frame. Never touches mpv or the owner's context - if the
+        (the docked one is hidden while popped out), so the player still sees one
+        present per frame. Never touches the player or the owner's context - if the
         owner is between streams (ctx None) or blanked, paint black."""
         owner = self._mirror_of
         ctx = owner._ctx if owner is not None else None
@@ -538,8 +536,8 @@ class _MpvGLWidget(QOpenGLWidget):
             return
         if self._render_suspended:
             # A macOS mirror pop-out is presenting this stream; the docked
-            # surface (covered by a placeholder) skips the mpv render so the
-            # GPU isn't doing it twice. Clear to black and return - mpv is
+            # surface (covered by a placeholder) skips the player render so the
+            # GPU isn't doing it twice. Clear to black and return - the player is
             # untouched.
             self._paint_black(self._ctx)
             return
@@ -556,16 +554,12 @@ class _MpvGLWidget(QOpenGLWidget):
             self._paint_hb_at = time.monotonic()
         if self._paint_n % 300 == 0:
             # frame is the decisive freeze diagnostic: the number of the
-            # frame mpv is on. Advancing across heartbeats while the
-            # on-screen picture is frozen = mpv makes new frames and the
+            # frame the player is on. Advancing across heartbeats while the
+            # on-screen picture is frozen = the player makes new frames and the
             # freeze is presentation/compositing; stuck = the video track
             # itself stalled (audio continues) and the decoder path (e.g.
             # videotoolbox) is the suspect. vf-fps is the same story as a
             # rate, and collapses toward 0 the moment output stops.
-            #
-            # (These replaced "video-pts", which mpv has no such property
-            # for - every heartbeat logged err:AttributeError, which is
-            # error code -8, "mpv property does not exist".)
             def _prop(name: str):
                 # One property per try: a single unsupported name must not
                 # blank the whole probe (the first log run showed None for
@@ -592,11 +586,11 @@ class _MpvGLWidget(QOpenGLWidget):
                       _prop("estimated_vf_fps"),
                       _prop("frame_drop_count"),
                       _prop("demuxer_cache_time"), _prop("hwdec_current"))
-        # Blank branch first so a repaint that arrives mid-stop (when mpv has
+        # Blank branch first so a repaint that arrives mid-stop (when the player has
         # already been told to stop but our _ctx is still around) doesn't try
-        # to render an mpv frame with a half-torn-down context - which
+        # to render the player's frame with a half-torn-down context - which
         # crashes on Wayland. Also guard the render path against a null ctx,
-        # a null current GL context, or an exception bubbling out of libmpv,
+        # a null current GL context, or an exception bubbling out of the player,
         # so any transient race becomes a black frame instead of a segfault.
         if self._blank or self._ctx is None:
             # Self-heal a lost render context. It's freed when this widget's GL
@@ -606,8 +600,8 @@ class _MpvGLWidget(QOpenGLWidget):
             # and the video is stuck black while audio keeps playing - only a
             # fullscreen round-trip brought it back. Rebuild it here against the
             # now-current context instead. Throttled so a genuinely broken GL
-            # stack can't spin, and only while actually playing (mpv alive, not
-            # a deliberate stop-blank). mpv is never touched.
+            # stack can't spin, and only while actually playing (the player alive, not
+            # a deliberate stop-blank). The player is never touched.
             if (not self._blank and self._ctx is None and self.mpv is not None
                     and QOpenGLContext.currentContext() is not None
                     and time.monotonic() - getattr(self, "_ctx_heal_at", 0.0)
@@ -642,7 +636,7 @@ class _MpvGLWidget(QOpenGLWidget):
             else:
                 self._ctx.render(flip_y=True, opengl_fbo=fbo)
             if getattr(self, "_paint_state", "") != "render":
-                # First successful mpv render after blank/failure/startup:
+                # First successful the player render after blank/failure/startup:
                 # the glctx + fbo identities here are the trace's ground
                 # truth for what the video is actually being drawn into.
                 self._paint_state = "render"
@@ -727,9 +721,9 @@ class _MpvGLWidget(QOpenGLWidget):
         while rendering reports success the whole time. Entering fullscreen
         moves this mirror into a new window in exactly the same way, and
         that path never got the fix - which matches the report: picture
-        frozen, audio fine, mpv rendering without a single error.
+        frozen, audio fine, the player's rendering without a single error.
 
-        Pure widget geometry. mpv, the render context and the docked surface
+        Pure widget geometry. The player, the render context and the docked surface
         are not touched."""
         self._settling = True
         try:
@@ -782,9 +776,9 @@ class _RasterMirror(QWidget):
     QOpenGLWidget mirror, and a native QOpenGLWindow subsurface all failed
     identically. Raster widgets, meanwhile, provably DO show there (the
     control bar does). So the pop-out video is painted as images: each mirror
-    tick renders mpv into an offscreen FBO in the DOCKED widget's GL context
+    tick renders the player into an offscreen FBO in the DOCKED widget's GL context
     (the one context that demonstrably presents) and blits the readback here.
-    The docked mpv instance and render context are never touched, moved or
+    The docked player's instance and render context are never touched, moved or
     freed - nothing in the playback path can break. Cost: a GPU->CPU readback
     per frame, capped at ~30 fps and sized to the pop-out."""
 

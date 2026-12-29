@@ -425,7 +425,7 @@ class NowPlayingMixin:
         self._np_place()
 
     def _np_picture_seen(self) -> None:
-        """(media/audio_only.py) mpv found a picture in what plays: the card
+        """(media/audio_only.py) the player found a picture in what plays: the card
         goes, whatever put it up - cover art is no picture, so one's own
         song never comes here."""
         card = self._np_card
@@ -485,9 +485,9 @@ class NowPlayingMixin:
             card.show()
 
     def _np_visual_margins(self, *, loaded: bool = False) -> None:
-        """Fit mpv's drawing in the cover opening, for this song alone.
+        """Fit the player's drawing in the cover opening, for this song alone.
 
-        A new file resets mpv's file-local options, even on gapless advance.
+        A new file resets the player's file-local options, even on gapless advance.
         No filter rebuild on resize or when expanding the queue.
         """
         card = self._np_card

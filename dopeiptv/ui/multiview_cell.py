@@ -1,4 +1,4 @@
-"""One cell of the multiview grid (``_MultiviewCell``): a bare mpv video
+"""One cell of the multiview grid (``_MultiviewCell``): a bare player video
 surface of its own with its position number, an auto-hiding title strip
 and seek bar, a small spinner while its stream starts, click-to-focus and
 its own mute, pause and seek; the round close button the grid's window
@@ -118,7 +118,7 @@ class _CloseButton(QPushButton):
 
 
 class _MultiviewCell(QWidget):
-    """One grid cell: a bare mpv video surface with a position number, an
+    """One grid cell: a bare player video surface with a position number, an
     auto-hiding title strip and seek bar, click-to-focus, and per-cell
     mute/pause/seek."""
 
@@ -150,7 +150,7 @@ class _MultiviewCell(QWidget):
         # The source (id) the stream is from: whose account's connection
         # it takes (core/connections.py).
         self.source_id = ""
-        # Nerd's stream options were set on this cell's mpv (nerd.apply_stream).
+        # Nerd's stream options were set on this cell's player (nerd.apply_stream).
         self._nerd_applied = False
         self._sync_generation = object()
         self._sync_paused = False
@@ -161,7 +161,7 @@ class _MultiviewCell(QWidget):
         # Seek-window bookkeeping. For finite content it's [0, duration]; for a
         # live stream it's a rolling window from when this cell started playing
         # (_live_start) to the live edge (_live_edge), so the scrub bar works
-        # within mpv's buffer instead of needing a duration live never has.
+        # within the player's buffer instead of needing a duration live never has.
         self._win_start = 0.0
         self._win_span = 0.0
         self._live_start: float | None = None
@@ -184,7 +184,7 @@ class _MultiviewCell(QWidget):
         self._guide = None
         self._progs: list = []
         self._progs_at = 0.0
-        # Chosen audio/subtitle tracks (None = mpv's default), re-applied on
+        # Chosen audio/subtitle tracks (None = the player's default), re-applied on
         # every stream (re)load - a timeshift jump resets track selection.
         self._want_aid: int | None = None
         self._want_sid: int | str | None = None
@@ -257,7 +257,7 @@ class _MultiviewCell(QWidget):
                 Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         # A small spinner while the cell's stream starts (it lets clicks
         # through too), after a moment so a quick start never flashes it;
-        # the state poll ends it once mpv plays. The cell's number shows
+        # the state poll ends it once the player plays. The cell's number shows
         # inside its ring on hover.
         self._loading = LoadingOverlay(self.video, compact=True)
         self._loading_on = False
@@ -439,7 +439,7 @@ class _MultiviewCell(QWidget):
         (ui/multiview_reconnect.py); *wait*: one that waits for that already
         (moved here from another cell) - opened by its next try."""
         # The last look, as the docked player's (core/stream_address.py):
-        # what is no stream, whoever asks, is never handed to mpv.
+        # what is no stream, whoever asks, is never handed to the player.
         why = stream_address.refusal(url or "", remote=False)
         if why:
             log.warning("multiview: an address that is no stream (%s) is not opened", why)
@@ -488,7 +488,7 @@ class _MultiviewCell(QWidget):
         return self._mpv_play(url, start)
 
     def _unpause(self) -> None:
-        """keep-open pauses at a stream's end, and mpv keeps that (and a
+        """keep-open pauses at a stream's end, and the player keeps that (and a
         person's pause) for the next file: something new plays."""
         try:
             if self.video.mpv is not None:
@@ -497,7 +497,7 @@ class _MultiviewCell(QWidget):
             pass
 
     def _mpv_play(self, url: str, start: float = 0.0) -> bool:
-        """Point this cell's mpv at *url* without disturbing the cell's channel
+        """Point this cell's player at *url* without disturbing the cell's channel
         / live-url / timeshift bookkeeping (used both for the initial play and
         for archive-segment / go-live swaps). *start* is an offset in seconds
         to begin at - a film or episode handed over from the docked player
@@ -521,7 +521,7 @@ class _MultiviewCell(QWidget):
             begin_load(self.video)
             m["force-media-title"] = self.title or ""
             # Back-buffer so a live stream stays scrubbable within its cache.
-            # The cell's own isolated mpv - never the docked player's settings.
+            # The cell's own isolated player - never the docked player's settings.
             # Sized per channel: catch-up channels keep the deep buffer for
             # archive scrubbing; plain live channels get a quarter of it
             # (still minutes of rewind for the session scrubber) - with up to
@@ -531,7 +531,7 @@ class _MultiviewCell(QWidget):
             m["volume"] = float(self.level)
             m["mute"] = self._muted
             # Re-assert the user's chosen tracks: a (re)load - notably every
-            # timeshift jump - resets mpv's selection to its defaults.
+            # timeshift jump - resets the player's selection to its defaults.
             if self._want_aid is not None:
                 m["aid"] = self._want_aid
             if self._want_sid is not None:
@@ -540,7 +540,7 @@ class _MultiviewCell(QWidget):
                     m["sub-visibility"] = True
             # Start offset for the next file only - always assigned, so a
             # handover position can't leak into a later load (a timeshift
-            # segment or a go-live swap through this same mpv).
+            # segment or a go-live swap through this same player).
             m["start"] = str(float(start)) if start and start > 1 else "none"
             # Nerd: the source's user agent, headers, proxy and route (own
             # DNS, IP version, a trusted certificate), as the docked player
@@ -691,7 +691,7 @@ class _MultiviewCell(QWidget):
 
     @quiet
     def _loading_check(self, m, paused: bool) -> None:
-        """The state poll, while the stream starts: it plays (mpv is no
+        """The state poll, while the stream starts: it plays (the player is no
         longer idle), so the spinner goes; paused, the pause mark has the
         middle."""
         try:
@@ -724,7 +724,7 @@ class _MultiviewCell(QWidget):
             self._mpv_play(self._live_url)
 
     def _ts_ended(self, m) -> bool:
-        """An archive stretch played to its end (mpv says so here alone):
+        """An archive stretch played to its end (the player says so here alone):
         on with the next one from where it got to, as far behind live as
         before - or live, when it gave next to nothing."""
         if self._ts_seg_start is None or not self._again.settled():
@@ -885,7 +885,7 @@ class _MultiviewCell(QWidget):
             return 0.0
 
     def tracks(self) -> tuple[list, list]:
-        """(audio, subtitle) track dicts from this cell's mpv, empty when
+        """(audio, subtitle) track dicts from this cell's player, empty when
         nothing is loaded - so the menus only appear when there is a choice."""
         m = self.video.mpv
         if m is None or self.url is None:
@@ -932,7 +932,7 @@ class _MultiviewCell(QWidget):
     def set_sub(self, tid) -> None:
         """Select subtitle track *tid*, or turn subtitles off when None.
         The choice is remembered so a timeshift jump (which reloads the
-        stream and resets mpv's track selection) keeps the same subtitle."""
+        stream and resets the player's track selection) keeps the same subtitle."""
         m = self.video.mpv
         if m is None:
             return
@@ -1061,13 +1061,13 @@ class _MultiviewCell(QWidget):
         return ""
 
     def refresh_state(self) -> None:
-        """Poll mpv for position/duration/pause and update the seek bar + pause
-        glyph. Called on a timer by the window; robust to a not-yet-ready mpv.
+        """Poll the player for position/duration/pause and update the seek bar + pause
+        glyph. Called on a timer by the window; robust to a not-yet-ready player.
 
         Finite content (catch-up / VOD / a DVR window) uses an absolute
         [0, duration] bar. A live stream has no duration, so it gets a rolling
         window from when the cell started playing to the live edge - scrubbing
-        that seeks back through mpv's buffer (the same idea as timeshift, within
+        that seeks back through the player's buffer (the same idea as timeshift, within
         what's been buffered this session)."""
         m = self.video.mpv
         if m is None or self.url is None:

@@ -8,7 +8,7 @@ bridge puts each absolute http(s) address an MPD names in a form it reads
 itself (``rewrite``; net_bridge.Bridge._host_alias): the bridge then makes
 that connection, judged where it lands, with the host's own trust.
 
-Where FFmpeg's DASH reader (libavformat's dashdec.c, through libxml2) takes
+Read as FFmpeg's DASH reader (dashdec.c, through libxml2) takes
 an address, and so what is rewritten:
 
 - the text of every BaseURL element, at any level, and of Location -
@@ -21,7 +21,7 @@ an address, and so what is rewritten:
   prefix;
 - an address absolute as core/hls_rewrite.absolute has it: http:// or
   https://, or a scheme-relative "//host/..." on the real address's scheme
-  (*scheme*), which FFmpeg would resolve against the alias's plain http.
+  (*scheme*), which a reader would resolve against the alias's plain http.
 
 Read as from outside: only a manifest whose root is MPD, in UTF-8 (or
 ASCII: the byte places are those of what expat read), at most ``MAX_BYTES``,
@@ -129,7 +129,7 @@ def _utf8(body: bytes) -> bool:
 def rewrite(body: bytes, alias_of: Callable[[str], str | None],
             scheme: str = "") -> bytes | None:
     """*body* - a DASH manifest read from an address of *scheme* - with each
-    absolute http(s) address it names where FFmpeg takes one (the module's
+    absolute http(s) address it names (the module's
     docstring) replaced by what *alias_of* gives for it (None: left as it
     is). None when nothing changed, *body* is no MPD this module rewrites,
     or the result would be larger than OUT_MAX."""

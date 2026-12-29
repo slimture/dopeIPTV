@@ -1,15 +1,14 @@
 """What the player said while a stream started, no Qt (media/start_said.py
-listens): mpv's warnings and errors from the load to the first picture,
+listens): the player's warnings and errors from the load to the first picture,
 kept only for a start that never came to one - why a channel did not play
-was never in the log, only that it stalled or failed (#78: FFmpeg turning
-an HLS playlist's segments away by their file endings).
+was never in the log, only that it stalled or failed (#78).
 
-Read as from outside - what mpv says quotes the provider's addresses and
+Read as from outside - what the player says quotes the provider's addresses and
 words: a message's text read no further than ``TEXT_MAX``, on one line, at
 most ``LINE_MAX`` characters; every address in it its scheme and host and
 its file's ending alone (``address_shown``: no login, path, name or query -
 an Xtream address carries the account in its path); who said it only as
-mpv's own module names look (``PREFIX``). Messages alike but for their
+a module's names look (``PREFIX``). Messages alike but for their
 numbers ("segment 2", "segment 3") kept once with a count; at most
 ``ERRORS_MAX`` errors and ``WARNINGS_MAX`` warnings a start, the rest
 counted. A private start (core/privacy.withheld, at the start or when it
@@ -22,7 +21,7 @@ import threading
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-#: mpv's levels kept, the worst first; anything else is passed over.
+#: The player's levels kept, the worst first; anything else is passed over.
 LEVELS = ("fatal", "error", "warn")
 #: The level a core is asked for while a start is listened to.
 LISTEN_LEVEL = "warn"
@@ -111,7 +110,7 @@ def _words(words: list[str]) -> list[str]:
 
 
 def _text(value: object) -> str:
-    """What python-mpv hands over as text: text, or bytes as UTF-8."""
+    """What the player hands over as text: text, or bytes as UTF-8."""
     if isinstance(value, str):
         return value
     if isinstance(value, (bytes, bytearray)):
@@ -120,7 +119,7 @@ def _text(value: object) -> str:
 
 
 def clean(text: object) -> str:
-    """One message of mpv's as one line of the log: read no further than
+    """One message of the player's as one line of the log: read no further than
     TEXT_MAX, its control characters and runs of space one space, every
     word with an address in it as _word says, cut at LINE_MAX."""
     try:
@@ -132,7 +131,7 @@ def clean(text: object) -> str:
 
 
 def prefix_of(prefix: object) -> str:
-    """Who in mpv said it ("ffmpeg/demuxer", "stream"), or "mpv"."""
+    """Who in the player said it ("ffmpeg/demuxer", "stream"), or "mpv"."""
     text = _text(prefix)[:64]
     return text if PREFIX.fullmatch(text) else "mpv"
 
@@ -159,7 +158,7 @@ class Said:
 
 
 class Heard:
-    """One start, from play() to its first picture: fed on mpv's event
+    """One start, from play() to its first picture: fed on the player's event
     thread, asked on the window's (``take``)."""
 
     def __init__(self, gen: int, private: bool = False, since: float = 0.0) -> None:
@@ -188,12 +187,12 @@ class Heard:
         return self._errors
 
     def started(self) -> None:
-        """This start's file began (mpv's start-file after the load)."""
+        """This start's file began (the player's start-file after the load)."""
         with self._lock:
             self._started = True
 
     def picture(self) -> bool:
-        """mpv's playback-restart: the first picture, if it is this start's
+        """The player's playback-restart: the first picture, if it is this start's
         (its file began) - True then, and nothing is kept any more."""
         with self._lock:
             if not self._started or self._pictured:
@@ -205,7 +204,7 @@ class Heard:
             return True
 
     def feed(self, level: object, prefix: object, text: object) -> None:
-        """One message of mpv's at *level* from *prefix* - this start's only
+        """One message of the player's at *level* from *prefix* - this start's only
         once its file began (before, the stream it replaced ends)."""
         level = _text(level)[:16]
         if level not in LEVELS:

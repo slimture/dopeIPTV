@@ -2,7 +2,7 @@
 
 A subtitle file translated from an Arabic or Hebrew one can keep that
 file's right-to-left embedding (U+202B ... U+202C) or isolate (U+2067 ...
-U+2069) around every line. mpv honours them, so a Swedish or English line
+U+2069) around every line. The player honours them, so a Swedish or English line
 was laid out right to left, its full stop or question mark in front
 (".Hej då"). Lines without a right-to-left letter lose those marks; a line
 in Arabic or Hebrew keeps them.

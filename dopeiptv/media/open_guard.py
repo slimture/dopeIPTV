@@ -1,11 +1,10 @@
 """Which stream each core was given, and whose it is.
 
-mpv expanded a playlist a channel answered with by itself, over protocols
-the app's bridge never saw, so it needed a hook judging each entry. The
-app's own player follows only the protocols it is told
+The player follows only the protocols it is told
 (core/net_bridge.follow_schemes: http and https, and rtsp and rtmp through
 the bridge, from a source on the internet), so nothing is left to judge
-here: what is kept is what the player says it opens (``expect``, ``again``), which the second subtitle asks for.
+here: what is kept is what the player says it opens (``expect``, ``again``),
+which the second subtitle asks for.
 """
 from __future__ import annotations
 

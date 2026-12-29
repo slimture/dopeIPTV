@@ -77,7 +77,7 @@ class Release:
             if self._begun or not self._ended():
                 return False
             if self._core.path is not None:
-                # As in EmbeddedPlayer.stop, blank before mpv tears down
+                # As in EmbeddedPlayer.stop, blank before the player tears down
                 # video output. A late Wayland repaint must be harmless.
                 self._player.video.set_blank(True)
                 self._core.command("stop")

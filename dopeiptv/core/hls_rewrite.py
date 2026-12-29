@@ -11,12 +11,12 @@ form the bridge reads itself (``rewrite``; net_bridge.Bridge._host_alias):
 the bridge then makes that connection, judged where it lands, with the
 host's own trust - the pin, the authorities, or as the player would.
 
-Read as FFmpeg's HLS reader reads it (libavformat's hls.c, ff_get_line and
+Read as FFmpeg's HLS reader reads it (hls.c's ff_get_line and
 ff_parse_key_value), so that what it takes for an address is what is
 rewritten:
 
-- a line ends at "\\n", "\\r" ("\\r\\n" as one) or a NUL; FFmpeg keeps a
-  line's first ``FFMPEG_LINE`` bytes and drops the rest, and so does a
+- a line ends at "\\n", "\\r" ("\\r\\n" as one) or a NUL; a line's first
+  ``FFMPEG_LINE`` bytes are kept and the rest dropped, and so does a
   rewritten line;
 - a line that does not begin with "#" is an address, its trailing blanks
   not part of it;
@@ -24,7 +24,7 @@ rewritten:
   value quoted (a backslash taking the next character as it is) or not
   (to the next comma or blank); the key ``URI=`` exactly is an address;
 - an address is absolute when it begins with http:// or https:// (in any
-  case), or - scheme-relative - with "//", which FFmpeg resolves against
+  case), or - scheme-relative - with "//", which would be resolved against
   the alias it reads (plain http) and so is put on the scheme of the real
   address (*scheme*): an https stream's "//cdn/x" is https://cdn/x.
 
@@ -161,8 +161,8 @@ def rewrite(body: bytes, alias_of: Callable[[str], str | None],
     absolute http(s) address it names (``absolute``) replaced by what
     *alias_of* gives for it (None: left as it is). None when nothing changed, *body* is no playlist, or the
     result would be larger than OUT_MAX. Every line kept where it is, with
-    its own end; one longer than FFMPEG_LINE read, and written, as FFmpeg
-    keeps it."""
+    its own end; one longer than FFMPEG_LINE cut there, as the module's
+    docstring says."""
     if not is_playlist(body):
         return None
 

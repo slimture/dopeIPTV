@@ -2,11 +2,10 @@
 
 One problem, two symptoms. PyInstaller and AppImage prepend OUR bundled
 libraries to the loader and plugin paths, and every child process inherits
-them - so a system program we launch loads our Qt, our libmpv, our ffmpeg
-instead of its own and dies before it draws anything. That is why external
-mpv "did not work" from the AppImage, and it is why a link in the About
+them - so a system program we launch loads our Qt, our libstdc++
+instead of its own and dies before it draws anything. That is why a link in the About
 window did nothing: xdg-open reached the browser, and the browser fell
-over on our libstdc++.
+over on it.
 
 ``system_env`` is the cure, and ``open_url`` is it applied to links.
 """

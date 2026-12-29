@@ -26,7 +26,7 @@ from ..core.log import log
 WAITS = (1.0, 2.0, 4.0, 8.0, 15.0, 30.0)
 #: Played this long, the stream is well again: the waits start over (s).
 WELL_S = 20.0
-#: What mpv says of the end is not read sooner after a load: it may be the
+#: What the player says of the end is not read sooner after a load: it may be the
 #: stream's before it (s).
 SETTLE_S = 1.0
 
@@ -63,14 +63,14 @@ class CellReconnect:
         self.tries = 0
 
     def loading(self) -> None:
-        """mpv is given a stream now (a try's own too): nothing is waited
+        """The player is given a stream now (a try's own too): nothing is waited
         for any more."""
         self.cancel()
         self._loaded_at = time.monotonic()
         self._well_since = None
 
     def settled(self) -> bool:
-        """What mpv says is of the stream it was given last."""
+        """What the player says is of the stream it was given last."""
         return time.monotonic() - self._loaded_at >= SETTLE_S
 
     def cancel(self) -> None:
@@ -84,7 +84,7 @@ class CellReconnect:
         self.cancel()
 
     def look(self, m: Any) -> None:
-        """The cell's state poll. mpv keeps the last picture of a stream that
+        """The cell's state poll. The player keeps the last picture of a stream that
         ended (keep-open) and says so here alone, with no end-file."""
         if not self.live or self.waiting or self.held:
             return

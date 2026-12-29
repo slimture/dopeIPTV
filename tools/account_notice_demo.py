@@ -169,7 +169,7 @@ asked = panel.asked
 if win.player is not None and args.shot:
     win.player.show()
 win.play_live_channel(row)
-if args.shot:                   # software GL draws mpv's better scalers black
+if args.shot:                   # software GL draws the better scalers black
     core = win.player.video.mpv
     for key in ("scale", "dscale", "cscale"):
         core[key] = "bilinear"

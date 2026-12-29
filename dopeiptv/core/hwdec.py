@@ -130,8 +130,8 @@ IDLE, CPU, COPY, ZERO_COPY = "idle", "cpu", "copy", "direct"
 
 
 def in_use(current: Any, has_picture: bool) -> tuple[str, str]:
-    """(what decodes the picture now, mpv's name for it) from mpv's
-    ``hwdec-current``: ``IDLE`` with no picture playing or before mpv
+    """(what decodes the picture now, the player's name for it) from the player's
+    ``hwdec-current``: ``IDLE`` with no picture playing or before the player
     says, ``CPU`` for software, ``COPY`` for a GPU that copies back
     (``vaapi-copy``, ``nvdec-copy``...), ``ZERO_COPY`` for one that keeps
     the frame where it decoded it (``vaapi``, ``nvdec``, ``videotoolbox``,

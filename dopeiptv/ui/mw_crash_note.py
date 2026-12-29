@@ -46,7 +46,7 @@ def route_of(url: str, buffer: bool, proxy: str, bridged: bool) -> str:
 
 
 def _read(core: Any, name: str) -> Any:
-    """A property of *core* as python-mpv reads it, None for one it has
+    """A property of *core* , None for one it has
     not or cannot say."""
     if core is None:
         return None

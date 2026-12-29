@@ -1,7 +1,7 @@
 """Multiview: watch up to four live channels at once in a 2x2 grid.
 
 A separate top-level window holding four lightweight video cells, each its own
-libmpv render surface (`_MpvGLWidget`) - the *docked* embedded player is never
+video surface (`_MpvGLWidget`) - the *docked* embedded player is never
 touched. Click a cell to give it audio focus (the others stay muted); right-
 click for mute, swap/move, and remove. Channels are added from the main list's
 right-click "Add to multiview", capturing whatever playlist is active at that
@@ -122,7 +122,7 @@ class _MultiviewMixin:
     def _multiview_available(self) -> bool:
         """Multiview is made of OpenGL video surfaces, and on a display with
         no OpenGL, building one aborts the process. Say so instead of opening
-        the grid. (Without libmpv the cells just stay blank, as before.)"""
+        the grid. (Without the player the cells just stay blank, as before.)"""
         if players.opengl_available():
             return True
         try:

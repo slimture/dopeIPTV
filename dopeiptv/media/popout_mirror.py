@@ -52,20 +52,18 @@ class PopoutMirrorMixin:
             # one GL context its painter was made in - contexts share textures
             # and programs, never vertex arrays - so a second surface cannot
             # borrow it as it could mpv's.
-            # Pacing: a PRECISE 60 Hz poll whose tick renders ONLY when mpv
+            # Pacing: a PRECISE 60 Hz poll whose tick renders ONLY when the player
             # reports a new frame pending - so readbacks run at the stream's
             # real fps with <=16 ms cadence error. (A 30 fps coarse poll beat
-            # against 25 fps streams - judder; driving ticks from mpv's update
+            # against 25 fps streams - judder; driving ticks from the player's update
             # callback flooded the main thread with readbacks - far worse.)
             m = _RasterMirror(parent, mirror_of=self.video)
             self._raster_state = ""
-            # New-frame gate: mpv's update callback sets a cheap flag (the
+            # New-frame gate: the player's update callback sets a cheap flag (the
             # slot must NOT render - the callback fires more often than the
             # video fps, and rendering from it flooded the main thread); the
-            # 60 Hz tick consumes it. This replaces polling
-            # mpv_render_context_update, which silently gated nothing when
-            # the binding lacks update() (the try/except defaulted to
-            # "always render" = 60 readbacks/s for a 25 fps stream).
+            # 60 Hz tick consumes it: drawing on every tick was 60
+            # readbacks/s for a 25 fps stream.
             self._raster_pending_frame = True
             self.video.frame_ready.connect(self._raster_mark_frame)
             tick, interval = self._tick_raster_mirror, 16
@@ -76,10 +74,10 @@ class PopoutMirrorMixin:
         self._mirror_fbos = [None, None]
         self._mirror_fbo_i = 0
         self._mirror_pending = None
-        # Drive the mirror with a steady poll timer, NOT mpv's frame callback:
+        # Drive the mirror with a steady poll timer, NOT the player's frame callback:
         # a timer can never stall on a window resize/maximize (the freeze
         # reported when the pop-out was maximized), and while popped out the
-        # mirror is the only render loop, so it also paces mpv. Suspend the
+        # mirror is the only render loop, so it also paces the player. Suspend the
         # docked surface so the GPU renders the stream once, not twice.
         self.video._render_suspended = True
         # One forced repaint so the suspended surface CLEARS TO BLACK now.
@@ -141,7 +139,7 @@ class PopoutMirrorMixin:
         self._ld_refresh()
         QTimer.singleShot(0, self._ld_refresh)
         # Every fullscreen toggle tears this down and builds it again - a new
-        # GL context and a fresh mpv render binding each time. Timed so a
+        # GL context and a fresh player render binding each time. Timed so a
         # stall at the transition can be attributed to the rebuild rather
         # than guessed at.
         log.info("VID mirror start took %.0fms (path=%s)",
@@ -150,17 +148,17 @@ class PopoutMirrorMixin:
         return m
 
     def _raster_mark_frame(self) -> None:
-        """mpv produced a new frame: set the flag the 60 Hz tick consumes.
+        """The player produced a new frame: set the flag the 60 Hz tick consumes.
         This slot must stay this cheap - rendering directly from the update
         callback flooded the main thread (it fires more often than the video
         fps)."""
         self._raster_pending_frame = True
 
     def _tick_raster_mirror(self) -> None:
-        """One raster-mirror frame: render mpv into an offscreen FBO in the
+        """One raster-mirror frame: render the player into an offscreen FBO in the
         DOCKED widget's GL context (the one that provably presents) and hand
-        the readback to the pop-out's raster widget. The docked mpv/render
-        context are never moved or freed."""
+        the readback to the pop-out's raster widget. The docked player and its
+        render context are never moved or freed."""
         m = self._mirror
         v = self.video
         if m is None or v.mpv is None or v._ctx is None:
@@ -169,7 +167,7 @@ class PopoutMirrorMixin:
             ratio = float(m.devicePixelRatioF() or 1.0)
             w = max(2, int(m.width() * ratio))
             h = max(2, int(m.height() * ratio))
-            # Cap the offscreen render (and so the readback) at 1080p: mpv
+            # Cap the offscreen render (and so the readback) at 1080p: the player
             # downscales on the GPU for free, while an uncapped maximized
             # pop-out meant a ~14 MB synchronous glReadPixels per frame - the
             # "lags deluxe when maximized". The raster widget scales the frame
@@ -185,12 +183,12 @@ class PopoutMirrorMixin:
                 self._mirror_pending = None
                 self._mirror_fbos = fbos = [None, None]
                 self._mirror_fbo_i = 0
-            # Render only when mpv actually produced a new frame (live TV is
+            # Render only when the player actually produced a new frame (live TV is
             # 25 fps against the 60 Hz tick; the frame_ready flag is set by
-            # mpv's update callback) - but always collect a finished pending
+            # the player's update callback) - but always collect a finished pending
             # frame.
             upd = getattr(self, "_raster_pending_frame", True)
-            # Watchdog: the gate only opens when mpv's update callback fires.
+            # Watchdog: the gate only opens when the player's update callback fires.
             # If that signal is lost across a window transition - which is
             # what a fullscreen switch is - the mirror keeps ticking but
             # never renders again: the picture freezes on its last frame
@@ -213,7 +211,7 @@ class PopoutMirrorMixin:
             # that ticks but never produces a frame looked identical to one
             # that had stopped ticking altogether - which is exactly the
             # question a frozen pop-out asks. Report the gate itself: how often
-            # we tick, how many of those ticks mpv had a new frame for, and how
+            # we tick, how many of those ticks the player had a new frame for, and how
             # many images actually reached the widget.
             self._raster_n = getattr(self, "_raster_n", 0) + 1
             if upd:
@@ -239,7 +237,7 @@ class PopoutMirrorMixin:
                 #    stalling. (Reading AFTER submitting this tick's render
                 #    would wait for that too - GL is in-order.) flipped=False
                 #    skips toImage's mirror pass - which is why the render
-                #    below drops mpv's flip_y too: upright needs the two
+                #    below drops the player's flip_y too: upright needs the two
                 #    toggles to MATCH (flip_y=False+flipped=True was inverted
                 #    on hardware; True+True was upright).
                 if pend is not None:
@@ -252,14 +250,11 @@ class PopoutMirrorMixin:
                     i = self._mirror_fbo_i
                     if fbos[i] is None:
                         fbos[i] = QOpenGLFramebufferObject(w, h)
-                    # block_for_target_time=False is THE fix for the pop-out
-                    # lag: mpv_render_context_render() defaults to BLOCKING
-                    # until the frame's target display time, so every tick
-                    # stalled the GUI thread for most of a frame interval -
-                    # independent of the pop-out's size (which is why capping
-                    # the resolution never helped), and worst on 23.976 fps
-                    # film against a 60 Hz tick. We present via a readback,
-                    # not a vsync'd swap, so mpv must never pace us.
+                    # Never waiting for the frame's display time: a tick
+                    # that did stalled the GUI thread for most of a frame
+                    # interval (the pop-out's lag, worst on 23.976 fps film
+                    # against a 60 Hz tick). We present via a readback, not
+                    # a vsync'd swap.
                     v._ctx.render(flip_y=False, block_for_target_time=False,
                                   opengl_fbo={
                                       "fbo": int(fbos[i].handle()),
@@ -363,7 +358,7 @@ class PopoutMirrorMixin:
         """Cover (not hide) the docked video with a 'playing in pop-out' panel
         while mirrored, so the detail pane doesn't show the same picture twice.
         Covering rather than hiding keeps the docked surface rendering, which
-        is what keeps mpv's timing and the shared render context healthy."""
+        is what keeps the player's timing and the shared render context healthy."""
         ph = getattr(self, "_dock_ph", None)
         if on:
             if ph is None:
@@ -423,7 +418,7 @@ class PopoutMirrorMixin:
         # macOS keeps the GL context across the reparent, so the widget's
         # backing framebuffer can stay bound to the old window and show a
         # frozen frame. A 1 px resize and back rebuilds it. Pure widget
-        # geometry - mpv and the render context are never touched.
+        # geometry - the player and the render context are never touched.
         v = self.video
         sz = v.size()
         if sz.isValid() and sz.height() > 1:
@@ -436,7 +431,7 @@ class PopoutMirrorMixin:
         # with no overlay at all). An async update()/resize can lose the race
         # with that stale layer. Force the host window to rebuild its entire
         # backing store SYNCHRONOUSLY, now - the one presentation-level lever
-        # not yet tried. macOS only; mpv is untouched.
+        # not yet tried. macOS only; the player is untouched.
         if sys.platform == "darwin":
             win = self.window()
             if win is not None:

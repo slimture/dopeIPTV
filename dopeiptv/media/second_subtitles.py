@@ -18,7 +18,7 @@ def reset(player) -> None:
 
 
 def primary_only(m, tracks: list[dict]) -> list[dict]:
-    """mpv marks both tracks selected. The main menu, phone and TV cycle
+    """The player marks both tracks selected. The main menu, phone and TV cycle
     the primary, irrespective of the order the tracks are listed in."""
     if sum(bool(t.get("selected")) for t in tracks) < 2:
         return tracks
@@ -59,7 +59,7 @@ def _set(player, tid: int | None) -> bool:
     m = player.video.mpv
     try:
         m.file_local["secondary-sid"] = tid or "no"
-        # mpv can silently refuse a selection, e.g. an undecodable track.
+        # The player can silently refuse a selection, e.g. an undecodable track.
         if m.secondary_sid == (tid or False):
             player._second_sid = tid
             return True
@@ -76,8 +76,8 @@ def _set(player, tid: int | None) -> bool:
 
 
 def clear(player) -> None:
-    """Detach before changing the primary: mpv ignores sid if that track
-    is still the second one. No mpv call unless a second track was set."""
+    """Detach before changing the primary: the player ignores sid if that track
+    is still the second one. The player is not asked unless a second track was set."""
     if getattr(player, "_second_sid", None) and not _set(player, None):
         player.set_overlay_info(tr("opt_sub_second_failed"))
 

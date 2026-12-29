@@ -30,8 +30,8 @@ except Exception as _e:
 def throwaway_mpv(sound: bool = False, **options: Any):
     """A core that shows nothing: one that plays nothing either, to try
     options on (Nerd's checks), or with *sound* one that plays sound alone
-    (media/side_music.py), *options* over these; None without libmpv, or
-    where libmpv would make none. An option this libmpv lacks raises."""
+    (media/side_music.py), *options* over these; None without the player.
+    An option it lacks raises."""
     if _libmpv is None:
         return None
     made: dict[str, Any] = {"vo": "null", "terminal": False, "idle": True}
@@ -41,7 +41,7 @@ def throwaway_mpv(sound: bool = False, **options: Any):
 
 
 def lacks(option: str) -> bool:
-    """Whether the player cannot do what *option* (mpv's name) asks, so that
+    """Whether the player cannot do what *option* (the player's name) asks, so that
     a choice of it is shown as one there is not."""
     return option in getattr(getattr(_libmpv, "MPV", None), "lacks", ())
 
@@ -297,14 +297,14 @@ def _tell_launched(parent: object, proc: subprocess.Popen | None) -> None:
 
 
 class _EndFileRelay(QObject):
-    """Carry the load that ended across the mpv thread / Qt queue boundary."""
+    """Carry the load that ended across the player thread / Qt queue boundary."""
 
     ended = pyqtSignal(int, object)
 
     def __init__(self, owner: QObject) -> None:
         super().__init__(owner)
         self.generation = 0
-        #: Told, on mpv's event thread, once the file loaded now is let go
+        #: Told, on the player's event thread, once the file loaded now is let go
         #: of - whatever ended it (EmbeddedPlayer._file_leaving).
         self.let_go: list[Any] = []
         self.ended.connect(self.deliver)

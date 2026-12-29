@@ -38,7 +38,7 @@ server answers again, this device's sessions it does not know of are
 ended.
 
 The player takes the session through its live hook (``_live_hook_any``,
-one play's): the rewind buffer reads the relay's address for it, else mpv
+one play's): the rewind buffer reads the relay's address for it, else the player
 does, and anything that fails there raises LiveHookRefused - never the
 provider's address in its place - the same channel played again by the
 player itself (its picture's fallback) takes the same session again. A
@@ -1052,7 +1052,7 @@ class _HomeWatchMixin:
     def _hsw_direct_check(self) -> None:
         """This computer's direct hold for the player ended once the player
         no longer plays what it was for - a film or an episode played to its
-        end (mpv's end-file) and nothing asked for since, too."""
+        end (the player's end-file) and nothing asked for since, too."""
         d = self._hsw_direct
         if d is None:
             return
@@ -2486,7 +2486,7 @@ class _HomeWatchMixin:
                 pool.configure(p._live_rewind_minutes() * 60, p._dvr_space_bytes())
                 session = pool.open(address, BUFFER_PREFIX + key, source=plan.source,
                                     private=plan.private, ingest_factory=_relay_ingest)
-            except Exception as e:  # noqa: BLE001 - mpv reads the relay itself
+            except Exception as e:  # noqa: BLE001 - the player reads the relay itself
                 log.info("home server: the channel without the app's buffer (%s)",
                          type(e).__name__)
                 session = None

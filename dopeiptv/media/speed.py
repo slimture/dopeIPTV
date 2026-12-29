@@ -3,13 +3,13 @@
 What has a length (a film, an episode, a recording, one's own file) or is
 played from the archive (a programme of catch-up) plays at one of
 core/play_speed.SPEEDS, chosen in the options menu's "Speed" (the speed in
-force checked) or with the window's keys; mpv keeps the pitch. Never for a
+force checked) or with the window's keys; the player keeps the pitch. Never for a
 live channel: the entry is not there, and the keys do nothing. While the
 speed is not normal a calm pill in the picture's top-left corner says it
 ("1.5×"), in the TIMESHIFT pill's look and beside it, gone at normal
 speed; it rides into the pop-out with the picture. Every stream starts at
-normal speed (``_speed_fresh``, from play(): written to mpv only when the
-last one was not at normal speed, so an ordinary play tells mpv nothing
+normal speed (``_speed_fresh``, from play(): written to the player only when the
+last one was not at normal speed, so an ordinary play tells the player nothing
 more) - but the same title opened again (a reconnect, a programme from the
 archive sought) plays on at its speed. The window says why it cannot be changed now (``speed_lock``:
 Watch together's room keeps everyone in step) - the menu's entry is then

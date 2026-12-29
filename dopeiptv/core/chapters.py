@@ -1,6 +1,6 @@
-"""A title's chapters, as mpv lists them. No Qt.
+"""A title's chapters, as the player lists them. No Qt.
 
-Media servers' films and one's own files often carry chapters; mpv lists
+Media servers' films and one's own files often carry chapters; the player lists
 them (``chapter-list``: each a time and maybe a title) and seeks to one by
 its place in that list (the ``chapter`` property). Read as from outside
 (``parse``): at most ``CHAPTERS_MAX``, a time that is a finite number,
@@ -27,7 +27,7 @@ SLACK = 0.25
 
 
 class Chapter(NamedTuple):
-    place: int        # its place in mpv's list: what mpv seeks to
+    place: int        # its place in the player's list: what the player seeks to
     start: float      # seconds
     title: str        # "" for none
 
@@ -40,8 +40,8 @@ def _title(value: Any) -> str:
 
 
 def parse(raw: Any, duration: Any = None) -> list[Chapter]:
-    """mpv's chapter-list as chapters in the order of their starts; anything
-    that is no chapter left out (its place in mpv's list kept for the rest)."""
+    """The player's chapter-list as chapters in the order of their starts; anything
+    that is no chapter left out (its place in the player's list kept for the rest)."""
     if not isinstance(raw, list):
         return []
     try:

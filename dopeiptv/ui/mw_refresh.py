@@ -3,9 +3,9 @@
 
 A look every ``LOOK_MS`` while the setting is on (``_refresh_tick``): a
 video that fills the screen - full screen, TV mode, the pop-out's full
-screen - with a frame rate mpv knows (its container's, else its filters'
+screen - with a frame rate the player knows (its container's, else its filters'
 estimate) has the screen it is on switched to a rate that is a whole
-multiple of it, once per stream - a rate mpv only estimates once it has
+multiple of it, once per stream - a rate the player only estimates once it has
 stood still (``refresh_rate.Steady``), once; out of full screen, stopped,
 on another screen, or the setting turned off, the screen is put back as it
 was. The window's close puts it back too (``_refresh_shutdown``, waited
@@ -116,7 +116,7 @@ class _RefreshMixin:
 
     def _refresh_fps(self) -> tuple[float | None, bool]:
         """The frame rate, and whether it is the container's own (else
-        mpv's estimate, which moves)."""
+        the player's estimate, which moves)."""
         p = getattr(self, "player", None)
         m = getattr(getattr(p, "video", None), "mpv", None)
         if m is None:

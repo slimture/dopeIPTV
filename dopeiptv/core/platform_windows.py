@@ -14,7 +14,7 @@ from .player_exec import system_program
 
 
 def setup_opengl() -> None:
-    """Enable GL context sharing for the libmpv render widget.
+    """Enable GL context sharing for the player's render widget.
 
     We deliberately do NOT force a global desktop-OpenGL surface format here.
     Setting ``QSurfaceFormat.setDefaultFormat()`` / ``AA_UseDesktopOpenGL``
@@ -121,5 +121,3 @@ def create_shortcut(desktop: bool = True, start_menu: bool = True,
         except Exception:
             pass
     return made
-
-

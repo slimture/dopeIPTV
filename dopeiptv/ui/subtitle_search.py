@@ -63,10 +63,10 @@ def cached_file(file_id: int) -> Path | None:
 def save_subtitle(row: dict, name: str, data: bytes, private: bool = False) -> Path | str:
     """Write a fetched subtitle where it can be found again. Named after
     the release and the language, so the player's track list reads well
-    and mpv takes the language from the name. *private* (core/privacy):
+    and the player takes the language from the name. *private* (core/privacy):
     never on the disk - in memory out of a disk's reach (core/memory_safe),
     named for this run so a crash's is swept, or where there is none an
-    address mpv reads the bytes from itself (``hex://``), no file at all."""
+    address the player reads the bytes from itself (``hex://``), no file at all."""
     ext = (name.rsplit(".", 1)[-1] if "." in name else "srt").lower()
     if not re.fullmatch(r"[a-z0-9]{2,4}", ext):
         ext = "srt"

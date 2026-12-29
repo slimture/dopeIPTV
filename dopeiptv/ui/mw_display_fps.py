@@ -1,17 +1,16 @@
 """Nerd's display sync and motion interpolation told the screen's refresh
 rate, in the window (``_DisplayFpsMixin``).
 
-The picture is drawn through libmpv's render API, whose output tells mpv
-no refresh rate: with Nerd > Player's Display sync (video-sync
-display-resample or display-vdrop) mpv fell back to audio sync, and motion
-interpolation - which needs display sync - never engaged. While either is
-on (``nerd.Nerd.display_fps_wanted``), mpv's display-fps-override is the
+The player draws into the app's window and does not know the screen's
+refresh rate: Nerd > Player's Display sync (video-sync
+display-resample or display-vdrop) has nothing to go by without it. While it
+is on (``nerd.Nerd.display_fps_wanted``), display-fps-override is the
 refresh rate of the screen the picture is on: the pop-out's while the
 picture is popped out, else the player's own window's (QScreen's
 refreshRate). It follows that window to another screen
 (QWindow.screenChanged) and the screen's rate as it changes
 (QScreen.refreshRateChanged - Nerd's refresh rate that follows the video
-switches it, ui/mw_refresh.py). Both off, it is put back to 0 - mpv's own:
+switches it, ui/mw_refresh.py). Both off, it is put back to 0 - the player's own:
 no override - on the core it was set on; for everyone else nothing is ever
 told.
 
@@ -34,7 +33,7 @@ from ..core.log import log
 
 #: A refresh rate a screen may say, in Hz: anything else is no rate.
 RATE_MIN, RATE_MAX = 10.0, 1000.0
-#: What display-fps-override goes back to: mpv's own, no override.
+#: What display-fps-override goes back to: the player's own, no override.
 UNSET = 0.0
 
 
@@ -175,7 +174,7 @@ class _DisplayFpsMixin:
         log.info("display fps: the player told the screen's %.3f Hz (Nerd's display sync)", rate)
 
     def _dfps_put_back(self) -> None:
-        """Neither on: the override off again (mpv's own) on the core it
+        """Neither on: the override off again (the player's own) on the core it
         was set on, while that was set on, while that is still the player's."""
         ref, self._dfps_core = self._dfps_core, None
         self._dfps_rate = UNSET

@@ -8,7 +8,7 @@ rewind buffer and it holds 30 seconds before what is on screen
 it. What it is called, where it goes and that it becomes an MP4 are the
 window's (ui/mw_player_tools.py), which the player hands the buffer and
 the moment (``clip_source``): no connection of its own, nothing told to
-mpv.
+the player.
 
 Mixed into EmbeddedPlayer; it reads the player's attributes.
 """

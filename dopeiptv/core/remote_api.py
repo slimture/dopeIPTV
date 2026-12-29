@@ -480,7 +480,7 @@ def play_refusal(url: str, resolve: Callable[[str], list[str]] | None = None) ->
     if why:
         return why
     if not host:
-        return dest_guard.THIS_COMPUTER     # http://:8080/ is this computer's to FFmpeg
+        return dest_guard.THIS_COMPUTER     # http://:8080/ is this computer
     kind = dest_guard.named_kind(host)
     if kind in (dest_guard.THIS_COMPUTER, dest_guard.LINK_LOCAL):
         return kind
@@ -550,4 +550,3 @@ def check_server(host: str, port: int, token: str, remote: bool, sharing: bool,
         lines.append(f"  {addresses[-1]}/guide.xml.gz?token=<playlist token>")
     where = addresses[-1].split("//", 1)[1]
     return Check(OK, "nerd_ck_remote_ok", {"where": where}, "\n".join(lines))
-

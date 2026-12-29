@@ -1,8 +1,8 @@
 """The player's picture drawn on a thread of its own.
 
 Each video surface is a native window of its own (a QWindow in a
-QWidget.createWindowContainer) that a render thread draws mpv's frames into
-and swaps itself: mpv's update callback wakes that thread - nothing goes
+QWidget.createWindowContainer) that a render thread draws the player's frames into
+and swaps itself: the player's update callback wakes that thread - nothing goes
 through the window's thread - and the waits for a frame's display time and
 for vsync are that thread's alone. Nothing the window does can slow the
 picture, and the picture slows nothing in the window: the window has no GL
@@ -14,8 +14,8 @@ stays the Qt widgets it always was, where it always was - its clicks,
 hover, tooltips and cursor are Qt's own, because the native window takes
 no input (WindowTransparentForInput: the window under it gets it). A native
 window covers what Qt paints beneath it, so what those widgets show is
-drawn into the picture as well, by mpv itself (`overlay-add`): each one is
-drawn again only when it changes. While mpv has no picture to show (before
+drawn into the picture as well, by the player itself: each one is
+drawn again only when it changes. While the player has no picture to show (before
 the first frame, sound alone, stopped) the native window is not shown and
 everything is plain Qt.
 
@@ -77,20 +77,20 @@ from .video_surface import (
 )
 
 #: How long the window's thread waits for the render thread's GL context and
-#: mpv render context at the first show, before it gives up on them.
+#: the player's render context at the first show, before it gives up on them.
 START_TIMEOUT_S = 8.0
-#: A picture mpv has but the render thread could not show for this long is
+#: A picture the player has but the render thread could not show for this long is
 #: a failure of this way of drawing (the window's thread takes over).
 STUCK_S = 4.0
-#: Where mpv's update callback is not used (Windows), how often the render
-#: thread asks mpv for a new frame while none is waiting.
+#: Where the player's update callback is not used (Windows), how often the render
+#: thread asks the player for a new frame while none is waiting.
 POLL_S = 0.008
 #: At most this often an overlay is drawn again (it changes far less often).
 OVERLAY_MS = 25
 #: An overlay this big (logical pixels) is drawn again at most this often.
 BIG_OVERLAY_PX = 400_000
 BIG_OVERLAY_MS = 100
-#: mpv's overlay ids; mpv draws them in this order (lowest underneath).
+#: The player's overlay ids; the player draws them in this order (lowest underneath).
 OVERLAY_IDS = 64
 #: How often what floats over the picture is looked at again for a change
 #: where its paint events cannot be counted on (full screen, or a window the
@@ -946,8 +946,8 @@ class _QtGL:
 
 
 class _Renderer(QThread):
-    """Owns mpv's render context and draws through its GL context (*gl*:
-    Qt's, else macOS's); renders each frame mpv has into the target window
+    """Owns the player's render context and draws through its GL context (*gl*:
+    Qt's, else macOS's); renders each frame the player has into the target window
     and presents it. Only *wake*, *set_target*, *set_blank*, *redraw*,
     *release* and *stop* are called from other threads."""
 
@@ -969,15 +969,15 @@ class _Renderer(QThread):
         # resize, a move or another screen there.
         self._remake = True
         self._released = threading.Event()
-        # Windows: mpv's update callback from its own thread crashed there
-        # (see _MpvGLWidget._create_render_context), so this thread asks
-        # mpv itself, at the display's pace.
+        # Windows: the player's update callback from a thread of its own
+        # crashed there (see _MpvGLWidget._create_render_context), so this thread asks
+        # the player itself, at the display's pace.
         self._poll = (sys.platform == "win32"
                       or os.environ.get("DOPEIPTV_VIDEO_POLL") == "1")
         self.ready = threading.Event()
         self.error = ""
         self.frames = 0          # frames shown
-        self.pending_since = 0.0  # a frame mpv has, not shown yet (monotonic)
+        self.pending_since = 0.0  # a frame the player has, not shown yet (monotonic)
         self.render_ms = 0.0     # the last render + swap
         # macOS: uneven frames in the log, with where their time went.
         self._pace = FramePace(name) if getattr(self._gl, "measured", False) else None
@@ -1081,7 +1081,7 @@ class _Renderer(QThread):
             rctx.update_cb = self._wake.set
         self.rctx = rctx
         # The context stays current on this thread from here on - on the
-        # offscreen surface when there is no window to draw into: mpv may
+        # offscreen surface when there is no window to draw into: the player may
         # do GL work in any render API call, update() included.
         self.ready.set()
         try:
@@ -1090,10 +1090,9 @@ class _Renderer(QThread):
             log.error("video thread: stopped by %s: %s", type(e).__name__, e)
             self._told.failed.emit(f"{type(e).__name__}: {e}")
         finally:
-            # Not update_cb = None first: python-mpv drops the callback it
-            # holds before it hands mpv the new one, so mpv's thread could
-            # still call the freed one - a crash on closing multiview. free()
-            # ends the callbacks itself; rctx keeps ours alive until then.
+            # Not update_cb = None first: the player's thread could still
+            # be calling the one let go of - a crash on closing multiview.
+            # free() ends the callbacks itself; rctx keeps ours alive until then.
             gl.free(rctx)
             self.rctx = None
 
@@ -1104,7 +1103,7 @@ class _Renderer(QThread):
 
     def _skip(self, gl, rctx) -> None:
         # Consume the frame without waiting for its presentation time.
-        # During a zap with the surface covered that wait can stall mpv
+        # During a zap with the surface covered that wait can stall the player
         # and a GUI command updating an overlay at the same time.
         with gl.section():
             rctx.render(skip_rendering=True, block_for_target_time=False)
@@ -1231,7 +1230,7 @@ class _Told(QObject):
 
 
 class _Overlays(QObject):
-    """The widgets over the picture, drawn into it by mpv (overlay-add),
+    """The widgets over the picture, drawn into it by the player (overlay-add),
     each one again only when it changes. Which widgets: the surface's own
     children, and its siblings stacked above it that overlap it."""
 
@@ -1329,7 +1328,7 @@ class _Overlays(QObject):
 
     def _prune(self, obj: Any = None) -> bool:
         """Take the deleted widgets (and *obj*, going) out of what is shown,
-        their mpv overlays with them. Whether there were any."""
+        their player overlays with them. Whether there were any."""
         dead = [(oid, w) for oid, w, _g in self._shown if w is obj or not _alive(w)]
         if not dead:
             return False
@@ -1393,7 +1392,7 @@ class _Overlays(QObject):
     def _settle(self, w: QWidget) -> None:
         """*w* as its next paint will show it: the layout requests waiting
         for it and its children (a text that changed width, a button shown
-        or hidden, a new size) carried out now, before it is drawn - so mpv
+        or hidden, a new size) carried out now, before it is drawn - so the player
         is never handed a picture of it laid out the old way (the DVR row
         first squeezed, then its own size)."""
         if not w.isVisible():
@@ -1499,7 +1498,7 @@ class _Overlays(QObject):
             self._look.stop()
 
     def _look_again(self) -> None:
-        """Each shown overlay drawn afresh and compared with what mpv has:
+        """Each shown overlay drawn afresh and compared with what the player has:
         handed on only where it changed."""
         if self._stopped or not self._shown or not self._paint_unseen():
             self._look.stop()
@@ -1528,7 +1527,7 @@ class _Overlays(QObject):
             log.debug("video overlays: looking again: %s", e)
 
     def _redraw_paused(self, core) -> None:
-        """A paused picture drawn again with what changed over it. mpv asks
+        """A paused picture drawn again with what changed over it. The player asks
         for that itself as an overlay changes, and does so on most systems;
         with hardware decoding drawing the frame where it was decoded
         ("On - direct") a paused picture was seen to keep the old overlay -
@@ -1555,14 +1554,14 @@ class _Overlays(QObject):
         pw, ph = img.width(), img.height()
         keep = self._imgs.setdefault(oid, [])
         keep.append(img)
-        del keep[:-2]            # the one mpv copies now, and the one before
+        del keep[:-2]            # the one the player copies now, and the one before
         addr = int(img.constBits())
         core.command("overlay-add", oid, round(g[0] * dpr), round(g[1] * dpr), f"&{addr}", 0,
                      "bgra", pw, ph, img.bytesPerLine())
         self._touched = True
 
     def _image_of(self, w: QWidget, g: tuple) -> QImage | None:
-        """*w* as mpv is handed it: what it paints itself, at the window's
+        """*w* as the player is handed it: what it paints itself, at the window's
         pixel ratio."""
         over = self._over_alive()
         if over is None or not _alive(w):
@@ -1637,9 +1636,9 @@ _WAITING: set[_Ending] = set()
 
 class _Ending:
     """What a surface leaves running - its render thread, its GL context,
-    its mpv core - ended if the surface is destroyed without shutdown() (its
+    its player core - ended if the surface is destroyed without shutdown() (its
     destroyed signal: nothing is asked of the surface itself then, it is
-    gone). The thread first (mpv's render context goes with it), then the
+    gone). The thread first (the player's render context goes with it), then the
     context (macOS: off its view, on this thread), then the core."""
 
     def __init__(self) -> None:
@@ -1785,7 +1784,7 @@ class ThreadedVideoSurface(QWidget):
         self.mpv = None
         self._render_suspended = False   # parity with _MpvGLWidget
         self._blank = False
-        self._vo = False                 # mpv has a picture to show
+        self._vo = False                 # the player has a picture to show
         self._failed = ""
         self._renderer: _Renderer | ShowRenderer | None = None
         self._gl: Any = None                 # the render thread's GL context
@@ -1901,7 +1900,7 @@ class ThreadedVideoSurface(QWidget):
         _register_error_callback(self.mpv, self)
         told = self._told
 
-        def on_vo(_name, value) -> None:            # mpv's event thread
+        def on_vo(_name, value) -> None:            # the player's event thread
             try:
                 told.vo.emit(bool(value))
             except RuntimeError:
@@ -2237,7 +2236,7 @@ class ThreadedVideoSurface(QWidget):
         self._sync_box()
 
     def _sync_box(self) -> None:
-        """The native window shows only while mpv has a picture: before the
+        """The native window shows only while the player has a picture: before the
         first frame, for sound alone and when stopped, what is under it (the
         loading indicator, black) is plain Qt."""
         show = self._vo and not self._blank and self.mpv is not None

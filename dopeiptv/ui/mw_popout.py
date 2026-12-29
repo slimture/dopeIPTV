@@ -6,8 +6,7 @@ fully usable for browsing. Because it reparents the one real player (rather
 than spawning a second one), every signal, control and playback-state stays
 connected - the playback path is untouched. It reuses the same OpenGL
 render-API surface the docked player uses, so it behaves the same on Linux,
-macOS and Windows (unlike an mpv-owned window, which fights Qt for the run
-loop on macOS).
+macOS and Windows.
 
 Right-clicking the detached video offers: keep it above other windows
 (replaces the old PiP always-on-top), hide the title bar (then drag the video
@@ -368,7 +367,7 @@ class _PopoutMixin:
 
     def _popout_macos(self) -> None:
         """macOS pop-out via a mirror surface (no reparent). The pop-out window
-        hosts a second GL surface that renders the same live mpv stream; the
+        hosts a second GL surface that renders the same live stream; the
         real player stays docked, its video covered by a placeholder. Controls
         come from the video itself: click = pause, double-click = fullscreen,
         drag = move the window, right-click = the full options menu."""

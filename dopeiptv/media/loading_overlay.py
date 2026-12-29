@@ -3,17 +3,17 @@ is coming, not a black picture (GitHub issue #27).
 
 A stream asked to play - a channel, a film, an episode, catch-up, a file,
 a station, a web page - shows it from a third of a second on, so a channel
-that starts at once never flashes it, until mpv says playback began
+that starts at once never flashes it, until the player says playback began
 (``playback-restart``; for a station that is when its sound starts). While
 a stream plays, a wait for its cache (``paused-for-cache``, how full in
 ``cache-buffering-state``), a seek, or the rewind buffer opened again at
 another point shows it after a second, so a short stall does not. A stop,
 an error and the next stream take it away at once.
 
-What mpv says comes on its event thread and reaches the window's thread
+What the player says comes on its event thread and reaches the window's thread
 through a signal, as the stream banner's does (media/stream_info.py); the
 player's own position poll ends what an event never came for. Nothing here
-asks mpv to do anything, opens a connection or reads the disk: the logo or
+asks the player to do anything, opens a connection or reads the disk: the logo or
 poster is one the window already holds.
 
 ``LoadingOverlay`` draws it; ``LoadingMixin`` is the player's side of it.
@@ -42,13 +42,13 @@ def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
 
-#: Why mpv ended a file when a playlist's address gave way to its entry
-#: (MPV_END_FILE_REASON_REDIRECT): the same start goes on.
+#: Why a file ended when a playlist's address gave way to its entry:
+#: the same start goes on.
 END_REDIRECT = 5
 
 
 def _end_reason(event) -> int | None:
-    """Why mpv ended a file (python-mpv's MpvEventEndFile), read on mpv's
+    """Why the player ended a file, read on its
     event thread while the event is still its own; None when it cannot
     say."""
     try:
@@ -423,7 +423,7 @@ def paint_spinner(p: QPainter, r: QRectF, stroke: float, t: int, rtl: bool = Fal
 
 class LoadingMixin:
     """The player's side of the loading indicator. Mixed into
-    EmbeddedPlayer, whose ``_ld_event`` signal carries what mpv says to the
+    EmbeddedPlayer, whose ``_ld_event`` signal carries what the player says to the
     window's thread; it reads the player's ``current_url``, ``_paused``,
     ``video`` and ``_ov_surface``. Every way in is ``quiet``."""
 
@@ -511,7 +511,7 @@ class LoadingMixin:
         armed, self._ld_armed = self._ld_armed, (None, False)
         return armed
 
-    # -- mpv: its event thread to the window's ------------------------------------
+    # -- the player: its event thread to the window's ------------------------------------
 
     @quiet
     def _ld_hook(self, core) -> None:
@@ -526,7 +526,7 @@ class LoadingMixin:
         me = weakref.ref(self)
 
         def forward(name: str):
-            def on_event(event) -> None:               # mpv's event thread
+            def on_event(event) -> None:               # the player's event thread
                 player = me()
                 if player is not None:
                     try:
@@ -536,7 +536,7 @@ class LoadingMixin:
                         pass
             return on_event
 
-        def on_change(name, value) -> None:            # mpv's event thread
+        def on_change(name, value) -> None:            # the player's event thread
             player = me()
             if player is not None:
                 try:
@@ -551,7 +551,7 @@ class LoadingMixin:
 
     @quiet
     def _ld_on_event(self, name: str, value) -> None:
-        """What mpv said, on the window's thread."""
+        """What the player said, on the window's thread."""
         if name == "start-file":
             if self._ld_waiting:
                 pass                        # the stream before's, while play() waits
@@ -684,7 +684,7 @@ class LoadingMixin:
             self._ld_refresh()
 
     def _ld_core_playing(self) -> bool:
-        """mpv plays the stream now (what the position poll reads)."""
+        """The player plays the stream now (what the position poll reads)."""
         m = getattr(getattr(self, "video", None), "mpv", None)
         if m is None or self.current_url is None:
             return False

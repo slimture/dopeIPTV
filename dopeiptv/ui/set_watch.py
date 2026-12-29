@@ -468,7 +468,7 @@ def build_audio(ctx: SettingsContext) -> None:
         put("aspect_mode", aspect_box.currentData())
         put("hwdec_mode", hwdec_box.currentData())
         if "hwdec_mode" in changed and win.player:
-            # Stage it for the next mpv build (a fresh core reads the
+            # Stage it for the next player build (a fresh core reads the
             # widget attribute, not live settings). A changed decode
             # mode takes effect on the next opened stream - we never
             # re-assign hwdec on the running stream, which would

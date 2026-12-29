@@ -11,8 +11,8 @@ change; the player, the provider clients and the rewind buffer ask it what
 to do.
 
 Options that break the embedded player (another video output, a window of
-mpv's own) are refused, whatever the user types; every other one is applied
-one at a time and skipped, not fatal, when this libmpv does not know it.
+the player's own) are refused, whatever the user types; every other one is applied
+one at a time and skipped, not fatal, when the player does not know it.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ UA_PRESETS: dict[str, str] = {
                "Chrome/131.0.0.0 Safari/537.36"),
 }
 
-# Passthrough formats mpv's audio-spdif knows.
+# Passthrough formats the player's audio-spdif knows.
 SPDIF_CODECS = ("ac3", "eac3", "dts", "dts-hd", "truehd")
 
 #: The option the player is told the screen's refresh rate in: what Display
@@ -433,7 +433,7 @@ class Nerd:
         return out
 
     def strict_tls(self) -> bool:
-        """Nerd's "Check every stream's certificate" (STRICT_TLS): mpv and
+        """Nerd's "Check every stream's certificate" (STRICT_TLS): the player and
         the recorder check an https stream's certificate against the
         authorities requests trusts (certifi) - off by default, since many
         providers' certificates do not check out. Only while Nerd is on."""
@@ -441,11 +441,9 @@ class Nerd:
 
     def display_fps_wanted(self) -> bool:
         """Whether the player is told the refresh rate of the screen the
-        picture is on (mpv's display-fps-override, ui/mw_display_fps.py):
+        picture is on (the player's display-fps-override, ui/mw_display_fps.py):
         Nerd on with Player's Display sync - a display-* video sync - or its
-        motion interpolation. The render API's output tells mpv no
-        rate: without it mpv falls back to audio sync, and interpolation,
-        which needs display sync, never engages."""
+        motion interpolation. Without it the player keeps the sound's time."""
         if not self.on:
             return False
         sync = self.get("nerd_video_sync").strip().lower()
@@ -463,7 +461,7 @@ class Nerd:
                        guard: bool = True, extras: Any = None) -> dict[str, Any]:
         """Set before each stream opens: who the player says it is, extra
         headers, the proxy. With Nerd off: the app's own defaults, so a
-        stream after turning it off is as before. *opened*: the address mpv
+        stream after turning it off is as before. *opened*: the address the player
         opens when it is not *url* (the rewind buffer's, on this computer).
         *route*: player_route's answer, when it is known already; *guard*
         as player_route's. *extras*: what the playlist says of the channel
@@ -492,7 +490,7 @@ class Nerd:
         route's bridge for a host whose certificate the source pins - the
         player then reads an alias of it, apply_stream). An http(s)
         stream of a source on the internet goes through the app's bridge
-        (core/net_bridge.player_proxy), Nerd on or off, so that what mpv
+        (core/net_bridge.player_proxy), Nerd on or off, so that what the player
         fetches itself - an HLS playlist's segments, its keys, a redirect -
         never lands on this computer, a link-local host or the home network;
         not with *guard* False: a web page through yt-dlp, an address of the
@@ -501,7 +499,7 @@ class Nerd:
         from . import net_bridge
         target = opened or url
         # Never the proxy for the rewind buffer's own server on this
-        # computer (its ingest takes the provider through it): mpv sent the
+        # computer (its ingest takes the provider through it): the player sent the
         # loopback address, token and all, to the proxy, which cannot
         # reach it.
         px = net_bridge.written_out(self.proxy(source, url) if self.flag("nerd_proxy_player", True) else "")
@@ -519,10 +517,10 @@ class Nerd:
                     return routed, net_bridge.checks_pin(source, target, self)
             elif net_bridge.checks_pin(source, target, self):
                 # A pinned host behind the person's proxy: the route's bridge
-                # going on through that proxy (as FFmpeg would take it), the
-                # player reading an alias of it - the pin compared on the
-                # connection the stream comes over, as a recording's
-                # (hand_over). The proxy's DNS finds the server, not the
+                # A pinned host behind the person's proxy: the route's bridge
+                # going on through that proxy, the player reading an alias of
+                # it - the pin compared on the connection the stream comes
+                # over, as a recording's
                 # route's.
                 routed = net_bridge.address_for(source, target, self,
                                                 upstream=net_bridge.effective_proxy(px, target))
@@ -650,7 +648,7 @@ def apply_ip_family(mode: str) -> None:
         connection.allowed_gai_family = _ip_original
 
 
-# -- applying to an mpv core (the player and the tests use these) -------------
+# -- applying to the player's core (the player and the tests use these) -------------
 
 def apply_options(mpv: Any, pairs: list[tuple[str, str]]) -> list[str]:
     """Set each option on *mpv*, skipping (and logging) one the player
@@ -735,13 +733,13 @@ def apply_stream(mpv: Any, source: dict | None, was_applied: bool, url: str = ""
     A channel the playlist gives headers of its own (core/stream_extras.py)
     is opened with them - Nerd on or off, the person's own over them - and
     the next stream with the defaults again. Returns whether Nerd or such a
-    channel's headers are in force. *opened*: the address mpv opens, when
+    channel's headers are in force. *opened*: the address the player opens, when
     not *url* (the rewind buffer's). No source (a web page, an address from
     outside the lists): none of a channel's either.
 
     A host whose certificate the source pins is read through an alias of
     the route's bridge (core/net_bridge.py): the bridge makes the TLS
-    connection and compares the pin on it; mpv is handed the alias in the
+    connection and compares the pin on it; the player is handed the alias in the
     address's place (opened_for) and checks every other host's
     certificate itself."""
     from . import stream_extras
@@ -794,7 +792,7 @@ def _drop_watch(key: int) -> None:
 def _alias_for(mpv: Any, source: dict | None, target: str, pinned: bool, px: str) -> None:
     """The alias *mpv* opens in *target*'s place, made where the route's
     bridge is to check the pin there (*pinned*) - on the very bridge *px*
-    names, the one mpv goes through (player_route's): the bridge compares
+    names, the one the player goes through (player_route's): the bridge compares
     the fingerprint on the connection the stream comes over, never on one
     of its own before it. The last stream's alias on this core forgotten.
     Without one the player opens *target* itself, and the bridge refuses a
@@ -907,8 +905,8 @@ def checks_certificate(source: dict | None, url: str, n: "Nerd | None" = None) -
 
 def ca_file() -> str:
     """The authorities the app's own requests trust (certifi's bundle, the
-    frozen builds carry it), for mpv and FFmpeg to check against; "" when
-    it cannot be found - then the libraries' own default."""
+    frozen builds carry it), for the player to check against; "" when
+    it cannot be found."""
     try:
         import certifi
         path = certifi.where()
@@ -918,7 +916,7 @@ def ca_file() -> str:
 
 
 def strict_tls_mpv() -> list[tuple[str, str]]:
-    """mpv's options for a checked certificate."""
+    """The player's options for a checked certificate."""
     ca = ca_file()
     return [("tls-verify", "yes"), *([("tls-ca-file", ca)] if ca else [])]
 
@@ -935,15 +933,15 @@ def _forget_tls(key: int) -> None:
 
 
 def _apply_tls(mpv: Any, source: dict | None, address: str, pinned: bool, n: "Nerd") -> None:
-    """tls-verify (and the authorities to check against) for the stream mpv
+    """tls-verify (and the authorities to check against) for the stream the player
     opens next at *address*: checked where checks_certificate says, and
     for a stream to a host whose certificate the source pins (*pinned*):
-    mpv reads that host through the bridge's alias over plain http - the
+    the player reads that host through the bridge's alias over plain http - the
     bridge compares the pin on the connection (core/net_bridge.py) - and
     every other host it reaches (a segment, a redirect) through a tunnel
     whose TLS is its own, checked here; off for a source the person let
     play unchecked; else the core's own setting (0.37 checks nothing by
-    default, a newer mpv everything).
+    default, a newer player everything).
 
     Where the certificate is to be checked, a core that does not take the
     check - tls-verify or tls-ca-file refused, or tls-verify not on after -

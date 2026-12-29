@@ -1,7 +1,7 @@
 """A picture of what plays, saved: where it goes and what it is called.
 
 The picture is the video's frame as decoded - no subtitles, no overlays -
-saved by mpv as a PNG (media/snapshot.py) in a folder of the app's own in
+saved by the player as a PNG (media/snapshot.py) in a folder of the app's own in
 the platform's pictures folder: the desktop's XDG_PICTURES_DIR on Linux
 (its environment, else user-dirs.dirs), ~/Pictures on a Mac, the user's
 Pictures on Windows (Qt's answer, handed in as *known*). That folder is made
@@ -11,7 +11,7 @@ already is left as it is, and one that is a link is not written into.
 The file is named by the title and the time ("Dune 2026-12-06 21.03.04.png",
 through core/recording.safe_filename: no path, no control character, no
 device name, short enough), never written over another (" (2)", ...): the
-name is taken by creating the file here, empty and exclusively, before mpv
+name is taken by creating the file here, empty and exclusively, before the player
 writes into it (``reserve``) - no link followed. A picture of what plays
 privately is named without its title ("dopeIPTV 2026-12-06 21.03.04.png").
 """

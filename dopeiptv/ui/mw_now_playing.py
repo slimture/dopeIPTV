@@ -1,8 +1,8 @@
 """Now playing in the window (``_NowPlayingMixin``): what plays when it is
 sound alone - one's own music, a radio station or a podcast episode, a
-stream mpv found to have no picture - shown in the picture's place instead
+stream the player found to have no picture - shown in the picture's place instead
 of a black box (media/now_playing.py draws it; a station or an episode
-mpv finds a picture in shows it), unless the person chose a visualiser
+the player finds a picture in shows it), unless the person chose a visualiser
 there (Settings' and the player's own menu: ``COVER_KEY``). In Music
 that choice only changes the artwork above the transport.
 
@@ -160,7 +160,7 @@ class _NowPlayingMixin:
             self._np_read_song(url, self._np_gen)
 
     def _np_stream_without_picture(self, audio_only: bool) -> None:
-        """(_on_audio_only) a stream mpv found to be sound alone: Now playing
+        """(_on_audio_only) a stream the player found to be sound alone: Now playing
         for it - its name and logo -, or gone when it has a picture after all."""
         pl = getattr(self, "player", None)
         if pl is None:
@@ -345,7 +345,7 @@ class _NowPlayingMixin:
         pl.set_now_playing(now)
 
     def _np_queue_changed(self) -> None:
-        """The queue changed: what comes next said again, and handed to mpv
+        """The queue changed: what comes next said again, and handed to the player
         again for the next song (media/gapless.py)."""
         pl = getattr(self, "player", None)
         if pl is None:
@@ -374,7 +374,7 @@ class _NowPlayingMixin:
     # -- the next song without a pause (media/gapless.py) ---------------------------------
 
     def _np_next_song(self):
-        """The song mpv may play next without a pause: the queue's next
+        """The song the player may play next without a pause: the queue's next
         playable song after the one that plays - the one the queue would
         play itself."""
         if not self._local_is_playing():
@@ -394,7 +394,7 @@ class _NowPlayingMixin:
         return None
 
     def _np_gapless_moved(self, path: str) -> None:
-        """mpv moved on to the next song by itself: started as the queue
+        """The player moved on to the next song by itself: started as the queue
         starts its next song - the player takes it as playing already. Not
         taken (it may not start here), it is stopped as Stop stops it."""
         if not self._queue_step(1) or getattr(self.player, "_gl_now", None):

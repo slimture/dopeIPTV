@@ -7,7 +7,7 @@ segments (``from_jellyfin_segments``: 10.10 and later, Intro, Recap and
 Outro) and its chapters - its own and the ones the Intro Skipper plugin adds
 (``from_jellyfin``: ticks of 100 ns). And any file
 may carry chapters whose titles say so (``from_chapters``: core/chapters.py's
-list, mpv's): "Intro", "Opening", "Recap", "Previously on", "Credits",
+list, the player's): "Intro", "Opening", "Recap", "Previously on", "Credits",
 "End credits", "Outro" - the whole title, so "The Opening Night" is no
 intro. A stretch runs from its chapter's start to the next chapter's.
 

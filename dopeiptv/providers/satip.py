@@ -27,7 +27,7 @@ A server's own other addresses (Tvheadend's ``/stream/channelid/...``) are
 kept, one naming the loopback put on the server's address.
 
 Playback: the RTSP address (``rtsp://host:554/?src=1&freq=11494&pol=h&
-msys=dvbs2&sr=22000&pids=0,...``), opened by mpv and ffmpeg themselves -
+msys=dvbs2&sr=22000&pids=0,...``), opened by the player itself -
 over TCP, interleaved in the RTSP connection, unless the source says UDP
 (core/rtsp.py sets it for that stream alone) - or, where the server streams
 over HTTP too, the same query on its HTTP port (``transport`` "http",

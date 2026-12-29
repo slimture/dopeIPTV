@@ -31,7 +31,7 @@ from .names import film_year
 VIDEO_EXTS = (".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts",
               ".m2ts", ".mts", ".mpg", ".mpeg", ".wmv", ".flv", ".ogv",
               ".3gp", ".vob")
-# Music plays through the very same mpv path - the picture just stays
+# Music plays through the very same player path - the picture just stays
 # dark. Kept apart from VIDEO_EXTS: frame-grab thumbnails make no sense
 # for audio.
 # A file that is music but not on this list is treated as video all the

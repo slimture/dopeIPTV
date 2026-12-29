@@ -165,7 +165,7 @@ class _QueueMixin:
                                   and bool(q) and i + 1 < len(q))
         except Exception:
             pass
-        # What comes next, said on Now playing and handed to mpv for the
+        # What comes next, said on Now playing and handed to the player for the
         # next song without a pause (mw_now_playing, media/gapless.py).
         getattr(self, "_np_queue_changed", _none)()
 
@@ -381,16 +381,11 @@ class _QueueMixin:
         """Music gets a visualiser in place of the black video pane, and
         whatever equaliser the user set.
 
-        VIDEO IS NOT TOUCHED - not the filter graph, not the audio chain,
-        nothing but the person's equaliser while it is on. Writing mpv's lavfi-complex here (even to clear it) made
-        a clicked TV channel fail to open, so it fell back to an external
-        player; the auto-preview, which never came through here, played
-        fine and that is what gave the bug away. A stale visualiser graph
-        from previous music is cleared inside player.play() instead, which
-        only writes when one is actually set.
+        VIDEO IS NOT TOUCHED - not the picture, not the sound,
+        nothing but the person's equaliser while it is on.
 
         A stream with no audio extension that turns out to be sound alone
-        gets its visualiser later, once mpv has listed its tracks
+        gets its visualiser later, once the player has listed its tracks
         (_on_audio_only) - never here, before anything is known of it."""
         pl = getattr(self, "player", None)
         if pl is None:
@@ -468,7 +463,7 @@ class _QueueMixin:
         visualiser the user chose in place of the black pane, as for music.
         Or it has a picture after all: the visualiser goes again.
 
-        Only ever after mpv has opened the stream and listed its tracks, so
+        Only ever after the player has opened the stream and listed its tracks, so
         a stream with video never gets a filter graph written; the next
         stream takes this one down as it does music's (_vis_active)."""
         pl = getattr(self, "player", None)

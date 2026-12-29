@@ -4,7 +4,7 @@ server mode's HLS copy (``hand_over``), the in-app player and a recording in
 the http-proxy option (``player_proxy``: every http(s)
 stream of a source on the internet, Nerd or not). Three things it does.
 
-**Where a connection may land** (``Policy``). FFmpeg and mpv fetch an HLS
+**Where a connection may land** (``Policy``). The player and the recorder fetch an HLS
 playlist's segments, its keys and the redirects they meet themselves, so a
 playlist the provider wrote could send them to this computer's own services,
 a link-local host (a cloud's metadata service, the router's own address) or
@@ -63,10 +63,10 @@ core/dash_rewrite.py). An address an alias's HLS playlist or DASH manifest
 writes out whole - a segment, a key, a
 variant, on a CDN or on the stream's own server - and a redirect's
 Location would have the program reach that host itself, through a tunnel
-whose TLS it makes and checks itself: ffmpeg reading an alias takes no TLS
-option (FFmpeg 6 then checks nothing), and a pinned host is never
+whose TLS it makes and checks itself: what reads an alias over plain http
+checks no certificate, and a pinned host is never
 tunnelled to. So each such answer (a 200, or a 206 that holds it all: what
-FFmpeg's "bytes=0-" gets) is read whole within ``PICK_MAX`` and handed on
+a request for "bytes=0-" gets) is read whole within ``PICK_MAX`` and handed on
 with every absolute http(s) address as a host's alias - every path passed
 through as asked (``Alias.whole``), one per stream, scheme, host and port
 however many segments a live stream asks for, at most ``HOSTS_MAX``,
@@ -83,12 +83,12 @@ as it came; the client follows it through the bridge, judged as any
 connection.
 
 **A source's route** (Nerd, core/net_route.py): its own DNS, its IP version
-and a pinned certificate. Through a proxy, ffmpeg asks for an https stream
+and a pinned certificate. Through a proxy, the player asks for an https stream
 with CONNECT host:port and makes the TLS connection itself, through the
 tunnel: the server name it sends (SNI), its Host header and its certificate
 check stay the stream's own, and only the lookup and the TCP connection are
 made here, as the route says. That is why this is a proxy and not the
-address with the IP put in: ffmpeg's TLS takes the server name from the
+address with the IP put in: its TLS takes the server name from the
 address, so with an IP there it sends none, and a server that picks its
 certificate (or its site) by name - most behind a CDN - refuses. A plain
 http stream comes as an absolute address (GET http://...); it goes on in
@@ -98,7 +98,7 @@ a panel redirects to its load balancer). Without a route the bridge connects
 as the system does - it is there for the guard.
 
 **One request at a time** (``relay``). A client that keeps its connection
-to the bridge and asks again on it - FFmpeg does, for an HLS stream's
+to the bridge and asks again on it - the player does, for an HLS stream's
 segments - has each further request read as the first was: its key
 checked, judged, its headers made the server's and sent on a connection of
 its own. Nothing the client sends past a request's body goes on as it
@@ -113,7 +113,7 @@ each - and there the proxy connects: what is judged is the address as
 written (dest_guard's rule for a proxied connection too). An http proxy
 only; another (socks) is none the bridge can take, and nothing is then
 opened (ValueError: ``upstream_of``), never past it. With none of Nerd's, the
-environment's http_proxy, as FFmpeg itself takes it (``system_proxy``).
+environment's http_proxy (``system_proxy``).
 
 **A source's own headers** (Nerd's, ``headers``): the bridge adds them to
 every request it can read - one to an alias, which it makes itself, and a
@@ -147,8 +147,8 @@ bridge was an open proxy for all of them - out onto the network as this
 person, through their route. Each bridge makes a key as it starts (kept in
 memory, gone with the app) and is handed out as the proxy's login, in its
 address (``Bridge.address``: http://dopeiptv:<key>@127.0.0.1:<port>), which
-is how mpv and ffmpeg take a proxy's login. A request without it gets 407
-and nothing else: no lookup, no connection. ffmpeg (and so mpv) sends a
+is how a player takes a proxy's login. A request without it gets 407
+and nothing else: no lookup, no connection. A client sends a
 proxy's login only once the proxy has asked for it, so each of its
 connections is asked once - a round trip on this computer - before it goes
 through.
@@ -718,7 +718,7 @@ _PICK_DROPS = (b"accept-encoding", b"range", b"if-range")
 
 def _whole_asked(fields: bytes) -> bool:
     """Whether a request asks for its answer from the first byte on - no
-    Range, or FFmpeg's own "bytes=0-" -, so the whole of it, picked from,
+    Range, or "bytes=0-" -, so the whole of it, picked from,
     stands in for it (Alias.pick)."""
     for raw in fields.split(b"\r\n"):
         name, sep, value = raw.partition(b":")
@@ -730,7 +730,7 @@ def _whole_asked(fields: bytes) -> bool:
 def _identity(fields: bytes) -> bytes:
     """A request's headers asking for its whole answer, uncompressed: a pick
     reads the manifest's own bytes (Alias.pick) - a server that honours
-    FFmpeg's "Range: bytes=0-" sends a part (206) otherwise."""
+    a "Range: bytes=0-" sends a part (206) otherwise."""
     kept = [raw for raw in fields.split(b"\r\n")
             if raw and raw.split(b":", 1)[0].strip().lower() not in _PICK_DROPS]
     return b"\r\n".join([*kept, b"Accept-Encoding: identity"])
@@ -902,7 +902,7 @@ _REDIRECTS = (b"301", b"302", b"303", b"307", b"308")
 
 def _whole_answer(code: int, fields: dict[bytes, bytes], length: int | None) -> bool:
     """Whether an answer holds its whole body: a 200, or a 206 whose range
-    is all of it from the first byte (FFmpeg asks "bytes=0-", and many
+    is all of it from the first byte (asked for "bytes=0-", many
     servers answer a playlist so) - its Content-Length that range's, or none
     for one sent in chunks, whose body _picked measures once read."""
     if code == 200:
@@ -974,13 +974,13 @@ def origin_head(method: str, target: str, version: str, fields: bytes,
 
 
 #: How an old radio server (SHOUTcast 1) begins its answer, and what it
-#: means. FFmpeg took it for a status line until 9.1, which reads nothing
-#: but "HTTP/x.y" and plays no such station.
+#: means. A reader of HTTP takes nothing but "HTTP/x.y", and would play no
+#: such station.
 _ICY, _ICY_MEANS = b"ICY ", b"HTTP/1.0 "
 
 
 def icy_start(begun: bytes) -> bytes | None:
-    """An answer's first bytes *begun* as FFmpeg reads them: a radio
+    """An answer's first bytes *begun* as a reader of HTTP can take them: a radio
     server's "ICY 200 OK" as HTTP/1.0, any other as it came. None while
     they are too few to tell."""
     if begun.startswith(_ICY):
@@ -1043,11 +1043,11 @@ def relay(client: socket.socket, up: socket.socket, body_left: int = 0,
     the server *up*, the server's answer to *client*. Nothing else of the
     client's goes on: what it sends past the body is the next request,
     handed back - from its first bytes - to be read, judged and sent as one
-    of its own (a client that keeps its connection, as FFmpeg does for an
+    of its own (a client that keeps its connection, as the player does for an
     HLS stream, would otherwise send the bridge's key and an alias's token
     to the server as they are). The server's connection is done with then;
     one that answered whole sent all of it before the client asked again
-    (FFmpeg asks one request at a time). The answer goes on byte for byte,
+    (the player asks one request at a time). The answer goes on byte for byte,
     but for an old radio server's first word while none of it was read yet
     (*fresh*; ``icy_start``). *hold*: the client sent more than the request
     with it (asked before it was answered) - the answer goes to it whole and
@@ -1212,7 +1212,7 @@ class Bridge:
         self.secret = secrets.token_urlsafe(24)
         self._login = base64.b64encode(f"{USER}:{self.secret}".encode("ascii"))
         #: What the player and the recorder are handed: the key is the
-        #: proxy's login, which mpv and ffmpeg take from its address.
+        #: proxy's login, which they take from its address.
         self.address = f"http://{USER}:{self.secret}@{self.where}"
         self.served = 0
         #: Requests turned away for want of the key (a player's first try
@@ -1992,7 +1992,7 @@ def guard_for(source: dict | None, url: str, n: object = None,
 
 def proxy_for(source: dict | None, url: str, n: object = None) -> str:
     """The in-app player's http-proxy for a stream of *source* at *url*:
-    guard_for's bridge's address with its key - set on the mpv core inside
+    guard_for's bridge's address with its key - set on the player's core inside
     the app's own process, an option and no program's argument. "" for an
     address that is no http(s) one, or when the bridge could not start: the
     player then connects itself, as it always did (no stream left unplayed
@@ -2005,7 +2005,7 @@ def proxy_for(source: dict | None, url: str, n: object = None) -> str:
 
 def _no_proxy_names(text: str, host: str) -> bool:
     """Whether the environment's *text* (no_proxy) names *host*, as
-    libavformat reads it (ff_http_match_no_proxy): words parted by commas
+    FFmpeg reads it (ff_http_match_no_proxy): words parted by commas
     or spaces, "*" for every host, a leading "*" or "." for a domain, each
     the host itself or a domain it is in."""
     name = _name(host)
@@ -2021,8 +2021,8 @@ def _no_proxy_names(text: str, host: str) -> bool:
 
 
 def system_proxy(url: str) -> str:
-    """The proxy FFmpeg itself takes a stream at *url* through when it is
-    handed none: the environment's http_proxy - an http:// one only - unless
+    """The proxy a stream at *url* goes through when the person named
+    none: the environment's http_proxy - an http:// one only - unless
     no_proxy names the host, and never for this computer's own servers,
     which a proxy elsewhere cannot reach. "" for none. A program the app
     starts on a stream reads the bridge from http_proxy instead, so the
@@ -2052,9 +2052,9 @@ def written_out(proxy: str) -> str:
 def stream_proxy(source: dict | None, url: str, n: object = None) -> str:
     """The proxy a stream of *source* at *url* goes out through, as the
     player takes it: Nerd's while "Streams through the proxy too" is on
-    (core/nerd.Nerd.proxy), else the environment's - each as FFmpeg would
-    take it (effective_proxy). What a bridge for a program the app starts
-    goes on through, in place of the -http_proxy it was once handed."""
+    (core/nerd.Nerd.proxy), else the environment's
+    (effective_proxy). What a bridge for a program the app starts
+    goes on through."""
     from . import nerd
     m: Any = nerd.current() if n is None else n
     px = m.proxy(source, url) if m.on and m.flag("nerd_proxy_player", True) else ""
@@ -2074,12 +2074,12 @@ def player_proxy(source: dict | None, url: str, proxy: str = "", n: object = Non
     """The in-app player's http-proxy for a stream of *source* at *url* that
     is not on a Nerd route (address_for): for an http(s) stream of a source
     on the internet - Nerd or not - guard_for's bridge, through *proxy* (the
-    person's, as stream_options would hand it) or else the environment's, as
-    FFmpeg itself would have gone (effective_proxy); with no route of its
+    person's, as stream_options would hand it) or else the environment's
+    (effective_proxy); with no route of its
     own (the bridge only guards). Anything else - this computer's own
     servers (the rewind buffer's, AceStream's engine), a file, a source of
     the home network - *proxy* as it is. Set in the app's own process, an
-    option of the mpv core and no program's argument. When the bridge cannot
+    option of the player's core and no program's argument. When the bridge cannot
     start, *proxy* as before and one line in the log: never no playback."""
     if net_route.url_host(url) is None or _loopback(url):
         return proxy

@@ -4,7 +4,7 @@ The options menu's "Save a picture", in the picture's group, only while
 something with a picture plays (never sound alone, a station, cover art);
 the window's key for it shown beside it. The window decides where it goes
 and what it is called (core/snapshot.py, ui/mw_player_tools.py) and hands
-the path back to ``take_picture``: mpv writes the frame as decoded - no
+the path back to ``take_picture``: the player writes the frame as decoded - no
 subtitles, no overlays (screenshot-to-file's "video") - off the window's
 thread (a 4K PNG takes a moment), and ``picture_taken`` says how it went.
 
@@ -37,9 +37,9 @@ class SnapshotMixin:
         return stream_info.has_picture(tracks)
 
     def take_picture(self, path: str) -> bool:
-        """mpv saves the frame on screen to *path* (its extension says the
+        """The player saves the frame on screen to *path* (its extension says the
         kind, PNG), the video alone; ``picture_taken`` (path, saved) says
-        how it went, from mpv's thread. False when it could not be asked."""
+        how it went, from the player's thread. False when it could not be asked."""
         m = self.video.mpv
         if m is None or self.current_url is None:
             return False
@@ -54,7 +54,7 @@ class SnapshotMixin:
             log.warning("picture not saved: %s", e)
             return False
 
-        def told(fut) -> None:           # mpv's thread, or this one if done already
+        def told(fut) -> None:           # the player's thread, or this one if done already
             try:
                 ok = fut.exception() is None
             except Exception:

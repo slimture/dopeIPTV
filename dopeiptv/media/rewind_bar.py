@@ -1,6 +1,6 @@
 """The bars over the video that go back in a live channel.
 
-The DVR row is the rewind buffer - mpv's own, or the app's (DvrSession) -
+The DVR row is the rewind buffer - the player's own, or the app's (DvrSession) -
 with LIVE at its end; the timeshift timeline is the provider's archive of
 a catch-up channel. On a channel with both they take turns in one place,
 switched by the DVR | TIMESHIFT switch at their left (_bars_shared).
@@ -150,7 +150,7 @@ class RewindBarMixin:
         self._local_buffer_hide_timer.timeout.connect(self._hide_local_buffer)
         self._local_slider_window: BufferWindow | None = None
         self._live_lag = LiveLag()
-        # At live, the playhead runs behind the newest data by mpv's forward
+        # At live, the playhead runs behind the newest data by the player's forward
         # buffer (the network buffer, ~10 s): that is live, not rewound. The
         # row measures from it - _live_ahead, taken while following live -
         # and _dvr_live is whether the user is following live at all.
@@ -552,7 +552,7 @@ class RewindBarMixin:
         """The DVR row as the position poll last worked it out, for a remote
         (the phone's Now playing): (seconds behind live, how far back from
         live the buffer reaches, at the live edge) - or None without the
-        row. Nothing is asked of mpv here."""
+        row. Nothing is asked of the player here."""
         behind = getattr(self, "_local_behind", None)
         if (behind is None or self.current_url is None
                 or not getattr(self, "_local_buffer_ready", False)):
@@ -562,7 +562,7 @@ class RewindBarMixin:
 
     def _lag_counted(self) -> float:
         """How far the buffer's end is behind the channel, where the row
-        counts it in the time to live (paused or rewound past mpv's own
+        counts it in the time to live (paused or rewound past the player's own
         network buffer)."""
         lag = self._live_lag.lag
         return lag if lag >= LIVE_REOPEN_LAG else 0.0
@@ -621,7 +621,7 @@ class RewindBarMixin:
         window = self.local_buffer_window()
         if window is None:
             return
-        # Paused or rewound past the network buffer, mpv stopped reading, so
+        # Paused or rewound past the network buffer, the player stopped reading, so
         # the end of the buffer is that far behind the channel: only opening
         # it again reaches live. That starts a new buffer.
         if (self._live_lag.lag >= LIVE_REOPEN_LAG

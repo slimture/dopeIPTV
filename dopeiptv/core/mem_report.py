@@ -2,11 +2,11 @@
 no Qt.
 
 Linux says it in /proc: the process's resident memory split into what is
-the app's own (``RssAnon``: Python's objects, Qt's, mpv's caches, the
+the app's own (``RssAnon``: Python's objects, Qt's, the player's caches, the
 decoders' frames, the GPU driver's buffers), what is files it maps
 (``RssFile``: the libraries) and what is shared (``RssShmem``), and per
 mapping - grouped here by the file's own name, never a path, so the
-largest libraries (a GPU driver's, Qt's, FFmpeg's) and the anonymous
+largest libraries (a GPU driver's, Qt's, the player's) and the anonymous
 memory stand out (``mappings``). ``trim`` hands back to the system what
 glibc's malloc keeps free but held (``malloc_trim``): how much that was
 says whether memory is in use or only held. Elsewhere only the peak is
@@ -99,7 +99,7 @@ def lines(parts: list[tuple[str, str]] | None = None, *,
           read: Callable[[str], str] = _read,
           trimmer: Callable[[], bool] = trim) -> list[str]:
     """The Memory section: the process (resident, its own, files, shared,
-    swap, threads), what *parts* the window adds (mpv's cache, the picture
+    swap, threads), what *parts* the window adds (the player's cache, the picture
     caches...), the largest mappings, and what malloc_trim handed back."""
     out = ["Memory:"]
     st = status(read("/proc/self/status"))

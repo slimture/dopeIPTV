@@ -37,8 +37,8 @@ def web_page(data: bytes) -> bool:
 
 
 def lavf_names(value: Any) -> frozenset[str]:
-    """mpv's ``demuxer-lavf-list`` as names - each entry may join several
-    with a comma, as FFmpeg names its readers."""
+    """The player's ``demuxer-lavf-list`` as names - each entry may join several
+    with a comma."""
     if not isinstance(value, (list, tuple)):
         return frozenset()
     names: set[str] = set()
@@ -49,7 +49,7 @@ def lavf_names(value: Any) -> frozenset[str]:
 
 def player_names(core: Any) -> frozenset[str]:
     """The readers of the player's *core*: its ``demuxer-lavf-list``
-    property (python-mpv's attribute - its item access reads an option)."""
+    property (an attribute - its item access reads an option)."""
     return lavf_names(core.demuxer_lavf_list)
 
 

@@ -181,7 +181,6 @@ def close_unanswered(dialog, until: float | None, stay=None) -> None:
 BY_HAND = "by_hand"
 
 
-
 class _RecAnswer:
     """What a recording guard's answer asks, to be done once the play goes
     ahead (called), and what it changes of the app's connections
@@ -580,7 +579,7 @@ class _RecordingMixin(_TimeshiftMixin):
 
     def _watch_recording_file(self, j: dict, _tries: int = 0) -> None:
         # A just-started recording's file is created a beat after the job flips
-        # to "recording": ffmpeg has to open the output and write the first
+        # to "recording": the recorder has to open the output and write the first
         # bytes. Picking "Watch the recorded channel" right then found no file
         # and silently gave up (the "doesn't start playing" report). Poll
         # briefly for the file to gain some data, then start playback - j is the

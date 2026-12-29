@@ -161,10 +161,10 @@ class _CommandsMixin:
     def _play_address(self, url: str, title: str | None = None) -> None:
         """A file plays as one opened from Local files (resume, its name);
         a page of YouTube, Twitch and the like through yt-dlp
-        (mw_webstreams); any other address as a stream - opened by mpv
+        (mw_webstreams); any other address as a stream - opened by the player
         itself, never through dopeIPTV's own rewind buffer: it is no
         provider's channel and need not be a stream at all (a web page),
-        which mpv then says at once. Kept out of Recently viewed - it is
+        which the player then says at once. Kept out of Recently viewed - it is
         no channel or title of a source."""
         self._cmd_make_way()
         if url.startswith("file://"):

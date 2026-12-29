@@ -48,7 +48,7 @@ def _tracks(tracks: Any) -> list[dict]:
 
 
 def has_picture(tracks: Any) -> bool:
-    """Whether mpv's track-list has a real picture: a video track that is
+    """Whether the player's track-list has a real picture: a video track that is
     not cover art (``albumart``) or a still image (``image``)."""
     return any(t.get("type") == "video"
                and not (t.get("albumart") is True or t.get("image") is True)
@@ -56,9 +56,9 @@ def has_picture(tracks: Any) -> bool:
 
 
 def audio_only(tracks: Any) -> bool:
-    """Whether mpv's track-list is sound with no picture: an audio track
+    """Whether the player's track-list is sound with no picture: an audio track
     and no real picture (has_picture). An iHeart channel in an M3U is one;
-    a TV channel, even one whose picture mpv cannot decode, is not."""
+    a TV channel, even one whose picture the player cannot decode, is not."""
     listed = _tracks(tracks)
     return (any(t.get("type") == "audio" for t in listed)
             and not has_picture(listed))

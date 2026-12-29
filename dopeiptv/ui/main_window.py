@@ -812,7 +812,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # show the badge and flip the timeline to 'not live' immediately
             # (don't wait for the 1 s timer or the offset to accrue). Only for
             # channels that actually HAVE a provider archive - a plain live
-            # channel pauses on mpv's local buffer, and stamping it TIMESHIFT
+            # channel pauses on the player's local buffer, and stamping it TIMESHIFT
             # wrongly advertised an archive that doesn't exist.
             # Nor for a channel paused in its rewind buffer (the DVR row):
             # the pause is the buffer's, the archive plays no part in it.
@@ -847,7 +847,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if (it and lp.get("kind") == "live"
                 and self._timeshift_days(it) > 0 and elapsed >= 120
                 and (not self.player or self.player.local_buffer_window() is None)):
-            # Only a *long* pause (beyond what mpv's buffer holds) falls to the
+            # Only a *long* pause (beyond what the player's buffer holds) falls to the
             # archive. Shorter pauses resume seamlessly from the buffer, which
             # is the real pause - re-opening a tiny archive segment for them
             # just produced a stuttery 1-minute clip. Include any offset already
@@ -861,7 +861,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._update_ts_timeline()
         elif (it and lp.get("kind") == "live"
               and self._timeshift_days(it) > 0 and elapsed >= 2):
-            # Short pause on a timeshift channel: mpv resumes from its buffer,
+            # Short pause on a timeshift channel: the player resumes from its buffer,
             # so you're now `elapsed` behind the live edge. Track that gap and
             # keep the 'not live' badge + timeline offset, instead of pretending
             # you're live again.
@@ -1105,7 +1105,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Suspend painting for the whole transition so the intermediate states
         # (panes vanishing one by one, the pane reflow) aren't drawn - the user
         # sees one clean cut to fullscreen instead of it "building" step by
-        # step. This only pauses painting, never mpv, so playback is untouched;
+        # step. This only pauses painting, never the player, so playback is untouched;
         # re-enabled in finally so it can never get stuck off.
         cw = self.centralWidget()
         if cw is not None:
@@ -1204,7 +1204,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._fs_exiting = True
         # Batch the synchronous reflow (panes reappearing, style + window state
         # restore) into one paint instead of a visible multi-step rebuild -
-        # painting only, mpv untouched, re-enabled in finally so it can never
+        # painting only, the player untouched, re-enabled in finally so it can never
         # stay off. The deferred size restore below repaints once more as the
         # final settle; suspending across that async gap is deliberately
         # avoided so a stuck update state can never freeze the video.
@@ -1742,7 +1742,6 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
 
     # -- selection, EPG and detail panel -------------------------------------------
 
-
     # -- series -> episodes --------------------------------------------------------
 
     @staticmethod
@@ -2003,7 +2002,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         """Its source gave no address for the channel (a portal whose
         create_link did not answer): nothing is opened - no address was once
         handed to the playback path, which hid the player and offered it to
-        an external mpv. The app's own reconnect of a channel left on is
+        a window of its own. The app's own reconnect of a channel left on is
         tried again later, as any that does not come back; a click is told."""
         key = self._item_key(it)
         again = key is not None and getattr(self, "_reconnect_key", None) == key
@@ -2407,7 +2406,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._ms_leave()
         # Music or a radio station before it put the visualiser up: taken
         # down, as _start_playback does - and only then (_vis_active), so an
-        # ordinary preview still reaches mpv untouched.
+        # ordinary preview still reaches the player untouched.
         self._apply_audio_visuals(url)
         self._arm_loading(it.get("stream_icon"))
         self.player.refusal = ""
@@ -2503,7 +2502,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         every ~12s during playback; keeping them in the shared app settings -
         which also holds the multi-MB TMDB/Trakt caches - meant each write
         dirtied that file, so QSettings' periodic auto-sync rewrote the whole
-        thing: a 100-400ms main-thread stall that backed up mpv's render loop
+        thing: a 100-400ms main-thread stall that backed up the player's render loop
         and dropped a batch of frames every ~12s. A dedicated file syncs in
         ~1ms and never dirties the big one. Migrate any existing
         resume_positions* keys out of the shared file once, so the user's
@@ -3111,7 +3110,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # start_at: how far into a catch-up link to start (a portal's
         # archive link plays a programme from its own start).
         # to_cast: a live channel may go to a running cast (False: here).
-        # own_buffer False: an address opened by hand - mpv opens it, never
+        # own_buffer False: an address opened by hand - the player opens it, never
         # dopeIPTV's own rewind buffer (it need not be a stream at all).
         # The app's reconnect (_retry_last_stream) of this very stream says
         # "Reconnecting…" over the picture while it opens; anything else is
@@ -3487,7 +3486,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # a player (_start_playback's embedded branch calls this step): once
         # written there as a top-level "if kind == local", it closed that
         # branch, so player.play() fell into the else and every stream
-        # opened in an external mpv window.
+        # opened in a window of its own.
         if kind == "local":
             if (item is not None and self._is_audio(url)
                     and not (item.get("_music") and self.player.now_playing() is not None)):
@@ -3631,9 +3630,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
     def _ytdl_arm(self, url: str, kind: str, own_buffer: bool) -> None:
         """The person's own address (mw_commands._play_address, and its
         reconnect): the player told to try it once more through yt-dlp
-        should it not load - as mpv's ytdl hook did by itself for any
-        address before it was kept to the app's own web pages
-        (media/video_surface.YTDL_OWN_ONLY). Never a source's address, nor
+        should it not load. Never a source's address, nor
         what a playlist it answers with names."""
         if own_buffer or kind != "live" or not url or url != getattr(self, "_own_word", ""):
             return
@@ -3691,7 +3688,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
             # but runs on to the live edge and can't be seeked in place, so the
             # bar is virtual: its length is the programme, the playhead sits at
             # (segment offset into the programme), and scrubbing re-loads the
-            # archive (see _seek_program) rather than seeking mpv - which would
+            # archive (see _seek_program) rather than seeking the player - which would
             # snap to live.
             origin = getattr(self, "_ts_program_start", None)
             stop = getattr(self, "_ts_program_stop", None)
@@ -3724,7 +3721,6 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         else:
             self.player.set_seek_mode("live")
             self.player.set_live_badge(None)
-
 
     def _vpn_guard_blocks(self, url: str = "") -> bool:
         """Nerd's VPN guard: with it on and no VPN up, nothing streams -
@@ -3814,7 +3810,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
             if early:
                 if self._try_next_ts_candidate():
                     return
-                # No format played. Do NOT learn-and-hide from an mpv-level
+                # No format played. Do NOT learn-and-hide from a player's
                 # error: it can be a transient network blip or a single-
                 # connection conflict while the live stream releases - the
                 # HTTP probe already saw this archive serve real bytes. Only
@@ -3920,7 +3916,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
                 and self._try_failover(lambda u=url: self._diagnose_stream_failure(u))):
             return
         if url:
-            # mpv's "loading failed" is opaque. Probe the account and the stream
+            # The player's "loading failed" is opaque. Probe the account and the stream
             # URL in the background and report the real reason in plain language
             # (expired, connection limit, provider down, HTTP status) - so an
             # end user learns what's wrong without a debug log.
@@ -4228,7 +4224,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
     def _reconnect_live(self, reason: str) -> None:
         """Silently recover the current live stream after it froze
         (buffer-starved) or hit EOF (the server dropped the connection or a
-        segment gap ended it - with keep-open mpv pauses on the last frame
+        segment gap ended it - with keep-open the player pauses on the last frame
         instead of stopping, which looks like the app killed it). Guarded by a
         small retry budget so a genuinely dead channel doesn't loop forever; the
         budget resets after 20s of healthy playback.
@@ -4251,10 +4247,10 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not lp or lp.get("kind") != "live":
             return
         if getattr(self, "_playing_catchup", False):
-            # Catch-up/archive playback: seeking makes mpv briefly go idle,
+            # Catch-up/archive playback: seeking makes the player briefly go idle,
             # which looks like a stall. Never fall back to the live edge here
             # (that yanked the user out of the archive) - the segment is
-            # seekable, so let mpv settle after the seek.
+            # seekable, so let the player settle after the seek.
             return
         MainWindow._live_was_shown(self, lp)
         self._health_drop()
@@ -4399,7 +4395,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         next format or, when exhausted, report catch-up unavailable and
         settle on live.
 
-        mpv's 'seekable' can read False on a REAL archive segment early on
+        The player's 'seekable' can read False on a REAL archive segment early on
         (the demuxer hasn't resolved a duration yet, especially over a slow
         link), so a single failed check proves nothing: re-check once more
         7 s later and only act when BOTH say not-seekable. And never
@@ -4709,7 +4705,6 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
 
     # -- context menu --------------------------------------------------------------
 
-
     # -- history -------------------------------------------------------------------
 
     def _remove_history_selected(self, clicked_item=None) -> None:
@@ -4734,7 +4729,6 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
             self._delete_recordings_selected()
 
     # -- recordings ----------------------------------------------------------------
-
 
     def _error(self, msg: str) -> None:
         self._hide_busy()
@@ -4882,17 +4876,17 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         MainWindow._invalidate_play_jobs(self, replacing=True)
         self._reconnect_off = True
         self._variant_origin = None
-        # Bring a detached player home first so mpv teardown acts on the widget
+        # Bring a detached player home first so the player's teardown acts on the widget
         # in the main window, not one owned by a separate pop-out window.
         self._exit_popout_if_active()
-        # Tear down any multiview cells (each owns its own mpv render context).
+        # Tear down any multiview cells (each owns its own player render context).
         self._close_multiview_if_active()
         clock = _CloseClock()
         # A crash from here on is told as one in the teardown (mw_crash_note).
         self._crash_note_closing()
         # All persistence must land BEFORE we skip the interpreter
         # teardown below. Layout, resume position, TMDB cache flush,
-        # recording state, mpv teardown, cast disconnect - each of
+        # recording state, the player's teardown, cast disconnect - each of
         # these is itself flush-and-return, no pending threads.
         resetting = getattr(self, "_resetting", False)
         if not resetting:
@@ -4977,7 +4971,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         cast_stop = threading.Thread(target=self.cast.shutdown, daemon=True)
         cast_stop.start()
         # Cancel every queued background download. Wait a moderate
-        # amount of time for in-flight workers to finish so libmpv,
+        # amount of time for in-flight workers to finish so the player,
         # Wayland handles and file descriptors have a chance to
         # release cleanly - a hard exit while any of those are mid-
         # teardown leaves stale state that can crash the NEXT startup.
@@ -5038,7 +5032,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # signals during teardown, so the abrupt exit is the lesser
         # evil. If workers drained normally, use a clean quit so
         # atexit / QApplication destructors run and every OS-level
-        # resource (mpv sound device, Wayland surfaces) gets released
+        # resource (the player's sound device, Wayland surfaces) gets released
         # instead of being orphaned until the compositor times them
         # out.
         active_workers = any(

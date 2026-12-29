@@ -205,7 +205,7 @@ class PlayerOverlaysMixin:
         *base* seconds into it. The provider's archive stream usually runs on
         past the programme to the live edge - and in-stream seeking on it snaps
         to live - so the bar is a *virtual* timeline: scrubbing it re-loads the
-        archive at the chosen offset (program_seek) instead of seeking mpv."""
+        archive at the chosen offset (program_seek) instead of seeking the player."""
         self._program_steps.stop()
         self._program_to = None
         self._program_window = max(0.0, float(secs or 0.0))

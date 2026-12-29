@@ -2,9 +2,9 @@
 (``StartSaidMixin``; core/player_said.py keeps and cleans it).
 
 From each play() to its first picture the core sends its warnings and
-errors (python-mpv's ``set_loglevel`` "warn"); once the picture comes,
+errors (``set_loglevel`` "warn"); once the picture comes,
 nothing of it is kept and the core is quiet again. A start that never came
-to one says what mpv said - as a file of it ends in an error, at the next
+to one says what the player said - as a file of it ends in an error, at the next
 play() (the app's reconnect after a stall among them), at Stop, or
 ``LISTEN_MS`` after the load: the reason a channel did not play, which the
 log never had (#78). One left for another stream or Stop within
@@ -14,7 +14,7 @@ private start says only how many messages there were.
 The core's log level is one for its every ear (``core_level``): this one's
 "warn" while it listens, else "error" while a ClearKey stream is listened
 to (media/key_watch.py), else "no". One callback per core, for start-file,
-playback-restart, end-file and its messages, on mpv's event thread, keeps
+playback-restart, end-file and its messages, on the player's event thread, keeps
 no core: by its weakref, as every other ear of the player.
 """
 from __future__ import annotations
@@ -33,9 +33,9 @@ LISTEN_MS = 30_000
 #: the person moved on before it could have played (a quick zap).
 QUIET_S = 8.0
 
-#: mpv's events, as python-mpv numbers them.
+#: The player's events, by their numbers (media/dope_core._EVENTS).
 START_FILE, END_FILE, LOG_MESSAGE, PLAYBACK_RESTART = 6, 7, 2, 21
-#: Why a file ended (MPV_END_FILE_REASON_ERROR).
+#: Why a file ended: an error.
 END_ERROR = 4
 
 
@@ -88,7 +88,7 @@ class StartSaidMixin:
             return True
         me = weakref.ref(self)
 
-        def on_event(event) -> None:                    # mpv's event thread
+        def on_event(event) -> None:                    # the player's event thread
             player = me()
             heard = getattr(player, "_said", None) if player is not None else None
             if heard is None:

@@ -125,7 +125,7 @@ class DvrSession:
 
     def live_url(self) -> str:
         """Live, from a few seconds back: the server picks the segment when
-        mpv asks - and waits for the provider's first bytes if need be."""
+        the player asks - and waits for the provider's first bytes if need be."""
         return self._server().live_url()
 
     def live_segment(self) -> Segment | None:

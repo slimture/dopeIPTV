@@ -19,7 +19,7 @@ While a live channel plays in the player's rewind buffer, the state says how
 far back the buffer reaches and how far behind live it plays (the DVR row's
 reading from the player's own position poll), and the phone goes back, skips
 and returns to live through the row's own paths - in the buffer alone, never
-a second connection (far behind with mpv's own buffer, LIVE opens the
+a second connection (far behind with the player's own buffer, LIVE opens the
 channel again in place of the stream, as the row's LIVE does).
 
 The window's thread does as little as it can for a poll: what plays is read
@@ -831,7 +831,7 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
         """A live channel in the player's rewind buffer as Now playing shows
         it: how far behind live, how far back the buffer reaches, whether it
         follows live - the DVR row's reading from the player's own position
-        poll (nothing asked of mpv), told so that the state keeps its tag
+        poll (nothing asked of the player), told so that the state keeps its tag
         while only the clock moves (core/phone_remote.BufferTold). None for
         anything else: no buffer (turned off, an HLS channel), not live."""
         reading = p.dvr_reading() if live and p is not None and hasattr(p, "dvr_reading") else None
@@ -883,7 +883,7 @@ class _PhoneMixin(_PhoneBrowseMixin, _PhoneRecMixin):
         slider, the live point at most), ``by`` seconds from where it plays
         (the skip keys: the player's arrows through the media keys' seek,
         forward no further than live), or ``live`` (the row's LIVE: the end
-        of the buffer, or - the channel run on past mpv's own buffer - the
+        of the buffer, or - the channel run on past the player's own buffer - the
         channel opened again in place of the stream, as a reconnect does)."""
         behind, reach, _at_live = reading
         if params.get("live"):

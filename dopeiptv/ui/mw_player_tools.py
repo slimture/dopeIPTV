@@ -177,7 +177,7 @@ class _PlayerToolsMixin:
 
     def _save_picture(self) -> None:
         """The menu's entry and the key: the frame on screen saved, where
-        core/snapshot.py says; said once mpv has written it."""
+        core/snapshot.py says; said once the player has written it."""
         p = getattr(self, "player", None)
         if p is None or not p.picture_offered():
             return
@@ -198,7 +198,7 @@ class _PlayerToolsMixin:
             self._picture_failed()
 
     def _picture_taken(self, path: str, ok: bool) -> None:
-        """mpv has written the picture (*ok*) or not: said in the picture's
+        """The player has written the picture (*ok*) or not: said in the picture's
         corner, and a message with Open folder."""
         if not ok:
             snapshot.drop(path)

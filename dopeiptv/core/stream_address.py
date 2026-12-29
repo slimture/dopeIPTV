@@ -14,9 +14,8 @@ player as it is. Each takes far more than streams there:
 - a line that begins with ``-`` is an option to a player started with it
   (``--script=...`` runs a script).
 
-mpv refuses these from a playlist it reads itself - but the app reads the
-playlist and hands mpv one address at a time, which mpv takes as the
-person's own. So an address from a source is looked at first
+The app reads the playlist and hands the player one address at a time, as
+the person's own. So an address from a source is looked at first
 (:func:`refusal`):
 
 - from a source on the internet (its own address - the playlist's, the
@@ -318,7 +317,7 @@ def _hosts(address: str) -> set[str]:
 #: computer listens on (``udp://@:1234``, ``srt://:9000?mode=listener``,
 #: ``tcp://:1234?listen``) - a playlist file's or a home source's to name,
 #: this computer from a source on the internet. Any other network address
-#: without a host is no address at all, whoever lists it: FFmpeg opens one
+#: without a host is no address at all, whoever lists it: it may be opened
 #: on this computer.
 _LISTEN = frozenset(("udp", "rtp", "srtp", "srt", "rist", "tcp", "tls"))
 
@@ -348,7 +347,7 @@ def host_refusal(address: str, home: bool = False) -> str:
     """Why *address* names a host a source on the internet may not send the
     player to: THIS_COMPUTER (loopback however it is spelt, localhost, this
     computer's own name, 0.0.0.0 - and no host at all, ``empty_host``, which
-    FFmpeg opens here) or LINK_LOCAL (169.254/16, fe80::/10, a cloud's
+    a program may open here) or LINK_LOCAL (169.254/16, fe80::/10, a cloud's
     metadata service), and with *home* HOME (a device of the home network:
     _home_kind); "" for any other host. Read as written, never looked up."""
     if "://" in address and empty_host(address):
@@ -617,7 +616,7 @@ def refusal(address: str, remote: bool = True, internet: bool = False,
     if remote and scheme not in NETWORK:
         return f"{scheme}://" if scheme else "no network address"
     if scheme in NETWORK and scheme not in _LISTEN and empty_host(address):
-        return "no host"            # whoever lists it: FFmpeg would open it here
+        return "no host"            # whoever lists it: it may be opened here
     if not internet:
         return share_refusal(address) if listed else ""
     if scheme not in MEDIA:

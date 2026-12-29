@@ -1,13 +1,13 @@
 """Where the sound goes: the system's default output, or a device the person
 chose in the player's options menu ("Sound output"). No Qt.
 
-The devices are mpv's own (its ``audio-device-list``: a name it is opened
+The devices are the player's own (its ``audio-device-list``: a name it is opened
 by and a description to show), read as from outside - at most
 ``DEVICES_MAX``, each name and description one line of plain text, cut
 short. The choice is this computer's (``KEY``, the household's: never
 synced nor in a backup - another computer has other devices); "System
 default" (``AUTO``) stores nothing. A device chosen that is not there now
-(a headset unplugged) is not handed to mpv - the system's default plays,
+(a headset unplugged) is not handed to the player - the system's default plays,
 and the player says so once (media/sound_output.py); the choice stays, so
 the device is used again once it is back.
 """
@@ -18,7 +18,7 @@ import re
 from typing import Any, Protocol
 
 KEY = "audio_device"
-#: mpv's own word for the system's default output.
+#: The player's own word for the system's default output.
 AUTO = "auto"
 DEVICES_MAX = 64
 NAME_MAX = 512
@@ -41,7 +41,7 @@ def _line(value: Any, most: int) -> str:
 
 
 def clean_name(value: Any) -> str:
-    """A device's name as mpv takes it: one line of printable text, at most
+    """A device's name as the player takes it: one line of printable text, at most
     NAME_MAX characters; "" for anything else."""
     return _line(value, NAME_MAX)
 
@@ -70,7 +70,7 @@ def store(settings: Settings | None, name: Any) -> str:
 
 
 def devices(raw: Any) -> list[tuple[str, str]]:
-    """mpv's audio-device-list as (name, description) - its own "auto"
+    """The player's audio-device-list as (name, description) - its own "auto"
     left out (the menu has System default), each name once, at most
     DEVICES_MAX; a description it lacks is its name."""
     out: list[tuple[str, str]] = []
@@ -106,5 +106,5 @@ def renamed(name: str, raw: Any) -> str:
 
 
 def present(name: str, raw: Any) -> bool:
-    """Whether the device *name* is among mpv's now (AUTO always is)."""
+    """Whether the device *name* is among the player's now (AUTO always is)."""
     return name == AUTO or any(n == name for n, _d in devices(raw))

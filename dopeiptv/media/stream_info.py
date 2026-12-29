@@ -1,8 +1,8 @@
-"""A short channel-change banner, fed only by the current mpv core.
+"""A short channel-change banner, fed only by the current player core.
 
-The selected video track is read once when mpv reports the requested file
-loaded, then again only when mpv says the video format changed
-(``video-params``). Both arrive on mpv's event thread and reach the GUI
+The selected video track is read once when the player reports the requested file
+loaded, then again only when the player says the video format changed
+(``video-params``). Both arrive on the player's event thread and reach the GUI
 thread through signals; nothing polls."""
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ class StreamInfoMixin:
             return
         me, ref = weakref.ref(self), weakref.ref(core)
 
-        def loaded(_event) -> None:        # mpv's event thread
+        def loaded(_event) -> None:        # the player's event thread
             player, mpv = me(), ref()
             if player is not None and mpv is not None:
                 try:
@@ -59,7 +59,7 @@ class StreamInfoMixin:
                 except (RuntimeError, AttributeError):
                     pass
 
-        def reconfigured(_name, _value) -> None:   # mpv's event thread
+        def reconfigured(_name, _value) -> None:   # the player's event thread
             player = me()
             if player is not None:
                 try:

@@ -12,7 +12,7 @@ read here (``channels_text``) into the app's own data folder (``folder``:
 (``family_id``). A channel plays as ``dvbtuner://localhost/adapterA/
 frontendF/<file>/<key>`` - an address of the app's alone, which only the
 rewind buffer reads (core/dvr_ingest.py: ``open_stream`` in place of a
-provider's answer): dvbv5-zap's output is its one connection, mpv plays the
+provider's answer): dvbv5-zap's output is its one connection, the player plays the
 buffer's loopback server as for any channel, and the process ends with the
 buffer's connection - Stop, another channel, the app closing (``stop_all``).
 

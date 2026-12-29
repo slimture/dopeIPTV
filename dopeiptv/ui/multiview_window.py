@@ -5,7 +5,7 @@ top as Settings say, dragged and resized by its cells - a small cell
 dragged onto the big one takes its place instead (``cell_drag_move``,
 ``cell_drop``) -, a cell's menu - its saved sets among it (the owner's,
 ui/mw_multiview.py) -, the focused cell's keys; closing it hands control
-back to the main window so every cell's mpv is let go cleanly. Whether it
+back to the main window so every cell's player is let go cleanly. Whether it
 is the window in front (``in_front``: the active one, kept on top, or the
 one the person came from with the click that opened the main window's
 menu - ``left_at``, ``JUST_LEFT_S``) decides what the Multiview entry does.
@@ -37,7 +37,7 @@ JUST_LEFT_S = 1.5
 
 class _MultiviewWindow(WindowChanges, QWidget):
     """Top-level 2x2 grid. Flags (frameless / always-on-top) come from the
-    owner's settings; closing hands control back so every cell's mpv is torn
+    owner's settings; closing hands control back so every cell's player is torn
     down cleanly."""
 
     #: Left and Right are the focused cell's seek, never the docked player's

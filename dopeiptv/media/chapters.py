@@ -7,7 +7,7 @@ checked - a pick goes there. The window's keys go to the next and the
 previous one. Small ticks on the seek bars mark where each starts. Nothing
 of it without chapters, nor for a live channel or a programme from the
 archive (its bar is the programme's, not the stream's). The list is read
-from mpv once per stream, as soon as its length is known (``_chapters_poll``,
+from the player once per stream, as soon as its length is known (``_chapters_poll``,
 from the position poll), and again as the menu opens.
 
 Mixed into EmbeddedPlayer; it reads the player's attributes.
@@ -27,13 +27,13 @@ class ChaptersMixin:
         self._chapters_read = False
 
     def _chapters_fresh(self) -> None:
-        """A new stream: none known until mpv lists them."""
+        """A new stream: none known until the player lists them."""
         self._chapters = []
         self._chapters_read = False
         self._chapter_ticks()
 
     def _chapters_read_now(self) -> list:
-        """mpv's chapters for what plays, read now; [] where none apply."""
+        """The player's chapters for what plays, read now; [] where none apply."""
         m = self.video.mpv
         if m is None or self.current_url is None or self._seek_mode != "vod":
             return []

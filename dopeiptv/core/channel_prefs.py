@@ -117,7 +117,7 @@ def spellings(code: str) -> list[str]:
 
 def all_spellings(codes: Iterable[str]) -> list[str]:
     """Every way a stream may tag each of *codes*, in their order - what
-    mpv's ``slang`` / ``alang`` is given: Swedish kept as "swe" finds a
+    the player's ``slang`` / ``alang`` is given: Swedish kept as "swe" finds a
     track tagged "sv" too."""
     out: list[str] = []
     for code in codes:
@@ -284,14 +284,14 @@ class ChannelPrefs:
             self.settings.setValue(key, "")
 
 
-# -- what it asks of mpv ------------------------------------------------------
+# -- what it asks of the player ----------------------------------------------
 #
 # The player sets the app's defaults on every start (apply_default_options);
 # a channel's own settings only change the value each one gets, so with none
 # of its own every property is set exactly as before.
 
 def audio_langs(own: dict[str, Any], default: str) -> str:
-    """mpv's ``alang``: the channel's language first, each way it may be
+    """The player's ``alang``: the channel's language first, each way it may be
     tagged, then the app's own as the fallback - or the app's alone."""
     code = lang(own.get("alang"))
     mine = all_spellings(str(default or "").split(","))
@@ -314,7 +314,7 @@ def aspect_mode(own: dict[str, Any], default: str) -> str:
 
 
 def aspect_props(mode: str) -> list[tuple[str, Any]]:
-    """mpv's ``keepaspect`` and ``video-aspect-override`` for *mode*, as the
+    """The player's ``keepaspect`` and ``video-aspect-override`` for *mode*, as the
     player sets them for the app's own setting."""
     if mode == "stretch":
         return [("keepaspect", False)]

@@ -85,7 +85,7 @@ class _Tap:
     def write(self, data: bytes) -> None:
         with self._lock:
             while self._room is not None and self._size > self._room and not self.closed:
-                self._lock.wait(1.0)        # ffmpeg takes them slower than they come
+                self._lock.wait(1.0)        # the player takes them slower than they come
             if self.closed:
                 raise OSError("closed")
             out = self._out
@@ -126,7 +126,7 @@ class _Tap:
 
     def attach(self, out: Any) -> _Tap:
         # What came while the held bytes were handed on is handed on too,
-        # in order, before the stream goes straight to *out*. An ffmpeg slower
+        # in order, before the stream goes straight to *out*. A reader slower
         # than the provider makes the provider wait - never the stream cut
         # where HOLD_MAX is. Two rounds: held on to in the first, waited with
         # in the second, so a provider that is always faster ends it too.

@@ -955,9 +955,9 @@ class _TvMixin:
 
     def _tv_before_play(self) -> None:
         """TV mode, before a stream opens: the player's page shown first.
-        Its video surface makes the mpv core when it is first shown - behind
+        Its video surface makes the player's core when it is first shown - behind
         TV mode's page it never was, play() was refused and the first stream
-        from TV mode fell back to an external mpv window behind the app.
+        from TV mode fell back to a window of its own behind the app.
         Shown in the picture's own layout (the docked full screen): the
         window's lists never come up behind TV mode for that moment."""
         if not self._tv_on:
