@@ -92,10 +92,35 @@ def test_back_leads_from_a_message_to_the_list_and_the_address_says_what_is_open
     assert "from: leaving" in kit and "back: back, from: from" in kit
 
 
+def test_no_script_calls_what_is_not_there():
+    """A function taken away while a row still used it left the whole list
+    empty, for the messages from an app run from source alone."""
+    import re
+    known = set("""if for while switch catch return function typeof super async get set new void delete in of await
+        fetch setTimeout clearTimeout setInterval clearInterval parseInt parseFloat isNaN isFinite encodeURIComponent
+        decodeURIComponent Array Object String Number Boolean Date Map Set Promise Error RegExp Uint8Array btoa atob
+        matchMedia getComputedStyle Blob URL URLSearchParams DOMParser translate rotate ClipboardItem requestAnimationFrame cancelAnimationFrame confirm alert Symbol BigInt JSON Math""".split())
+    missing: set = set()
+    for name in ("feedback.js", "admin.js", "builds.js", "waitlist.js", "account.js"):
+        js = _read(name)
+        js = re.sub(r"/\*.*?\*/", " ", js, flags=re.S)
+        js = re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', js)
+        js = re.sub(r"(?m)(^|\s)//.*$", " ", js)
+        called = set(re.findall(r"(?<![.\w$])([A-Za-z_$][\w$]*)\(", js))
+        made = set(re.findall(r"function\s+([\w$]+)", js)) | set(re.findall(r"([\w$]+)\s*(?:=(?!=)|=>|:)", js))
+        for args in re.findall(r"\(([^()]*)\)\s*(?:=>|\{)", js) + re.findall(r"[{\[]([\w$,\s]+)[}\]]\s*=", js) + \
+                re.findall(r"(?:const|let|var)\s+([^;=]*)", js):
+            made |= set(re.findall(r"[\w$]+", args))
+        missing |= {(name, f) for f in called - made - known}
+    assert not missing, missing
+
+
 def test_what_is_written_is_what_they_read_kept_until_sent_and_can_be_taken_back():
     js = _read("feedback.js")
     # No ready-made answer beside the words: the field alone is sent.
     assert 'code: "note", text: f.text.trim()' in js and "Known problem, being worked on" not in js
+    # The one ready sentence stands over the field, whole, before it goes - as the app says it.
+    assert "This is fixed in version {v} - update dopeIPTV to get it." in js and "They read this first, in their own language:" in js
     assert "function undoSend(o)" in js and "function keepDraft(" in js and '"pagehide"' in js
     assert "r.status === 409" in js and "known:" in js
     # The search is posted: its words are in no server log.

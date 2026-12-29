@@ -26,6 +26,8 @@ from test_official import _admin_get, _call, _service  # noqa: E402
 
 CODE = "c0de" * 16                     # a code's SHA-256, as the app sends it
 
+ASKED = feedback._SAID["needinfo"]                  # the ready sentence, as the app says it
+
 
 def _feedback(text: str, reply: str = CODE, **more) -> dict:
     body = {"kind": "feedback", "version": "1.6.3", "os": "Linux", "topic": "bug", "text": text, **more}
@@ -170,14 +172,14 @@ def test_copy_gives_the_whole_conversation_and_a_reply_its_own():
     one = feedback.item(d, rid)
     text = one["copy"]
     for want in ("dopeIPTV feedback report " + rid, "Recording stops at midnight.",
-                 "Answer, ", "(replies allowed):\nMore details would help. Which recording?",
-                 "Reply, ", "(dopeIPTV 1.6.4, Linux):\nThe one from the guide.", "Fixed in 1.6.4."):
+                 "Answer, ", f"(replies allowed):\n{ASKED} Which recording?",
+                 "Reply, ", "(dopeIPTV 1.6.4, Linux):\nThe one from the guide.", "This is fixed in version 1.6.4"):
         assert want in text, want
     assert text.index("Recording stops") < text.index("Which recording?") < text.index("The one from") \
-        < text.index("Fixed in 1.6.4.")
+        < text.index("This is fixed in version 1.6.4")
     reply = one["conversation"][1]
     assert reply["copy"].startswith(f"dopeIPTV reply {reply['id']} to feedback report {rid}\n")
-    assert "In reply to the answer of " in reply["copy"] and "> More details would help. Which recording?" \
+    assert "In reply to the answer of " in reply["copy"] and f"> {ASKED} Which recording?" \
         in reply["copy"] and reply["copy"].endswith("\nThe one from the guide.\n")
     # Copy all shown (one read of the file): the report with its conversation, a reply's id alone.
     got = feedback.copies(d, [rid, reply["id"]])

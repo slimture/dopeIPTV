@@ -2167,7 +2167,7 @@
   let started = false;                 // not before readHash: the first setTab would wipe it
   let pending = false, restoreY = null;
   try { history.scrollRestoration = "manual"; } catch (e) { /* the browser's own then */ }
-  let leaving = "";                    // the place a step leads from: what Back is called there
+  let leaving = "";                    // the place a step leads from
   function navStep() {
     pending = true;
     leaving = $("page-title").textContent;
@@ -2206,13 +2206,6 @@
       }
     } catch (e) { /* the address stays as it was */ }
     pending = false;
-    // The way back, by the name of where it leads; a view with a Back of its
-    // own (a visitor, a group of visits) keeps that one only when this one is
-    // not there - after a reload with nothing behind it.
-    $("nav-back").hidden = depth() < 1 || (tab === "feedback" && from() === $("page-title").textContent);
-    $("nav-back").querySelector(".l").textContent = from() || "Back";
-    $("nav-back").setAttribute("aria-label", from() ? "Back to " + from() : "Back");
-    $("visitor-back").hidden = depth() > 0;
     if (restoreY !== null) { window.scrollTo(0, restoreY); restoreY = null; }
   }
   function from() { return (history.state && history.state.from) || ""; }
@@ -2337,11 +2330,10 @@
       if (me.name) { $("me").title = "Signed in as " + me.name + (me.user && me.user !== me.name ? " (" + me.user + ")" : ""); }
     })
     .catch(() => { /* "Signed in" stays */ });
-  $("nav-back").addEventListener("click", () => history.back());
   $("day-pick").addEventListener("change", (e) => loadDay(e.target.value));
   $("day-prev").addEventListener("click", () => loadDay(logDays[logDays.indexOf(logDay) + 1]));
   $("day-next").addEventListener("click", () => loadDay(logDays[logDays.indexOf(logDay) - 1]));
-  $("visitor-back").addEventListener("click", () => back(() => loadDay(logDay)));
+  $("visitor-back").addEventListener("click", () => { navStep(); loadDay(logDay); });
   $("filter-clear").addEventListener("click", () => back(() => {
     if (logFilter && logFilter.back === "analysis") { setTab("analysis"); window.scrollTo({ top: 0 }); return; }
     loadDay(logDay);

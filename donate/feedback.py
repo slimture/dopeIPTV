@@ -1395,8 +1395,11 @@ def _line(text) -> str:
 _WORDS = {"topic": {"bug": "not working", "idea": "idea", "like": "likes", "question": "question"},
           "often": {"always": "every time", "sometimes": "sometimes", "once": "once"}}
 #: An answer's fixed part as the admin page says it (feedback.js SAID).
-_SAID = {"thanks": "Thanks - read and noted.", "known": "A known problem, being worked on.",
-         "fixed": "Fixed in {v}.", "needinfo": "More details would help.", "note": ""}
+_SAID = {"thanks": "Thank you - it has been read and noted.", "known": "This is a known problem and is being worked on.",
+         "fixed": "This is fixed in version {v} - update dopeIPTV to get it.",
+         "needinfo": "More details would help: "
+                     "when it happens again, send feedback with the log attached "
+                     "and say what you did just before.", "note": ""}
 
 
 def _utc(t) -> str:
@@ -1408,7 +1411,8 @@ def _utc(t) -> str:
 
 def said(a: dict) -> str:
     """An answer in words: its fixed part, then the admin's own."""
-    fixed = _SAID.get(str(a.get("code") or ""), "").replace("{v}", str(a.get("version") or "the next version"))
+    code, version = str(a.get("code") or ""), str(a.get("version") or "")
+    fixed = _SAID.get(code, "").replace("{v}", version) if version or code != "fixed" else "This is fixed in the next version."
     return " ".join(p for p in (fixed, str(a.get("text") or "").strip()) if p)
 
 
