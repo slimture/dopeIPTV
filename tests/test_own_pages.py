@@ -259,6 +259,33 @@ def test_reconnects_weak_streams_keys_and_menu_items(window):
     assert window.player.extra_options == [] and scripts._keys == [] and not scripts._look.isActive()
 
 
+def test_the_apps_own_key_wins_when_the_shortcuts_change(window):
+    from PyQt6.QtGui import QKeySequence, QShortcut
+
+    from dopeiptv.ui.mw_scripts import _ScriptsMixin
+    from dopeiptv.ui.mw_shortcuts import _ShortcutsMixin
+    keys = {"pause": "Space"}
+
+    class App(_ScriptsMixin, _ShortcutsMixin):
+        SHORTCUT_ACTIONS = [("pause", "Space", "")]
+        _scripts = window.scripts()
+        _shortcuts = {"pause": QShortcut(QKeySequence("Space"), window)}
+        shortcut_keys = staticmethod(lambda: dict(keys))
+        _shortcut_tips = staticmethod(lambda _keys: None)
+    window.shortcut_keys = App.shortcut_keys
+    scripts, app_ = window.scripts(), App()
+    one = scripts.store.add("Ett", 'när tangenten "F9" trycks gör pausa')
+    scripts.store.turn(one.id, True)
+    scripts.load()
+    assert [k.key().toString() for k in scripts._keys] == ["F9"]
+    keys["pause"] = "F9"
+    app_.apply_shortcuts()
+    assert scripts._keys == [] and any("F9 används redan av appen" in line[3] for line in scripts.log)
+    keys["pause"] = "Space"
+    app_.apply_shortcuts()
+    assert [k.key().toString() for k in scripts._keys] == ["F9"]
+
+
 def test_a_window_of_its_own_gets_its_settings_and_no_script(window):
     import json
 

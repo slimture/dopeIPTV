@@ -308,6 +308,8 @@ class _ShortcutsMixin:
                 if sc.key() != seq:
                     sc.setKey(seq)
         self._shortcut_tips(keys)
+        # A script's key the app has now is the app's; one it left is the script's.
+        self._scripts_tell("keys_changed")
 
     # Buttons whose tooltip ends in their key, "(Ctrl+B)".
     _KEY_TIPS = (("sidebar", "side_btn", "tooltip_toggle_sidebar"),

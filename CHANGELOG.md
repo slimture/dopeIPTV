@@ -268,6 +268,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   minutes, as in the app, not just once. Play goes on where it stopped.
 - Moving a channel you are recording to its own window no longer ends the recording:
   it goes on in the background, over the same one connection.
+- A shortcut you choose works at once also when one of your scripts used the same key,
+  and the script's log says the key is taken. Neither worked until a restart.
 
 ### Removed
 

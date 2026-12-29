@@ -98,6 +98,10 @@ class Scripts(QObject):
     def _nerd(self) -> bool:
         return str(self._w.settings.value("nerd_enabled", "false")).lower() == "true"
 
+    def keys_changed(self) -> None:
+        """The app's own shortcuts are others now: they come first."""
+        self._wire()
+
     def _wire(self) -> None:
         """The keys, the menu items and the timers the scripts now ask for."""
         for key in self._keys:
