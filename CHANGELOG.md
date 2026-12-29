@@ -114,6 +114,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- On a busy computer a stream read through the app's own bridge could be opened a
+  moment before the one left was closed at the provider: two connections at once.
 - A YouTube video whose address opens a few seconds after it was given plays: the
   app waits for it instead of asking too early and being refused (#86).
 - A window closed in the very moment the app started left the app running

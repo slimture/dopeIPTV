@@ -997,6 +997,38 @@ def _drained(sock: socket.socket) -> bytes:
     return data
 
 
+#: What every bridge serves now: each client's connection and the server's it
+#: is read from.
+_under_way: dict[socket.socket, socket.socket] = {}
+_under_way_lock = threading.Lock()
+
+
+def _left(client: socket.socket) -> bool:
+    """Whether *client* has closed its connection, nothing of its read."""
+    try:
+        with selectors.DefaultSelector() as sel:
+            sel.register(client, selectors.EVENT_READ)
+            return bool(sel.select(0)) and not client.recv(1, socket.MSG_PEEK)
+    except (OSError, ValueError):
+        return True
+
+
+def _end_those_left() -> None:
+    """The server's connection of every client that has gone, ended now. Its
+    own thread ends it too, but on a busy computer that thread may get its
+    turn after the next stream's has connected - and the account, which most
+    often allows one connection, would have two."""
+    with _under_way_lock:
+        for client, up in _under_way.items():
+            if _left(client):
+                try:
+                    # The socket's own: a TLS one's would take its reader's
+                    # state away while that thread is inside it.
+                    socket.socket.shutdown(up, socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+
 def pipe(a: socket.socket, b: socket.socket) -> None:
     """Bytes both ways between the client *a* and the server *b*. The
     client gone is the end of both: the server's connection - one of the
@@ -1808,6 +1840,7 @@ class Bridge:
                 except OSError:
                     pass
                 return None
+            _end_those_left()
             if method.upper() == "CONNECT":
                 host, port = split_target(target, 443)
                 where = f"{_shown(host)}:{port}"
@@ -1818,6 +1851,8 @@ class Bridge:
                 if self.sealed:
                     self._sealed_tunnel(host, port)
                 up = self._open(host, port)
+                with _under_way_lock:
+                    _under_way[client] = up
                 client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
                 if rest:
                     up.sendall(rest)
@@ -1848,7 +1883,11 @@ class Bridge:
                     absolute = u._replace(netloc=u.netloc.rsplit("@", 1)[-1],
                                           fragment="").geturl()
                     request = _via(request, absolute, self._up.login if self._up else None)
+                with _under_way_lock:
+                    _under_way[client] = up
                 up.sendall(request + body)
+            with _under_way_lock:
+                _under_way[client] = up
             self.served += 1
             client.settimeout(None)
             up.settimeout(None)
@@ -1872,6 +1911,8 @@ class Bridge:
             self._failed(f"{where}: {type(e).__name__}")
             _reply(client, 400 if where == "?" else 502, f"{where}: {type(e).__name__}")
         finally:
+            with _under_way_lock:
+                _under_way.pop(client, None)
             if up is not None:
                 try:
                     up.close()
