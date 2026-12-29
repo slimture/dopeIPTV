@@ -281,9 +281,11 @@ from dopeiptv.i18n import tr
 from dopeiptv.ui import own_window
 from dopeiptv.ui.own_window import OwnWindow
 
+kept = []
 def window(**what):
     w = OwnWindow({"url": "http://192.0.2.1/1.ts", "title": "T", "settings": Snapshot({}), **what})
     w.plays = []
+    kept.append(w)
     w.player.play = lambda url, title, **k: w.plays.append((url, k)) or w.opens
     w.opens = True
     w.show()
@@ -319,6 +321,56 @@ f._broke_off(61.5)
 f._again.stop()
 f.play()
 assert f.plays[2][1]["start"] == 61.5
+
+# A film that dropped is tried on, further and further apart, for as long as
+# the app itself would; what the tries say is not shown as the end of it.
+clock = [1000.0]
+own_window.time = type("T", (), {"monotonic": staticmethod(lambda: clock[0])})
+def film(**settings):
+    d = window(url="http://192.0.2.1/movie/u/p/2.mkv", settings=Snapshot(settings))
+    d.said = []
+    d._ask_why = d.said.append
+    d.play()
+    return d
+d = film()
+d._failed("no")
+assert d.said == ["no"] and not d._again.isActive(), "one that never started says why at once"
+d = film()
+d._broke_off(61.5)
+for wait in [*own_window.WAITS_S, 30, 30, 30]:
+    assert d._again.isActive() and d._again.interval() == wait * 1000 and d.said == []
+    assert d.words.text() == tr("status_reconnecting")
+    d._again.stop()
+    d.play()
+    assert d.plays[-1][1]["start"] == 61.5
+    d._failed("gone")
+d._again.stop()
+clock[0] += own_window.GIVE_UP_S + 1
+d._failed("gone")
+assert d.said == ["gone"] and not d._again.isActive()
+d.try_again()                           # by hand: a new quarter of an hour
+d._failed("gone")
+assert d._again.isActive()
+n = len(d.plays)
+d.player.resume_requested.emit()        # Play during the wait: at once, and once
+assert len(d.plays) == n + 1 and not d._again.isActive()
+d._broke_off(200.0)                     # it got further: a new drop
+assert d._again.interval() == own_window.WAITS_S[0] * 1000
+d._again.stop()
+d.player._user_paused = True
+d._failed("gone")
+assert not d._again.isActive(), "paused, it is not opened to play by itself"
+# With the reconnect off it is only said, and Play goes on from there.
+d = film(auto_reconnect_live="false")
+d._broke_off(61.5)
+assert d.said == [""] and not d._again.isActive()
+d.player.resume_requested.emit()
+assert d.plays[-1][1]["start"] == 61.5
+# Nothing is opened by Play while the app still holds the stream.
+d = film()
+d._app = object()
+d.player.resume_requested.emit()
+assert len(d.plays) == 1
 
 # Through a series: on by itself, back to where it was, and no further than
 # its ends; from the app's reading of a channel nowhere.

@@ -264,6 +264,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   opens before Apple's AirPlay parts are loaded, not after.
 - Another category begins at the top of its list, no longer as far down as the last
   one was scrolled.
+- A film in its own window whose connection drops is tried again for up to 15
+  minutes, as in the app, not just once. Play goes on where it stopped.
 
 ### Removed
 

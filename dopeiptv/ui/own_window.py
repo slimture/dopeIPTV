@@ -8,8 +8,8 @@ and closing the app leaves the window playing.
 
 It plays, pauses, seeks, sets the volume, the sound track and subtitles,
 fills the screen and says what went wrong - on a line above the picture, with
-a way to try again. A live channel that drops is opened again a few times, one
-connection at a time.
+a way to try again. A live channel that drops is opened again a few times, a film
+for a quarter of an hour, one connection at a time.
 
 A live channel rewinds in the app's own buffer on disk (media/dvr_player.py),
 in folders of this process's own, gone as the window closes - or, killed, as
@@ -25,6 +25,7 @@ import json
 import os
 import sys
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -47,6 +48,11 @@ from .widgets import popup_menu_over_video
 WAITS_S = (1, 3, 8, 15, 30)
 #: Played this long, a channel has started over: the waits begin anew.
 STEADY_S = 30
+#: A film whose connection went is tried this long from the drop, the last wait
+#: kept to; one that got this many seconds further has dropped anew - as in the
+#: app (mw_title_drop.py).
+GIVE_UP_S = 900.0
+PROGRESS_S = 10.0
 #: How often where a film got to is noted.
 NOTE_S = 5
 #: Tries before a stream taken over is the app's to play again.
@@ -145,6 +151,7 @@ class OwnWindow(WindowChanges, QWidget):
         p.dropped.connect(self._broke_off)
         p.first_frame.connect(lambda _s: self._started())
         p.paused_changed.connect(self._paused)
+        p.resume_requested.connect(self._play_on)
         p.stopped.connect(lambda: QTimer.singleShot(0, self.close))
         p.double_clicked.connect(self.toggle_full_screen)
         p.fs_btn.clicked.connect(self.toggle_full_screen)
@@ -168,6 +175,7 @@ class OwnWindow(WindowChanges, QWidget):
     def _fresh(self) -> None:
         path = str(self.what["url"]).partition("?")[0].lower()
         self.live = bool(self.what.get("live")) and not path.endswith(FILMS)
+        self._cut: float | None = None  # when a film's connection went
 
     # -- taken over from the app ----------------------------------------------------------
     def wait(self) -> None:
@@ -443,8 +451,20 @@ class OwnWindow(WindowChanges, QWidget):
         self._place, self._at = None, 0.0
         self.try_again()
 
+    def _play_on(self) -> None:
+        """Play where nothing is left to play: a film that dropped goes on at
+        once. Not while the app has not let go of the stream."""
+        if self._closing or self._app is not None:
+            return
+        if self._over:
+            self._at = 0.0
+        self.try_again()
+
     def try_again(self) -> None:
+        self._again.stop()
         self._tries = 0
+        if self._cut is not None:
+            self._cut = time.monotonic()
         self.say("")
         self.play()
 
@@ -497,7 +517,7 @@ class OwnWindow(WindowChanges, QWidget):
         if self.live:
             self._failed("")            # a channel has no end: its connection went
         else:
-            self._over = True
+            self._over, self._cut = True, None
             self.note()
             self.wake.release()
             if self._steps and not self._zaps() and self._step_to(1) is not None and str(
@@ -506,15 +526,23 @@ class OwnWindow(WindowChanges, QWidget):
 
     def _broke_off(self, at: float) -> None:
         """A film's connection went far from its end: on from there."""
+        self._steady.stop()
+        if self._cut is None or abs(at - self._at) > PROGRESS_S:
+            self._cut, self._tries = time.monotonic(), 0
         self._at = at
         self.note()
-        if self._tries < len(WAITS_S):
+        if self._goes_on():
             self._wait()
         else:
             self._ask_why("")
 
+    def _goes_on(self) -> bool:
+        """Whether a film that dropped is opened again by itself."""
+        return (self._cut is not None and self._auto()
+                and time.monotonic() - self._cut <= GIVE_UP_S)
+
     def _wait(self) -> None:
-        wait = WAITS_S[self._tries]
+        wait = WAITS_S[min(self._tries, len(WAITS_S) - 1)]
         self._tries += 1
         log.info("own window: opened again in %d s (try %d)", wait, self._tries)
         self.say(tr("status_reconnecting"), error=False)
@@ -531,6 +559,9 @@ class OwnWindow(WindowChanges, QWidget):
             # On from where it was in what is kept, not from live.
             if self._shown:
                 self._place = self.player.dvr_place()
+        elif self._goes_on() and not getattr(self.player, "_user_paused", False):
+            self._wait()                # paused, it waits for the person: opened, it would play
+            return
         if (self._reconnects() or self._app is not None) and self._tries < len(WAITS_S):
             self._wait()
             return
