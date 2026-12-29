@@ -96,6 +96,20 @@
         {"url": "https://static.rust-lang.org/dist/2026-08-20/cargo-1.98.0-x86_64-apple-darwin.tar.xz"}
       ]
     },
+    "rustc-aarch64-apple-darwin": {
+      "what": "Rust 1.98.0's rustc, for building the app's own player from source on a Mac with Apple Silicon (run.sh; player/; a build tool, not shipped).",
+      "sha256": "287edbc2e285b9c23ef7b085413b90cb8539909eda9c4b49f2a55ec0b52819d4",
+      "sources": [
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/rustc-1.98.0-aarch64-apple-darwin.tar.xz"}
+      ]
+    },
+    "cargo-aarch64-apple-darwin": {
+      "what": "Rust 1.98.0's cargo, for building the app's own player from source on a Mac with Apple Silicon (run.sh; player/; a build tool, not shipped).",
+      "sha256": "2c2a8bbf3cba4353c0ca2cf1ba8280603f3ca82ceebb538fee4a1a987147f743",
+      "sources": [
+        {"url": "https://static.rust-lang.org/dist/2026-08-20/cargo-1.98.0-aarch64-apple-darwin.tar.xz"}
+      ]
+    },
     "rust-std-aarch64-apple-darwin": {
       "what": "Rust 1.98.0's standard library for aarch64-apple-darwin: what the player uses of it is linked into its library (shipped).",
       "sha256": "48c05269ed36fb5f0a8438065156891fe59fcb868d90cfed9b7209540d54b2ce",

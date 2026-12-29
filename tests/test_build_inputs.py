@@ -29,7 +29,9 @@ def test_the_rust_each_build_takes_is_listed_and_nothing_more(monkeypatch):
     used = set()
     for own, names in (("linux-x86_64", ["linux-x86_64"]), ("linux-aarch64", ["linux-aarch64"]),
                        ("linux-x86_64", ["windows-x64", "windows-arm64"]),
-                       ("macos-x86_64", ["macos-arm64", "macos-x86_64"])):
+                       ("macos-x86_64", ["macos-arm64", "macos-x86_64"]),
+                       # run.sh, on a Mac without Rust of its own.
+                       ("macos-arm64", ["macos-arm64"])):
         monkeypatch.setattr(tool, "this_target", lambda own=own: own)
         used |= set(tool.rust_parts(names))
     rust = {n for n in PINS["inputs"] if n.startswith(("rust", "cargo-"))}
