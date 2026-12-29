@@ -286,7 +286,9 @@ content (`foot_nocontent`).
   `ap-full` on `<html>` unless no page sent them, Apple's own sites did or
   the address says `?app=1`, which the Apple part's links then carry. It
   stores and sends nothing; without it, the Apple part
-  (`donate/test_apple_nav.py`).
+  (`donate/test_apple_nav.py`). The Android app's page and its privacy
+  policy, which the app and Google Play open, are kept the same way
+  (`donate/test_android_nav.py`).
 - What the privacy policy says is what the code does: the statistics
   (`donate/stats_collect.py`), the reports (`donate/feedback.py`), the
   waiting list (`donate/waitlist.py`), sync,
