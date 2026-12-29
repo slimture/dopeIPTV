@@ -219,8 +219,8 @@ were made (GitHub's artifact attestations: `gh attestation verify <file>
 
 Platform notes that are easy to forget:
 
-- macOS: the player for both processors is built on Apple Silicon (the
-  `player` job), the .dmg on `macos-15` (Apple Silicon) and
+- macOS: the player for both processors is built on Intel (the
+  `player` job: GitHub has that Mac free when Apple Silicon ones are out), the .dmg on `macos-15` (Apple Silicon) and
   `macos-15-intel` (Intel); both run on macOS 14+ (PyQt6's wheels, and the
   player is built for it). `--self-check` fails any build, on every system,
   whose player does not load or cannot read DASH, HLS, MP4 or MPEG-TS
@@ -461,7 +461,7 @@ Nothing a build runs or ships is "whatever is newest that day":
   Ubuntu 22.04 for x86_64 and 24.04 for ARM64, and refused if it needs a
   newer glibc than theirs (2.35, 2.39); both Windows ones on Linux, with
   Rust's own linker and the C runtime inside, their imports checked by
-  `tools/win_dll_audit.py`; both Macs' on Apple Silicon, for macOS 14. The
+  `tools/win_dll_audit.py`; both Macs' on Intel, for macOS 14. The
   package jobs name the built folder in `DOPEPLAYER_DIR`, which every
   `.spec`, `install.sh` and `setup.py` read; a spec without it stops. A
   wheel holds the built library for its system; the sdist holds `player/`

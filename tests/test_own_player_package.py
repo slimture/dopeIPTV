@@ -132,3 +132,10 @@ def test_a_program_the_app_starts_finds_the_player_too():
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"} | {"DOPEPLAYER_LIB": "/named/by/the/app"}
     got = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
     assert got.stdout.strip() == str(ROOT / "player" / "python" / "dopeplayer.py"), got.stderr[-500:]
+
+
+def test_the_macs_player_waits_for_no_apple_silicon_runner():
+    """GitHub often has none free within its 15 minutes, and then neither
+    Mac got a package: both need this one job."""
+    part = _job(workflows.read("release.yml"), "player")
+    assert re.search(r"- system: macos\n\s+runs_on: macos-15-intel\n", part)
