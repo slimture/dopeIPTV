@@ -384,6 +384,9 @@ def test_the_window_says_dopeiptv_s_own_server_has_it(app, tmp_path):
         assert "dopeIPTV's server is already running on this computer" in w.told[0]
         assert f"port {holder.port}" in w.told[0] and w._home_offer > holder.port
         assert w._home is None
+        # Settings' own line says the same: "another program" sent the person looking for one.
+        from dopeiptv.ui import set_home_run
+        assert set_home_run.head_state(w, True)[2] == i18n.tr("nerd_ck_server_ours", port=holder.port)
     finally:
         w._server_stop(wait=True)
         holder.stop()

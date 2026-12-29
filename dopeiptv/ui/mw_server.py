@@ -309,6 +309,8 @@ class _ServerMixin:
     _home_error: str = ""
     #: The port it could not listen on because it is in use (0: none).
     _home_taken: int = 0
+    #: Whose that port is, as the note said it: (port, the words' key).
+    _home_taken_by: tuple[int, str] = (0, "")
     #: The port the note offers in its place (0: none).
     _home_offer: int = 0
     _home_timer: Any = None
@@ -1013,7 +1015,8 @@ class _ServerMixin:
             on = switch_on(self.settings)
             return {"on": on, "running": False, "port": port,
                     "error": self._home_error, "status": None, "addresses": None,
-                    "taken": port if on and self._home_taken == port else 0, "avoid": avoid}
+                    "taken": port if on and self._home_taken == port else 0, "avoid": avoid,
+                    "taken_by": self._home_taken_by[1] if self._home_taken_by[0] == port else ""}
         base = srv.base()
         taken = self._home_taken if self._home_taken != srv.port else 0
         return {"on": True, "running": srv.running, "port": srv.port, "error": self._home_error,
@@ -1046,6 +1049,7 @@ class _ServerMixin:
         the next port free - unless it changed meanwhile."""
         if not taken.port or self._home_taken != taken.port:
             return
+        self._home_taken_by = (taken.port, taken.key)
         text = tr(taken.key, port=taken.port)
         if not taken.free:
             self._show_toast(text, 8000)

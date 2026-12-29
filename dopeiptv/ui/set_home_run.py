@@ -649,7 +649,7 @@ def head_state(win: Any, on: bool) -> tuple[str, str, str]:
     if st.get("running"):
         return OK, tr("srv_head_on"), running_line(win, st.get("status") or {})
     if st.get("taken"):
-        return BAD, tr("srv_head_failed"), tr("nerd_ck_server_taken", port=st["taken"])
+        return BAD, tr("srv_head_failed"), tr(st.get("taken_by") or "nerd_ck_server_taken", port=st["taken"])
     if st.get("error"):
         return BAD, tr("srv_head_failed"), tr("nerd_ck_server_down", port=st.get("port", ""))
     return WAIT, tr("srv_head_starting"), ""

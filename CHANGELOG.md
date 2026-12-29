@@ -118,6 +118,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - An episode whose stream broke off while it was cast goes on from where it
   stopped, instead of the next one starting - also when its server no longer had
   the rest of it.
+- Settings says when it is another dopeIPTV that holds the home server's port,
+  instead of "another program".
 - A stream's own headers go to a key server only where that is the stream's own
   server.
 - Subtitles on a Chromecast no longer disappear partway through a film from a
