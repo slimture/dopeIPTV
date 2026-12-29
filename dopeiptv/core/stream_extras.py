@@ -12,11 +12,7 @@ kept from dopeiptv.org the first time it is used (``of(..., use=True)``).
 
 The player's side: ``merged`` puts the person's own Nerd headers over the
 playlist's (theirs win), ``lavf_keys``/``apply_keys`` hand a ClearKey
-stream's keys to FFmpeg for that stream alone - several keys by their key id
-from FFmpeg 8.1 (``takes_many``), one default key before it; an HLS stream's
-to the reader of each of its segments (``seg_format_options``: fMP4 with
-CENC, the keys given apart from the playlist - FFmpeg 5.0 and later read
-it) - and ``skips_buffer`` keeps a DASH stream, which the rewind buffer
+stream's keys to the player for that stream alone - and ``skips_buffer`` keeps a DASH stream, which the rewind buffer
 cannot read, out of it, and an encrypted one unless the app's own player
 decrypts it into the buffer (core/decrypt_here.py). A ClearKey key server
 is asked by ``fetch_license`` on a worker: the stream's key ids from its
@@ -56,10 +52,8 @@ ANSWER_MAX = 64 * 1024
 KIND_RETRY_S = 300.0
 #: The most streams whose kind (on demand or not) is kept.
 KINDS_MAX = 4096
-#: FFmpeg's options for the keys: DASH's, then MP4's, then what HLS hands
-#: each segment's reader (an fMP4 segment's MP4 reader takes them there).
-KEY_OPTIONS = ("cenc_decryption_keys", "cenc_decryption_key", "decryption_keys", "decryption_key",
-               "seg_format_options")
+#: The player's words for the keys: several by key id, or one for all.
+KEY_OPTIONS = ("decryption_keys", "decryption_key")
 
 _lock = threading.Lock()
 _by_url: dict[str, Extras] = {}
@@ -231,88 +225,35 @@ def needs_license(url: str) -> bool:
     return bool(e is not None and e.license_url and not keys_for(url, e))
 
 
-_VERSION = re.compile(r"(?:^|[^0-9])n?(\d+)\.(\d+)")
-
-
-def takes_many(version: Any) -> bool:
-    """Whether the FFmpeg mpv names (its ``ffmpeg-version``) takes several
-    keys by their key id: 8.1 and later, and a build from FFmpeg's git."""
-    text = str(version or "").strip()
-    if not text:
-        return False
-    if text.startswith(("N-", "git-")) or text.lower().startswith("git"):
-        return True
-    m = _VERSION.search(text)
-    if not m:
-        return False
-    return (int(m.group(1)), int(m.group(2))) >= (8, 1)
-
-
 _HEX_WORD = re.compile(r"\A[0-9a-f]{1,64}\Z")
 
 
-def lavf_keys(keys: tuple[tuple[str, str], ...], many: bool,
-              hls: bool = False) -> dict[str, str]:
-    """FFmpeg's demuxer options for *keys*: by key id where it takes several
-    (*many*), and a default key - the one without a key id, the only one, or
-    (an FFmpeg before 8.1) the first. With *hls* the same for each segment's
-    reader too, in ``seg_format_options`` (a dictionary of its own: the keys
-    by id quoted, so its ":" and "=" stay theirs). Nothing for no keys."""
-    if not keys:
-        return {}
+def lavf_keys(keys: tuple[tuple[str, str], ...]) -> dict[str, str]:
+    """The player's ``demuxer-lavf-o`` for *keys*: by key id, and a default
+    one - the key without a key id, or the only one. Nothing for no keys."""
     out: dict[str, str] = {}
     by_id = [(kid, key) for kid, key in keys
              if kid and _HEX_WORD.match(kid) and _HEX_WORD.match(key)][:KEYS_MAX]
-    seg: list[str] = []
-    if many and by_id:
-        joined = ":".join(f"{kid}={key}" for kid, key in by_id)
-        out["cenc_decryption_keys"] = out["decryption_keys"] = joined
-        seg.append(f"decryption_keys='{joined}'")
-    bare = next((key for kid, key in keys if not kid), "")
-    default = bare or (keys[0][1] if (len(keys) == 1 or not many) else "")
+    if by_id:
+        out["decryption_keys"] = ":".join(f"{kid}={key}" for kid, key in by_id)
+    default = next((key for kid, key in keys if not kid), keys[0][1] if len(keys) == 1 else "")
     if default and _HEX_WORD.match(default):
-        out["cenc_decryption_key"] = out["decryption_key"] = default
-        seg.append(f"decryption_key={default}")
-    if hls and seg:
-        out["seg_format_options"] = ":".join(seg)
+        out["decryption_key"] = default
     return out
 
 
-def _pairs(value: Any) -> dict[str, str]:
-    if isinstance(value, dict):
-        return {str(k): str(v) for k, v in value.items()}
-    out: dict[str, str] = {}
-    for part in str(value or "").split(","):
-        if "=" in part:
-            k, v = part.split("=", 1)
-            out[k.strip()] = v.strip()
-    return out
-
-
-def apply_keys(mpv: Any, keys: tuple[tuple[str, str], ...], url: str = "") -> bool:
-    """*keys* in mpv's demuxer-lavf-o for the stream it opens next (*url*:
-    an HLS one's go to its segments' reader too, lavf_keys), the last
-    stream's taken out - nothing written when there were none and are none.
-    Whether keys are set."""
+def apply_keys(mpv: Any, keys: tuple[tuple[str, str], ...], _url: str = "") -> bool:
+    """*keys* to the player for the stream it opens next, the last stream's
+    taken out - nothing written when there were none and are none. Whether
+    keys are set."""
     try:
-        current = _pairs(mpv["demuxer-lavf-o"])
+        had = bool(mpv["demuxer-lavf-o"])
     except Exception:
-        current = {}
-    had = any(k in current for k in KEY_OPTIONS)
+        had = False
     if not keys and not had:
         return False
     try:
-        version = mpv["ffmpeg-version"]
-    except Exception:
-        version = ""
-    many = takes_many(version)
-    if keys and len([1 for kid, _k in keys if kid]) > 1 and not many:
-        log.info("clearkey: this player's FFmpeg (%s) takes one key - the stream's other "
-                 "tracks may not play", version or "unknown")
-    kept = {k: v for k, v in current.items() if k not in KEY_OPTIONS}
-    kept.update(lavf_keys(keys, many, hls=bool(url) and not is_dash(url)))
-    try:
-        mpv["demuxer-lavf-o"] = kept
+        mpv["demuxer-lavf-o"] = lavf_keys(keys)
     except Exception as e:
         log.warning("clearkey: the keys were not handed to the player (%s)", type(e).__name__)
         return False

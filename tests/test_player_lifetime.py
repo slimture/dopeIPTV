@@ -567,22 +567,3 @@ def test_what_may_come_back_is_told_in_every_language():
                 assert not d.may_come_back(no), (lang, no)
     finally:
         i18n.set_language("en")
-
-
-def test_with_reconnect_off_a_stream_keeps_its_keys_and_low_latency():
-    """Our player is told so in a word of its own, and what else was chosen for
-    the stream is left as it is."""
-    from dopeiptv.media.embedded import no_reconnect
-    dope_core = pytest.importorskip("dopeiptv.media.dope_core")
-    chosen = {"reconnect": "1", "reconnect_streamed": "1", "fflags": "+nobuffer", "cenc_decryption_keys": "k"}
-    m = dope_core.MPV(vo="null", ao="null", idle=True)
-    try:
-        m["demuxer-lavf-o"] = dict(chosen)
-        assert no_reconnect(m) == {"reconnect": "no"}
-        assert m["demuxer-lavf-o"] == chosen
-    finally:
-        m.terminate()
-
-    # A player with mpv's word for it: its other options stay.
-    kept = no_reconnect({"demuxer-lavf-o": chosen})["demuxer-lavf-o"]
-    assert "reconnect" not in kept and "nobuffer" in kept and "cenc_decryption_keys" in kept

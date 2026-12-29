@@ -108,16 +108,13 @@ def test_ip_family_for_the_apps_own_connections():
 # -- the player's options ----------------------------------------------------------
 
 def test_core_options_from_every_part():
+    """What the player follows; the rest of what 2.0 stored is let be."""
     n = on(nerd_mpv_options="volume-max=130",           # kept to be translated, never followed
            nerd_net_timeout="12", nerd_reconnect_max="9", nerd_spdif="ac3,dts,bogus",
            nerd_video_sync="display-resample", nerd_interpolation="true", nerd_demux_max_mb="300",
            nerd_probe="thorough")
     opts = dict(n.core_options())
-    assert "volume-max" not in opts and opts["network-timeout"] == "12"
-    assert "reconnect_delay_max=9" in opts["demuxer-lavf-o"]
-    assert opts["audio-spdif"] == "ac3,dts"
-    assert opts["video-sync"] == "display-resample" and opts["interpolation"] == "yes"
-    assert opts["demuxer-max-bytes"] == "300MiB" and opts["demuxer-lavf-analyzeduration"] == "5"
+    assert opts == {"audio-spdif": "ac3,dts", "video-sync": "display-resample"}
 
 
 # -- the VPN guard -----------------------------------------------------------------
@@ -369,14 +366,12 @@ def test_the_player_through_the_http_proxy(player, server):
 
 
 def test_the_player_core_options_take_and_refused_ones_do_not(player):
-    nerd.install(S(nerd_enabled="true", nerd_demux_max_mb="64", nerd_spdif="ac3,eac3", nerd_net_timeout="11"))
-    took = nerd.apply_core(player)
-    assert "network-timeout" in took and player["network-timeout"] == "11"
+    nerd.install(S(nerd_enabled="true", nerd_spdif="ac3,eac3"))
+    assert nerd.apply_core(player) == ["audio-spdif"]
     assert player["audio-spdif"] in ("ac3,eac3", ["ac3", "eac3"])
-    assert player["demuxer-max-bytes"] == "64MiB"
     # One the player has no such thing for is left out, the rest still set.
-    nerd.install(S(nerd_enabled="true", nerd_interpolation="true", nerd_demux_max_mb="32"))
-    assert nerd.apply_core(player) == ["demuxer-max-bytes"] and player["demuxer-max-bytes"] == "32MiB"
+    nerd.install(S(nerd_enabled="true", nerd_video_sync="bogus", nerd_hls_quality="lowest"))
+    assert nerd.apply_core(player) == ["hls-bitrate"] and player["hls-bitrate"] == "min"
 
 
 def test_the_player_plays_an_enigma2_address_with_basic_login(player, server):

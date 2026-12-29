@@ -597,8 +597,7 @@ class DvrPlayerMixin:
             begin_load(self.video)
             options = buffer_options(url)
             if options:
-                if not load_with_options(m, url, options, plain=False):
-                    raise RuntimeError("this libmpv could not reopen the local buffer privately")
+                load_with_options(m, url, options)
                 self._own_file_options = True
             else:
                 m.play(url)

@@ -520,14 +520,12 @@ class _MultiviewCell(QWidget):
             from ..media.players import begin_load
             begin_load(self.video)
             m["force-media-title"] = self.title or ""
-            m["cache"] = "yes"
             # Back-buffer so a live stream stays scrubbable within its cache.
             # The cell's own isolated mpv - never the docked player's settings.
             # Sized per channel: catch-up channels keep the deep buffer for
             # archive scrubbing; plain live channels get a quarter of it
             # (still minutes of rewind for the session scrubber) - with up to
             # nine cells the difference is over a gigabyte of ceiling.
-            m["cache-secs"] = 600
             back_mb = 200 if self._ts_capable else 48
             m["demuxer-max-back-bytes"] = back_mb * 1024 * 1024
             m["volume"] = float(self.level)
@@ -556,7 +554,7 @@ class _MultiviewCell(QWidget):
                 # A ClearKey stream's keys, for this stream alone
                 # (core/stream_extras.py) - the last one's taken out.
                 from ..core import stream_extras
-                stream_extras.apply_keys(m, stream_extras.keys_for(url), url)
+                stream_extras.apply_keys(m, stream_extras.keys_for(url))
             except nerd.CertificateUnchecked as e:
                 log.warning("multiview: a stream whose certificate cannot be checked here is "
                             "not opened (%s)", e)
@@ -573,12 +571,11 @@ class _MultiviewCell(QWidget):
                 log.debug("multiview: Nerd's stream options not set: %s", e)
             # A SAT>IP source's RTSP transport, for this stream alone.
             from ..media import open_guard
-            from ..media.embedded import (_opened_for, load_with_options, rtsp_file_options,
-                                          web_file_options)
+            from ..media.embedded import (NO_RECONNECT, _opened_for, load_with_options,
+                                          rtsp_file_options, web_file_options)
             opts = rtsp_file_options(url)
             # A web page's picture handed over with its sound apart and its
-            # headers: both, for that file alone - never the picture alone,
-            # on a libmpv that takes no options for a file neither.
+            # headers: both, for that file alone.
             web = self._web_file if self._web_file and url == self._live_url else None
             # The bridge's alias for a host whose certificate the source
             # pins (core/nerd.opened_for), else the address itself - said to
@@ -587,15 +584,11 @@ class _MultiviewCell(QWidget):
             open_guard.expect(m, target, None if self._alone else nerd.source(),
                               web=self._alone == "web")
             if web:
-                if not load_with_options(m, url, web_file_options(web), plain=not web[0]) \
-                        and web[0]:
-                    m.command("stop")
-                    raise RuntimeError("this libmpv takes no options for a file: a web "
-                                       "page's picture is not played without its sound")
+                load_with_options(m, url, web_file_options(web))
             elif opts:
                 load_with_options(m, url, opts)
-            elif self._again is not None and self._again.live and not self._again.wanted() and getattr(type(m), "own_reconnect", False):
-                load_with_options(m, target, {"reconnect": "no"})
+            elif self._again is not None and self._again.live and not self._again.wanted():
+                load_with_options(m, target, NO_RECONNECT)
             else:
                 m.play(target)
         except Exception as e:

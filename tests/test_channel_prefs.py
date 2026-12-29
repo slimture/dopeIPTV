@@ -155,11 +155,11 @@ def test_subtitles_on_a_live_channel_and_its_catch_up():
     assert channel_prefs.subtitle_props({"slang": "off"}, True) == [("sid", "no")]
     assert channel_prefs.subtitle_props({"slang": "off"}, False) == [("sub-visibility", False)]
     assert channel_prefs.subtitle_props({"slang": "eng"}, True, ["swe"]) == [
-        ("subs-fallback", "default"), ("sid", "auto"), ("slang", "eng,en,swe"),
+        ("sid", "auto"), ("slang", "eng,en,swe"),
         ("sub-visibility", True)]
     # The catch-up opens like a film: a track chosen hidden, shown by the rule.
     assert channel_prefs.subtitle_props({"slang": "eng"}, False, ["eng", "sv"]) == [
-        ("sid", "auto"), ("slang", "eng,en,sv"), ("subs-fallback", "yes"),
+        ("sid", "auto"), ("slang", "eng,en,sv"),
         ("sub-visibility", False)]
     assert channel_prefs.subtitle_rule({"slang": "eng"}, False) == ("lang", ["eng", "en"])
     assert channel_prefs.subtitle_rule({"slang": "eng"}, True) is None

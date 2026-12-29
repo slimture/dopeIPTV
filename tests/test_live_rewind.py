@@ -54,12 +54,8 @@ def test_off_and_damaged_values(tmp_path):
     assert EmbeddedPlayer._live_rewind_minutes(_player(tmp_path, "x")) == 2
 
 
-def test_play_never_puts_the_player_s_buffer_on_disk():
+def test_the_app_s_buffer_is_on_only_with_minutes_to_keep():
     import inspect
-    # play()'s steps: its base options set mpv's cache and rewind, and its
-    # first step turns the app's buffer on only with minutes to keep.
-    src = inspect.getsource(EmbeddedPlayer._play_base_options)
-    assert 'm["cache-on-disk"] = "no"' in src and "on_disk" not in src
     assert "_live_rewind_minutes() > 0" in inspect.getsource(EmbeddedPlayer._play_arm)
 
 

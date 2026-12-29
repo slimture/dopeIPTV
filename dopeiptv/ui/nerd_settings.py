@@ -869,8 +869,6 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
             out.append(("audio-spdif", ",".join(codecs)))
         if sync.currentData():
             out.append(("video-sync", sync.currentData()))
-        if interp.isChecked():
-            out += [("interpolation", "yes"), ("tscale", "oversample")]
         return out
 
     def picture_job() -> Any:

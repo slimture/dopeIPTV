@@ -1,8 +1,7 @@
 """An encrypted (ClearKey) channel decrypted by the app's own player into the
 rewind buffer (core/decrypt_here.py): when it is, one picture quality
 fetched, no program started and nothing of the address or the keys said, the
-buffer's opener, the player's and server mode's ways in, and an HLS stream's
-keys for its segments (core/stream_extras.lavf_keys).
+buffer's opener, and the player's and server mode's ways in.
 
 The end-to-end test makes a DASH channel with two picture qualities with
 the real ffmpeg, encrypts it as CENC (tests/cenc_util.py), serves it as a
@@ -56,37 +55,6 @@ def test_ready_only_for_clearkey_with_its_keys_and_a_player_that_can(monkeypatch
     assert stream_extras.skips_buffer("http://p.example/other.mpd")
     assert not stream_extras.skips_buffer("http://p.example/live/1.ts")
 
-
-def test_an_hls_streams_keys_go_to_its_segments_reader_too():
-    two = ((KID, KEY), ("fedcba9876543210fedcba9876543210", "ffeeddccbbaa99887766554433221100"))
-    got = stream_extras.lavf_keys(two, True, hls=True)
-    joined = f"{KID}={KEY}:fedcba9876543210fedcba9876543210=ffeeddccbbaa99887766554433221100"
-    assert got["decryption_keys"] == joined
-    # A dictionary of its own: the keys by id quoted, so their ":" and "="
-    # are not taken for its own.
-    assert got["seg_format_options"] == f"decryption_keys='{joined}'"
-    one = stream_extras.lavf_keys((("", KEY),), False, hls=True)
-    assert one["seg_format_options"] == f"decryption_key={KEY}"
-    assert "seg_format_options" not in stream_extras.lavf_keys(((KID, KEY),), True)
-    # What is no key in hex never reaches the dictionary.
-    bad = stream_extras.lavf_keys(((KID, "x':decryption_key=1"),), True, hls=True)
-    assert "seg_format_options" not in bad and "decryption_keys" not in bad
-
-
-def test_the_player_hands_an_hls_streams_keys_to_its_segments():
-    class Mpv(dict):
-        def __getitem__(self, k):
-            return {"ffmpeg-version": "8.1", "demuxer-lavf-o": self.get("demuxer-lavf-o", {})}[k]
-    m = Mpv()
-    assert stream_extras.apply_keys(m, ((KID, KEY),), "http://p.example/live/1.m3u8")
-    assert m["demuxer-lavf-o"]["seg_format_options"] == f"decryption_keys='{KID}={KEY}':decryption_key={KEY}"
-    assert stream_extras.apply_keys(m, (), "http://p.example/live/2.ts") is False
-    assert "seg_format_options" not in m["demuxer-lavf-o"]          # the last one's taken out
-    stream_extras.apply_keys(m, ((KID, KEY),), "http://p.example/live/1.mpd")
-    assert "seg_format_options" not in m["demuxer-lavf-o"]          # DASH: its own option
-
-
-# -- the openers ----------------------------------------------------------------------
 
 def test_the_buffers_opener_decrypts_only_what_is_ready(monkeypatch):
     from dopeiptv.core import dvr_ingest
@@ -267,7 +235,7 @@ def test_a_clearkey_dash_channel_decrypted_for_real(tmp_path, monkeypatch):
 @needs_player
 def test_a_clearkey_hls_channel_with_its_keys_apart_decrypted_for_real(tmp_path, monkeypatch):
     # fMP4 segments encrypted as CENC, the keys given beside the playlist
-    # (no EXT-X-KEY): each segment's reader takes them (seg_format_options).
+    # (no EXT-X-KEY).
     try:
         _make_hls(tmp_path)
     except (subprocess.CalledProcessError, OSError) as e:

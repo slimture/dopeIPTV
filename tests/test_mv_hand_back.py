@@ -279,19 +279,16 @@ def test_a_web_page_sent_from_the_window_comes_back_with_its_sound_and_headers()
 
 
 class _CoreMpv(dict):
-    """A cell's mpv: what it was told, and whether it takes a file's options."""
+    """A cell's mpv: what it was told."""
 
-    def __init__(self, takes=True):
+    def __init__(self):
         super().__init__()
-        self.takes = takes
         self.ops: list = []
 
     def play(self, url):
         self.ops.append(("play", url))
 
     def command(self, *args):
-        if args[0] == "loadfile" and len(args) > 2 and not self.takes:
-            raise SystemError("this libmpv takes no options for a file")
         self.ops.append(args)
 
 
@@ -336,15 +333,3 @@ def test_a_cell_plays_a_web_pages_picture_with_its_sound_and_headers(_no_proxy):
     m.ops.clear()
     plain = _web_cell(m, None)
     assert plain._mpv_play(PIC) and ("play", PIC) in m.ops
-
-
-def test_a_cell_never_plays_a_web_pages_picture_without_its_sound(_no_proxy):
-    """A libmpv that takes no options for a file: the picture is not played
-    alone - stopped, the cell says it did not start."""
-    m = _CoreMpv(takes=False)
-    assert _web_cell(m, (SOUND, dict(HEADERS)))._mpv_play(PIC) is False
-    assert ("play", PIC) not in m.ops and ("stop",) in m.ops
-    # Headers alone, no sound apart: the picture plays as it would anyway.
-    m = _CoreMpv(takes=False)
-    assert _web_cell(m, ("", dict(HEADERS)))._mpv_play(PIC)
-    assert ("play", PIC) in m.ops

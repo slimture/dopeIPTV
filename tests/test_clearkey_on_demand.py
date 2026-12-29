@@ -359,7 +359,7 @@ def _plays_with(url: str, key: str) -> tuple[bool, bool]:
     core.event_callback("log-message", "end-file", "playback-restart")(on_event)
     core.set_loglevel("error")
     try:
-        core["demuxer-lavf-o"] = stream_extras.lavf_keys((("", key),), many=False)
+        core["demuxer-lavf-o"] = stream_extras.lavf_keys((("", key),))
         core.play(url)
         until(lambda: ended.is_set() or wrong.is_set(), 15)
     finally:
@@ -415,7 +415,7 @@ def test_a_wrong_key_reaches_the_window(locked_clip, qapp, key, wrong):
     p.keys_wrong.connect(lambda: told.append(1))
     core.event_callback("end-file")(lambda _e: over.append(1))
     try:
-        core["demuxer-lavf-o"] = stream_extras.lavf_keys((("", key),), many=False)
+        core["demuxer-lavf-o"] = stream_extras.lavf_keys((("", key),))
         core.play(locked_clip)
         p._play_gen = 1
         p._kw_arm(core, locked_clip)

@@ -53,21 +53,6 @@ def _in_language(track: dict, langs) -> bool:
     return channel_prefs.same_language(track.get("title"), langs)
 
 
-def _track_direction(m, swedish: bool) -> None:
-    """Set the plain-text renderer's base direction before opening a track."""
-    option = "sub-vsfilter-bidi-compat"
-    try:
-        current = m[option]
-    except Exception:
-        current = False
-    if (current in (True, "yes")) == swedish:
-        return
-    try:
-        m[option] = swedish
-    except Exception:
-        pass  # Older mpv without this option can still select the track.
-
-
 def _show_track(player, m, sel: dict | None, pick: dict | None) -> None:
     """*pick* shown - chosen first when another (*sel*) is."""
     if pick is None:
@@ -76,7 +61,6 @@ def _show_track(player, m, sel: dict | None, pick: dict | None) -> None:
         if sel is None or sel.get("id") != pick.get("id"):
             from . import second_subtitles
             second_subtitles.clear(player)
-            _track_direction(m, _in_language(pick, ("sv", "swe")))
             m["sid"] = pick.get("id")
         m["sub-visibility"] = True
     except Exception:
@@ -188,13 +172,8 @@ class TracksMixin:
         langs = [x for x in (s.value("sub_lang", "") or "",
                              s.value("sub_lang2", "") or "") if x]
         self._sub_rule = None
-        # libass chooses its paragraph direction when opening the stream.
-        # A leading RLM on a Swedish SubRip line otherwise moves the final
-        # punctuation to the front. Never reopen a playing file for this.
         preferred = self._preferred_sub_langs(langs) if not live else []
-        _track_direction(m, bool(preferred and preferred[0] in ("sv", "swe")))
         if live or mode == "forced":
-            set_opt("subs-fallback", "default")      # mpv's own default
             set_opt("sub-visibility", True)
             if mode == "off":
                 set_opt("sid", "no")
@@ -222,7 +201,6 @@ class TracksMixin:
         # own. Picking another later is the slow part. In "auto" a track
         # the file flags still shows (_apply_sub_rule).
         set_opt("slang", ",".join(preferred))
-        set_opt("subs-fallback", "yes")              # some track, always
         _set_forced_only(m, False)
         set_opt("sub-visibility", False)
         if mode != "off":
@@ -540,9 +518,6 @@ class TracksMixin:
                 current = None
             if current != tid:
                 second_subtitles.clear(self)
-                if m is not None:
-                    track = next((t for t in self._tracks_of("sub") if t.get("id") == tid), {})
-                    _track_direction(m, _in_language(track, ("sv", "swe")))
                 self._set_mpv("sid", tid)
             self._remember_sub_lang(m, tid)
             # Picked on purpose: all of it, whatever "forced only" says.

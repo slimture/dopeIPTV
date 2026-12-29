@@ -319,25 +319,13 @@ def test_nerd_stream_options_precedence(monkeypatch):
     assert n.stream_options({}, "http://s/1")["user-agent"] == "Mine/2"
 
 
-@pytest.mark.parametrize("version,many", [
-    ("8.1", True), ("n8.1.2", True), ("9.0.3", True), ("N-120000-gabc", True),
-    ("git-2026-01-01", True), ("8.0", False), ("7.1.1", False), ("n6.1", False),
-    ("", False), (None, False), ("weird", False),
-])
-def test_takes_many(version, many):
-    assert se.takes_many(version) is many
-
-
 def test_lavf_keys():
     two = ((KID1, KEY1), (KID2, KEY2))
-    got = se.lavf_keys(two, True)
-    assert got["cenc_decryption_keys"] == f"{KID1}={KEY1}:{KID2}={KEY2}"
-    assert got["decryption_keys"] == got["cenc_decryption_keys"]
-    assert "cenc_decryption_key" not in got
-    # An FFmpeg before 8.1 takes one default key: the first.
-    assert se.lavf_keys(two, False) == {"cenc_decryption_key": KEY1, "decryption_key": KEY1}
-    assert se.lavf_keys((("", KEY2),), True)["cenc_decryption_key"] == KEY2
-    assert se.lavf_keys((), True) == {}
+    assert se.lavf_keys(two) == {"decryption_keys": f"{KID1}={KEY1}:{KID2}={KEY2}"}
+    assert se.lavf_keys(two[:1]) == {"decryption_keys": f"{KID1}={KEY1}", "decryption_key": KEY1}
+    assert se.lavf_keys((("", KEY2),)) == {"decryption_key": KEY2}
+    assert se.lavf_keys(((KID1, "x':decryption_key=1"),)) == {}         # no key: nothing of it
+    assert se.lavf_keys(()) == {}
 
 
 class FakeMpv(dict):
@@ -346,14 +334,13 @@ class FakeMpv(dict):
 
 
 def test_apply_keys_sets_and_takes_the_last_streams_out():
-    m = FakeMpv({"ffmpeg-version": "8.1", "demuxer-lavf-o": {"probesize": "1"}})
+    m = FakeMpv()
     assert se.apply_keys(m, ((KID1, KEY1),)) is True
-    assert m["demuxer-lavf-o"]["probesize"] == "1"
-    assert m["demuxer-lavf-o"]["cenc_decryption_keys"] == f"{KID1}={KEY1}"
+    assert m["demuxer-lavf-o"]["decryption_keys"] == f"{KID1}={KEY1}"
     assert se.apply_keys(m, ()) is False
-    assert m["demuxer-lavf-o"] == {"probesize": "1"}
+    assert m["demuxer-lavf-o"] == {}
     # Nothing written when there were none and are none.
-    m2 = FakeMpv({"ffmpeg-version": "8.1"})
+    m2 = FakeMpv()
     assert se.apply_keys(m2, ()) is False
     assert "demuxer-lavf-o" not in dict.keys(m2)
 

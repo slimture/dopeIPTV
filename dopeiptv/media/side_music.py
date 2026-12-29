@@ -63,11 +63,10 @@ class SideMusic(QObject):
     # -- the core ------------------------------------------------------------------------
     def _station_options(self, core: Any) -> None:
         """What the docked player's core has for a stream on the network."""
-        for name, value in (("user-agent", "dopeIPTV/1.0"), ("cache", "yes")):
-            try:
-                core[name] = value
-            except Exception as e:
-                log.debug("side music: %s not set (%s)", name, e)
+        try:
+            core["user-agent"] = "dopeIPTV/1.0"
+        except Exception as e:
+            log.debug("side music: the user agent not set (%s)", e)
 
     def _make(self) -> Any:
         from .players import _libmpv, throwaway_mpv

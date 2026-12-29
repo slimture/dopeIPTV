@@ -248,16 +248,11 @@ def test_the_window_opens_a_private_disk_buffered_channel_again_when_told():
     assert len(asked) == 1
 
 
-def test_the_player_plays_a_private_channel_without_a_buffer_and_never_mpvs_on_disk():
-    from dopeiptv.media import dvr_player, embedded
+def test_the_player_plays_a_private_channel_without_a_buffer():
+    from dopeiptv.media import dvr_player
     src = inspect.getsource(dvr_player.DvrPlayerMixin._dvr_start)
     assert "NoPrivateBuffer" in src and "return None" in src
-    # play()'s step that sets mpv's cache and rewind for each stream.
-    src = inspect.getsource(embedded.EmbeddedPlayer._play_base_options)
-    assert "self._play_base_options(" in inspect.getsource(embedded.EmbeddedPlayer.play)
-    # mpv's own rewind is in its memory for every stream, private or not.
-    assert 'm["cache-on-disk"] = "no"' in src and "on_disk" not in src
-    p = SimpleNamespace(_dvr=None, _dvr_pool=None, _mpv_cache_on_disk=True)
+    p = SimpleNamespace(_dvr=None, _dvr_pool=None)
     assert not dvr_player.DvrPlayerMixin.private_reopen_needed(p)
     pool = SimpleNamespace(on_disk_private=lambda: True)
     p = SimpleNamespace(_dvr=object(), _dvr_pool=pool)

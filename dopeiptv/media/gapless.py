@@ -38,20 +38,6 @@ def own_song(path) -> bool:
             and os.path.isfile(path))
 
 
-def append_with_options(m, path: str, options: dict[str, str], value) -> bool:
-    """loadfile *path* as the playlist's next entry with *options* for it
-    alone, in mpv 0.38's form and the older one; whether it was taken.
-    *value*: the player's quoting of an option's value."""
-    opts = ",".join(f"{k}={value(v)}" for k, v in options.items())
-    for args in ((path, "append", "-1", opts), (path, "append", opts)):
-        try:
-            m.command("loadfile", *args)
-            return True
-        except Exception as e:
-            log.debug("gapless: append with options (%d args): %s", len(args), e)
-    return False
-
-
 class GaplessMixin:
     next_song = None          # () -> (path, title) | None, the window's
 
@@ -130,9 +116,13 @@ class GaplessMixin:
             log.debug("gapless: playlist not cleared: %s", e)
             return
         from .embedded import _option_value
-        if append_with_options(m, path, {"start": "0", "force-media-title": title or "dopeIPTV"},
-                               _option_value):
-            self._gl_next = path
+        try:
+            m.command("loadfile", path, "append", "-1",
+                      f"start=0,force-media-title={_option_value(title or 'dopeIPTV')}")
+        except Exception as e:
+            log.debug("gapless: the next song not taken: %s", e)
+            return
+        self._gl_next = path
 
     def _gl_take(self, url: str) -> bool:
         """(play) *url* is the song mpv moved on to by itself: taken as

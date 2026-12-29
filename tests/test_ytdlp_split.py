@@ -502,18 +502,15 @@ def test_the_players_options_for_that_file():
     pytest.importorskip("PyQt6.QtWidgets")
     from dopeiptv.media import embedded
 
-    assert embedded.web_file_options(None) == embedded.WEB_FILE_OPTIONS
-    assert embedded.web_file_options(("", {})) == embedded.WEB_FILE_OPTIONS
+    assert embedded.web_file_options(None) == embedded.web_file_options(("", {})) == {}
     opts = embedded.web_file_options((SOUND, {
         "user-agent": "UA, with a comma", "Referer": "https://www.youtube.com/",
         "X-Forwarded-For": "203.0.113.5", "Cookie": "SID=secret", "Authorization": "Bearer x",
         "Origin": "https://evil.example", "User-Agent ": "x", "Referer\r\nX": "y",
         "x-forwarded-for": "198.51.100.1"}))
-    extra = {k: v for k, v in opts.items() if k not in embedded.WEB_FILE_OPTIONS}
-    assert extra == {"audio-files-append": SOUND, "user-agent": "UA, with a comma",
-                     "referrer": "https://www.youtube.com/",
-                     "http-header-fields-append": "X-Forwarded-For: 203.0.113.5"}
-    assert embedded.WEB_FILE_OPTIONS.items() <= opts.items()
+    assert opts == {"audio-files-append": SOUND, "user-agent": "UA, with a comma",
+                    "referrer": "https://www.youtube.com/",
+                    "http-header-fields-append": "X-Forwarded-For: 203.0.113.5"}
     # Whole, as loadfile's list reads it: quoted by its length where needed.
     assert embedded._option_value("0") == "0" and embedded._option_value("") == ""
     assert embedded._option_value("a,b=c") == "%5%a,b=c"

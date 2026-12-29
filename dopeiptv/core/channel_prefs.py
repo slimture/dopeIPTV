@@ -335,10 +335,8 @@ def subtitle_props(own: dict[str, Any], live: bool, also: Iterable[str] = ()) ->
         return [("sid", "no")] if live else [("sub-visibility", False)]
     langs = ",".join(_unique([*spellings(slang), *also]))
     if live:
-        return [("subs-fallback", "default"), ("sid", "auto"), ("slang", langs),
-                ("sub-visibility", True)]
-    return [("sid", "auto"), ("slang", langs), ("subs-fallback", "yes"),
-            ("sub-visibility", False)]
+        return [("sid", "auto"), ("slang", langs), ("sub-visibility", True)]
+    return [("sid", "auto"), ("slang", langs), ("sub-visibility", False)]
 
 
 def subtitle_rule(own: dict[str, Any], live: bool) -> tuple[str, list[str]] | None:

@@ -422,30 +422,12 @@ class Nerd:
         if not self.on:
             return []
         out: list[tuple[str, str]] = []
-        timeout = self.num("nerd_net_timeout", 0)
-        if timeout > 0:
-            out.append(("network-timeout", str(timeout)))
-        recon = self.num("nerd_reconnect_max", 0)
-        if recon > 0:
-            out.append(("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,"
-                        f"reconnect_on_network_error=1,reconnect_delay_max={recon}"))
         spdif = [c for c in self.get("nerd_spdif").split(",") if c.strip() in SPDIF_CODECS]
         if spdif:
             out.append(("audio-spdif", ",".join(c.strip() for c in spdif)))
         sync = self.get("nerd_video_sync").strip()
         if sync:
             out.append(("video-sync", sync))
-        if self.flag("nerd_interpolation"):
-            out.append(("interpolation", "yes"))
-            out.append(("tscale", "oversample"))
-        mb = self.num("nerd_demux_max_mb", 0)
-        if mb > 0:
-            out.append(("demuxer-max-bytes", f"{mb}MiB"))
-        start = self.get("nerd_probe", "")
-        if start == "thorough":
-            out += [("demuxer-lavf-analyzeduration", "5"), ("demuxer-lavf-probesize", "5000000")]
-        elif start == "instant":
-            out += [("demuxer-lavf-analyzeduration", "0.5"), ("demuxer-lavf-probesize", "500000")]
         out += _hls.options_of(self.hls_cap())
         if self.strict_tls():
             out += strict_tls_mpv()
@@ -689,11 +671,8 @@ def apply_options(mpv: Any, pairs: list[tuple[str, str]]) -> list[str]:
 
 
 # What each core had before Nerd set an option on it, put back when the
-# option goes again (Settings changed while it plays). A value libmpv will
-# not take back (0 for "not set") is replaced by what that means.
+# option goes again (Settings changed while it plays).
 _before: dict[int, dict[str, Any]] = {}
-_UNSET_MEANS = {"demuxer-lavf-probesize": "5000000"}
-UNSET_MEANS = _UNSET_MEANS
 
 
 def _remember(mpv: Any, keys: list[str]) -> dict[str, Any]:
@@ -711,18 +690,6 @@ def _remember(mpv: Any, keys: list[str]) -> dict[str, Any]:
             except Exception:
                 saved[key] = None
     return saved
-
-
-def remember(mpv: Any, keys: list[str]) -> dict[str, Any]:
-    """Note what *mpv* has for *keys* before Nerd first sets them (a
-    per-stream overlay, core/live_latency.py, shares this with the core's
-    options: one record of what the core had)."""
-    return _remember(mpv, keys)
-
-
-def remembered(mpv: Any) -> dict[str, Any]:
-    """What *mpv* had before Nerd set each key (the record itself)."""
-    return _before.get(id(mpv), {})
 
 
 def apply_core(mpv: Any) -> list[str]:
@@ -750,12 +717,9 @@ def reapply_core(mpv: Any) -> dict[str, list[str]]:
             continue
         try:
             mpv[key] = value
-        except Exception:
-            try:
-                mpv[key] = _UNSET_MEANS[key]
-            except Exception as e:
-                log.info("nerd: %s not put back: %s", key, e)
-                continue
+        except Exception as e:
+            log.info("nerd: %s not put back: %s", key, e)
+            continue
         restored.append(key)
     took = apply_options(mpv, pairs)
     if restored or took:

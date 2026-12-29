@@ -426,17 +426,6 @@ def _sub_look(s, set_opt) -> None:
     set_opt("sub-back-color", "#B3000000" if box else "#00000000")
 
 
-#: A web page through yt-dlp (YouTube, Twitch...) opens as mpv itself opens
-#: it. The reconnect, short probe and buffer tuned for IPTV providers broke
-#: YouTube's HLS - blocks and smears on its live streams, which played
-#: cleanly in mpv on the same computer. Set for that file only: the next
-#: stream has the app's own again. (probesize cannot be mpv's 0; 5 MB is
-#: FFmpeg's own default.)
-WEB_FILE_OPTIONS = {"demuxer-lavf-o": "", "demuxer-lavf-analyzeduration": "0",
-                    "demuxer-lavf-probesize": "5000000", "cache-secs": "3600000",
-                    "network-timeout": "60"}
-
-
 #: A file played over and over (the demo's open films on a loop,
 #: providers/demo.py): for that file alone - the next stream plays as ever.
 LOOP_FILE_OPTIONS = {"loop-file": "inf"}
@@ -448,15 +437,14 @@ WEB_HEADERS = ("user-agent", "referer", "x-forwarded-for")
 
 
 def web_file_options(web_file: tuple[str, dict[str, str]] | None) -> dict[str, str]:
-    """A web page's file options (WEB_FILE_OPTIONS) and, where the app asked
-    yt-dlp itself (core/ytdlp.resolve; set_web_file), what it said of the
-    stream - for that file alone, put back by mpv as it ends: the sound
-    yt-dlp picked apart from the picture as an external track of it
-    (``audio-files-append``: one item, whatever its address holds), the user
-    agent, the referrer and X-Forwarded-For it names (WEB_HEADERS), each as
-    a header may be sent (core/playlist_extras.clean_header), the first of
-    each kind. Every value goes in whole (load_with_options)."""
-    opts = dict(WEB_FILE_OPTIONS)
+    """What yt-dlp said of a web page's stream (core/ytdlp.resolve;
+    set_web_file), for that file alone: the sound it picked apart from the
+    picture as an external track of it (``audio-files-append``: one item,
+    whatever its address holds), the user agent, the referrer and
+    X-Forwarded-For it names (WEB_HEADERS), each as a header may be sent
+    (core/playlist_extras.clean_header), the first of each kind. Every value
+    goes in whole (load_with_options)."""
+    opts: dict[str, str] = {}
     if not web_file:
         return opts
     audio, headers = web_file
@@ -528,22 +516,8 @@ def _option_value(value: str) -> str:
     return f"%{len(text.encode('utf-8', 'surrogatepass'))}%{text}"
 
 
-def without_reconnect(m) -> str:
-    """demuxer-lavf-o as it is set for this stream, less FFmpeg's own
-    reconnects: a stream's ClearKey keys and Nerd's low latency stay in it."""
-    try:
-        now = m["demuxer-lavf-o"]
-    except Exception:
-        now = None
-    return ",".join(f"{k}={_option_value(v)}" for k, v in (now or {}).items()
-                    if not str(k).startswith("reconnect")) if isinstance(now, dict) else ""
-
-
-def no_reconnect(m) -> dict[str, str]:
-    """The file options that keep *m* from connecting again by itself."""
-    if getattr(type(m), "own_reconnect", False):
-        return {"reconnect": "no"}
-    return {"demuxer-lavf-o": without_reconnect(m)}
+#: A file's options that keep the player from connecting again by itself.
+NO_RECONNECT = {"reconnect": "no"}
 
 
 def buffer_options(url: str) -> dict[str, str]:
@@ -557,22 +531,10 @@ def buffer_options(url: str) -> dict[str, str]:
     return {}
 
 
-def load_with_options(m, url: str, options: dict[str, str], plain: bool = True) -> bool:
-    """loadfile with options for this file alone. mpv 0.38 put an index
-    before the options, and python-mpv's loadfile follows the libmpv only in
-    its newer releases - so both forms are tried, then a plain play (none
-    with *plain* False: what plays wrong without them). Whether the options
-    were taken."""
-    opts = ",".join(f"{k}={_option_value(v)}" for k, v in options.items())
-    for args in ((url, "replace", "-1", opts), (url, "replace", opts)):
-        try:
-            m.command("loadfile", *args)
-            return True
-        except Exception as e:
-            log.debug("loadfile with options (%d args): %s", len(args), e)
-    if plain:
-        m.play(url)
-    return False
+def load_with_options(m, url: str, options: dict[str, str]) -> None:
+    """*url* opened with options for this file alone."""
+    m.command("loadfile", url, "replace", "-1",
+              ",".join(f"{k}={_option_value(v)}" for k, v in options.items()))
 
 
 #: mpv's output that plays nothing and keeps the time: what a muted player
@@ -2002,24 +1964,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             sharpen = 0.0
         set_opt("sharpen", max(0.0, min(sharpen, 3.0)))
         set_opt("tone-mapping", s.value("video_tonemapping", "auto") or "auto")
-        # The network buffer is deliberately NOT touched here.
-        #
-        # 1.2.2 started pushing cache-secs (and a scaled demuxer-max-bytes)
-        # onto the stream already playing, so a changed setting took effect at
-        # once. It read as harmless - "just a readahead target, no decoder
-        # reinit" - and it was wrong. cache-secs is a FLOOR, not a ceiling:
-        # mpv's docs say it overrides demuxer-readahead-secs when larger, i.e.
-        # "prefetch at least this much". Nothing bounded the readahead, so the
-        # demuxer pulled as hard as the server would serve. A debug log with
-        # the buffer set to 10 s showed the cache 52 s deep and still climbing,
-        # on an account with a single connection - and live streams started
-        # dropping constantly.
-        #
-        # The buffer is applied where it always was: once per stream, in
-        # play(). Changing it in Settings takes effect on the next stream.
-        # That is the behaviour that was stable for months, and playback
-        # stability outranks the convenience of a live-applied setting.
-
     def _apply_deinterlace(self, m, choice: str) -> None:
         self._deint_choice = choice
         try:
@@ -2432,16 +2376,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         except Exception:
             pass
         try:
-            m["cache"] = "yes"
-            m["cache-secs"] = 10.0      # the last stream's low latency undone (core/live_latency.py)
-        except Exception:
-            pass
-        try:
             # What the player rewinds itself stays in its memory: a long
             # rewind is dopeIPTV's own buffer on disk (media/dvr_player.py),
             # and nothing of a private playback reaches a disk (core/privacy).
             mpv_rewind = local_buffer and self._dvr is None
-            m["cache-on-disk"] = "no"
             m["demuxer-max-back-bytes"] = self._back_buffer(mpv_rewind)
         except Exception as e:
             log.warning("live rewind buffer unavailable: %s", e)
@@ -2503,13 +2441,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # from the provider - not from the rewind buffer; anything
             # else gets back what the last one changed.
             live_latency.apply(m, live and source is None)
-            # A ClearKey stream's keys, for this stream alone - after the
-            # low latency, which writes the same option; the last stream's
-            # taken out (core/stream_extras.py). None from the rewind
-            # buffer: the app's own ffmpeg decrypted what it holds (core/
-            # decrypt_here.py).
+            # A ClearKey stream's keys, for this stream alone; the last
+            # stream's taken out (core/stream_extras.py). None from the
+            # rewind buffer: what it holds is unlocked (core/decrypt_here.py).
             keys = () if web or outside or source is not None else stream_extras.keys_for(url)
-            stream_extras.apply_keys(m, keys, url)
+            stream_extras.apply_keys(m, keys)
             # Nerd: each channel's own audio delay (lip sync), as set
             # for it last - in its settings, or for anything that is no
             # channel under a key of its own; untouched while Nerd is
@@ -2658,43 +2594,31 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._joined_asked = None
         self.movie_seek = 0
         self._movie_seek_requested = self._movie_seek_seen = 0
+        file_options: dict[str, str] | None = None
         local_opts = {} if web else buffer_options(opened)
         if self._joined_movie and url.endswith(".mkv"):
             # The file's final cues may be outside the host's read window.
             # Build the index as clusters arrive, for this file alone.
             local_opts["index"] = "recreate"
         if local_opts:
-            private = "stream-lavf-o" in local_opts
-            self._own_file_options = load_with_options(m, opened, local_opts, plain=not private)
-            if private and not self._own_file_options:
-                raise RuntimeError("this libmpv could not open the local buffer privately")
+            file_options = local_opts
         elif web:
-            # A picture with its sound apart is never played alone: a libmpv
-            # that takes no options for a file opens neither, and the window
-            # hands the page to an external mpv (main_window._play_open).
-            sound = bool(self._web_file and self._web_file[0])
-            self._own_file_options = load_with_options(
-                m, url, web_file_options(self._web_file), plain=not sound)
-            if sound and not self._own_file_options:
-                m.command("stop")
-                raise RuntimeError("this libmpv takes no options for a file: a web page's "
-                                   "picture is not played without its sound")
+            opened, file_options = url, web_file_options(self._web_file)
         elif (live and not source and url.lower().startswith(("http://", "https://"))
               and self._settings is not None
               and self._settings.value("auto_reconnect_live", "true") != "true"):
-            # Override the core's HTTP reconnect flags for this file only.
-            options = no_reconnect(m)
-            if self._dvr_hls_hint:
-                options["demuxer-lavf-format"] = "hls"
-            self._own_file_options = load_with_options(m, opened, options)
+            file_options = NO_RECONNECT
         elif self._dvr_hls_hint and not source:
-            self._own_file_options = load_with_options(m, opened, {"demuxer-lavf-format": "hls"})
+            file_options = {"demuxer-lavf-format": "hls"}
         elif rtsp_opts:
-            self._own_file_options = load_with_options(m, url, rtsp_opts)
+            opened, file_options = url, rtsp_opts
         elif self._loop_this and not source:
-            self._own_file_options = load_with_options(m, opened, LOOP_FILE_OPTIONS)
-        else:
+            file_options = LOOP_FILE_OPTIONS
+        if file_options is None:
             m.play(opened)
+        else:
+            load_with_options(m, opened, file_options)
+            self._own_file_options = True
         self.current_url = url
         # Unpause AGAIN, after the load. keep-open=yes pauses mpv when a
         # file ends, and that pause is PLAYER state, not file state: it

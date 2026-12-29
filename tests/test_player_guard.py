@@ -293,7 +293,7 @@ class Core(dict):
     """A stand-in for an mpv core: options as items."""
 
     def __init__(self, **kw):
-        super().__init__({"tls-verify": False, "tls-ca-file": "", **kw})
+        super().__init__({"tls-verify": False, "tls-ca-file": "", "max-behind": "", **kw})
 
 
 def test_the_player_through_the_guard_nerd_or_not_and_back_to_none(_clean):
@@ -342,17 +342,15 @@ def test_nerds_proxy_chains_through_the_guard_and_a_home_source_keeps_it(_clean)
 
 
 def test_low_latency_and_the_guard_together():
-    """Nerd's low latency for a live channel is the demuxer's; the guard the
-    connection's - both on the one stream, and both back for the next."""
+    """Nerd's low latency for a live channel, and the guard - both on the one stream, and both back for the next."""
     from dopeiptv.core import live_latency
     nerd.install(S(nerd_enabled="true", nerd_low_latency="true"))
     core = Core()
     nerd.apply_stream(core, INTERNET_SRC, False, url="http://provider.example/live/1.ts")
     assert live_latency.apply(core, True)
-    assert _is_bridge(core["http-proxy"]) and "live_start_index=-1" in core["demuxer-lavf-o"]
-    assert core["cache-secs"] == "2"
+    assert _is_bridge(core["http-proxy"]) and core["max-behind"] == "2"
     nerd.apply_stream(core, HOME_SRC, True, url="http://192.168.1.20/vod/film.mkv")
-    assert live_latency.apply(core, False) == [] and core["http-proxy"] == ""
+    assert not live_latency.apply(core, False) and core["max-behind"] == "" and core["http-proxy"] == ""
 
 
 def test_no_bridge_the_player_plays_as_before_and_says_so_once(monkeypatch, caplog):

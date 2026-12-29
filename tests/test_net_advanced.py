@@ -1013,67 +1013,12 @@ def test_a_recording_goes_through_the_bridge(monkeypatch, tmp_path):
 
 # -- low latency ---------------------------------------------------------------------------
 
-class FakeMpv(dict):
-    """An mpv core as these options see it: refuses what *refuse* names."""
-
-    def __init__(self, refuse=(), **kw):
-        super().__init__({"cache-secs": 10.0, "demuxer-readahead-secs": 1.0, "cache-pause-wait": 1.0,
-                          "demuxer-lavf-analyzeduration": 0.0, "demuxer-lavf-probesize": 0,
-                          "video-latency-hacks": False, "demuxer-lavf-o": {}, **kw})
-        self.refuse = set(refuse)
-
-    def __setitem__(self, key, value):
-        if key in self.refuse or (key == "demuxer-lavf-probesize" and value == 0):
-            raise ValueError(f"refused {key}")
-        super().__setitem__(key, value)
-
-
-def test_low_latency_for_a_live_channel_and_back_for_the_next_film():
-    m = FakeMpv()
-    nerd.install(S(nerd_enabled="true", nerd_low_latency="true"))
-    took = live_latency.apply(m, live=True)
-    assert set(took) == {k for k, _v in live_latency.options()}
-    assert m["cache-secs"] == "2" and m["cache-pause-wait"] == "0.5" and m["video-latency-hacks"] == "yes"
-    assert m["demuxer-lavf-o"] == "fflags=+nobuffer,live_start_index=-1"
-    m["cache-secs"] = 10.0                              # the player's own, for the next stream
-    assert live_latency.apply(m, live=False) == []
-    assert m["cache-secs"] == 10.0 and m["cache-pause-wait"] == 1.0 and m["demuxer-readahead-secs"] == 1.0
-    assert m["video-latency-hacks"] is False and m["demuxer-lavf-o"] == {}
-    assert m["demuxer-lavf-probesize"] == "5000000"     # mpv's 0 ("not set") is not taken back
-
-
-def test_low_latency_keeps_nerds_own_options_and_goes_when_the_switch_does():
-    m = FakeMpv()
-    nerd.install(S(nerd_enabled="true", nerd_low_latency="true", nerd_probe="thorough", nerd_reconnect_max="5"))
-    nerd.apply_core(m)
-    live_latency.apply(m, live=True)
-    assert m["demuxer-lavf-o"].startswith("reconnect=1,") and m["demuxer-lavf-o"].endswith(
-        "fflags=+nobuffer,live_start_index=-1")
-    assert m["demuxer-lavf-analyzeduration"] == "0.5"
-    nerd.install(S(nerd_enabled="true", nerd_low_latency="false", nerd_probe="thorough", nerd_reconnect_max="5"))
-    live_latency.apply(m, live=True)                    # switched off: a live channel as before
-    assert m["demuxer-lavf-analyzeduration"] == "5"      # the Channel start choice, not mpv's default
-    assert "nobuffer" not in m["demuxer-lavf-o"] and m["demuxer-lavf-o"].startswith("reconnect=1")
-    nerd.install(S(nerd_enabled="false"))
-    assert live_latency.apply(m, live=True) == []
-
-
 def test_low_latency_never_touches_anything_while_off():
-    m = FakeMpv()
-    snapshot = dict(m)
+    m = {"max-behind": ""}
     nerd.install(S(nerd_enabled="true"))
-    assert live_latency.apply(m, live=True) == [] and dict(m) == snapshot
+    assert not live_latency.apply(m, live=True) and m == {"max-behind": ""}
     nerd.install(S(nerd_enabled="false", nerd_low_latency="true"))
-    assert live_latency.apply(m, live=True) == [] and dict(m) == snapshot
-
-
-def test_an_option_this_mpv_refuses_is_skipped():
-    m = FakeMpv(refuse={"video-latency-hacks"})
-    nerd.install(S(nerd_enabled="true", nerd_low_latency="true"))
-    took = live_latency.apply(m, live=True)
-    assert "video-latency-hacks" not in took and "cache-pause-wait" in took
-    live_latency.apply(m, live=False)
-    assert m["cache-pause-wait"] == 1.0
+    assert not live_latency.apply(m, live=True) and m == {"max-behind": ""}
 
 
 def test_low_latency_on_the_player():
@@ -1081,11 +1026,12 @@ def test_low_latency_on_the_player():
     m = playing_core()
     try:
         nerd.install(S(nerd_enabled="true", nerd_low_latency="true"))
-        before = {k: m[k] for k in ("max-behind", "demuxer-lavf-o")}
-        assert live_latency.apply(m, live=True) == ["max-behind"]
-        assert m["max-behind"] == "2" and m["demuxer-lavf-o"] == before["demuxer-lavf-o"]
-        live_latency.apply(m, live=False)
-        assert {k: m[k] for k in before} == before
+        for _twice in range(2):
+            assert live_latency.apply(m, live=True) and m["max-behind"] == "2"
+        assert not live_latency.apply(m, live=False) and m["max-behind"] == ""       # the next film
+        live_latency.apply(m, live=True)
+        nerd.install(S(nerd_enabled="true", nerd_low_latency="false"))
+        assert not live_latency.apply(m, live=True) and m["max-behind"] == ""        # switched off
         check = live_latency.check(players.throwaway_mpv)
         assert check.state == "ok" and check.key == "nerd_ck_latency_ok"
     finally:
