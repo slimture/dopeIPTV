@@ -67,6 +67,7 @@
     "/apple/support/": "Apple apps' help", "/apple/privacy/": "Apple apps' privacy",
     "/apple/source/": "Apple apps' FFmpeg source", "/apple/waitlist": "Apple waiting list (sent)",
     "/apple/leave": "Apple waiting list (left)", "/android/": "Android app",
+    "/android/privacy/": "Android app's privacy",
     "/android/waitlist": "Android waiting list (sent)", "/android/leave": "Android waiting list (left)",
     "/privacy/": "Privacy", "/terms/": "Terms",
     "/payments/": "Payment terms", "/about/": "About", "/404/": "Page not found" };
