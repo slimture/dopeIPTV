@@ -642,6 +642,11 @@ pub unsafe fn chroma<Y: Way, P: Pixel>(
     unsafe { Y::go(Chroma { dst, dstride, src, at, sstride, size, frac, mean }) }
 }
 
+/// `luma` för den som inte redan har valt väg.
+pub fn luma_one<P: Pixel>(dst: &mut [P], dstride: usize, src: &[P], at: usize, sstride: usize, size: (usize, usize), frac: (usize, usize), max: i32) {
+    Path::chosen().run(Luma { dst, dstride, src, at, sstride, size, frac, max, mean: false });
+}
+
 /// Samma för ett plan, för den som inte redan har valt väg.
 pub fn chroma_one<P: Pixel>(dst: &mut [P], dstride: usize, src: &[P], at: usize, sstride: usize, size: (usize, usize), frac: (usize, usize)) {
     Path::chosen().run(Chroma { dst: [dst], dstride, src: [src], at: [at], sstride: [sstride], size, frac, mean: false });

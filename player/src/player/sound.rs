@@ -24,6 +24,8 @@ const SLACK: i64 = SECOND / 50;
 const LEAP: i64 = SECOND;
 /// Så mycket tystnad i taget, så att ett byte av ljud märks.
 const PIECE: i64 = SECOND / 4;
+/// Så mycket i taget i väntan på att få veta om bilden fattas på samma ställe.
+const STEP: i64 = SECOND / 20;
 /// Så länge är det tyst i väntan på att få veta om bilden fortsätter.
 const UNSURE: i64 = 3 * SECOND / 2;
 /// Så länge väntar ljudet på första bilden.
@@ -61,6 +63,8 @@ struct Out<'a> {
     heard: Heard,
     /// Så mycket senare än bilden ska ljudet börja.
     late: i64,
+    /// Så länge stod allt nyss still utan data, och hit i strömmen gäller det.
+    waited: Option<(i64, i64)>,
     /// Nästa ram är den första i en låt, och börjar precis där den förra slutade.
     joining: bool,
     /// Så många gånger starkare blev det senaste, för att låtar ska låta lika starkt.
@@ -219,7 +223,7 @@ fn decode(shared: &Shared, feed: &Feed) {
     let usual = Format { rate: 48_000, channels: 2 };
     let mut out = Out {
         shared, feed, gaps: Vec::new(), told: None, format: None, next: None, paused: false, epoch: 0, catching_up: true,
-        stretch: Stretch::new(usual), speed: 1.0, joint: Joint::default(), heard: Heard::default(), late: 0, joining: false, even: None, line: None, way: None, ear: Ear::default(), refused: false,
+        stretch: Stretch::new(usual), speed: 1.0, joint: Joint::default(), heard: Heard::default(), late: 0, joining: false, even: None, line: None, way: None, ear: Ear::default(), refused: false, waited: None,
     };
     loop {
         let finished = out.play().is_ok();
@@ -246,6 +250,7 @@ fn decode(shared: &Shared, feed: &Feed) {
         drop(state);
         out.next = None;
         out.catching_up = true;
+        out.waited = None;
         out.stretch.clear();
         out.joint.clear();
         out.heard = Heard::default();
@@ -335,7 +340,10 @@ fn next_packet(out: &mut Out) -> Result<Option<Timed<Packet>>, Interrupted> {
                     (out.next, out.catching_up) = (Some(now as i64), true);
                 }
             }
-            if packet.is_some() {
+            if let Some(packet) = &packet {
+                if empty && !left_behind && let Some((since, time)) = state.stalled.zip(packet.time) {
+                    out.waited = Some((ticks(since.elapsed().as_secs_f64()) as i64, time + SECOND));
+                }
                 state.resume(span.max(0) as f64 / SECOND as f64, Instant::now());
             }
             drop(state);
@@ -649,7 +657,7 @@ impl Out<'_> {
     /// ljudet inte behövs längre.
     fn reach(&mut self, line: Option<Line>, time: i64) -> Result<Option<i64>, Interrupted> {
         let mut next = match self.next {
-            Some(next) => next,
+            Some(next) => self.repay(line, next, time)?,
             None => self.start(time)?,
         };
         let mut unsure = 0;
@@ -677,6 +685,31 @@ impl Out<'_> {
             next = self.next.unwrap_or(next + length);
         }
         Ok(Some(next))
+    }
+
+    /// Fattas ett stycke av sändningen för att det försvann på vägen har vi redan stått still så
+    /// länge. Då hoppas det över, annars står bilden still en gång till och kanalen hamnar efter.
+    fn repay(&mut self, line: Option<Line>, mut next: i64, time: i64) -> Result<i64, Interrupted> {
+        let Some((waited, until)) = self.waited else { return Ok(next) };
+        if time - next <= SLACK {
+            self.waited = self.waited.filter(|_| time < until);
+            return Ok(next);
+        }
+        self.waited = None;
+        while next < until && time - next > SLACK {
+            let hole = self.shared.lock().picture_hole(next, time);
+            let from = hole.map_or(next + STEP, |hole| hole.0).clamp(next, time);
+            // Bilden som finns före stycket ska synas. Kommer den efter ljudet vet vi inte än var
+            // stycket är.
+            if from > next {
+                self.silence(line, next, from - next)?;
+                next = from;
+            }
+            if let Some((_, to)) = hole {
+                return Ok(next + (to.min(time) - next).clamp(0, waited));
+            }
+        }
+        Ok(next)
     }
 
     /// Så lång tystnad, till kortet som det är öppet.

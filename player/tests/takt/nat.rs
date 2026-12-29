@@ -633,3 +633,36 @@ fn loggen_sager_avbrott_men_inte_nar_vi_byter_kanal() {
         assert_eq!(again, usize::from(!changes), "{log:?}");
     }
 }
+
+/// Ett stycke av sändningen försvinner på vägen till servern. Är förrådet mindre än så stannar
+/// bilden, och då ska den inte stanna en gång till för samma stycke. Kanalen ligger sedan lika
+/// långt efter sändningen som förut.
+#[test]
+fn ett_stycke_som_forsvinner_kostar_bara_en_gang() {
+    let data = film(SECONDS as u32, &["-g", "12", "-muxrate", "3M"]);
+    fair(|| {
+        std::thread::scope(|scope| {
+            for lost in [0.8, 1.0, 1.5] {
+                let data = data.clone();
+                scope.spawn(move || {
+                    let begun = Instant::now();
+                    let server = Server::single(move |_, s| {
+                        channel(s, &data, begun, 0.0, 5.0);
+                        std::thread::sleep(seconds(5.0 + lost).saturating_sub(begun.elapsed()));
+                        let position = |time: f64| (time / SECONDS * data.len() as f64) as usize / 188 * 188;
+                        live(s, &data, position(5.0 + lost), data.len(), || begun.elapsed().as_secs_f64() / SECONDS) && false
+                    });
+                    let seen = watch_until(net(&server.url("/1.ts")), 1.0, seconds(11.0), |_, _| {});
+                    // Så långt efter sin egen tid visas varje bild.
+                    let behind: Vec<f64> = seen.shown.iter().zip(&seen.pts).map(|(at, pts)| (*at - begun).as_secs_f64() - *pts as f64 / 90_000.0).collect();
+                    let gap = seen.pts.windows(2).position(|w| w[1] - w[0] > 45_000).expect("stycket");
+                    let (before, after) = (behind[gap / 2], behind[gap + 30]);
+                    let still = seen.shown.windows(2).map(|w| (w[1] - w[0]).as_secs_f64()).skip(25).filter(|s| *s > 0.15).sum::<f64>();
+                    println!("{lost} s: {:.2} s längre efter, stod still {still:.2} s, {:?}", after - before, seen.stats);
+                    assert!(seen.stats.stalls == 1 && after - before < 0.4 && still < lost + 0.9, "{lost} s: {:.2} s längre efter, stilla {still:.2} s", after - before);
+                    alone(&server);
+                });
+            }
+        });
+    });
+}

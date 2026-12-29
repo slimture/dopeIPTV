@@ -473,3 +473,46 @@ fn tappade_skivor() {
     assert_eq!((output.pictures()[5].trust, output.pictures()[5].slices.len(), output.frontend.dropped), (Trust::Broken, 3, 1));
     assert_eq!(judged(&output, Trust::Safe).len(), 17);
 }
+
+/// Bilderna på `threads` trådar, som luma rad för rad.
+fn luma(packets: &[Packet], threads: usize) -> Vec<(Option<u64>, Vec<u8>)> {
+    use dopeplayer::video::{Decoder, Samples};
+    let mut decoder = Decoder::with_threads(dopeplayer::demux::Codec::H264, &[], threads).unwrap();
+    for packet in packets {
+        decoder.push(packet);
+    }
+    decoder.finish();
+    let mut out = Vec::new();
+    while let Some(picture) = decoder.next_picture(true) {
+        let (width, height) = picture.format.plane(0);
+        let view = picture.plane(0);
+        let Samples::U8(samples) = view.samples else { panic!("åtta bitar") };
+        out.push((picture.pts, (0..height).flat_map(|y| &samples[y * view.stride..][..width]).copied().collect()));
+    }
+    out
+}
+
+/// En kamera som sveper, och en skiva mitt i bilden som inte kom fram: det
+/// som lånas ur bilden intill följer med i svepet i stället för att stå still.
+#[test]
+fn det_som_saknas_foljer_rorelsen() {
+    let sweep = "mandelbrot=size=640x480:rate=1:start_scale=0.3:end_pts=1,trim=end_frame=1,loop=-1:1,setpts=N/25/TB,fps=25,crop=320:256:4*n:64";
+    for (name, extra) in [("helbild", &[][..]), ("radsprång", &["-flags", "+ilme+ildct"][..])] {
+        let mut options = vec!["-bf", "0", "-x264-params", "slices=4:keyint=30:min-keyint=30:scenecut=0"];
+        options.extend(extra);
+        let packets = tools::packets(&tools::encode(sweep, 24, &options));
+        let whole = luma(&packets, 1);
+        let third = tools::units(&packets[12].data).into_iter().filter(|u| u[0] & 31 == 1).nth(2).unwrap().to_vec();
+        let lost = without(&packets, |packet, _, unit| packet == 12 && unit == &third[..]);
+        let mended = luma(&lost, 1);
+        assert!(mended == luma(&lost, 8), "{name}: antalet trådar ändrar bilden");
+        assert_eq!(whole.len(), mended.len());
+        let noise = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f64::from(a.abs_diff(*b)).powi(2)).sum::<f64>() / a.len() as f64;
+        let hurt = noise(&whole[12].1, &mended[12].1);
+        // Så fel blir samma rader om de står kvar som i bilden före.
+        let rows = 320 * 128..320 * 192;
+        let still = noise(&whole[12].1[rows.clone()], &whole[11].1[rows]) / 4.0;
+        eprintln!("{name}: {hurt:.1} med rörelsen, {still:.1} om det stod still");
+        assert!(hurt > 0.0 && hurt < still / 4.0, "{name}: {hurt} mot {still}");
+    }
+}

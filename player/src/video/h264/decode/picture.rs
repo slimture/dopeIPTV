@@ -155,7 +155,10 @@ impl<P: Pixel> Frame<P> {
                 Reference { surface, own, id: frame.id, poc, frame_poc, rows: Cell::new(0), mbs: Cell::new(0), layout: Cell::new(Layout::Frame), used: Cell::new(false) }
             })
             .collect();
-        let mut stand_in = references.iter().rposition(|r| r.surface.is_some()).map(|at| at as u8);
+        // Den som visas närmast i tiden är mest lik, och av två lika nära den som har visats.
+        let own = picture.poc[0].min(picture.poc[1]);
+        let near = |(_, r): &(usize, &Reference<P>)| (r.frame_poc.abs_diff(own), r.frame_poc > own);
+        let mut stand_in = references.iter().enumerate().filter(|r| r.1.surface.is_some()).min_by_key(near).map(|(at, _)| at as u8);
         if let (None, Some(surface)) = (stand_in, previous.filter(|s| s.geometry == geometry)) {
             stand_in = Some(references.len() as u8);
             let reference = Reference {

@@ -385,6 +385,9 @@ pub struct Work<'a, P: Pixel> {
     pub seen: Coverage,
     /// Referenser som saknades har använts.
     pub missing: bool,
+    /// Hur illa raderna ovanför det som saknas stämde: utan rörelse, och med
+    /// den på samma plats i bilden som lånas ut.
+    pub fit: [u64; 2],
     /// Arbetsytor för förutsägelse från andra bilder.
     pub patch: [[P; PATCH]; 3],
     pub second: [P; 768],
@@ -441,6 +444,7 @@ impl<'a, P: Pixel> Work<'a, P> {
             direct_rf: [[UNUSED; 4]; 2],
             seen: Coverage::default(),
             missing: false,
+            fit: [0; 2],
             patch: [[P::default(); PATCH]; 3],
             second: [P::default(); 768],
             edges: [Edges::new(), Edges::new()],

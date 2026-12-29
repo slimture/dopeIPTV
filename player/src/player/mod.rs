@@ -1698,6 +1698,11 @@ fn read(shared: &Shared, input: Source, number: u64) {
                 }
                 let time = seam.place(time);
                 *latest = time.or(*latest);
+                if which == Which::Audio
+                    && let Some((from, to)) = state.fronts[1].zip(time)
+                {
+                    state.reel.sound(from, to);
+                }
                 let front = &mut state.fronts[which as usize];
                 // Bakåt är bara bildernas ordning, om det inte är långt.
                 *front = time.filter(|t| front.is_none_or(|f| *t > f || f - *t > SECOND)).or(*front);
@@ -1771,6 +1776,11 @@ fn read(shared: &Shared, input: Source, number: u64) {
             state.first = state.first.or(front);
             if let Some(time) = front {
                 let now = Instant::now();
+                let missing = state.missing(time);
+                if missing > 0.0 {
+                    state.pulse.missing(missing);
+                    state.distance.rest();
+                }
                 let mut events = vec![state.pulse.arrived(time as f64 / SECOND as f64, before, now)];
                 // Det som kommer i bitar går alltid upp och ned.
                 let whole = state.live && matches!(&*input, Source::Net(feed) if !feed.is_list());

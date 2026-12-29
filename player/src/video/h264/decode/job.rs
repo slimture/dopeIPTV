@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::Mutex;
 
 use super::bits::unescape;
-use super::mb::{Canvas, Coverage, MbCtx, Work, seen};
+use super::mb::{Canvas, Coverage, Work, seen};
 use super::picture::{Frame, SliceCtx};
 use super::pixel::Pixel;
 use super::scribe::{Dice, Scribe};
@@ -60,53 +60,7 @@ pub struct Rewrite {
 }
 
 /// Luma- och kromarader som kantfiltret på nästa rad ännu kan ändra.
-const MARGIN: usize = 4;
-
-impl<P: Pixel> Work<'_, P> {
-    /// Fyller makroblock som inte gick att avkoda med det som står på
-    /// samma plats i en annan bild, eller med grått om ingen finns.
-    pub fn conceal(&mut self, canvas: &mut Canvas<P>, from: usize, to: usize) {
-        let frame = self.frame;
-        let g = frame.geometry;
-        let stand_in = frame.stand_in.and_then(|at| frame.references.get(usize::from(at)));
-        let grey = P::put(1 << (g.depth - 1));
-        for addr in from..to {
-            let at = self.place(addr, false);
-            self.ctx[at.index] = MbCtx::default();
-            canvas.info.data[at.index - canvas.info.start] = MbInfo { flags: surface::INTRA | surface::CONCEALED, ..MbInfo::default() };
-            self.seen.counts[seen::CONCEALED] += 1;
-            let mut source = None;
-            if let Some(reference) = stand_in
-                && let Some(other) = &reference.surface
-            {
-                // Sista raden vi läser, i luma och i kroma.
-                let last = (at.luma / g.stride(0) + 15 * at.step) | 1;
-                reference.used.set(true);
-                if reference.rows.get() <= last {
-                    let progress = other.wait_row(last);
-                    reference.rows.set(if progress.done { usize::MAX } else { progress.rows });
-                }
-                source = Some(other);
-            }
-            for plane in 0..3 {
-                let (w, h, start, stride) = match plane {
-                    0 => (16, 16, at.luma, g.stride(0)),
-                    _ if g.chroma != 0 => (g.chroma_width(), g.chroma_height(), at.chroma, g.stride(1)),
-                    _ => continue,
-                };
-                let out = &mut canvas.planes[plane];
-                for y in 0..h {
-                    let line = start + y * at.step * stride;
-                    let row = &mut out.data[line - out.start..][..w];
-                    match source.and_then(|s| s.plane(plane).get(line..line + w)) {
-                        Some(found) => row.copy_from_slice(found),
-                        None => row.fill(grey),
-                    }
-                }
-            }
-        }
-    }
-}
+pub(super) const MARGIN: usize = 4;
 
 fn cabac(data: &[u8], start: usize, table: usize, qp: i32) -> Reader<'_> {
     #[cfg(target_arch = "x86_64")]

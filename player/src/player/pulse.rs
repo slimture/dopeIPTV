@@ -291,6 +291,17 @@ pub struct Pulse {
 }
 
 impl Pulse {
+    /// Så många sekunder av sändningen kommer aldrig. Det är inte försenat, så det säger inget om nätet.
+    pub fn missing(&mut self, seconds: f64) {
+        self.media = self.media.map(|media| media + seconds);
+        // Kom ljudet efter stycket före bilden har det redan sett försenat ut.
+        if let Some(late) = &mut self.late {
+            late.most -= seconds;
+            late.first -= seconds;
+            late.least -= seconds;
+        }
+    }
+
     /// Strömmen räcker nu till `media`, och alldeles innan fanns `here` sekunder
     /// i förråd. Ger det som är värt att berätta.
     pub fn arrived(&mut self, media: f64, here: Option<f64>, now: Instant) -> Option<Event> {
@@ -572,6 +583,31 @@ mod tests {
         let mut pulse = Pulse::default();
         play(&mut pulse, 41.0, |t| if t % 4.0 > 2.0 { t - t % 4.0 + 4.0 } else { t });
         assert!(pulse.refill(now) > 2.3, "{}", pulse.refill(now));
+    }
+
+    #[test]
+    fn ett_stycke_som_forsvann_ar_inte_forsenat() {
+        for told in [false, true] {
+            let (mut pulse, start) = (Pulse::default(), Instant::now());
+            play(&mut pulse, 5.0, |t| t);
+            if told {
+                pulse.missing(1.0);
+            }
+            (0..25).for_each(|n| _ = pulse.arrived(6.0 + f64::from(n) * 0.04, Some(0.0), start + Duration::from_secs_f64(6.0 + f64::from(n) * 0.04)));
+            assert_eq!(pulse.reserve() == LEAST, told, "{}", pulse.reserve());
+        }
+    }
+
+    #[test]
+    fn ett_stycke_som_forst_sag_forsenat_ut() {
+        let (mut pulse, start) = (Pulse::default(), Instant::now());
+        let at = |s: f64| start + Duration::from_secs_f64(s);
+        play(&mut pulse, 5.0, |t| t);
+        // Ljudet är framme men inte bilden, så strömmen räcker bara lite längre.
+        pulse.arrived(5.1, Some(0.0), at(6.0));
+        pulse.missing(0.9);
+        (0..50).for_each(|n| _ = pulse.arrived(6.0 + f64::from(n) * 0.04, Some(0.0), at(6.02 + f64::from(n) * 0.04)));
+        assert!(pulse.reserve() < 0.3, "{}", pulse.reserve());
     }
 
     #[test]

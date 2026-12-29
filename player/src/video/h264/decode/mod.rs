@@ -7,6 +7,7 @@
 mod bits;
 pub(super) mod cabac;
 mod cavlc;
+mod conceal;
 pub(super) mod deblock;
 mod filter;
 pub(super) mod inter;
