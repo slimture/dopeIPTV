@@ -199,8 +199,18 @@ def _spools(b):
     return sorted(Path(b._tmp or "/nowhere").glob("spool*"))
 
 
+def _channel(player):
+    """A live channel: something more all the time. A TV that left is noticed
+    as the next of it is sent; what is given at once can lie whole in the
+    network's buffers, with nothing left to send."""
+    mp4(2_000_000)(player)
+    for _ in range(3000):
+        player.hold(0.02)
+        player.give(None, b"x" * 4096)
+
+
 def test_a_tv_that_connects_again_leaves_no_spool_behind(player):
-    player.make = [mp4(2_000_000, then=60)]
+    player.make = [_channel]
     b = CastBridge()
     b.SETTLE_AFTER_STOP = 0.0
     try:
