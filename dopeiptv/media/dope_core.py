@@ -592,8 +592,8 @@ class MPV:
     def record_error(self) -> str:
         return (self._player.record_error if self._player is not None else "") or ""
 
-    def _overlay_add(self, oid: int, x: int, y: int, address: str, offset: int, _format: str,
-                     width: int, height: int, stride: int) -> None:
+    def _do_overlay_add(self, oid: int, x: int, y: int, address: str, offset: int, _format: str,
+                        width: int, height: int, stride: int) -> None:
         """A widget of the window over the picture. Its pixels are copied
         here, so that a player made later (another sound card) has them too."""
         pixels = ctypes.string_at(int(str(address).removeprefix("&")) + offset, stride * height)
@@ -602,7 +602,7 @@ class MPV:
             if self._player is not None:
                 self._player.overlay(*self._overlays[oid])
 
-    def _overlay_remove(self, oid: int) -> None:
+    def _do_overlay_remove(self, oid: int) -> None:
         with self._signs:
             if self._overlays.pop(oid, None) and self._player is not None:
                 self._player.overlay(oid)

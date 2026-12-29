@@ -1207,3 +1207,17 @@ def test_closing_while_the_render_thread_is_stuck_never_terminates_its_core(monk
     timers.pop()()
     assert log.count(("terminate",)) == 1
     assert surface._ending not in video_thread._WAITING
+
+
+def test_every_command_the_app_sends_is_one_the_player_has():
+    """The widgets over the picture were not drawn: overlay-add had lost its
+    way to the player, and only a line in the debug log said so."""
+    import re
+    from pathlib import Path
+
+    from dopeiptv.media.dope_core import MPV
+    folder = Path(__file__).parent.parent / "dopeiptv" / "media"
+    sent = {name for path in folder.glob("*.py")
+            for name in re.findall(r'\bcommand(?:_async)?\(\s*"([a-z-]+)"', path.read_text(encoding="utf-8"))}
+    assert {"overlay-add", "overlay-remove", "seek", "stop"} <= sent
+    assert not [name for name in sorted(sent) if not hasattr(MPV, "_do_" + name.replace("-", "_"))]
