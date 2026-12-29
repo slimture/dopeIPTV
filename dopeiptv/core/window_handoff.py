@@ -39,7 +39,7 @@ CANNOT_SHOW = 3
 
 #: The settings a window is given: the player's, the look's and the network
 #: part of Nerd - by how their names begin.
-_WANTED = ("nerd_", "sub_", "audio_", "video_", "hwdec_", "mac_picture", "aspect_", "night_", "cache_secs",
+_WANTED = ("nerd_", "sub_", "audio_", "video_", "hwdec_", "mac_picture", "aspect_", "night_",
            "auto_reconnect_live", "seek_step", "volume", "equalizer", "eq_", "theme", "accent",
            "corner_style", "language", "keyboard_shortcuts", "live_rewind_", "rewind_bar_view",
            "autoplay_next_episode", "nextup_lead_secs")

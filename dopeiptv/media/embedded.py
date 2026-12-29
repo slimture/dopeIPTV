@@ -2585,7 +2585,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             pass
         try:
             m["cache"] = "yes"
-            m["cache-secs"] = float(self._cache_secs())
+            m["cache-secs"] = 10.0      # the last stream's low latency undone (core/live_latency.py)
         except Exception:
             pass
         try:
@@ -3518,13 +3518,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             m[prop] = value
         except Exception as e:
             log.debug("set %s=%s failed: %s", prop, value, e)
-
-    def _cache_secs(self) -> int:
-        try:
-            return int(self._settings.value("cache_secs", 10)) \
-                if self._settings else 10
-        except (TypeError, ValueError):
-            return 10
 
     def _live_rewind_minutes(self) -> int:
         try:

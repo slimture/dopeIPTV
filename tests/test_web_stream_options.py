@@ -121,8 +121,7 @@ from dopeiptv.media.embedded import EmbeddedPlayer
 clips = iter(sys.argv[1:])
 app = QApplication.instance() or QApplication([])
 s = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.Format.IniFormat)
-for k, v in {"nerd_enabled": "true", live_latency.KEY: "true", "live_rewind_minutes": 0,
-             "cache_secs": 10}.items():
+for k, v in {"nerd_enabled": "true", live_latency.KEY: "true", "live_rewind_minutes": 0}.items():
     s.setValue(k, v)
 nerd.install(s)
 p = EmbeddedPlayer(settings=s)
@@ -155,11 +154,11 @@ for _round in range(3):
     assert low_latency(), m["max-behind"]
     time.sleep(0.3)
     assert low_latency(), m["max-behind"]
-# A film after a web page: the buffer Settings asks for now, no low latency.
+# A film after a web page: the ordinary buffer, no low latency.
 play("Web", web=True)
-s.setValue("cache_secs", 30)
+s.setValue("cache_secs", 30)     # an older version's setting, still in the file: read by nothing
 play("Film")
-assert m["cache-secs"] == 30.0 and m["max-behind"] == "", (m["cache-secs"], m["max-behind"])
+assert m["cache-secs"] == 10.0 and m["max-behind"] == "", (m["cache-secs"], m["max-behind"])
 print("WEB_THEN_LIVE_OK", flush=True)
 m.terminate()
 os._exit(0)
@@ -168,7 +167,7 @@ os._exit(0)
 
 def test_the_player_gives_the_stream_after_a_web_page_its_own_options(tmp_path):
     """EmbeddedPlayer.play on a real core: a live channel after a web page
-    plays with Nerd's low latency, a film with the buffer set meanwhile."""
+    plays with Nerd's low latency, a film with the ordinary buffer."""
     pytest.importorskip("PyQt6.QtWidgets")
     clips = [str(shutil.copyfile(CLIP, tmp_path / f"{n}.ts")) for n in range(10)]
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")

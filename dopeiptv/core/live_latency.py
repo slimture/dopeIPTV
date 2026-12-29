@@ -7,7 +7,7 @@ not one.
 
 They are mpv's and ffmpeg's well-known ones:
 
-    cache-secs=2, demuxer-readahead-secs=2   read 2 s ahead, not the buffer Settings sets
+    cache-secs=2, demuxer-readahead-secs=2   read 2 s ahead, not the usual 10
     cache-pause-wait=0.5                      after a stall, go on with half a second
     demuxer-lavf-analyzeduration=0.5          look at half a second (and 500 kB)
     demuxer-lavf-probesize=500000               of the stream before showing it
