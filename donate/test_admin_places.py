@@ -120,7 +120,7 @@ def test_what_is_written_is_what_they_read_kept_until_sent_and_can_be_taken_back
     # No ready-made answer beside the words: the field alone is sent.
     assert 'code: "note", text: f.text.trim()' in js and "Known problem, being worked on" not in js
     # The one ready sentence stands over the field, whole, before it goes - as the app says it.
-    assert "This is fixed in version {v} - update dopeIPTV to get it." in js and "They read this first, in their own language:" in js
+    assert "This is fixed in version {v} - update dopeIPTV to get it." in js and "Their app shows this in the language it is set to." in js
     assert "function undoSend(o)" in js and "function keepDraft(" in js and '"pagehide"' in js
     assert "r.status === 409" in js and "known:" in js
     # The search is posted: its words are in no server log.

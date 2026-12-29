@@ -1001,7 +1001,9 @@ div.item { cursor: default; }
 .ib-ver { display: flex; align-items: center; gap: 8px; font-weight: 600; min-width: 0; }
 .ib-ver input { font: inherit; font-weight: 400; width: 120px; min-width: 0; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--surface); color: var(--text); }
-.ib-fixed > .muted, .ib-sentence { grid-column: 1 / -1; margin: 0 !important; }
+.ib-look { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.ib-look .fb-select { padding: 4px 8px; }
+.ib-look, .ib-sentence { grid-column: 1 / -1; margin: 0 !important; }
 .ib-sentence { font-size: 14.5px; color: var(--text); }
 .ib-x { font: inherit; font-size: 18px; line-height: 1; border: 0; background: none; color: var(--muted); cursor: pointer; width: 30px; height: 30px; border-radius: 8px; flex: none; }
 .ib-x:hover { color: var(--text); }
