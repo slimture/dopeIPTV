@@ -2664,3 +2664,26 @@ No new host, input, file or dependency.
 A count of bytes the server already kept says whether a device is served; nothing of who
 or what. The system's own programs and buses are asked, with fixed words and no title or
 name in them. The person can always put the computer to sleep. No new host or input.
+
+## December 2026 - the whole of 2.1.0 read before its release (testing)
+
+Six readers, each with a part of what changed since 2.0.4: the stores,
+recordings and services; providers and casting; playback; the rest of the
+interface; old code; the texts. They looked for faults first, and for these
+rules in what they read. What touched a rule:
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| One connection | A receiver that asked the cast bridge twice at once got two converters, each with a connection to the provider (proven on the bridge) | medium | One start at a time, a lock of the run's own |
+| One connection | An archive recording could go on asking a server that had no more of it, the account counted as in use | low | It ends when its stretch does |
+| Private viewing | A private cast larger than its room in memory was stopped partway | low | It waits below its room, and what the TV has passed goes first; the room is still never passed, and nothing goes to the disk |
+| Casting | A cast stopped while its stream was looked into could still be opened, with the provider's address in the player | low | The cast is checked again before anything is opened |
+| Disk | A spool of a cast was left for each time a TV came back; a half-made MP4 with a hidden name could stay for good | low | Each goes with its last reader, or before the next try |
+| Downloads | A finished film's file is now named in the stored job | info | Used and deleted only inside the downloads folder, never through a link, never another download's |
+
+Read without a finding: the token and the one receiver a cast is served to,
+the limits on what the Chromecast and mDNS readers take, `net_bridge`,
+`dest_guard`, the protocols a list may lead to, the window hand-over's
+secrets, and the logging of the new recorder and downloads. Not read this
+time: long runs, and the parts for Windows, which are untried on a real
+computer.
