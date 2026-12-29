@@ -257,7 +257,6 @@ class ListPlace(PlacePage):
 
     def __init__(self, title: str, loader=None, parent=None) -> None:
         super().__init__(title, scroll_whole=True, parent=parent)
-        self._title_words = title
         self.setAccessibleName(title)
         h = self.header
         # Back, at the start of the header's line: "‹ Back to Films" - a

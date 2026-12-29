@@ -2,7 +2,7 @@
 its pictures. A library root walked on the worker pool in slices of about
 four seconds, each slice drawn as it comes (``_load_local_library``,
 ``_local_scan_step``): every file sorted into a series, a film, a
-collection or an album (``_classify``), the result laid out in the list
+collection or an album, the result laid out in the list
 (``_apply_library``) and kept on disk for the next start
 (``_library_cache``, ``_save_library_cache``); the search through it
 (``_local_deep_search``) and a series' episodes (``_local_open_series``).
@@ -400,12 +400,6 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                     self._render_rows([], "rec", tr("local_empty"))
 
         run_async(self.pool, job, done, fail)
-
-    def _classify(self, state: dict, p: str,
-                  here: local_art.Names | None = None) -> None:
-        """*p* sorted into the library (core/library.classify)."""
-        library.classify(state, p, here, video_exts=self.VIDEO_EXTS,
-                         audio_exts=self.AUDIO_EXTS)
 
     def _album_rows(self) -> list[dict]:
         """Music as ONE shelf per top-level folder that holds it - a row

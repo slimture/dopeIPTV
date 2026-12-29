@@ -45,7 +45,6 @@ class _ReviewMixin:
 
     _review_dlg = None
     _review_timer = None
-    _review_arm_timer = None
     _review_up_at = 0.0
 
     # -- the menu entry ----------------------------------------------------------------
@@ -136,7 +135,6 @@ class _ReviewMixin:
         t.setInterval(self.ARM_MS)
         t.timeout.connect(self._review_arm)
         t.start()
-        self._review_arm_timer = t
 
     def _review_arm(self) -> None:
         """A look for the card's moment, only while it could ever come."""

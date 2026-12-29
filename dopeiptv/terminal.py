@@ -68,8 +68,6 @@ from typing import Any
 from .core.log import log
 from .i18n import tr
 
-#: The commands this module answers (headless.py starts them).
-PAIR = "--pair"
 RESTORE = "--restore"
 SYNC_REVIEW = "--sync-review"
 

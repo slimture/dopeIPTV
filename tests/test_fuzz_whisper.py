@@ -28,8 +28,6 @@ def _parse(text: str) -> None:
     assert lang is None or (2 <= len(lang) <= 3 and lang.isascii() and lang.isalpha())
     end = whisper.parse_segment_end(text)
     assert end is None or 0 <= end < 1000 * 3600
-    v = whisper.parse_version(text)
-    assert v == "" or all(part.isdigit() for part in v.split("."))
     whisper.language_ok(text)
 
 
@@ -51,7 +49,7 @@ def test_fuzz_whisper_output_bytes():
 
     def run(data: bytes) -> None:
         for read in (whisper.parse_progress, whisper.parse_language,
-                     whisper.parse_segment_end, whisper.parse_version):
+                     whisper.parse_segment_end):
             read(data)
     fz.fuzz("whisper-output-bytes", run, make)
 

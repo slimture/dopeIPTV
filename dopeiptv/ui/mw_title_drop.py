@@ -29,12 +29,6 @@ SILENT_MS = 20_000
 PROGRESS_S = 10.0
 
 
-def _short(end: float, at: float, whole: float) -> bool:
-    """Whether *at* is too far from *end* for a title of *whole* seconds to
-    have reached it: headers say a little more than there is."""
-    return end - at > max(30.0, 0.05 * whole)
-
-
 @dataclass
 class Drop:
     key: object

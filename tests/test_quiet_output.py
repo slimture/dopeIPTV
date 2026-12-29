@@ -114,15 +114,14 @@ def test_a_broken_core_is_only_logged(monkeypatch):
 def test_an_unmuted_play_leaves_the_output_as_it_is():
     """The audio-only check's flag (False between streams) once stood in for
     what this set, so every play wrote mpv's own choice over the output the
-    core was made with - macOS's AVFoundation first (platform_macos.MAC_AO),
-    whose CoreAudio stand-in crashed on a device change."""
-    from dopeiptv.core.platform_macos import MAC_AO
+    core was made with."""
+    ao = "pipewire,pulse"
     player = SimpleNamespace(_muted=False, _ao_now=False)
-    m = FakeMpv(ao=MAC_AO, path=None)
+    m = FakeMpv(ao=ao, path=None)
     for _ in range(3):
         quiet(player, m, reload=False)
         player._ao_now = False                # the next stream's check, reset
-    assert m.opts["ao"] == MAC_AO and m.commands == []
+    assert m.opts["ao"] == ao and m.commands == []
     player._muted = True
     quiet(player, m, reload=False)
     assert m.opts["ao"] == QUIET_AO
@@ -131,7 +130,7 @@ def test_an_unmuted_play_leaves_the_output_as_it_is():
     m.path = "http://x/1.ts"
     player._muted = False
     quiet(player, m)
-    assert m.opts["ao"] == MAC_AO and m.commands == [("ao-reload",)]
+    assert m.opts["ao"] == ao and m.commands == [("ao-reload",)]
     assert player._ao_now is False, "the audio-only check's own flag untouched"
 
 

@@ -153,7 +153,6 @@ class SourceNerdPanel(QWidget):
             self.port.setValue(int(o.get("stream_port") or 8001))
         except (TypeError, ValueError):
             self.port.setValue(8001)
-        self.port_row_label = tr("nerd_src_stream_port")
         self.streamdev_port = self._port_box(o.get("streamdev_port"), STREAMDEV_PORT)
         self.dvb_port = self._port_box(o.get("stream_port"), DVB_STREAM_PORT)
         self.profile = QComboBox()

@@ -94,7 +94,7 @@ from ..i18n import tr
 from .mw_home_server import pair_again_words
 
 #: How often the server is asked while a served source plays (renewals, its
-#: counts): core/server_watch.RENEW_S.
+#: counts): the server lets a direct hold go after two minutes.
 TICK_MS = 60_000
 #: The key of a channel's buffer read through the server: its own, never the
 #: buffer of the same channel read from the provider (a session keeps the

@@ -40,10 +40,6 @@ from ..i18n import tr
 from .theme import P
 
 
-# What is shared with the server's recorder (services/server_recorder.py),
-# by the names they always had here.
-Airings = series_plan.Airings
-_box_records = series_plan.box_records
 _find = series_plan.find
 links_later = series_plan.links_later
 

@@ -71,13 +71,6 @@ def _resolve_page(path: str, url: str):
         return e
 
 
-def _error_text(err) -> str:
-    reason = getattr(err, "reason", "")
-    text = tr(_ERR_TEXT.get(reason, "ytdlp_err_download"))
-    detail = getattr(err, "detail", "")
-    return f"{text} ({detail})" if detail and reason == "failed" else text
-
-
 class _WebStreamsMixin:
     """MainWindow mixin: web pages played through yt-dlp, their favourites,
     the managed yt-dlp."""

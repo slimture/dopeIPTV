@@ -52,7 +52,6 @@ _RANK = {"off": 0, "devices": 1, "home": 2}
 ROWS_MAX = 64
 HOSTS_MAX = 32
 SOURCES_MAX = 200
-CATEGORIES_MAX = 5000
 NETWORKS_MAX = 64
 #: Seconds a join may take: the server's own bound (120 s) and some.
 JOIN_TIMEOUT = 135.0

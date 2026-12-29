@@ -80,18 +80,6 @@ def prepare_gui_render() -> None:
              "swap interval 0)")
 
 
-def _env_num(name: str, default, cast):
-    """Read a numeric override from the environment, falling back to *default*
-    when unset or malformed (so a stray value can never abort player start)."""
-    raw = os.environ.get(name)
-    if raw is None or raw == "":
-        return default
-    try:
-        return cast(raw)
-    except (TypeError, ValueError):
-        return default
-
-
 
 def set_soft(core, name: str, value) -> bool:
     """*value* as option *name* on *core*: one it refuses is skipped and

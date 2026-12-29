@@ -515,9 +515,6 @@ def fetch_replies(codes: list[str], timeout: float = 15.0, endpoint: str | None 
     return {by_hash[h]: a for h, a in got.items() if h in by_hash and isinstance(a, list)}
 
 
-#: The fixed answers an admin picks; the app says them in its own language.
-REPLY_CODES = ("thanks", "known", "fixed", "needinfo", "note")
-
 #: When answers are asked (seconds): soon after a report that wants one,
 #: every five minutes while one sent in the last day waits for its first
 #: answer, otherwise every two hours - and when the app comes to the front

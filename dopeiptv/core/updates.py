@@ -31,7 +31,6 @@ from .log import log
 
 GITHUB_REPO = "slimture/dopeIPTV"
 SITE = "https://dopeiptv.org"
-CHANNELS = ("stable", "nightly")
 NIGHTLY_PREFIX = "nightly-"
 
 

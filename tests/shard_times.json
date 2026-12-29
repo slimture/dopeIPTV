@@ -189,7 +189,6 @@
 "tests/test_m3u_client.py": 0.0,
 "tests/test_m3u_ids.py": 0.6,
 "tests/test_mac_cursor.py": 0.0,
-"tests/test_mac_sound_output.py": 0.0,
 "tests/test_macos_floor.py": 0.0,
 "tests/test_macupdate.py": 0.0,
 "tests/test_manifest_pick.py": 3.6,

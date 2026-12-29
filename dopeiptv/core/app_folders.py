@@ -42,12 +42,8 @@ from __future__ import annotations
 
 import os
 import sys
-import threading
 from pathlib import Path
 from typing import Any
-
-_said: set[str] = set()
-_said_lock = threading.Lock()
 
 
 def demo() -> Any:
@@ -156,11 +152,3 @@ def recordings() -> str:
     return env_folder() or os.path.join(snap.real_home(), "Videos", "dopeIPTV")
 
 
-def say_once(key: str, message: str, *args: Any) -> None:
-    """*message* in the log at warning, once a run for *key*."""
-    with _said_lock:
-        if key in _said:
-            return
-        _said.add(key)
-    from .log import log
-    log.warning(message, *args)

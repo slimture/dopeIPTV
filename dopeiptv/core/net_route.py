@@ -35,8 +35,6 @@ from .log import log
 
 #: The IP versions a source can ask for ("": as the Nerd page says).
 FAMILIES = ("", "ipv4", "ipv6", "prefer6")
-#: Own DNS choices ("": as the Nerd page says; "off": the system's).
-DNS_CHOICES = ("", "off", "cloudflare", "quad9", "google", "custom")
 
 
 @dataclass(frozen=True)

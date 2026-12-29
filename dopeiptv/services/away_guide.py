@@ -22,8 +22,6 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 SERVER, WG, XTREAM, REACH = "server", "wg", "xtream", "reach"
-#: What the guide turns on, in the order its question names them.
-PARTS = (SERVER, WG, XTREAM)
 OK, WAIT, BAD = "ok", "wait", "bad"
 
 
@@ -38,7 +36,7 @@ class Check:
 
 
 def missing(settings: Any) -> list[str]:
-    """What is still off of PARTS, in their order."""
+    """What is still off of SERVER, WG and XTREAM, in that order."""
     from ..core import wireguard
     from . import home_server as hs
     out = []
@@ -52,7 +50,7 @@ def missing(settings: Any) -> list[str]:
 
 
 def turn_on(settings: Any, put: Callable[[str, str], Any]) -> set[str]:
-    """Everything of PARTS turned on through *put* (key, value) - False from
+    """All three turned on through *put* (key, value) - False from
     it a refusal, which stops the rest -; the keys written. Server mode as
     Settings turns it on: the switch settled first, and the tuner's door
     shut to every device without its token where none is stored."""

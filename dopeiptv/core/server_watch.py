@@ -10,12 +10,11 @@ server's pin (core/server_relay.Relay.watch). A change of channel names the
 session it leaves (``replaces``), and the server keeps that one playing
 when the new one is refused. What the desktop opens directly - a film,
 catch-up, an external player - is told to the server as a direct hold
-(``hold_direct``): one per device, renewed (``renew``) at least every
-``RENEW_S`` - the server lets one go after two minutes unrenewed.
+(``hold_direct``): one per device, renewed (``renew``) - the server lets one go after two minutes unrenewed.
 
 The server's counts (``counts``: each source's connections in use, its
-limit and the channels nobody watches, which give way) are asked at most
-every ``COUNTS_EVERY_S`` while a served source plays and stand for
+limit and the channels nobody watches, which give way) are asked now and
+then while a served source plays and stand for
 ``COUNTS_FRESH_S``; a server that does not answer is remembered for
 ``UNREACHABLE_S`` (``Reach``) - only so the next play does not wait on it
 again. The account's room (``room``): the server's in use, less the
@@ -40,10 +39,6 @@ from . import server_link as sl
 from .log import for_people
 from .names import holds_login
 
-#: How often a direct hold is renewed (the server: two minutes).
-RENEW_S = 60.0
-#: How often the server's counts are asked while a served source plays.
-COUNTS_EVERY_S = 60.0
 #: How long counts stand; older ones are not used.
 COUNTS_FRESH_S = 300.0
 #: How long a server that did not answer is remembered as such.

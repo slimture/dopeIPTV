@@ -201,7 +201,6 @@ def _heading(text: str) -> QLabel:
 #: The icon grid's choices: none first, then the drawn icons. An emoji is
 #: chosen in its own field.
 NONE = ""
-EMOJI = "\x00emoji"
 
 
 class FolderDialog(QDialog):

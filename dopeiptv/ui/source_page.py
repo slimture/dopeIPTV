@@ -57,8 +57,6 @@ LAST_TEST: dict[str, dict[str, Any]] = {}
 #: How long each Auto-refresh choice waits (the window's REFRESH_SECONDS).
 REFRESH_EVERY = {"2h": 2 * 3600, "6h": 6 * 3600, "12h": 12 * 3600,
                  "24h": 24 * 3600, "1w": 7 * 24 * 3600}
-#: How often the window looks whether a refresh is due (its timer).
-REFRESH_LOOK_S = 5 * 60
 #: How often the line under Refresh now is said again while the page shows.
 REFRESH_LINE_MS = 30_000
 

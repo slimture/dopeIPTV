@@ -132,9 +132,6 @@ class DvbFields(QWidget):
     def server(self) -> str:
         return str(self.tuner.currentData() or "")
 
-    def scan_file(self) -> str:
-        return self._scan
-
     def default_name(self) -> str:
         return NAMES.get(self.family(), "DVB")
 

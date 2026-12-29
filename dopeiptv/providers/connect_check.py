@@ -20,9 +20,6 @@ from ..core.log import for_people, log
 from ..core.num import whole
 from ..i18n import LocalizedError, tr
 
-#: What the window is told as the check goes, in order.
-STEPS = ("login", "live", "vod", "series")
-
 
 @dataclass
 class Outcome:
@@ -75,7 +72,7 @@ def account_refusal(info: Any, now: float | None = None) -> str:
 def check(client: Any, say: Callable[[str], None] | None = None,
           stopped: Callable[[], bool] | None = None, kind: str = "") -> Outcome:
     """(a worker) Log *client* in and count what it has. *say(step)* hears
-    each step of STEPS as it begins; *stopped()* true ends it at the next
+    each step (login, live, vod, series) as it begins; *stopped()* true ends it at the next
     step, nothing more asked of the server. *kind*: the source's, for the
     words of a failure."""
     tell = say or (lambda _step: None)

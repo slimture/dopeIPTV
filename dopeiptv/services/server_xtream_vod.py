@@ -70,8 +70,6 @@ PLAY = re.compile(r"/(movie|series)/([A-Za-z0-9-]{1,64})/([A-Za-z0-9-]{1,64})/"
 IMAGES_PREFIX = "/images/"
 IMAGE = re.compile(r"/images/([A-Za-z0-9-]{1,64})/([A-Za-z0-9-]{1,64})/(f|fb|s|sb|e)/"
                    r"([0-9]{1,10})\.jpg")
-ACTIONS = ("get_vod_categories", "get_vod_streams", "get_vod_info",
-           "get_series_categories", "get_series", "get_series_info")
 KINDS = {"get_vod_categories": sv.FILM, "get_vod_streams": sv.FILM, "get_vod_info": sv.FILM,
          "get_series_categories": sv.SERIES, "get_series": sv.SERIES,
          "get_series_info": sv.SERIES}

@@ -1948,17 +1948,6 @@ def Qt_transparent():  # noqa: N802 - a colour, named as Qt names it
     return Qt.GlobalColor.transparent
 
 
-def _fitted(*widgets: QWidget) -> QWidget:
-    """Buttons side by side at the width they need: a row's control column
-    is as wide as a dropdown, and two buttons squeezed into it cut their
-    words off."""
-    box = QWidget()
-    box.setLayout(_hbox(*widgets))
-    box.layout().setContentsMargins(0, 0, 0, 0)
-    box.setFixedWidth(box.sizeHint().width())
-    return box
-
-
 def _hbox(*widgets: QWidget) -> QHBoxLayout:
     h = QHBoxLayout()
     h.setSpacing(8)

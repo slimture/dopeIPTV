@@ -1829,7 +1829,6 @@ class ThreadedVideoSurface(QWidget):
         self._watchdog = QTimer(self)
         self._watchdog.setInterval(1000)
         self._watchdog.timeout.connect(self._check_stuck)
-        self._started_at = 0.0
         self._drawn: bool | None = None      # the picture drawn, as last said
         self._sent: tuple | None = None      # macOS: the target last handed over
         self.destroyed.connect(self._ending.end)
@@ -1929,7 +1928,6 @@ class ThreadedVideoSurface(QWidget):
         except Exception as e:
             log.warning("video thread: vo-configured not observed (%s)", e)
             self._vo = True
-        self._started_at = time.monotonic()
         self._watchdog.start()
         video_mode.note(video_mode.THREAD)
         log.info("video: drawn on %s (%s, %s, ready in %.0f ms)",
@@ -2013,7 +2011,6 @@ class ThreadedVideoSurface(QWidget):
         if why:
             log.warning("video thread: %s", why)
             return False
-        self._started_at = time.monotonic()
         self._renderer.set_blank(self._blank)
         self._window_changed()
         return True

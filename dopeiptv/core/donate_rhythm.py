@@ -64,7 +64,6 @@ K_ENDED = "donate_period_end"
 #: The first run (or the first thing ever watched, for someone who has used
 #: the app longer than this key has existed).
 K_FIRST = "donate_first_seen"
-KEYS = (K_ASK, K_UNTIL, K_PERIOD, K_ENDED, K_FIRST)
 #: The version before the rhythm: "I've already donated" for good, the
 #: heart's and the card's own snoozes, the card's week, minutes watched.
 OLD_KEYS = ("donate_thanked", "donate_heart_until", "donate_card_until",

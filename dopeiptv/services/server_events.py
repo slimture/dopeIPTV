@@ -2,7 +2,7 @@
 Server-Sent Events for a paired device with the ``record`` scope
 (docs/design/server-api.md, section 11.2; step 6 of its section 17).
 
-**What is told** (``EVENTS``): a channel the server streams opened or let
+**What is told**: a channel the server streams opened or let
 go, a viewer joined or left, the tuners in use (core/restream.py tells them
 as they happen, ``from_restream``); a recording started, ended or failed and
 a job added, changed or removed - what the server's own recorder holds
@@ -53,10 +53,6 @@ from typing import Any, Callable
 from ..core import num
 from ..core.log import log
 
-EVENTS = ("channel.started", "channel.stopped", "viewer.joined", "viewer.left",
-          "tuners.changed", "recording.started", "recording.ended", "recording.failed",
-          "job.added", "job.changed", "job.removed", "disk.low", "device.paired",
-          "device.revoked", "settings.changed", "host.changed")
 #: What a device that may only watch hears (services/server_host.py): what
 #: the server's window plays, as that device may see it.
 WATCH_EVENTS = ("host.changed",)

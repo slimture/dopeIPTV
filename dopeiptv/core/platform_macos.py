@@ -113,36 +113,15 @@ def _appkit_hidden(hidden: bool) -> None:
         log.debug("macOS: the pointer not hidden through AppKit: %s", e)
 
 
-#: The sound output mpv tries first on macOS, CoreAudio after it (a libmpv
-#: without AVFoundation's output takes the next one). mpv's CoreAudio output
-#: listens to the system's device changes and is handed one more after it
-#: has gone - an AirPlay device found nearby crashed the app in libmpv
-#: (hotplug_cb on an output already freed); AVFoundation's listens to none.
-MAC_AO = "avfoundation,coreaudio"
-
-
-def extra_mpv_opts() -> dict:
-    """Extra mpv options for macOS: the sound output that does not crash on
-    a device change (MAC_AO). A Nerd mpv option of the person's own still
-    wins (applied after these). No hwdec: the docked player is told the
-    setting's on every play, before the stream loads
-    (EmbeddedPlayer._play_base_options), so one here never decoded a frame
-    there; a multiview cell, which is never told one, has its own
-    (cell_mpv_opts)."""
-    return {"ao": MAC_AO}
-
-
 #: How a multiview cell decodes on macOS: the graphics card through
-#: VideoToolbox, copying each frame back. Every Mac core was given it once
-#: (extra_mpv_opts); the docked player is told the setting's on every play,
-#: a cell never is - so in a cell this is what decodes, and stays so.
+#: VideoToolbox, copying each frame back. The docked player is told the
+#: setting's on every play, a cell never is - so this is what decodes there.
 CELL_HWDEC = "videotoolbox-copy"
 
 
 def cell_mpv_opts() -> dict:
-    """A multiview cell's own mpv options on macOS: its surface's EXTRA_OPTS
-    (ui/multiview_cell.py), set where every core's options are, after
-    extra_mpv_opts and before Nerd's."""
+    """A multiview cell's own player options on macOS: its surface's
+    EXTRA_OPTS (ui/multiview_cell.py), set before Nerd's."""
     return {"hwdec": CELL_HWDEC}
 
 

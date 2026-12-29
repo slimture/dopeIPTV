@@ -35,7 +35,6 @@ CAP = 2000
 #: Seconds either way; more is no lip sync.
 MAX_DELAY = 10.0
 
-FIELDS = ("alang", "slang", "deint", "aspect", "adelay")
 SUB_OFF = "off"
 #: A channel's own deinterlacing: Automatic, Always ("on") or Off ("off")
 #: - the app's three (core/deinterlace.py); "on" and "off" as kept before.

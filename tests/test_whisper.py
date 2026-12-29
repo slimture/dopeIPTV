@@ -137,12 +137,6 @@ def test_the_program_is_the_bundles_own_first(tmp_path, monkeypatch):
                            environ={whisper.ENV: "whisper-cli"}) is None
 
 
-def test_the_version_it_says():
-    assert whisper.parse_version(b"whisper.cpp version: 1.9.6\n") == "1.9.6"
-    assert whisper.parse_version("whisper.cpp version: 1.9.6-dev") == "1.9.6"
-    assert whisper.parse_version(b"nothing") == ""
-
-
 def test_what_the_program_says_is_read_for_its_numbers_alone():
     assert whisper.parse_progress("whisper_print_progress_callback: progress =  45%") == 45
     assert whisper.parse_progress("progress = 100%") == 100

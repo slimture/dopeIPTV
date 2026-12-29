@@ -3827,8 +3827,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
         What it set is its own (`_quiet_ao`, for the core it set it on):
         sharing the audio-only check's flag, every play read "not the
-        output it set" and wrote the person's back as mpv's own choice -
-        undoing macOS's (platform_macos.MAC_AO) on each stream."""
+        output it set" and wrote the person's back on each stream."""
         want = QUIET_AO if getattr(self, "_muted", False) else ""
         now = getattr(self, "_quiet_ao", ("", None))
         if (now[0] if now[1] == id(m) else "") == want:

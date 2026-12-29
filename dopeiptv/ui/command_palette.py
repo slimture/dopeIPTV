@@ -221,7 +221,6 @@ class CommandPalette(QWidget):
         self.setObjectName("CommandPalette")
         self._search = search
         self._run = run
-        self._open_key = open_key
         self.entries: list[Entry] = []
         #: The query whose rows are still being looked for off the window's
         #: thread (expect / deliver), and whether Enter waits for them.

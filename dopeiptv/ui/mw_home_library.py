@@ -41,8 +41,6 @@ ROOT = "__server_library__"
 FILMS, SERIES, VIDEOS = "films", "series", "videos"
 #: Their words.
 KIND_WORDS = {FILMS: "nav_movies", SERIES: "nav_series", VIDEOS: "hs_lib_videos"}
-#: Posters fetched at most at once, and kept per run.
-POSTERS_AT_ONCE = 4
 #: The two libraries.
 OWN, SERVER = "own", "server"
 #: The library shown last (this computer's choice).

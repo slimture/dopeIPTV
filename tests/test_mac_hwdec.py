@@ -1,10 +1,7 @@
-"""macOS: no hwdec of its own on the docked player's core. Every Mac core
-was given hwdec=videotoolbox-copy as it was made (platform_macos's
-extra_mpv_opts), and the docked player is told the setting's decoder on
-every play before the stream loads (EmbeddedPlayer._play_base_options) -
-so on the docked player it never decoded a frame. A multiview cell is never
-told one: there it was what decodes, and it stays so, as the cell's own
-option (platform_macos.cell_mpv_opts), set at the same place."""
+"""macOS: no hwdec of its own on the docked player's core. The
+docked player is told the setting's decoder on every play before the stream
+loads (EmbeddedPlayer._play_base_options); a multiview cell is never told
+one, so it has its own option (platform_macos.cell_mpv_opts)."""
 from __future__ import annotations
 
 import inspect
@@ -34,10 +31,6 @@ def _built(monkeypatch, owner) -> dict:
     monkeypatch.delenv("DOPEIPTV_HWDEC", raising=False)
     monkeypatch.setattr(sys, "platform", "darwin")
     return vs.build_core(owner)
-
-
-def test_no_hwdec_comes_back_into_the_mac_options():
-    assert "hwdec" not in platform_macos.extra_mpv_opts()
 
 
 def test_the_docked_players_core_on_a_mac_has_the_settings_decoder(monkeypatch):

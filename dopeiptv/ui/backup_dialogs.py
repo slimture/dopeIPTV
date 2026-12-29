@@ -288,8 +288,6 @@ class RestoreBackupDialog(QDialog):
 
     WIDTH = 560
 
-    # The words are core/restore_words', which `dopeiptv --restore` says too.
-    _RISKY_LABELS = restore_words.RISKY_LABELS
     _label = staticmethod(restore_words.label)
     risky_lines = staticmethod(restore_words.risky_lines)
     _short = staticmethod(restore_words.short)

@@ -79,7 +79,6 @@ class _StandbyMixin:
         if standby.available():
             act = QAction(tr("standby_menu"), self)
             act.triggered.connect(self._standby_close)
-            self._standby_action = act
             out["standby"] = act
         if power_off.available():
             off = QAction(tr("power_off_menu"), self)

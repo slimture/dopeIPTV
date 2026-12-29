@@ -24,7 +24,6 @@ from . import message_box
 from .theme import P
 
 MEDIA_KINDS = ("jellyfin", "emby", "plex")
-NAMES = {"jellyfin": "Jellyfin", "emby": "Emby", "plex": "Plex"}
 QC_EVERY_MS = 3000
 QC_TRIES = 100            # five minutes
 PIN_EVERY_MS = 2000

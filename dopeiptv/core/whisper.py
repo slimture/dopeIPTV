@@ -92,8 +92,6 @@ SRT_MAX = 32 * 1024 * 1024
 #: How long the sound's extraction and a model's check may take at most.
 EXTRACT_TIMEOUT_S = 6 * 3600
 _TICK = 0.1
-#: The program's version asked, within this long.
-VERSION_TIMEOUT_S = 10
 #: Windows' BELOW_NORMAL_PRIORITY_CLASS; the nice value elsewhere.
 _BELOW_NORMAL = 0x00004000
 NICE = 10
@@ -165,17 +163,6 @@ def _lower(pid: int) -> None:
         os.setpriority(os.PRIO_PROCESS, pid, NICE)
     except OSError:
         pass
-
-
-def version_of(path: str, run: Callable[..., Any] = subprocess.run) -> str:
-    """What ``whisper-cli --version`` says its version is ("1.9.6"), "" for
-    nothing it would say."""
-    try:
-        out = run([path, "--version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                  timeout=VERSION_TIMEOUT_S, **_popen_kwargs(os.path.dirname(path) or None))
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return ""
-    return parse_version(bytes(getattr(out, "stdout", b"") or b""))
 
 
 def threads_for(cores: int | None = None) -> int:
@@ -525,13 +512,6 @@ def _line(text: Any) -> str:
     if isinstance(text, bytes):
         text = text[:LINE_MAX].decode("utf-8", "replace")
     return str(text or "")[:LINE_MAX]
-
-
-def parse_version(text: Any) -> str:
-    """The version ``--version`` says ("whisper.cpp version: 1.9.6" ->
-    "1.9.6"), "" for none."""
-    m = re.search(r"version:[ \t]{0,8}v?(\d{1,4}(?:\.\d{1,4}){1,3})", _line(text))
-    return m.group(1) if m else ""
 
 
 def parse_progress(line: Any) -> int | None:

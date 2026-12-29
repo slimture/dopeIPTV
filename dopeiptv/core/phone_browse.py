@@ -142,9 +142,6 @@ class Lists:
                     self._building.pop(old, None)
             return value, True
 
-    def peek(self, key: tuple, version: Any) -> Any:
-        return self._hit(key, version)
-
     def _hit(self, key: tuple, version: Any) -> Any:
         with self._lock:
             got = self._kept.get(key)

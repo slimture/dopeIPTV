@@ -480,7 +480,7 @@ SETTINGS_DENY = frozenset({
     # The device slots it wrote at the meeting point (services/meet_keeper.py).
     "nerd_server_meet_slots",
     # WireGuard in the server: its keys, port, network and devices
-    # (core/wireguard.KEYS) - this computer's alone.
+    # (core/wireguard.py) - this computer's alone.
     "nerd_server_wg",
     "nerd_server_wg_key",
     "nerd_server_wg_port",

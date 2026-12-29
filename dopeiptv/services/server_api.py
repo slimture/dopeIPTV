@@ -178,8 +178,6 @@ RENEW_LOOK_S = 3600.0
 LOCAL_FILE = "local.json"
 LOCAL_PREFIX = "dpl1_"
 LOCAL_ID = "local"
-#: Headers that say a request was forwarded (decision 13): the gate's.
-FORWARDED = home_gate.FORWARDED
 #: What the server can do, for ``info`` with a token (grows with the steps).
 #: ``channel_supersede``: a device's newest change of channel wins, so it need
 #: not wait for the one before it (server_sessions' ``_supersede``).

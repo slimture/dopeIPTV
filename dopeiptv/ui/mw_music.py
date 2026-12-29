@@ -122,15 +122,11 @@ def track_row(t: music.Track, cover: str = "", key: str = "") -> dict:
 
 class _MusicMixin(MusicLists, MusicViewer, MusicServer):
     _mu_page: MusicPlace | None = None
-    #: The shelf shown: its songs, their index by song id, the folders'
-    #: covers, an album's embedded picture or artwork address, what was
-    #: asked and when a miss may be asked again, the library.
+    #: The shelf shown: its songs, their index by song id, an album's songs,
+    #: the library.
     _mu_tracks = shelved("tracks")
     _mu_index = shelved("index")
-    _mu_covers = shelved("covers")
     _mu_inner = shelved("inner")
-    _mu_asked = shelved("asked")
-    _mu_retry = shelved("retry")
     _mu_lib = shelved("lib")
 
     # -- the page ---------------------------------------------------------------------------------

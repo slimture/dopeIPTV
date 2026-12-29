@@ -88,7 +88,7 @@ def family_of(kind: str) -> str:
     return ""
 
 
-#: The connect step's words for each step it reports (connect_check.STEPS).
+#: The connect step's words for each step it reports.
 STEP_WORDS = {"login": "ms_signing_in", "live": "onb_step_live",
               "vod": "onb_step_vod", "series": "onb_step_series"}
 
@@ -1170,7 +1170,7 @@ class WelcomeOverlay(QWidget):
         self._on_connect(server, user, pw, kind, name, mac, signed, extra)
 
     def connect_step(self, step: str) -> None:
-        """The window: what the try is doing now (connect_check.STEPS)."""
+        """The window: what the try is doing now."""
         if self._trying and step in STEP_WORDS:
             tuner = step == "login" and self._last_try[3:4] == (TUNER_KIND,)
             self._k_step.setText(tr("dvb_scanning" if tuner else STEP_WORDS[step]))

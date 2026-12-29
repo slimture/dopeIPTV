@@ -55,7 +55,6 @@ from .log import log
 OFF = "no"
 SAFE = "auto-copy-safe"
 DIRECT = "auto-safe"
-CHOICES = (OFF, SAFE, DIRECT)
 #: The client API of the first libmpv whose hwdec is a list mpv tries in
 #: turn (0.38; 0.37 may have had it - not counted on).
 LIST_FROM = (2, 3)

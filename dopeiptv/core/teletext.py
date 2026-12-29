@@ -430,9 +430,6 @@ class Cell:
     boxed: bool = False
 
 
-BLANK_CELL = Cell()
-
-
 def _row_cells(raw: bytes, cset: str, allow_double: bool) -> tuple[list[Cell], bool]:
     """One row's cells by the level 1 rules: spacing attributes set at their
     cell or after it, hold mosaics, blast-through capitals in mosaics."""

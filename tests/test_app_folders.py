@@ -29,7 +29,6 @@ def demo(tmp_path, monkeypatch):
     f = demo_folder.make(str(tmp_path / "d"))
     demo_folder.point(f, {})            # its parts made, nothing else changed
     monkeypatch.setattr(demo_folder, "ACTIVE", f)
-    monkeypatch.setattr(app_folders, "_said", set())
     return f
 
 

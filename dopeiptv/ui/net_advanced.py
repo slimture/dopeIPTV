@@ -23,7 +23,6 @@ from .settings_ui import SettingsPage
 #: (value, label) of the own DNS choices on the Nerd page.
 DNS_CHOICES = [("", "nerd_dns_off"), ("cloudflare", "Cloudflare"), ("quad9", "Quad9"),
                ("google", "Google"), ("custom", "nerd_dns_custom")]
-KEYS = ("nerd_dns", "nerd_dns_url", "nerd_dns_fallback", live_latency.KEY)
 EXAMPLE_HOST = "example.com"
 
 

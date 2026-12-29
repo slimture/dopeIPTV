@@ -57,8 +57,6 @@ K_NET = "nerd_server_wg_net"
 K_PEERS = "nerd_server_wg_peers"
 K_HOST = "nerd_server_wg_host"
 K_ROUTER_KEPT = "nerd_server_wg_router_kept"
-#: Every key of it - this computer's alone (core/sync.py, core/backup.py).
-KEYS = (K_ON, K_KEY, K_PORT, K_NET, K_PEERS, K_HOST, K_ROUTER_KEPT)
 #: The longest K_ROUTER_KEPT read.
 ROUTER_KEPT_MAX = 8 * 1024
 #: A device's last handshake within so many seconds: connected now

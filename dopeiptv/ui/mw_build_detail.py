@@ -62,7 +62,7 @@ class _BuildDetailMixin:
         # state and gets a stuck cast going again).
         card = self.cast_bar = CastCard()
         # Its parts by the names the cast code has always used.
-        self.cast_bar_title, self.cast_bar_line = card.title, card.line
+        self.cast_bar_title = card.title
         self.cast_bar_lbl = card.device
         self.cast_bar_back, self.cast_bar_pause = card.back, card.pause
         self.cast_bar_fwd, self.cast_bar_stop = card.forward, card.stop
@@ -85,7 +85,6 @@ class _BuildDetailMixin:
         # AirPlay's own way in: the AirPlay window (Apple's button) back.
         card.airplay.clicked.connect(self._cast_airplay_window)
         # The cast window on the running cast: another TV, a setting.
-        self.cast_bar_devices = card.devices
         card.devices.clicked.connect(self.manage_cast)
         # Pause is only shown where pausing means something (show_cast_strip).
         card.pause.clicked.connect(self._toggle_cast_pause)
