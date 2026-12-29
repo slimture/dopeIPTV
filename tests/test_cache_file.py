@@ -109,6 +109,30 @@ def test_nothing_a_cache_does_breaks_the_windows_close(caplog):
     assert tried == [("art", True), ("nfo", True)]
 
 
+def test_a_cache_timer_whose_pool_is_gone_ends_nothing(tmp_path):
+    """Both saves are timers' slots: an exception out of one ends the app
+    where no excepthook is set."""
+    from types import SimpleNamespace
+
+    from dopeiptv.ui.mw_local_library import _LocalLibraryMixin
+
+    class _W(_LocalLibraryMixin):
+        pool = object()                        # no start(): a pool taken down
+
+        def _nfo_cache_path(self):
+            return str(tmp_path / "nfo.json")
+
+        def _art_cache_path(self):
+            return str(tmp_path / "art.json")
+
+    w = _W()
+    w._local_nfo_cache = SimpleNamespace(dirty=True, snapshot=lambda: [])
+    w._local_art_cache = SimpleNamespace(dirty=True, snapshot=lambda: [])
+    w._nfo_cache_save()                        # no exception
+    w._art_cache_save()
+    assert not w._local_nfo_cache.dirty and not w._local_art_cache.dirty
+
+
 def test_the_window_closes_its_caches_through_the_guard():
     import ast
     import inspect

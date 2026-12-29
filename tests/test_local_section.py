@@ -92,6 +92,9 @@ class _Stub(_LocalFilesMixin):
         # At once, not on a timer: a stub's timer outlived its test and its
         # save, with run_async no longer stubbed, aborted a later test.
         self._art_cache_save(now=True)
+
+    def _nfo_cache_save_soon(self):
+        pass        # no timer, as above; the tests save it themselves
     # MainWindow's list generation. Read by the frame-grab path, which only
     # runs where the app's player is - so the suite failed on such a machine.
     _load_gen = 0

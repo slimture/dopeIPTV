@@ -646,8 +646,11 @@ class _LocalNfoMixin:
             except (OSError, ValueError) as e:
                 log.debug("local NFO cache not written: %r", e)
             return
-        self._local_run(pool, write, lambda _r: None,
-                        lambda e: log.debug("local NFO cache not written: %r", e))
+        try:
+            self._local_run(pool, write, lambda _r: None,
+                            lambda e: log.debug("local NFO cache not written: %r", e))
+        except Exception as e:  # noqa: BLE001 - a timer's slot: never the app's end
+            log.debug("local NFO cache not written: %r", e)
 
     def _nfo_cache_clear(self) -> None:
         """What the NFO files said forgotten, its file too (Settings >
