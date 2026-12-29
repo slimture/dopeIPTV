@@ -22,6 +22,7 @@
     [/\.deb$/i, "Linux", ".deb"],
     [/\.rpm$/i, "Linux", ".rpm"],
     [/\.flatpak$/i, "Linux", "Flatpak"],
+    [/^docker-.*\.tar\.gz$/i, "Docker", "image"],
     [/\.(whl|tar\.gz)$/i, "Python", ""],
   ];
   function kind(name) {
@@ -31,7 +32,7 @@
         let cpu = "";
         if (os === "macOS") { cpu = /arm64/.test(name) ? "Apple silicon" : "Intel"; }
         else if (os === "Windows") { cpu = /arm64/.test(name) ? "ARM" : "x64"; }
-        else if (os === "Linux" && what !== "Flatpak") { cpu = /aarch64|arm64/.test(name) ? "ARM" : "x86_64"; }
+        else if ((os === "Linux" && what !== "Flatpak") || os === "Docker") { cpu = /aarch64|arm64/.test(name) ? "ARM" : "x86_64"; }
         else if (os === "Python") { cpu = /\.whl$/i.test(name) ? "wheel" : "source"; }
         const arm = /arm64|aarch64/.test(name);
         return { order: i * 2 + (os === "macOS" ? (arm ? 0 : 1) : (arm ? 1 : 0)), os: os,

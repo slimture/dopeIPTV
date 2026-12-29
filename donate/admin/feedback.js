@@ -15,13 +15,12 @@
  * holds the order and what is narrowed: the topic, the build, the version,
  * how far back and, with more admins than one, who has it in hand.
  *
- * An answer: a ready one the app shows in the person's own language, words
- * of one's own, or both - what is picked stands over the words as they will
- * read it. Answers written often are saved and shared (Saved answers). It is
+ * An answer: what stands in the field is what the person reads, nothing
+ * else. Answers written often are saved and shared (Saved answers), and put
+ * into the field to be read and changed before they go. It is
  * kept as a draft in this browser until it is sent; sent, it goes after HOLD
  * ms, with Undo until then - at once when the page is left. An answer may let the
- * person reply once ("They can reply": on by itself for "Need more details"
- * and for a question). Notes are for the admins alone.
+ * person reply once ("They can reply": on by itself for a question). Notes are for the admins alone.
  *
  * Several admins: who has a message in hand, who has it open right now, and
  * an answer written meanwhile by somebody else stops the second one (409).
@@ -85,9 +84,8 @@
   let filterOpen = false, picking = false;
   // Searched for, and what holds it (the service's word); null: no search.
   let q = "", found = null;
-  // Answers the app shows in its own language (feedback.py REPLY_CODES);
-  // words of one's own go with any of them, or alone as a note.
-  const REPLY = [["thanks", "Thanks"], ["known", "Known problem"], ["fixed", "Fixed in…"], ["needinfo", "Need more details"]];
+  // The fixed answers of before (feedback.py REPLY_CODES), which the app shows
+  // in its own language: told here in the conversations that have them.
   const SAID = { thanks: "Thanks - read and noted.", known: "A known problem, being worked on.",
                  fixed: "Fixed in {v}.", needinfo: "More details would help.", note: "" };
   const WORDS_MOST = 1500, HOLD = 6000;
@@ -284,7 +282,7 @@
   const DRAFT = "admin-draft:";
   const draftOf = (rk) => store.get(DRAFT + rk);
   function keepDraft(rk, f) {
-    if (f.text.trim() || f.note.trim() || f.code) { store.set(DRAFT + rk, f); } else { store.drop(DRAFT + rk); }
+    if (f.text.trim() || f.note.trim()) { store.set(DRAFT + rk, f); } else { store.drop(DRAFT + rk); }
   }
   // Drafts whose report is gone from the service go too.
   function pruneDrafts() {
@@ -1092,7 +1090,7 @@
   // is in it is a draft in this browser from the first letter.
   function composer(c, r) {
     const x = rowOf(c.rk) || r, can = c.group || r.answerable;
-    const f = Object.assign({ code: "", version: "", text: "", note: "", open: false, touched: false, one: !c.group, mode: "answer" },
+    const f = Object.assign({ text: "", note: "", open: false, touched: false, one: !c.group, mode: "answer" },
                             draftOf(c.rk) || {});
     delete f.sent;
     if (!can) { f.mode = "note"; }
@@ -1117,25 +1115,11 @@
       notes.hidden = f.mode !== "note";
     }
 
-    // A ready answer picked: over the words, as they will read it.
-    const ready = mk("div", "ib-ready"), said = mk("span", "ib-ready-text");
-    const ver = mk("input", "fb-version");
-    Object.assign(ver, { placeholder: "2.1.0 (empty: the next version)", autocomplete: "off", spellcheck: false, value: f.version, maxLength: 30 });
-    ver.setAttribute("aria-label", "Fixed in version");
-    ver.addEventListener("input", () => { f.version = ver.value.trim(); sayReady(); keep(); });
-    ready.append(said, button("\u00d7", "ib-x", () => setCode(""), "Take it away"));
     const words = mk("textarea", "fb-words-in");
-    Object.assign(words, { rows: narrow() ? 2 : 3, maxLength: WORDS_MOST, value: f.text });
+    Object.assign(words, { rows: narrow() ? 2 : 3, maxLength: WORDS_MOST, value: f.text,
+                           placeholder: "Write an answer - they read exactly what stands here" });
     words.setAttribute("aria-label", "Your answer");
     const grow = (t) => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 260) + "px"; };
-    const chips = mk("div", "ib-chips");
-    const codeBtns = REPLY.map(([k, t]) => {
-      const b = button(t, "chip-f", () => { setCode(f.code === k ? "" : k); words.focus(); }, "Shown in their own language: " + saidText({ code: k }));
-      b.dataset.code = k;
-      return b;
-    });
-    chips.append(...codeBtns, menuButton("Saved answers \u25be", "chip-f", "Saved answers", savedRows));
-
     const tick = mk("input");
     tick.type = "checkbox";
     tick.addEventListener("change", () => { f.touched = true; f.open = tick.checked; keep(); });
@@ -1143,23 +1127,14 @@
     letReply.title = "Once, in the app - then it waits for your next answer";
     letReply.append(tick, mk("span", "", "They can reply"));
     const left = mk("span", "muted ib-left");
-    // On by itself for "Need more details" and for a question, until flipped by hand.
+    // On by itself for a question, until flipped by hand.
     function byItself() {
-      if (!f.touched) { f.open = f.code === "needinfo" || /[?\uff1f\u061f]/.test(f.text); }
+      if (!f.touched) { f.open = /[?\uff1f\u061f]/.test(f.text); }
       tick.checked = f.open;
       const n = WORDS_MOST - words.value.length;
       left.textContent = n < 200 ? num.format(n) + " letters left" : "";
-      go2.disabled = !f.code && !f.text.trim();
+      go2.disabled = !f.text.trim();
     }
-    function sayReady() {
-      ready.hidden = !f.code;
-      ver.hidden = f.code !== "fixed";
-      said.textContent = f.code ? saidText({ code: f.code, version: f.version }) : "";
-      codeBtns.forEach((b) => { const on = b.dataset.code === f.code; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
-      words.placeholder = f.code ? "Add words of your own (if you like)" : "Write an answer - shown in their app as you write it";
-      byItself();
-    }
-    function setCode(k) { f.code = k; sayReady(); keep(); }
     words.addEventListener("input", () => { f.text = words.value; byItself(); grow(words); keep(); });
     words.addEventListener("focus", () => box.classList.add("on"));
 
@@ -1204,9 +1179,9 @@
 
     // Send, and what may follow it.
     function queue(then) {
-      if (!f.code && !f.text.trim()) { words.focus(); return; }
-      const body = { target: f.one ? "report" : "group", key: f.one ? r.id : c.key, code: f.code || "note", text: f.text.trim(),
-                     version: f.code === "fixed" ? f.version : "", known: ((c.r || r).known || {})[f.one ? "report" : "group"] };
+      if (!f.text.trim()) { words.focus(); return; }
+      const body = { target: f.one ? "report" : "group", key: f.one ? r.id : c.key, code: "note", text: f.text.trim(),
+                     known: ((c.r || r).known || {})[f.one ? "report" : "group"] };
       if (f.one) { body.open = f.open; }
       enqueue(c, body, f, then);
     }
@@ -1219,7 +1194,7 @@
     const split = mk("div", "ib-split");
     split.append(go2, more);
     const line = mk("div", "ib-send");
-    line.append(letReply, left, split);
+    line.append(menuButton("Saved answers", "pill-btn ib-canned", "Saved answers", savedRows), letReply, left, split);
     // A problem whose latest report asked for an answer: everyone with it,
     // or that one person - who may then reply.
     const to = mk("p", "ib-to muted");
@@ -1236,7 +1211,7 @@
       whoTo = select("Who the answer goes to", [["all", "To everyone with this problem"], ["one", "To the sender of the latest report only"]],
         f.one ? "one" : "all", (v) => { f.one = v === "one"; toWords(); keep(); });
     } else if (c.group) { f.one = false; }
-    answer.append(...[whoTo, to, chips, ready, ver, words, line].filter(Boolean));
+    answer.append(...[whoTo, to, words, line].filter(Boolean));
 
     const note = mk("textarea", "fb-words-in");
     Object.assign(note, { rows: 2, maxLength: 2000, value: f.note, placeholder: "A note to yourself and the other admins - never sent to anyone" });
@@ -1265,7 +1240,7 @@
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
     }));
     box.append(...[can || several() ? tabs : null, answer, notes].filter(Boolean));
-    mode(); sayReady(); toWords();
+    mode(); byItself(); toWords();
     setTimeout(() => { if (f.text) { grow(words); } if (f.note) { grow(note); } }, 0);
     return box;
   }
@@ -1322,7 +1297,7 @@
       const next = o.then === "todo" ? (group ? post("/admin/feedback-mark", { key: key, state: "new" }) : post("/admin/feedback-todo", { key: key }))
         : o.then === "fixed" ? post("/admin/feedback-mark", { key: key, state: "fixed" })
         : o.then === "done" ? (group ? post("/admin/feedback-mark", { key: key, state: "seen" }) : post("/admin/feedback-archive", { key: key, archived: true }))
-        : group && o.body.target === "group" && o.body.code !== "fixed" ? post("/admin/feedback-mark", { key: key, state: "seen" }) : Promise.resolve(true);
+        : group && o.body.target === "group" ? post("/admin/feedback-mark", { key: key, state: "seen" }) : Promise.resolve(true);
       return next.then(() => {
         toast("Sent.");
         if (cur && cur.rk === o.rk) { cur.form = null; }
@@ -1341,7 +1316,7 @@
     if (!key && !hereKey) { return; }
     hereKey = key;
     const d = c && draftOf(c.rk);
-    send("/admin/feedback-here", { key: key, writing: !!(d && (d.text || d.code)) }).then((r) => (r.ok ? r.json() : { others: [] })).then((r) => {
+    send("/admin/feedback-here", { key: key, writing: !!(d && d.text) }).then((r) => (r.ok ? r.json() : { others: [] })).then((r) => {
       if (cur !== c || !c || !c.aside) { return; }
       const w = r.others.filter((o) => o.writing), all = w.length ? w : r.others;
       c.aside.textContent = all.length ? all.map((o) => nameOf(o.user)).join(", ") + (w.length ? (w.length > 1 ? " are" : " is") + " writing an answer"
@@ -1525,7 +1500,7 @@
     origin: origin,
     // One to open once the tab shows (Home), and the list with nothing open.
     open: (rk) => { if (cur) { close(); } wanted = rk; },
-    list: () => { if (cur) { close(); } wanted = ""; clearSearch(); lists(); },
+    list: (v) => { if (cur) { close(); } wanted = ""; view = VIEWS.some(([k]) => k === v) ? v : "todo"; clearSearch(); lists(); },
     atList: () => !cur && !found && view === "todo",
     home: () => go("todo"),
     toHash: toHash,

@@ -1241,13 +1241,14 @@
   function homeSub() { return longDate.format(new Date()) + " · what waits for you, and how the week goes"; }
   let homeData = null, homeAsked = 0, buildsRes = null, buildsAt = 0, reviewsRes = null;
   // A card's head: its name and the place it leads to.
-  function cardHead(card, title, to, label) {
+  function cardHead(card, title, to, label, view) {
     const head = mk("div", "card-head");
     head.append(mk("h2", "", title));
     if (to) {
       const a = mk("a", "link", label + " \u203a");
       a.href = "#" + (to === "feedback" ? "inbox" : to === "overview" ? "statistics" : to);
       if (to === "overview") { a.dataset.section = "statistics"; } else { a.dataset.tab = to; }
+      if (view) { a.dataset.view = view; a.href += "?view=" + view; }
       head.append(a);
     }
     card.replaceChildren(head);
@@ -1290,7 +1291,7 @@
     });
   }
   function homeProblems(fb) {
-    const card = cardHead($("home-problems"), "Crashes and errors", "feedback", "Inbox");
+    const card = cardHead($("home-problems"), "Crashes and errors", "feedback", "Problems", "problems");
     if (!fb || fb.error) { card.append(mk("p", "quiet-note", fb ? "Could not load the reports." : "Loading…")); return; }
     const week = Date.now() / 1000 - 7 * 86400;
     const fresh = (fb.groups || []).filter((g) => !g.archived && g.state === "new" && g.first >= week)
@@ -2058,12 +2059,27 @@
   }
   // Where the page is, in the bar: the section (Statistics while one of its
   // views shows: "true", the view itself "page"), its views, the period.
+  function showMore(on) {
+    $("phone-more").hidden = !on;
+    $("nav-more").setAttribute("aria-expanded", on ? "true" : "false");
+  }
+  $("nav-more").addEventListener("click", () => showMore($("phone-more").hidden));
+  document.addEventListener("click", (e) => {
+    if (!$("phone-more").hidden && !$("nav-more").contains(e.target) && !$("phone-more").contains(e.target)) { showMore(false); }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("phone-more").hidden) { showMore(false); $("nav-more").focus(); }
+  });
   function markNav(name) {
     const inStats = STATS.indexOf(name) >= 0;
     document.querySelectorAll(".nav a, .subtabs a").forEach((a) => {
       const on = a.dataset.section === "statistics" ? (inStats ? "page" : "") : a.dataset.tab === name ? "page" : "";
       if (on) { a.setAttribute("aria-current", on); } else { a.removeAttribute("aria-current"); }
     });
+    // On a phone the places behind More light it up.
+    if (document.querySelector('#phone-more a[data-tab="' + name + '"]')) { $("nav-more").setAttribute("aria-current", "page"); }
+    else { $("nav-more").removeAttribute("aria-current"); }
+    showMore(false);
     const [title, line] = PAGES[name] || ["", ""];
     $("page-title").textContent = title;
     $("page-sub").textContent = name === "home" ? homeSub() : line;
@@ -2294,14 +2310,16 @@
     // The place one is in already: its beginning again - the inbox's list, the
     // whole log after one visitor or a group - as in any app.
     const to = a.dataset.section === "statistics" ? (STATS.indexOf(tab) >= 0 ? tab : lastStats) : a.dataset.tab;
+    showMore(false);
     if (to === tab) {
+      if (a.dataset.view) { return; }
       if (tab === "feedback" && window.AdminFeedback && !window.AdminFeedback.atList()) { window.AdminFeedback.home(); }
       else if (tab === "visitors" && (logVisitor || logFilter)) { navStep(); loadDay(logDay); }
       window.scrollTo(0, 0);
       return;
     }
     navStep();
-    if (to === "feedback" && window.AdminFeedback) { window.AdminFeedback.list(); }
+    if (to === "feedback" && window.AdminFeedback) { window.AdminFeedback.list(a.dataset.view); }
     setTab(to);
     window.scrollTo(0, 0);
   });
@@ -2369,12 +2387,12 @@
       c.textContent = n > 99 ? "99+" : String(n || "");
     });
   }
-  // Home's count on the phone's bar: what waits behind its More - the
+  // The count on a phone's More: what waits in the places behind it - the
   // waiting list and the tips not yet seen - together.
   const homeParts = {};
   function homeCount(part, n) {
     homeParts[part] = n || 0;
-    navCount(["wl-count-home"], Object.values(homeParts).reduce((a, b) => a + b, 0));
+    navCount(["more-count"], Object.values(homeParts).reduce((a, b) => a + b, 0));
   }
   // New tips: counted beside Tips until it is opened, then seen by the
   // service (every device's count goes with it).

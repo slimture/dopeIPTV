@@ -77,9 +77,10 @@ def test_admin_home_and_reviews_show_only_known_labels_even_without_a_comment():
 const assert = require("node:assert/strict");
 const mk = (tag, cls, text) => ({
   textContent: text || "",
+  addEventListener() {}, setAttribute() {},
   append(child) { this.textContent += typeof child === "string" ? child : child.textContent; }
 });
-const window = {AdminKit: {mk, since: () => "now"}};
+const window = {addEventListener() {}, AdminKit: {mk, since: () => "now"}};
 const document = {addEventListener() {}, documentElement: {style: {setProperty() {}}}};
 require("node:vm").runInNewContext(require("node:fs").readFileSync(process.argv[1], "utf8"),
                                    {window, document, setTimeout() {}});

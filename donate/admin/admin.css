@@ -46,17 +46,17 @@ h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav a { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 10px; color: var(--text-2);
   text-decoration: none; font-weight: 550; position: relative; }
-.nav a svg, .phone-more svg { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8;
+.nav svg, .phone-more svg { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
 .nav a[aria-current] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
 /* What waits for you - questions to answer, reviews to approve, addresses to
    invite: a red count, as a phone's apps have one. */
-.nav a .n, .phone-more a .n { margin-inline-start: auto; min-width: 22px; padding: 0 7px; border-radius: 999px;
+.nav .n, .phone-more a .n { margin-inline-start: auto; min-width: 22px; padding: 0 7px; border-radius: 999px;
   background: var(--badge); color: var(--on-badge); font-size: 12px; font-weight: 700; text-align: center;
   line-height: 20px; font-variant-numeric: tabular-nums; }
 .phone-more a .n + .go { margin-inline-start: 0; }
-/* Home's count on a phone's bar: what waits on the places only Home leads to. */
-.nav a .n.phone-only { display: none; }
+/* A phone's More: its count is what waits on the places in it. */
+.nav-more { display: none; }
 .nav .group { margin: 14px 10px 4px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em;
   text-transform: uppercase; }
 .nav a:focus-visible, .subtabs a:focus-visible, .range button:focus-visible, .nav-back:focus-visible,
@@ -995,19 +995,15 @@ div.item { cursor: default; }
 .ib-form { display: flex; flex-direction: column; gap: 8px; }
 .ib-form .fb-select { align-self: flex-start; max-width: 100%; }
 .ib-to { margin: 0 !important; }
-.ib-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.ib-chips .chip-f { white-space: nowrap; }
-.ib-chips .chip-f.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.ib-ready { display: flex; align-items: center; gap: 8px; padding: 7px 6px 7px 12px; border-radius: 10px; font-size: 14.5px;
-  background: color-mix(in srgb, var(--accent) 11%, transparent); }
-.ib-ready-text { flex: 1; min-width: 0; }
 .ib-x { font: inherit; font-size: 18px; line-height: 1; border: 0; background: none; color: var(--muted); cursor: pointer; width: 30px; height: 30px; border-radius: 8px; flex: none; }
 .ib-x:hover { color: var(--text); }
 .ib-write .fb-words-in { width: 100%; font-size: 15px; line-height: 1.45; resize: none; border-radius: 12px; padding: 9px 12px; overflow-y: auto; }
-.ib-write .fb-words-in:focus, .fb-version:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.ib-write .fb-words-in:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .ib-form.note .fb-words-in { background: color-mix(in srgb, var(--star) 9%, var(--surface)); }
 .ib-send { display: flex; align-items: center; gap: 10px; }
 .ib-send .ib-left { margin: 0; }
+.ib-canned { white-space: nowrap; }
+.ib-send .menu:not(.from-start) { inset-inline-end: 0; }
 .ib-send > .ib-split, .ib-send > .btn { margin-inline-start: auto; }
 .ib-split { display: flex; gap: 1px; }
 .btn.fb-send { background: var(--accent); color: var(--on-accent); }
@@ -1099,9 +1095,7 @@ div.item { cursor: default; }
   .ib-head .sub { font-size: 12px; }
   .ib-write { border-radius: 0; padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
   .ib-tabs { margin-bottom: 6px; }
-  .ib-write .fb-words-in, .ib-search, .fb-version, .ib-save input { font-size: 16px; }
-  .ib-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; }
-  .ib-chips::-webkit-scrollbar { display: none; }
+  .ib-write .fb-words-in, .ib-search, .ib-save input { font-size: 16px; }
   .ib-entry { max-width: 92%; }
   .ib-search { padding-block: 9px; }
   .ib-tools .pill-btn, .ib-bar .pill-btn, .ib-acts .pill-btn { padding-block: 9px; }
@@ -1124,11 +1118,12 @@ div.item { cursor: default; }
     backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px); }
   .side .brand, .side .me, .nav .group, .nav .side-only { display: none; }
   .nav { flex-direction: row; width: 100%; justify-content: space-around; gap: 0; }
-  .nav a { flex-direction: column; gap: 2px; font-size: 11px; font-weight: 600; padding: 6px 4px; min-width: 56px; }
-  .nav a svg { width: 22px; height: 22px; }
+  .nav-more { display: flex; align-items: center; font: inherit; border: 0; background: none; color: var(--text-2); position: relative; cursor: pointer; }
+  .nav-more[aria-current], .nav-more[aria-expanded="true"] { color: var(--accent); }
+  .nav a, .nav-more { flex-direction: column; gap: 2px; font-size: 11px; font-weight: 600; padding: 6px 4px; min-width: 56px; }
+  .nav svg { width: 22px; height: 22px; }
   .nav a[aria-current] { background: none; box-shadow: none; color: var(--accent); }
-  .nav a .n.phone-only:not([hidden]) { display: block; }
-  .nav a .n { position: absolute; top: 1px; left: calc(50% + 4px); margin: 0; min-width: 18px; line-height: 16px;
+  .nav .n { position: absolute; top: 1px; left: calc(50% + 4px); margin: 0; min-width: 18px; line-height: 16px;
     font-size: 10.5px; padding: 0 5px; }
   .app > main { padding: 18px 16px calc(96px + env(safe-area-inset-bottom, 0px)); gap: 16px; }
   .page-head h1 { font-size: 22px; }
@@ -1137,7 +1132,8 @@ div.item { cursor: default; }
   .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
   .filters::-webkit-scrollbar { display: none; }
   .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .phone-more { display: flex; }
+  .phone-more { display: flex; position: fixed; z-index: 19; inset: auto 10px calc(76px + env(safe-area-inset-bottom, 0px)); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 12px 34px rgba(0, 0, 0, .28); }
   .hbar { grid-template-columns: minmax(80px, 110px) minmax(0, 1fr) 40px; }
   .rv { grid-template-columns: minmax(0, 1fr); }
   .rv .acts { grid-column: 1; grid-row: auto; flex-direction: row; flex-wrap: wrap; }

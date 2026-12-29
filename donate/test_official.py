@@ -313,8 +313,8 @@ def test_a_report_from_before_the_header_is_unknown():
 def test_the_feedback_list_marks_source_and_filters_by_build():
     with open(os.path.join(HERE, "admin", "feedback.js"), encoding="utf-8") as fh:
         js = fh.read()
-    assert 'it.build === "source"' in js and "sourceChip(" in js           # the badge, on feedback
-    assert "(g.builds || {}).source" in js                                 # and on a problem
+    assert 'x.build === "source"' in js and "sourceChip(" in js            # the badge, on feedback
+    assert "(x.builds || {}).source" in js                                 # and on a problem
     assert "i.build === build" in js and "(g.builds || {})[build]" in js   # the filter, on both lists
     assert '["source", "From source"]' in js
     with open(os.path.join(HERE, "admin", "admin.css"), encoding="utf-8") as fh:
@@ -373,9 +373,8 @@ def test_copy_all_shown_gives_the_reports_asked_for_in_their_order():
 def test_the_page_has_copy_buttons_that_work_on_phones():
     with open(os.path.join(HERE, "admin", "feedback.js"), encoding="utf-8") as fh:
         js = fh.read()
-    assert 'copyButton("Copy", "fb-copy", groupCopy(g))' in js           # each problem
-    assert 'copyButton("Copy", "fb-copy", itemCopy(it))' in js           # each feedback item
-    assert '"Copy all shown"' in js and "/admin/feedback-copy?ids=" in js
+    assert 'copyButton("Copy", "fb-copy", g ? groupCopy(x) : itemCopy(x))' in js   # each problem and message
+    assert "Copy the whole conversation" in js and "Copy for a bug fix" in js and "/admin/feedback-copy?ids=" in js
     assert "navigator.clipboard.writeText" in js and 'document.execCommand("copy")' in js   # the fallback
     assert "setSelectionRange(0, text.length)" in js and "ClipboardItem" in js
     assert "Copied \\u2713" in js
