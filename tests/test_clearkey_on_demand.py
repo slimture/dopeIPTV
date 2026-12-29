@@ -7,11 +7,11 @@ which takes a stream to go on and opened a 60-second clip again from its
 start as it ended, the picture standing still (core/stream_extras.py's
 ``look_on_demand``, core/decrypt_here.ready, ui/mw_stream_extras.py).
 
-A key that does not fit - its key id right, the key not - decodes into a
-mess of blocks; the decoders say so at mpv's error level for nearly every
-frame, and the player stops it and says so (core/key_check.py,
-media/key_watch.py). The real test plays an encrypted DASH clip made here
-in the player with the right key and with a wrong one."""
+A key that does not fit - its key id right, the key not - would decode into
+a mess of blocks: the player says so itself, and is stopped and that said
+(core/key_check.py, media/key_watch.py). The real tests play an encrypted DASH
+clip made here in the player with the right key and with a wrong one, and read
+it into the rewind buffer with a wrong one."""
 from __future__ import annotations
 
 import shutil
@@ -228,54 +228,14 @@ def test_the_window_reads_the_manifest_first_then_opens_it(monkeypatch):
 
 # -- a key that does not fit ---------------------------------------------------------
 
-def _garbage(watch: key_check.Watch, start: float, secs: float, per_s: int,
-             prefix: str = "ffmpeg/video", level: str = "error") -> bool:
-    said = False
-    steps = int(secs * per_s)
-    for i in range(steps):
-        said = watch.feed(level, prefix, start + i / per_s) or said
-    return said
-
-
-def test_a_flood_of_decoder_errors_says_the_key_does_not_fit():
-    w = key_check.Watch(7)
-    w.begin(100.0)
-    assert _garbage(w, 100.0, 12.0, 25) and w.said
-    assert w.count >= key_check.LEAST and len(w.seconds) >= key_check.SECONDS
-
-
-def test_a_streams_first_moment_and_a_burst_say_nothing():
-    w = key_check.Watch(1)
-    w.begin(0.0)
-    # Picked up between two key frames: its first moment, then nothing.
-    assert not _garbage(w, 0.0, key_check.SETTLE_S - 0.01, 200)
-    # A bad moment of the network: a burst in one second.
-    assert not _garbage(w, 5.0, 0.9, 200)
-    # What other parts say at error level - the network, the demuxer - and
-    # the decoders' warnings: not counted.
-    assert not _garbage(w, 3.0, 8.0, 50, prefix="ffmpeg/demuxer")
-    assert not _garbage(w, 3.0, 8.0, 50, level="warn")
-    # After the window: nothing more.
-    assert not _garbage(w, key_check.WINDOW_S + 1, 10.0, 50)
-    assert w.past(key_check.WINDOW_S + 1) and not w.past(key_check.WINDOW_S + 2)
-
-
-def test_nothing_counted_before_the_first_picture():
-    w = key_check.Watch(1)
-    assert not _garbage(w, 0.0, 30.0, 50)
-    w.begin(40.0)
-    w.begin(41.0)                                # a seek: not a new start
-    assert w.started == 40.0
-
-
 class _Core:
-    """A core as python-mpv's: its callbacks and the log level asked."""
+    """A core: its callbacks and the log level asked."""
 
     def __init__(self):
         self.callbacks, self.levels = [], []
 
     def event_callback(self, *names):
-        assert set(names) == {"playback-restart", "log-message"}
+        assert names == ("log-message",)
 
         def register(fn):
             self.callbacks.append(fn)
@@ -285,14 +245,15 @@ class _Core:
     def set_loglevel(self, level):
         self.levels.append(level)
 
-    def send(self, eid, level="", prefix=""):
-        ev = SimpleNamespace(event_id=SimpleNamespace(value=eid),
-                             data=SimpleNamespace(level=level, prefix=prefix, text="x"))
+    def send(self, prefix, text):
+        ev = SimpleNamespace(event_id=SimpleNamespace(value=2),
+                             data=SimpleNamespace(level="error", prefix=prefix, text=text))
         for fn in self.callbacks:
             fn(ev)
 
 
-def test_the_player_listens_only_to_a_clearkey_stream_and_says_it(monkeypatch, qapp):
+def _listener():
+    """The player's ear for a key that does not fit, alone."""
     from PyQt6.QtCore import QObject, pyqtSignal
 
     from dopeiptv.media import key_watch
@@ -306,11 +267,13 @@ def test_the_player_listens_only_to_a_clearkey_stream_and_says_it(monkeypatch, q
             self._play_gen = 0
             self.current_url = None
             self._kw_init()
+    return Player()
 
+
+def test_the_player_listens_only_to_a_clearkey_stream_and_says_it(monkeypatch, qapp):
+    from dopeiptv.media import key_watch
     monkeypatch.setattr(key_watch.QTimer, "singleShot", staticmethod(lambda *_a: None))
-    clock = [1000.0]
-    monkeypatch.setattr(key_watch.time, "monotonic", lambda: clock[0])
-    p, core, told = Player(), _Core(), []
+    p, core, told = _listener(), _Core(), []
     p.keys_wrong.connect(lambda: told.append(1))
     plain, ck = "https://s.example/plain.ts", "https://s.example/ck.mpd"
     stream_extras.note(ck, Extras(clearkey=True, keys=((KID, WRONG),)))
@@ -320,10 +283,11 @@ def test_the_player_listens_only_to_a_clearkey_stream_and_says_it(monkeypatch, q
     p._play_gen = 2
     p._kw_arm(core, ck)
     assert core.levels == ["error"] and len(core.callbacks) == 1
-    core.send(21)                                            # the first picture
-    for i in range(400):
-        clock[0] = 1000.0 + key_check.SETTLE_S + i * 0.025
-        core.send(2, "error", "ffmpeg/video")
+    core.send("dopeplayer", "404 Not Found")                 # another trouble: not the key's
+    qapp.processEvents()
+    assert told == []
+    core.send(key_check.OWN, key_check.OWN_WORDS + "\n")
+    core.send(key_check.OWN, key_check.OWN_WORDS + "\n")
     qapp.processEvents()
     assert told == [1] and core.levels[-1] == "no"
     # The next stream that is not ClearKey: nothing listened to; the same
@@ -403,21 +367,26 @@ def _plays_with(url: str, key: str) -> tuple[bool, bool]:
     return wrong.is_set(), shown.is_set()
 
 
-@pytest.fixture
-def locked_clip(tmp_path):
-    """The address of a DASH clip locked with KEY, its first picture too."""
+def _locked_dash(tmp_path, sound: bool = False):
+    """A server with a DASH clip locked with KEY, its first picture too."""
     from tests import cenc_util
     try:
         subprocess.run([
             "ffmpeg", "-hide_banner", "-loglevel", "error",
-            "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25", "-t", "4",
+            "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25",
+            *(("-f", "lavfi", "-i", "sine", "-c:a", "aac") if sound else ()), "-t", "4",
             "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-g", "25",
             "-f", "dash", "-seg_duration", "1", "-use_template", "1", "-use_timeline", "0",
             str(tmp_path / "chan.mpd")], check=True, timeout=60, capture_output=True)
         cenc_util.protect(str(tmp_path), KID, KEY)
     except (subprocess.CalledProcessError, OSError) as e:
         pytest.skip(f"this ffmpeg cannot make an encrypted DASH clip ({e})")
-    httpd = _serve(tmp_path)
+    return _serve(tmp_path)
+
+
+@pytest.fixture
+def locked_clip(tmp_path):
+    httpd = _locked_dash(tmp_path)
     yield f"http://127.0.0.1:{httpd.server_address[1]}/chan.mpd"
     httpd.shutdown()
     httpd.server_close()
@@ -434,3 +403,61 @@ def test_the_player_says_a_wrong_key_does_not_fit(locked_clip):
     said as the key's fault, not as a film played out."""
     said, shown = _plays_with(locked_clip, WRONG)
     assert said and not shown
+
+
+@_REAL
+@pytest.mark.parametrize("key, wrong", [(KEY, 0), (WRONG, 1)])
+def test_a_wrong_key_reaches_the_window(locked_clip, qapp, key, wrong):
+    """The window hears of it once (keys_wrong), as play() listens: after the
+    load, in the stream the keys were kept for."""
+    stream_extras.note(locked_clip, Extras(clearkey=True, keys=((KID, key),)))
+    p, core, told, over = _listener(), playing_core(), [], []
+    p.keys_wrong.connect(lambda: told.append(1))
+    core.event_callback("end-file")(lambda _e: over.append(1))
+    try:
+        core["demuxer-lavf-o"] = stream_extras.lavf_keys((("", key),), many=False)
+        core.play(locked_clip)
+        p._play_gen = 1
+        p._kw_arm(core, locked_clip)
+
+        def ended():
+            qapp.processEvents()
+            return bool(over)
+        until(ended, 15)
+        qapp.processEvents()
+    finally:
+        core.terminate()
+    assert len(told) == wrong
+
+
+@_REAL
+@pytest.mark.parametrize("key, wrong", [(KEY, 0), (WRONG, 1)])
+def test_a_wrong_key_reaches_the_window_through_the_rewind_buffer(tmp_path, qapp, monkeypatch, key, wrong):
+    """A live channel's copy is made with the key before the player sees it:
+    its sound goes on, no picture comes, and the player has no key to doubt."""
+    from dopeiptv.media import dope_core
+    monkeypatch.setattr(dope_core, "NO_PICTURE_S", 2.0)
+    httpd = _locked_dash(tmp_path, sound=True)
+    channel = f"http://127.0.0.1:{httpd.server_address[1]}/chan.mpd"
+    stream_extras.note(channel, Extras(clearkey=True, keys=((KID, key),)))
+    copy = decrypt_here.open_stream(None, channel)
+    (tmp_path / "copy.ts").write_bytes(b"".join(copy.iter_content(65536)))
+    copy.close()
+    p, core, told, over = _listener(), playing_core(), [], []
+    p.keys_wrong.connect(lambda: told.append(1))
+    core.event_callback("end-file")(lambda _e: over.append(1))
+    try:
+        core.play(str(tmp_path / "copy.ts"))
+        p._play_gen = 1
+        p._kw_arm(core, channel)
+
+        def ended():
+            qapp.processEvents()
+            return bool(over)
+        until(ended, 15)
+        qapp.processEvents()
+    finally:
+        core.terminate()
+        httpd.shutdown()
+        httpd.server_close()
+    assert len(told) == wrong

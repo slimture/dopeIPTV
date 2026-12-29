@@ -144,6 +144,8 @@ SOUNDLESS_S = 3.0
 _NO_FORMAT = re.compile(r"ljudet går inte att spela: ([A-Za-z0-9][A-Za-z0-9/_+ ().-]{0,59}) stöds inte")
 #: Sound that has played this long without its picture is what plays.
 SOUND_ALONE_S = 3.0
+#: With keys, this much sound (s) and not one picture says they do not fit.
+NO_PICTURE_S = 10.0
 _FAULTS = {1: "the connection", 2: "the server", 3: "the stream", 4: "too slow", 5: "the account"}
 
 _said: set[str] = set()
@@ -378,6 +380,7 @@ class MPV:
         self._tracks: list = []
         self._loud = False
         self._locked = self._misfit = False     # it plays with keys, which do not fit
+        self._unlocked = False                  # what plays is the app's own copy, made with keys (media/key_watch.py)
         self._keeps = 0                         # MB of the channel kept to go back in
         self._untouched = ""                    # what it said of sound sent as it is
         self._soundless: float | None = None    # since when no sound output could be opened
@@ -866,6 +869,10 @@ class MPV:
 
     def unobserve_property(self, name: str, handler: Callable) -> None:
         self._observers = [o for o in self._observers if o[0] != name or o[1] is not handler]
+
+    def came_unlocked(self, on: bool) -> None:
+        """What plays came through keys before it came here: the app's rewind buffer."""
+        self._unlocked = on
 
     def set_loglevel(self, level: str) -> None:
         self._loud = level != "no"
@@ -1518,9 +1525,14 @@ class MPV:
 
     def _mistrust(self, state: dopeplayer.State) -> None:
         """A key whose id is right and whose bytes are not is refused nowhere:
-        every picture comes out as a mess. Said as a key that does not fit
-        (core/key_check.py), once."""
-        if self._locked and not self._misfit and state.shown >= 12 and state.damaged >= 0.9 * state.shown:
+        every picture comes out as a mess, or none at all beside the sound.
+        Said as a key that does not fit (core/key_check.py), once."""
+        if self._misfit or not (self._locked or self._unlocked):
+            return
+        if state.shown >= 12 and state.damaged >= 0.9 * state.shown:
+            self._no_fit()
+        elif (state.first_frame_ms < 0 and self._sound_from is not None and self._player is not None
+                and self._player.reason != _FORMAT and state.position - self._sound_from >= NO_PICTURE_S):
             self._no_fit()
 
     def _no_fit(self) -> None:
