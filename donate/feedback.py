@@ -390,6 +390,12 @@ def accept(stats_dir: str, body: dict, build: str = "unknown", today: int = 1) -
         mem["kept"] += bool(row["text"])
         mem["sigs"][sig] = mem["sigs"].get(sig, 0) + 1
         mem["bytes"] += _bytes(row["text"])
+    if row["sig"]:
+        # The report is kept, whatever becomes of the marks.
+        try:
+            _back_again(stats_dir, row)
+        except OSError as e:
+            print(f"[feedback] the marks could not be written: {type(e).__name__}", file=sys.stderr, flush=True)
     if rid:
         # A reply waits to be read: out of the archive, unread (its own id
         # has no mark yet) - its problem too, which the admin page shows an
@@ -722,6 +728,35 @@ def _archived(state: dict) -> dict:
 
 
 MARKS = ("new", "seen", "fixed")
+
+
+def _numbers(version: str) -> tuple:
+    """A version to compare by: its numbers, none for one that has none."""
+    return tuple(int(n[:9]) for n in re.findall(r"[0-9]+", str(version))[:6])
+
+
+def _back_again(stats_dir: str, row: dict) -> None:
+    """A problem marked fixed or archived that comes again is new again -
+    when a newer version than any that had it before reports it: an older
+    one only says that somebody has not updated yet. A crash outside Python
+    always is: every such crash is in the same row (signature), so it can
+    well be another."""
+    key = _sig_key(row["sig"])
+    with _LOCK:
+        data = _state(stats_dir)
+        if data.get(key) != "fixed" and key not in _archived(data):
+            return
+        if not row["sig"].endswith("| a thread outside Python"):
+            had = [_numbers(r.get("version") or "") for r in _rows(stats_dir)
+                   if isinstance(r, dict) and r.get("sig") == row["sig"] and r.get("id") != row["id"]]
+            if _numbers(row["version"]) <= max(had, default=()):
+                return
+        data = _state(stats_dir, write=True)
+        arch = _archived(data)
+        data.pop(key, None)
+        if arch.pop(key, None) is not None:
+            data["archived"] = arch
+        _write_json(_paths(stats_dir)[1], data)
 
 
 def mark(stats_dir: str, key, state: str, threads: bool = False) -> bool:
@@ -1357,7 +1392,7 @@ def summary(stats_dir: str, days: int) -> dict:
             "by_version": sorted(by_version.items(), key=lambda kv: -kv[1]),
             "by_os": sorted(by_os.items(), key=lambda kv: -kv[1]),
             "by_build": sorted(by_build.items(), key=lambda kv: -kv[1]),
-            "groups": group_list[:100], "items": items,
+            "groups": group_list[:500], "items": items,
             "canned": [c for c in desk["canned"] if isinstance(c, dict)], "since": desk.get("since") or 0}
 
 

@@ -76,7 +76,7 @@
   // What the list is narrowed to (Filter), and its order: messages the
   // latest first (a reply brings its report up), problems by how many they
   // hit.
-  let kind = "", topic = "", build = "", version = "", who = "", only = "open";
+  let kind = "", topic = "", build = "", version = "", who = "", only = "all";
   const WORD_SORTS = [["recent", "Latest first"], ["oldest", "Oldest first"], ["unread", "Unread first"]];
   const SORTS = [["count", "Most reported"], ["recent", "Most recent"], ["versions", "Most versions"],
                  ["new", "Newest problem"]];
@@ -555,14 +555,16 @@
   const answeredBy = (a) => (a.by ? nameOf(a.by) + " answered" : "Answered");
   // Others who wrote of the same thing (feedback.py alike()), still kept.
   const likeOf = (x) => (x.like || []).map((id) => rowOf("i:" + id)).filter(Boolean);
+  // Where a problem stands: the three parts of Problems, all of them shown.
+  const PARTS = [["open", "Not fixed"], ["fixed", "Fixed"], ["archived", "Archived"]];
+  const standing = (g) => (g.archived ? "archived" : g.state === "fixed" ? "fixed" : "open");
   // The rows a place holds, before the search and Filter.
   function inView(v) {
     const items = res.items || [], groups = res.groups || [];
     if (v === "todo") { return [items.filter((i) => waitsForMe(i)), groups.filter(newProblem)]; }
     if (v === "waiting") { return [items.filter(waitsForThem), []]; }
     if (v === "done") { return [items.filter(isDone), []]; }
-    return [[], groups.filter((g) => (only === "archived") === !!g.archived &&
-      (only === "all" || only === "archived" || (g.state === "fixed") === (only === "fixed")))];
+    return [[], groups.filter((g) => only === "all" || standing(g) === only)];
   }
   // The places over the page: how many wait in the two that hold work.
   function filtersBar() {
@@ -600,7 +602,7 @@
     $("ib-rows").scrollTop = 0;
   }
   function narrowedBy() {
-    return [kind && view === "problems", topic && view !== "problems", build, version, who, span, view === "problems" && only !== "open"].filter(Boolean).length;
+    return [kind && view === "problems", topic && view !== "problems", build, version, who, span, view === "problems" && only !== "all"].filter(Boolean).length;
   }
   // The search, Filter and Select over the list. The field stays the same
   // one while the lists are drawn again.
@@ -657,7 +659,7 @@
       panel.append(l);
     };
     if (problems) {
-      row("Which", [["open", "Not fixed"], ["fixed", "Fixed"], ["archived", "Archived"], ["all", "All but archived"]], only, (v) => { only = v; });
+      row("Which", [["all", "All of them"]].concat(PARTS), only, (v) => { only = v; });
       row("Kind", [["", "Errors and crashes"], ["error", "Errors"], ["crash", "Crashes"]], kind, (v) => { kind = v; });
     } else {
       row("About", [["", "Everything"]].concat(Object.keys(TOPIC).map((k) => [k, TOPIC[k]])), topic, (v) => { topic = v; });
@@ -672,7 +674,7 @@
     if (n) {
       panel.append(button("Clear the filter", "link", () => {
         const far = span;
-        kind = topic = build = version = who = ""; only = "open"; span = 0;
+        kind = topic = build = version = who = ""; only = "all"; span = 0;
         lists();
         if (far) { show(); }
       }));
@@ -693,9 +695,11 @@
     const unread = (i) => (i.state === "new" ? 1 : 0);
     items.sort({ recent: (a, b) => b.last - a.last, oldest: (a, b) => a.last - b.last,
                  unread: (a, b) => unread(b) - unread(a) || b.last - a.last }[wordSort]);
+    const part = (g) => (found || view !== "problems" ? 0 : PARTS.findIndex(([v]) => v === standing(g)));
     groups.sort({ count: (a, b) => b.count - a.count || b.last - a.last, recent: (a, b) => b.last - a.last,
                   versions: (a, b) => b.versions.length - a.versions.length || b.count - a.count,
                   new: (a, b) => b.first - a.first }[sort]);
+    groups.sort((a, b) => part(a) - part(b));
     return [items, groups];
   }
   function lists() { if (res) { keepFocus(drawLists); } }
@@ -713,9 +717,12 @@
       if (found.alike) { p.append(button("Show all", "link", () => { clearSearch(); lists(); })); }
       parts.push(p);
     }
-    [[items, "Messages"], [groups, found ? "Problems" : view === "problems" ? "Problems" : "New problems"]].forEach(([list, title]) => {
+    const parted = !found && view === "problems";
+    const sections = parted ? PARTS.map(([v, name]) => [groups.filter((g) => standing(g) === v), name])
+      : [[items, "Messages"], [groups, found ? "Problems" : "New problems"]];
+    sections.forEach(([list, title]) => {
       if (!list.length) { return; }
-      if (both) {
+      if (both || parted) {
         const h = mk("h3", "", title);
         h.append(mk("span", "c", num.format(list.length)));
         parts.push(h);
@@ -738,7 +745,7 @@
       : view === "todo" ? ["All done", "Nothing waits for you."]
       : view === "waiting" ? ["Nobody to wait for", "Answers that let the person reply wait here until they do."]
       : view === "done" ? ["Nothing done yet", "What you answer or mark as done ends up here."]
-      : ["No problems", "No errors or crashes that are not fixed."];
+      : ["No problems", "No errors or crashes have come in the last year."];
     p.append(mk("strong", "", title), mk("span", "", line));
     return p;
   }
@@ -1531,7 +1538,7 @@
     }
     wanted = "";
     const v = [view, "todo", "waiting", "done", "problems"].find((p) => inView(p).some((l) => l.indexOf(x) >= 0));
-    if (v) { view = v; } else if (isGroup(x)) { view = "problems"; only = x.archived ? "archived" : "all"; }
+    if (v) { view = v; } else if (isGroup(x)) { view = "problems"; only = "all"; }
     clearSearch();
     lists();
     openRow(rk, true);
