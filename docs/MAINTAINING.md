@@ -1083,8 +1083,8 @@ needs a word with the maintainer first.
   channel scan for a server that offers no list (today the person gives an
   M3U).
 - **Teletext and DVB subtitles**: built. Both in the subtitle menu by
-  language and page ("Swedish - teletext 199"; the pages from the PMT, read
-  from the rewind buffer or a local .ts), the page kept per channel
+  language and page ("Swedish - teletext 199"; the player has a track for
+  each page), the page kept per channel
   (`teletext_pages`), the preferred subtitle language picking a teletext
   page (`core/teletext_subs.py`, `media/teletext_subs.py`). The player
   reads both itself, in every package. The viewer (Teletext…, T) decodes

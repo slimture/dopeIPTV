@@ -753,9 +753,9 @@ nothing above it.  (The cross-edges are the player's overlays -
 visualiser), `media.sleep_timer` (the number typed), `media.origin_pill`, `media.account_notice`
 (where a stream is from) and
 `media.now_playing` (the cover while only sound plays) - -> `ui.theme`
-for their colours, and `media.players`, `media.sleep_timer` and
-`media.teletext_subs` -> `ui.message_box` for what they tell or ask (an
-the sleep timer's minutes, a teletext page),
+for their colours, and `media.players` and `media.sleep_timer`
+-> `ui.message_box` for what they tell or ask (a window that cannot open,
+the sleep timer's minutes),
 and `media.tracks` -> `ui.file_pick` for a subtitle file picked, which is
 why `ui/__init__` exposes `MainWindow` lazily so touching `ui.theme`,
 `ui.message_box` or `ui.file_pick` never drags in the window.)
