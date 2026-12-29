@@ -465,14 +465,14 @@ def test_the_routes_take_several_at_once_from_the_signed_in_admins_page_only():
 def test_the_page_picks_several_and_orders_what_people_wrote():
     with open(os.path.join(HERE, "admin", "feedback.js"), encoding="utf-8") as fh:
         js = fh.read()
-    assert "fb-pick-bar" in js and "e.shiftKey" in js and "prune(\"g\", groups)" in js
-    assert "{ groups: ids }" in js and "{ keys: ids }" in js and "window.confirm(deleteManyWords(" in js
-    assert 'threads: p === "i"' in js and "box.indeterminate" in js
+    assert "function pickBar()" in js and "e.shiftKey" in js and "if (shown.indexOf(k) < 0) { picked.delete(k); }" in js
+    assert "{ keys: ids, groups: keys }" in js and "window.confirm(deleteManyWords(" in js
+    assert "threads: true" in js and "box.indeterminate" in js
     assert '["oldest", "Oldest first"]' in js and '["unread", "Unread first"]' in js
-    assert 'ae.type !== "checkbox"' in js and "--fb-top" in js
+    assert 'ae.type !== "checkbox"' in js
     with open(os.path.join(HERE, "admin", "admin.css"), encoding="utf-8") as fh:
         css = fh.read()
-    for rule in (".fb-pick {", ".fb-pick-bar.on {", ".fb-row.picked .fb-line {", ".fb-line + .fb-meta {"):
+    for rule in (".fb-pick {", ".ib-bar {", ".fb-row.picked .fb-line {"):
         assert rule in css, rule
 
 
@@ -484,14 +484,14 @@ def test_the_page_asks_by_itself_and_has_the_reply_switch_archive_and_delete():
     assert '"&rev=" + encodeURIComponent' in js and "r.same" in js and "r.status === 401" in js
     assert "EVERY = 45000" in js and "count(toAnswer(r))" in js
     # Drawn in place: the open report kept with what is typed, the scroll kept, typing waited for.
-    assert "bodyFor(rk, list)" in js and "keepPlace(anchor)" in js and "busy()" in js and "body.fbForm" in js
-    # The conversation, the switch (on for "needinfo" until flipped), archive and delete.
-    assert '"Let them reply"' in js and 'code === "needinfo"' in js and "body.open = tick.checked" in js
+    assert "keepPlace(anchor)" in js and "if (busy()) { waiting = r; return; }" in js and "c.form = composer(c, r)" in js
+    # The conversation, the switch (on for a question until flipped), archive and delete.
+    assert '"They can reply"' in js and "body.open = f.open" in js
     assert "/admin/feedback-archive" in js and "/admin/feedback-delete" in js and "window.confirm(deleteWords(" in js
-    assert '["archived", "Archived"]' in js and "They replied" in js and 'copyButton("Copy", "fb-copy", () => e.copy)' in js
+    assert '["archived", "Archived"]' in js and "They replied" in js and 'copyButton("Copy", "fb-copy", () => text)' in js
     with open(os.path.join(HERE, "admin", "admin.css"), encoding="utf-8") as fh:
         css = fh.read()
-    for rule in (".fb-thread {", ".fb-entry.reply {", ".fb-open {", ".fb-row.fresh {", ".chip.archived {"):
+    for rule in (".ib-thread {", ".ib-entry.ours {", ".fb-open {", ".fb-row.fresh {", ".chip.status {"):
         assert rule in css, rule
 
 

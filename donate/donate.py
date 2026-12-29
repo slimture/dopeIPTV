@@ -1418,8 +1418,34 @@ ADMIN_GET = ("/admin/admin.js", "/admin/analysis.js", "/admin/logtools.js", "/ad
              ADMIN_WAITLIST, ADMIN_REVIEWS)
 ADMIN_POST = ("/admin/notify-test", "/admin/push-subscribe", "/admin/push-unsubscribe", "/admin/pick",
               "/admin/feedback-mark", "/admin/feedback-reply", "/admin/feedback-archive",
-              "/admin/feedback-delete", "/admin/waitlist-mark", "/admin/waitlist-remove", "/admin/judge",
+              "/admin/feedback-delete", "/admin/feedback-todo", "/admin/feedback-assign", "/admin/feedback-note",
+              "/admin/feedback-canned", "/admin/feedback-find", "/admin/feedback-here", "/admin/waitlist-mark", "/admin/waitlist-remove", "/admin/judge",
               "/admin/review-mark", "/admin/review-delete", "/admin/tips-seen")
+
+
+class Desks:
+    """Which admins have which message open right now, so two of them do not
+    answer the same person: in memory alone, forgotten after FOR seconds."""
+    FOR, MOST = 40, 200
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._at: dict[str, tuple[str, bool, float]] = {}
+
+    def here(self, user: str, key: str, writing: bool, now: float | None = None) -> list[dict]:
+        """*user* has *key* open ("" none); the others who have it."""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self._at = {u: v for u, v in self._at.items() if now - v[2] < self.FOR and u != user}
+            if key and len(self._at) < self.MOST:
+                self._at[user] = (key, writing, now)
+            return [{"user": u, "writing": w} for u, (k, w, _t) in sorted(self._at.items())
+                    if key and k == key and u != user]
+
+
+DESKS = Desks()
+
+
 # From the app: an error report or feedback, sent when its user pressed Send.
 FEEDBACK_POST = "/feedback/report"
 # The app asking whether its reports have answers (with the hashes of its codes).
@@ -1704,7 +1730,7 @@ class Handler(BaseHTTPRequestHandler):
             query = {k: v[0] for k, v in urllib.parse.parse_qs(self.path.partition("?")[2]).items()}
             fb_dir = CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats"))
             if path == "/admin/feedback-item":
-                row = feedback.item(fb_dir, query.get("id", "")[:40])
+                row = feedback.item(fb_dir, query.get("id", "")[:40], query.get("group", "")[:40])
                 return self._send(200, row) if row else self._send(404, {"error": "no such report"})
             if path == "/admin/feedback-copy":      # "Copy all shown": many reports' plain text at once
                 ids = query.get("ids", "")[:feedback.COPY_MOST * 41].split(",")
@@ -1727,12 +1753,14 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001 - the count is not worth a broken summary
                 print(f"[donate] tips count unavailable: {e!r}", file=sys.stderr, flush=True)
                 tips_new = None
+            feedback.desk_since(fb_dir)
             rev = hashlib.sha1((feedback.revision(fb_dir) + reviews.revision(fb_dir) + wl_rev
                                 + ",".join(tips_new if tips_new is not None else ["-"]))
                                .encode()).hexdigest()[:16]
             if query.get("rev") == rev:
                 return self._send(200, {"rev": rev, "same": True})
             body = feedback.summary(fb_dir, fb_days)
+            body.update(me=user, team=self._team(user))
             try:
                 wl_waiting: int | None = sum(_waitlist(a).waiting() for a in waitlist.APPS)
             except waitlist.Broken:
@@ -1984,6 +2012,46 @@ class Handler(BaseHTTPRequestHandler):
         except KeyError:                    # removed by another admin a moment ago
             return self._send(401, {"error": "signed out"})
 
+    @staticmethod
+    def _team(user: str) -> list[dict]:
+        """Everyone who may have a message in hand: the admins, by name."""
+        auth = _auth()
+        try:
+            return [{"user": a["user"], "name": a["name"]} for a in auth.account(user)["admins"]]
+        except auth.AuthError:              # before the first admin exists: the one signed in alone
+            return [{"user": user, "name": user}]
+
+    def _feedback_desk(self, user: str, what: str, data: dict) -> None:
+        """What the admins do among themselves with a report or a problem:
+        back to do, who has it in hand, a note, the saved answers, a search
+        (posted, so its words are in no server log) and who has it open."""
+        import admin
+        import feedback
+        fb_dir = CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats"))
+        key = str(data.get("key") or "")
+        keys = data.get("keys") if isinstance(data.get("keys"), list) else key
+        if what == "find":
+            return self._send(200, feedback.find(fb_dir, str(data.get("q") or "")[:200]))
+        if what == "here":
+            return self._send(200, {"others": DESKS.here(user, key[:40], data.get("writing") is True)})
+        if what == "canned":
+            if data.get("delete"):
+                ok = feedback.canned_delete(fb_dir, str(data["delete"]))
+                return self._send(200 if ok else 400, {"ok": ok})
+            cid = feedback.canned_save(fb_dir, str(data.get("id") or ""), str(data.get("title") or ""),
+                                       str(data.get("text") or ""), user)
+            return self._send(200 if cid else 400, {"ok": bool(cid), "id": cid})
+        if what == "todo":
+            ok = feedback.todo(fb_dir, keys)
+        elif what == "assign":
+            who = str(data.get("who") or "")
+            ok = (not who or who in [a["user"] for a in self._team(user)]) and feedback.assign(fb_dir, keys, who)
+        elif data.get("delete"):
+            ok = feedback.note_delete(fb_dir, key, str(data["delete"]), user)
+        else:
+            ok = feedback.note(fb_dir, key, str(data.get("text") or ""), user)
+        return self._send(200 if ok else 400, {"ok": ok})
+
     def _admin_post(self, path: str) -> None:
         """Turning a device's notifications on or off, a test, a group of the
         Analysis tab's visits in full, the Account tab, the Feedback tab's
@@ -2021,12 +2089,28 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin/feedback-reply":
             import admin
             import feedback
-            let = data.get("open")
-            ok = feedback.add_reply(CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats")),
-                                    str(data.get("target") or ""), str(data.get("key") or ""),
-                                    str(data.get("code") or ""), str(data.get("text") or ""),
-                                    str(data.get("version") or ""), let if isinstance(let, bool) else None)
+            let, known = data.get("open"), data.get("known")
+            try:
+                ok = feedback.add_reply(CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats")),
+                                        str(data.get("target") or ""), str(data.get("key") or ""),
+                                        str(data.get("code") or ""), str(data.get("text") or ""),
+                                        str(data.get("version") or ""), let if isinstance(let, bool) else None,
+                                        by=user, known=known if type(known) is int else None)
+            except feedback.Changed:
+                return self._send(409, {"ok": False, "error": "answered"})
+            except feedback.Gone:
+                return self._send(410, {"ok": False, "error": "gone"})
+            # What the admin chose to follow it: done here, so it happens
+            # though the page was left as the answer went.
+            then, on = data.get("then"), str(data.get("on") or "")
+            if ok and then in ("todo", "done", "fixed", "read"):
+                kept = feedback.after_reply(CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats")),
+                                            on, data.get("group") is True, then)
+                return self._send(200, {"ok": True, "then": kept})
             return self._send(200 if ok else 400, {"ok": ok})
+        if path in ("/admin/feedback-todo", "/admin/feedback-assign", "/admin/feedback-note",
+                    "/admin/feedback-canned", "/admin/feedback-find", "/admin/feedback-here"):
+            return self._feedback_desk(user, path[len("/admin/feedback-"):], data)
         if path == "/admin/feedback-archive":
             import admin
             import feedback
