@@ -298,6 +298,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - A recording of a programme from the archive ends when its stream does. Some servers
   made the player ask for it again until the recording's time was up, or record it
   from its beginning once more.
+- An encrypted live channel whose key does not fit says so. It played its sound with
+  no picture and no reason.
+- The menu line *Teletext page…*, which did nothing, is gone: each page with subtitles
+  is in the menu by itself.
 
 ### Removed
 

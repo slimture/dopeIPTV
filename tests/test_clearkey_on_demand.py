@@ -461,3 +461,17 @@ def test_a_wrong_key_reaches_the_window_through_the_rewind_buffer(tmp_path, qapp
         httpd.shutdown()
         httpd.server_close()
     assert len(told) == wrong
+
+
+@_REAL
+@pytest.mark.parametrize("picture", [True, False])
+def test_a_radio_station_with_keys_is_not_missing_a_picture(picture):
+    """Ten seconds of sound alone doubt the key only where there is a picture to show."""
+    core = playing_core()
+    try:
+        core._unlocked, core._sound_from = True, 0.0
+        core._media = SimpleNamespace(has_video=picture)
+        core._mistrust(SimpleNamespace(shown=0, damaged=0, first_frame_ms=-1, position=60.0))
+        assert core._misfit is picture
+    finally:
+        core.terminate()

@@ -1504,7 +1504,7 @@ class MPV:
             return
         if state.shown >= 12 and state.damaged >= 0.9 * state.shown:
             self._no_fit()
-        elif (state.first_frame_ms < 0 and self._sound_from is not None and self._player is not None
+        elif (self._media.has_video and state.first_frame_ms < 0 and self._sound_from is not None and self._player is not None
                 and self._player.reason != _FORMAT and state.position - self._sound_from >= NO_PICTURE_S):
             self._no_fit()
 
