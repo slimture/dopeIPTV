@@ -295,9 +295,8 @@ def build_audio(ctx: SettingsContext) -> None:
     # chosen is kept for the day it can (media/players.lacks).
     from ..core import nerd
     past = " " + tr("sound_untouched_note") if nerd.sends_untouched(win.settings) and not lacks("audio-spdif") else ""
-    night_box = c.toggle(tr("night_mode"), night_mode.enabled(win.settings) and not lacks("af"),
-                         tr("player_lacks") if lacks("af") else tr("night_mode_hint") + past)
-    night_box.setEnabled(not lacks("af"))
+    night_box = c.toggle(tr("night_mode"), night_mode.enabled(win.settings),
+                         tr("night_mode_hint") + past)
     # Each channel's own volume, learnt by itself (core/channel_volume.py).
     chvol_box = c.toggle(tr("setting_channel_volume"), channel_volume.enabled(win.settings),
                          tr("setting_channel_volume_hint"))
@@ -336,9 +335,8 @@ def build_audio(ctx: SettingsContext) -> None:
     # One's own music and the radio (ui/mw_now_playing.py): an even loudness
     # from the songs' own tags, and the cover and words where the picture is.
     c = audio.card(tr("nav_music"), section=2)
-    level_box = c.toggle(tr("set_music_level"), is_on(np_keys.LEVEL_KEY, "true") and not lacks("replaygain"),
-                         tr("player_lacks") if lacks("replaygain") else tr("set_music_level_hint") + past)
-    level_box.setEnabled(not lacks("replaygain"))
+    level_box = c.toggle(tr("set_music_level"), is_on(np_keys.LEVEL_KEY, "true"),
+                         tr("set_music_level_hint") + past)
     # A song and a video at once: the song beside the video, the video
     # muted until its sound is turned on (ui/mw_side_music.py).
     beside_box = win._combo([(beside.ASK, tr("beside_opt_ask")), (beside.BOTH, tr("beside_both")),
@@ -346,13 +344,12 @@ def build_audio(ctx: SettingsContext) -> None:
     c.row(tr("setting_beside"), beside_box, tr("setting_beside_hint"))
 
     def music_style():
-        if is_on(np_keys.COVER_KEY, "true") or not is_on("vis_on", "true") or lacks("lavfi-complex"):
+        if is_on(np_keys.COVER_KEY, "true") or not is_on("vis_on", "true"):
             return "cover"
         return win.settings.value("vis_style", "bars")
 
     style_box = win._combo([("cover", tr("np_cover_words")),
-                            *((s, tr(f"vis_style_{s}")) for s in AudioEffectsMixin.VIS_STYLES
-                              if not lacks("lavfi-complex"))],
+                            *((s, tr(f"vis_style_{s}")) for s in AudioEffectsMixin.VIS_STYLES)],
                            music_style())
     c.row(tr("vis_title"), style_box)
     # Decoding before Video: what decides whether 4K plays smoothly at all
@@ -433,14 +430,14 @@ def build_audio(ctx: SettingsContext) -> None:
     def commit_audio(put, changed: set, final: bool) -> None:
         put("audio_lang", alang_box.currentData())
         # Only when switched: off and never set is no setting.
-        if night_box.isEnabled() and night_box.isChecked() != night_mode.enabled(win.settings):
+        if night_box.isChecked() != night_mode.enabled(win.settings):
             put(night_mode.KEY, flag(night_box))
         if night_mode.KEY in changed and win.player:
             win.player.set_night_mode(night_box.isChecked())
         if chvol_box.isChecked() != channel_volume.enabled(win.settings):
             put(channel_volume.SWITCH, flag(chvol_box))     # on and never set: no setting
         # On and never set: no setting, as the switches above.
-        if level_box.isEnabled() and level_box.isChecked() != is_on(np_keys.LEVEL_KEY, "true"):
+        if level_box.isChecked() != is_on(np_keys.LEVEL_KEY, "true"):
             put(np_keys.LEVEL_KEY, flag(level_box))
         if beside_box.currentData() != beside.choice(win.settings):
             put(beside.KEY, beside_box.currentData())

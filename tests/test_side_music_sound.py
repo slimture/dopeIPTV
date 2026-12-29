@@ -32,7 +32,6 @@ def until(done, ms=8000):
     return done()
 
 
-
 got = []
 FakeSide.set_sound = lambda self, device, af: got.append((device, af))
 w._start_playback(*CHANNEL, item=one)
@@ -47,9 +46,6 @@ w._sm_tick()
 out["changed"] = got[-1]
 w._sm_step(1)                   # and the next song has them from its start
 out["next"] = [side().plays[-1]["af"]]
-player._night_refused = True    # this ffmpeg cannot build it: never a silent song
-w._sm_tick()
-out["refused"] = got[-1][1]
 print("RESULT" + json.dumps(out), flush=True)
 os._exit(0)
 """
@@ -78,7 +74,6 @@ def test_the_output_night_mode_and_the_equaliser_reach_the_song_that_plays(seen)
     assert device == "alsa/other"
     assert af.startswith("3.0,0.0") and af.endswith(NIGHT)
     assert seen["next"] == [af]
-    assert seen["refused"] == af.removesuffix(NIGHT)
 
 
 def test_the_core_is_told_once_and_only_what_changed():
@@ -99,8 +94,8 @@ def test_the_core_is_told_once_and_only_what_changed():
     sd.set_sound("alsa/other", "")
     sd.set_sound("alsa/other", "")
     assert core.told == [("audio-device", "alsa/other")]
-    sd.set_sound("alsa/gone", "@x:lavfi=[anull]")
-    assert core.told[1:] == [("af", "@x:lavfi=[anull]"), ("audio-device", "auto")]
+    sd.set_sound("alsa/gone", "3.0")
+    assert core.told[1:] == [("equalizer", "3.0"), ("night-mode", "no"), ("audio-device", "auto")]
 
 
 def test_the_equaliser_and_night_mode_reach_the_player_for_real():

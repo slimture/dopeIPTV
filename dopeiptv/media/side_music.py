@@ -33,19 +33,12 @@ from PyQt6.QtCore import QObject, pyqtSignal
 from ..core import sound_output
 from ..core.log import log
 
-#: mpv's own scripts this core never needs (an older libmpv that lacks some
-#: of these options is tried with fewer, then none).
-
-
-#: Night mode, after the equaliser's numbers, in what our own player is given.
+#: Night mode, after the equaliser's numbers (*af* below).
 NIGHT = "|night"
 
 
-def shape(core: Any, af: Any) -> tuple[tuple[str, Any], ...]:
-    """What *af* sets on *core*: mpv's filters, or our own player's
-    equaliser and night mode (it takes no filters)."""
-    if getattr(type(core), "shapes_sound", False) is not True:
-        return (("af", af),)
+def shape(af: Any) -> tuple[tuple[str, Any], ...]:
+    """What *af* - the equaliser's numbers and NIGHT - sets on the player."""
     text = str(af or "")
     return (("equalizer", text.removesuffix(NIGHT)),
             ("night-mode", "yes" if text.endswith(NIGHT) else "no"))
@@ -64,17 +57,13 @@ class SideMusic(QObject):
         self.url = ""
         self.station = False
         self._applied = False
-        #: The sound output and the audio filter asked for last.
+        #: The sound output, and the equaliser and night mode, asked for last.
         self._sound = (sound_output.AUTO, "")
 
     # -- the core ------------------------------------------------------------------------
     def _station_options(self, core: Any) -> None:
         """What the docked player's core has for a stream on the network."""
-        for name, value in (("user-agent", "dopeIPTV/1.0"), ("network-timeout", 30),
-                            ("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1,"
-                                               "reconnect_on_network_error=1,"
-                                               "reconnect_delay_max=5"),
-                            ("cache", "yes")):
+        for name, value in (("user-agent", "dopeIPTV/1.0"), ("cache", "yes")):
             try:
                 core[name] = value
             except Exception as e:
@@ -116,10 +105,9 @@ class SideMusic(QObject):
     def play(self, url: str, start: float = 0.0, volume: float | None = None,
              device: str = sound_output.AUTO, replaygain: str = "no", af: Any = "",
              station: bool = False) -> bool:
-        """*url* from *start* seconds, at *volume*, on *device*, with mpv's
-        *replaygain* and the audio filter *af* ("" none: the equaliser's, as
-        the docked player builds it); False where no core could be made or
-        mpv would not take it. *station*: a radio station's address."""
+        """*url* from *start* seconds, at *volume*, on *device*, with
+        *replaygain* and the equaliser and night mode in *af* (shape; ""
+        neither); False where no core could be made or it would not take it. *station*: a radio station's address."""
         if station:
             from ..core import stream_address
             why = stream_address.refusal(url)       # a network stream alone
@@ -149,7 +137,7 @@ class SideMusic(QObject):
             if volume is not None:
                 core["volume"] = max(0.0, min(130.0, float(volume)))
             core["start"] = f"{float(start):.3f}" if start > 0 else "none"
-            for name, value in (("replaygain", replaygain), *shape(core, af)):
+            for name, value in (("replaygain", replaygain), *shape(af)):
                 try:
                     core[name] = value
                 except Exception as e:
@@ -170,7 +158,7 @@ class SideMusic(QObject):
         return True
 
     def set_sound(self, device: str, af: str) -> None:
-        """The sound output and the audio filter changed while a song plays:
+        """The sound output, or the equaliser and night mode, changed while a song plays:
         onto the core at once, nothing written while they are the same."""
         core = self._core
         if core is None or (device, af) == self._sound:
@@ -178,7 +166,7 @@ class SideMusic(QObject):
         old, self._sound = self._sound, (device, af)
         try:
             if af != old[1]:
-                for name, value in shape(core, af):
+                for name, value in shape(af):
                     core[name] = value
             if device != old[0]:
                 if device != sound_output.AUTO and not sound_output.present(

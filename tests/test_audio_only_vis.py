@@ -1,11 +1,12 @@
 """An audio-only stream from a source (an iHeart channel in an M3U) gets the
-visualiser once mpv lists its tracks; a stream with video never gets a
-filter graph written. No libmpv: fake track lists and a fake core."""
+visualiser once the player lists its tracks; a stream with video never gets
+one. Fake track lists and a fake core."""
 from __future__ import annotations
 
 import pytest
 
 from dopeiptv.core import stream_info
+from dopeiptv.ui.theme import P
 
 AUDIO = {"type": "audio", "id": 1, "selected": True, "codec": "aac"}
 VIDEO = {"type": "video", "id": 1, "selected": True, "codec": "h264"}
@@ -29,21 +30,6 @@ STILL = {"type": "video", "id": 2, "albumart": False, "image": True, "codec": "m
 ])
 def test_audio_only_reads_the_track_list(tracks, expected):
     assert stream_info.audio_only(tracks) is expected
-
-
-@pytest.fixture(autouse=True)
-def _a_player_that_draws_sound(monkeypatch):
-    """The visualiser's own rules, whichever player is in (ours draws none yet)."""
-    from dopeiptv.media import players
-    monkeypatch.setattr(players, "lacks", lambda option: False)
-
-
-def test_a_player_without_a_visualiser_is_never_asked_for_one(monkeypatch):
-    from dopeiptv.media import players
-    monkeypatch.setattr(players, "lacks", lambda option: option == "lavfi-complex")
-    w = _window()
-    _play(w, "http://h/radio", audio_only=True)
-    assert not [c for c in w.player.calls if c[0] == "vis" and c[1]]
 
 
 class _Settings:
@@ -159,7 +145,6 @@ def _real_set_visualiser(on, style, playing, before=(False, ""), song=False):
     class _P:
         video = _Video()
         _vis_now = before
-        _vis_filter = EmbeddedPlayer._vis_filter
         set_visualiser = EmbeddedPlayer.set_visualiser
 
     p = _P()
@@ -172,24 +157,22 @@ def _real_set_visualiser(on, style, playing, before=(False, ""), song=False):
     return p.video.mpv.writes
 
 
+OFF = [("visualizer-color", P["accent"]), ("visualizer", "no")]
+
+
 def test_returning_to_the_cover_gives_the_song_its_audio_track_back():
     before = (True, "wave")
     assert _real_set_visualiser(False, "wave", True, before, song=True) == [
-        ("lavfi-complex", ""), ("file-local-options/aid", "no"), ("file-local-options/aid", 1)]
+        *OFF, ("file-local-options/aid", "no"), ("file-local-options/aid", 1)]
     # Moving on to a video must not select any of its tracks.
-    assert _real_set_visualiser(False, "wave", False, before, song=True) == [("lavfi-complex", "")]
+    assert _real_set_visualiser(False, "wave", False, before, song=True) == OFF
 
 
-def test_put_up_while_playing_starts_the_sound_where_it_is_for_that_file():
-    writes = _real_set_visualiser(True, "bars", playing=True)
-    assert writes[0] == ("file-local-options/initial-audio-sync", False)
-    assert writes[1][0] == "lavfi-complex" and "showcqt" in writes[1][1]
-    # Before a load (music, a radio station) only the graph, as it was.
-    writes = _real_set_visualiser(True, "bars", playing=False)
-    assert [k for k, _ in writes] == ["lavfi-complex"]
-    # Taking it down touches nothing else; unchanged writes nothing.
-    assert _real_set_visualiser(False, "bars", True, before=(True, "bars")) == [
-        ("lavfi-complex", "")]
+def test_a_style_is_a_name_and_the_accent_written_only_when_it_changes():
+    for playing in (True, False):
+        assert _real_set_visualiser(True, "bars", playing=playing) == [
+            ("visualizer-color", P["accent"]), ("visualizer", "bars")]
+    assert _real_set_visualiser(False, "bars", True, before=(True, "bars")) == OFF
     assert _real_set_visualiser(True, "wave", True, before=(True, "wave")) == []
 
 
@@ -372,17 +355,9 @@ def test_stopped_is_not_audio_only():
 
 # -- the styles ----------------------------------------------------------------
 
-def test_every_style_has_a_graph_and_a_name():
+def test_every_style_has_a_name():
     from dopeiptv.i18n import _STRINGS
     from dopeiptv.media.embedded import EmbeddedPlayer
-
-    graphs = {s: EmbeddedPlayer._vis_filter(None, s) for s in EmbeddedPlayer.VIS_STYLES}
-    assert {"scope", "freqs"} <= set(graphs)
-    assert len(set(graphs.values())) == len(graphs)
-    for style, graph in graphs.items():
-        assert graph.startswith("[aid1]asplit=2[ao][a];[a]aselect=not(isnan(pts)),")
-        assert graph.endswith("[vo]")
+    assert len(set(EmbeddedPlayer.VIS_STYLES)) == 5
+    for style in EmbeddedPlayer.VIS_STYLES:
         assert f"vis_style_{style}" in _STRINGS
-    # Drawn on a transparent canvas: made opaque (mpv shows a checkerboard).
-    for style in ("wave", "scope", "freqs"):
-        assert ",format=rgb24[vo]" in graphs[style]

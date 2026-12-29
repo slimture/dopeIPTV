@@ -25,7 +25,6 @@ from ..core import audiotags, lyrics
 from ..core.log import log
 from ..core.workers import run_async
 from ..media.now_playing import NowPlaying
-from ..media.players import lacks
 from ..media.song_queue import SongRow
 from .mw_music_server import server_song
 
@@ -78,8 +77,7 @@ class _Coming(Sequence):
 class _NowPlayingMixin:
 
     def _np_cover_on(self) -> bool:
-        # A player that draws no visualiser would leave the pane black.
-        return str(self.settings.value(COVER_KEY, "true")) == "true" or lacks("lavfi-complex")
+        return str(self.settings.value(COVER_KEY, "true")) == "true"
 
     def _np_cover_choose(self, on: bool = True) -> None:
         """(the player's menu) The cover and words in the picture's place:

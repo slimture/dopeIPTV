@@ -3352,7 +3352,6 @@
   "sa_recording_set": "سيُسجَّل {title} من {source}.",
   "sa_open_series": "فتح المسلسل",
   "sa_from_source": "من {source}",
-  "night_refused": "تعذّر تشغيل الوضع الليلي لهذا البث",
   "nerd_ck_server_ours": "خادم dopeIPTV يعمل بالفعل على هذا الحاسوب (شُغِّل من الطرفية أو عند تسجيل الدخول) – على المنفذ {port}. أوقفه أو اختر منفذًا آخر.",
   "nerd_ck_server_ours_app": "نافذة أخرى من dopeIPTV على هذا الحاسوب تقدّم الخادم بالفعل على المنفذ {port}. أوقف خادمها أو اختر منفذًا آخر.",
   "nerd_ck_server_taken": "المنفذ {port} يستخدمه برنامج آخر.",

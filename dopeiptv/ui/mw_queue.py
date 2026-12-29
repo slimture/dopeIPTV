@@ -431,10 +431,9 @@ class _QueueMixin:
             log.debug("audio visuals failed: %s", e)
 
     def _vis_wanted(self) -> bool:
-        """A visualiser is chosen, and the player can draw one: else the
-        cover and the words stand there, never a black pane."""
-        from ..media.players import lacks
-        return self.settings.value("vis_on", "true") == "true" and not lacks("lavfi-complex")
+        """A visualiser is chosen: else the cover and the words stand
+        there, never a black pane."""
+        return self.settings.value("vis_on", "true") == "true"
 
     def _vis_choose(self, on: bool, style: str) -> None:
         """Remember the visualiser choice and apply it to what is playing:

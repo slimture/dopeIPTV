@@ -996,7 +996,7 @@ for width in (300, 420, 1280):
     assert not b.wordWrap() and b.width() < 120, (width, b.geometry())
     one_line = b.height()
     # A long notice: never past the picture's edges, never cut.
-    p.show_number_entry(tr("night_refused"), 4000)
+    p.show_number_entry("Night mode could not be turned on for this stream", 4000)
     g = b.geometry()
     assert g.left() >= 8 and g.right() <= width - 8, (width, g)
     assert g.height() >= b.heightForWidth(g.width()) >= one_line, (width, g)

@@ -4089,7 +4089,6 @@ _STRINGS: dict[str, dict[str, str]] = {
     "night_mode_hint": {"en": "Brings loud adverts, bangs and scenes down towards the level of speech, so the volume can stay where it is. Never louder; speech stays as it is. Turns on at once, the stream plays on."},
     "night_on": {"en": "Night mode on"},
     "night_off": {"en": "Night mode off"},
-    "night_refused": {"en": "Night mode could not be turned on for this stream"},
     "sc_night_mode": {"en": "Night mode (sound)"},
     # Playback speed (media/speed.py, core/play_speed.py)
     "opt_speed": {"en": "Speed"},

@@ -637,14 +637,10 @@ class _SideMusicMixin:
         return channel_volume.STATIONS, offset
 
     def _sm_af(self) -> str:
-        """The equaliser's filter and night mode's, as the player has them
-        ("" for neither): our own the numbers and a word (side_music.shape)."""
-        night = night_mode.enabled(self.settings) and not getattr(
-            self.player, "_night_refused", False)
-        from ..media import players, side_music
-        if getattr(getattr(players._libmpv, "MPV", None), "shapes_sound", False) is True:
-            return self._sm_eq() + (side_music.NIGHT if night else "")
-        return ",".join(f for f in (self._sm_eq(), night_mode.entry() if night else "") if f)
+        """The equaliser and night mode, as the player has them ("" for
+        neither): the numbers and a word (side_music.shape)."""
+        from ..media import side_music
+        return self._sm_eq() + (side_music.NIGHT if night_mode.enabled(self.settings) else "")
 
     def _sm_eq(self) -> str:
         try:
@@ -653,13 +649,7 @@ class _SideMusicMixin:
             return ""
         if not on or not any(abs(g) > 0.05 for g in gains):
             return ""
-        from ..media import players
-        if getattr(getattr(players._libmpv, "MPV", None), "shapes_sound", False) is True:
-            return ",".join(f"{max(-12.0, min(12.0, g)):.1f}" for g in gains)
-        from ..media.audio_effects import AudioEffectsMixin
-        parts = [f"equalizer=f={f}:width_type=o:width=1:g={max(-12.0, min(12.0, g)):.1f}"
-                 for f, g in zip(AudioEffectsMixin.EQ_BANDS, gains, strict=False)]
-        return f"@{AudioEffectsMixin.EQ_LABEL}:lavfi=[" + ",".join(parts) + "]"
+        return ",".join(f"{max(-12.0, min(12.0, g)):.1f}" for g in gains)
 
     def _sm_step(self, direction: int) -> bool:
         """The next or previous song that plays; previous after the first

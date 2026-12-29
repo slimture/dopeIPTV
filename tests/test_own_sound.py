@@ -1,5 +1,5 @@
 """The sound on our own player: the equaliser, night mode, even loudness and more
-than full volume are words of its own - no filter is asked of it -, and where sound
+than full volume are words of its own, and where sound
 goes untouched to an amplifier the controls say they are not heard."""
 from __future__ import annotations
 
@@ -12,8 +12,6 @@ from dopeiptv.media.audio_effects import AudioEffectsMixin
 
 
 class Core(dict):
-    shapes_sound = True
-
     def command(self, *what):
         raise AssertionError(f"a filter was asked for: {what}")
 
@@ -41,9 +39,8 @@ def test_the_equaliser_is_ten_numbers_and_flat_is_none():
 
 def test_night_mode_is_a_word():
     m = Player().video.mpv
-    assert night_mode.apply(m, True) and m["night-mode"] == "yes" and night_mode.has_filter(m)
-    assert not night_mode.rescue_sound(m), "no filter to take off"
-    assert night_mode.apply(m, False) and not night_mode.has_filter(m)
+    assert night_mode.apply(m, True) and m["night-mode"] == "yes" and night_mode.is_on(m)
+    assert night_mode.apply(m, False) and not night_mode.is_on(m)
 
 
 def test_louder_than_full_is_kept_and_only_what_is_offered():

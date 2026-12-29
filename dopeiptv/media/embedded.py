@@ -744,11 +744,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     track_selected = pyqtSignal(str, object)  # "aid"/"sid", track id or "no"
     subtitle_added = pyqtSignal(str)          # a subtitle file now showing
     # Night mode switched on or off - the options menu, the window's key or
-    # Settings: the window says so (night_mode_failed: the core refused it).
+    # Settings: the window says so.
     night_mode_changed = pyqtSignal(bool)
-    # A stream's sound did not start through the night filter: it plays
-    # without it now, and the window says so.
-    night_mode_refused = pyqtSignal()
     # (mpv's thread, or this one) A picture of what plays: its path, and
     # whether it was saved (media/snapshot.py).
     picture_taken = pyqtSignal(str, bool)
@@ -881,14 +878,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._loop_this = False
         # Night mode for the sound (core/night_mode.py): whether it is
         # wanted, and what the core was last given (its weakref, on/off) -
-        # so a play() that changes nothing writes nothing to mpv, and a core
-        # never given the filter is never touched while it is off.
+        # so a play() that changes nothing writes nothing.
         self._night_on = night_mode.enabled(settings)
         self._night_core = None
         self._night_now = False
-        # That core refused the filter: not asked again until night mode
-        # is switched (a new core is asked afresh).
-        self._night_refused = False
         # The window's key for it, shown in the options menu ("" for none).
         self.night_key = None
         # Docked video-box height scales with the display so the mini player
@@ -1319,8 +1312,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # The loading indicator over the picture (media/loading_overlay.py):
         # a sibling of the video like the overlays above, never its child.
         self._init_loading()
-        # Night mode: did a stream's sound start through its filter?
-        self._ld_event.connect(self._night_on_event)
         self._ld_event.connect(self._movie_seek_event)
         # A ClearKey key that does not fit, told by the decoders.
         self._kw_init()
@@ -3233,17 +3224,15 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         key = self.night_key() if callable(self.night_key) else ""
         night = menu.addAction(tr("night_mode") + (f"\t{key}" if key else ""))
         night.setCheckable(True)
-        night.setChecked(self._night_on and not lacks("af"))
-        night.setEnabled(not lacks("af"))
+        night.setChecked(self._night_on)
         night.setToolTip(tr("night_mode_hint"))
         night.triggered.connect(self._night_from_menu)
         # The equaliser, and (for music, where the video pane is otherwise
         # a black rectangle) which visualiser to draw.
         eq_act = menu.addAction(tr("eq_title"))
-        eq_act.setEnabled(not lacks("af"))
         eq_act.triggered.connect(
             lambda: self.open_equaliser and self.open_equaliser())
-        if m is not None and night_mode.shapes_sound(m):
+        if m is not None:
             boost = submenu(menu, tr("opt_boost"))
             for times in self.BOOSTS:
                 a = boost.addAction(tr("option_off") if times == 1 else f"{times * 100:.0f} %")
@@ -3272,7 +3261,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             off.setChecked(not cover_on and not self._vis_on_get())
             off.triggered.connect(lambda: self._vis_pick(None))
         vis.addSeparator()
-        for style in () if lacks("lavfi-complex") else self.VIS_STYLES:
+        for style in self.VIS_STYLES:
             a = vis.addAction(tr(f"vis_style_{style}"))
             a.setCheckable(True)
             a.setChecked(not cover_on and self._vis_on_get() and cur_style == style)

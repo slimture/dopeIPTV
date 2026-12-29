@@ -105,8 +105,6 @@ _FOLLOWED = frozenset(("ab-loop-a", "ab-loop-b", "http-header-fields-append", "k
 _LACKS = frozenset((
     "interpolation", "glsl-shaders", "demuxer-lavf-probesize", "demuxer-max-bytes", "cache-secs",
     "network-timeout", "reconnect-delay-max"))
-if not hasattr(dopeplayer.Player, "equalizer"):     # one from before it did anything to the sound
-    _LACKS |= {"af", "replaygain"}
 if sys.platform == "darwin":        # its sound output sends nothing untouched yet
     _LACKS |= {"audio-spdif"}
 #: The sound that can go untouched to an amplifier, as mpv and the player both name it.
@@ -337,10 +335,6 @@ class MPV:
     #: Not seekable says only that a stream has no length, not that it is live.
     unsure_of_archives = True
     lacks = _LACKS
-    #: It draws sound as a figure by itself: "visualizer", no filter graph.
-    draws_sound = True
-    #: Equaliser, night mode and more than full volume are words of its own, no filters.
-    shapes_sound = "af" not in _LACKS
     #: A list that only names another address is followed as far as it is told (core/net_bridge.follow_schemes).
     follows_lists = True
     #: It can record without playing (core/own_recorder.py).
@@ -549,7 +543,7 @@ class MPV:
         return done
 
     def _do_loadfile(self, url: str, mode: str = "replace", *rest: Any) -> None:
-        if mode != "replace" and (mode != "append" or not self.shapes_sound):
+        if mode not in ("replace", "append"):
             raise RuntimeError("dopeplayer keeps no playlist")
         options = _file_options(str(rest[-1])) if rest else {}
         for name, value in options.items():
@@ -1365,7 +1359,7 @@ class MPV:
 
     def _apply_sound(self) -> None:
         """The listener's own, at once; nothing of it touches sound sent as it is."""
-        if self._player is not None and self.shapes_sound:
+        if self._player is not None:
             even = self._wish("replaygain")
             for name, value in (("equalizer", str(self._wish("equalizer") or "")),
                                 ("night-mode", "yes" if _on(self._wish("night-mode")) else "no"),
@@ -1375,7 +1369,7 @@ class MPV:
     def _said_of_it(self) -> dict[str, str]:
         """What the song, or a station just now, says it is called."""
         with self._signs:
-            if self._player is None or not self._loaded or not self.shapes_sound:
+            if self._player is None or not self._loaded:
                 return {}
             said = self._player.tags
         title, artist = said.get("title", ""), said.get("artist", "")
@@ -1386,7 +1380,7 @@ class MPV:
     def cover(self) -> bytes | None:
         """The picture inside what plays."""
         with self._signs:
-            return self._player.cover if self._player is not None and self._loaded and self.shapes_sound else None
+            return self._player.cover if self._player is not None and self._loaded else None
 
     def _apply_tracks(self) -> None:
         player = self._player

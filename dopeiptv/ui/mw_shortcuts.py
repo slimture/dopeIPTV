@@ -88,21 +88,9 @@ class _ShortcutsMixin:
     def _night_mode_told(self, on: bool) -> None:
         """Night mode was switched - the key, the player's menu or Settings:
         said once, the same way for all of them, in the picture's corner
-        (the status line when no picture shows). A core that refused the
-        filter is said too."""
-        p = self.player
-        if p is None:
-            return
-        if on and p.night_mode_failed():
-            self._night_mode_refused()
-        else:
+        (the status line when no picture shows)."""
+        if self.player is not None:
             self._night_say(tr("night_on" if on else "night_off"), 1500)
-
-    def _night_mode_refused(self) -> None:
-        """Night mode is on, but the stream plays without its filter: the
-        core refused it, as it was switched on or as a stream's sound
-        started (media/audio_effects.py _night_on_event)."""
-        self._night_say(tr("night_refused"), 4000)
 
     def _night_say(self, text: str, ms: int) -> None:
         p = self.player
