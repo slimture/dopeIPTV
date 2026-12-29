@@ -34,13 +34,11 @@ Settings → Posters & info) and `DOPEIPTV_OPENSUBTITLES_KEY`.
 
 ## Before you open a pull request
 
-Run the same quality gate as CI - the first three are what CI runs, the
-last is the check every release build makes - all four must pass:
+Run the same quality gate as CI - the first is lint, types and the tests, the
+last is the check every release build makes - both must pass:
 
 ```bash
-ruff check dopeiptv tests              # lint (pyflakes, bugbear, comprehensions)
-mypy                                   # types (scoped via pyproject.toml)
-QT_QPA_PLATFORM=offscreen pytest -q    # full suite, headless
+python3 tools/check.py                 # ruff, mypy and the whole suite twice (--quick while you work)
 python3 dopeiptv.py --self-check       # the player loads and reads what it must
 ```
 

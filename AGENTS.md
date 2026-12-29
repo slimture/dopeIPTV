@@ -293,7 +293,7 @@ Guide, Multiview, Recording, Casting, TV mode and remotes), CONTENT (Sources, Ho
 files, Posters and info), SERVICES (watch history -
 Trakt, Simkl -, Sync, Integrations, Home server), SYSTEM (General, Privacy and data, Appearance, Keyboard
 shortcuts, Profiles, Parental lock, Advanced) and NERD (Status, Network, Boxes and lists, Player, Remote
-and automation, Diagnostics). Every row there is today, page by page and
+and automation, Diagnostics, Player settings, Scripts). Every row there is today, page by page and
 section by section with the key it stores, is in
 [`docs/SETTINGS_MAP.md`](docs/SETTINGS_MAP.md) - look there first, and add
 the new row to it (`tests/test_settings_map.py` checks every page is in one

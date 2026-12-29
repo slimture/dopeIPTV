@@ -7,9 +7,7 @@
 
 <!-- Real provider / demo mode? Which OS? What did you actually click/run? -->
 
-- [ ] `ruff check dopeiptv tests` passes
-- [ ] `mypy` passes
-- [ ] `QT_QPA_PLATFORM=offscreen pytest -q` passes (true exit code, not piped away)
+- [ ] `python3 tools/check.py` passes (lint, types and the tests; true exit code, not piped away)
 - [ ] `python3 dopeiptv.py --self-check` passes
 
 ## Checklist

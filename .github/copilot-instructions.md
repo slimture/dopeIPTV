@@ -7,5 +7,5 @@ before changing anything; the maintainer's runbook is
 
 The short version: work on the `testing` branch; never break video
 playback; Linux first; every user-visible string through `tr()`; colours
-from the `P` palette in `ui/theme.py`; run `ruff check dopeiptv tests`,
-`mypy` and `QT_QPA_PLATFORM=offscreen pytest -q` before you finish.
+from the `P` palette in `ui/theme.py`; run `python3 tools/check.py --quick`
+while you work and `python3 tools/check.py` before you finish.
