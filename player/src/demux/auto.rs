@@ -17,6 +17,9 @@ const SHIFT: u32 = 16;
 /// spellistans ljud att göra.
 pub const PAIR: usize = 0x7000;
 
+/// Saknas mindre än så i slutet är filen hel nog, i 90 kHz. Många filer är lite kortare än de säger.
+const SHORT: u64 = 2 * 90_000;
+
 /// Numret på det första spåret i en egen ström.
 pub fn id_of(lane: usize) -> u32 {
     OTHER | (lane as u32 & 0x7fff) << SHIFT
@@ -430,6 +433,16 @@ impl Auto {
     /// Något annat börjar i strömmen som läses nu, men inte i de andra.
     pub fn restart_lane(&mut self) {
         self.lanes.get_mut(&self.at).into_iter().for_each(Lane::restart);
+    }
+
+    /// Allt är läst. Tog filen slut långt före det som den själv säger? Gäller bara en hel fil,
+    /// för i en spellista säger bitarna inget om helheten.
+    pub fn is_cut_short(&self) -> bool {
+        let lane = self.main();
+        let Some((_, demuxer)) = &lane.demuxer else { return false };
+        let last = lane.last.map_or(0, |last| last.saturating_sub(lane.shift).max(0) as u64);
+        let found = demuxer.breaks_off(last).filter(|_| !demuxer.tracks().is_empty() && demuxer.error().is_none());
+        found.is_some_and(|(at, whole)| whole.is_none_or(|whole| whole > at.saturating_add(SHORT)))
     }
 
     /// Strömmen som läses nu.

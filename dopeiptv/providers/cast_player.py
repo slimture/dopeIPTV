@@ -183,7 +183,7 @@ class Conversion:
     until it ends or ``terminate``. Raises when it cannot begin. *track*:
     the one sound to take, by its number in the stream. *let_go*:
     makes a *source* that is waiting for bytes answer, called as it stops.
-    *at_end*: told how it went (0 when all of it was made, the player's
+    *at_end*: told how it went (0 when all there was of it was made, the player's
     words, its DOPE_REASON and ``missing``) by a run that ended by itself, before
     ``poll`` says so. ``missing``: pieces of an HLS film its server did not
     have, which were left out. *live*: a broadcast (cast_picture.ask).
@@ -250,7 +250,7 @@ class Conversion:
                 self.error = _no_address(player.record_error or "")
                 self._say(player)
                 if now.state not in (1, 2):
-                    code = 0 if now.state == 3 else 1
+                    code = 0 if own_convert.made_all(now.state, self.reason, self.error) else 1
                     break
                 if self.stopping.wait(_TICK):
                     break

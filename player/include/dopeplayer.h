@@ -541,7 +541,9 @@ int64_t dope_recorded(dope_player *player);
 /* Hur inspelningen går, eller hur den senaste gick. Kan växa i slutet. */
 typedef struct dope_recording {
     /* 0 ingen, 1 väntar på förbindelsen eller en nyckelbild, 2 spelar in, 3 klar,
-     * 4 tog slut på grund av ett fel. Det som hann skrivas är kvar och spelbart. */
+     * 4 tog slut på grund av ett fel. Det som hann skrivas är kvar och spelbart. Slutar en MP4
+     * eller MKV minst två sekunder före det som filen själv säger är det också ett fel, med
+     * DOPE_REASON_MISSING. En MKV utan längd och en MP4 i bitar säger det inte alltid, och TS aldrig. */
     int32_t state;
     int32_t omitted;    /* spår som inte går att spara, namnen i dope_record_error */
     double seconds;     /* så lång är inspelningen */

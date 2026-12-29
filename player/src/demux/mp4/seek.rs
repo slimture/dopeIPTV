@@ -133,7 +133,7 @@ impl Mp4Demuxer {
             (stream.next, stream.gate, stream.fresh, stream.lost) = (None, None, false, true);
             stream.runs.clear();
         }
-        self.limit = None;
+        (self.limit, self.cut_at) = (None, None);
         self.seeking.jump = None;
         if self.in_tables() {
             self.seeking.step = Step::Idle;
@@ -365,7 +365,7 @@ impl Mp4Demuxer {
 
     pub(super) fn segments(&mut self, data: &[u8]) {
         let Some(found) = fragment::segments(data, self.position) else { return };
-        let Some(main) = self.main().filter(|_| !self.forward) else { return };
+        let Some(main) = self.main() else { return };
         let stream = &self.streams[main];
         if found.track != stream.id {
             return;
@@ -378,6 +378,12 @@ impl Mp4Demuxer {
         let marks: Vec<_> = found.entries.iter().map(|&(time, offset)| (ticks(time), offset)).collect();
         // Ett register med en enda bit ligger framför varje bit, och säger inget om resten.
         let whole = marks.len() > 1;
+        if whole && self.fragmented && end > 0 {
+            self.stated = self.stated.max(Some(end as u64));
+        }
+        if self.forward {
+            return;
+        }
         for (time, offset) in marks {
             self.mark(offset, time, whole);
         }

@@ -51,6 +51,17 @@ WHY = {1: "own_why_full", 2: "own_why_login", 3: "own_why_blocked", 4: "own_why_
 #: What DOPE_REASON_* a format that cannot be written is, and a full disk.
 FORMAT = 10
 DISK_FULL = 11
+#: A film whose file holds less than it says (MP4, MKV): all there was of it
+#: is made and ended as it should, and the player calls it an error - with
+#: MISSING, as a server that had none of it, and these words.
+MISSING = 4
+CUT_OFF = "filen tog slut för tidigt"
+
+
+def made_all(state: int, reason: int, error: str) -> bool:
+    """Whether a run that ended in *state* made all there was of its source:
+    what plays, though the film goes on for longer (*reason* says so)."""
+    return state == 3 or state == 4 and reason == MISSING and error == CUT_OFF
 
 #: Files looked into at the same time, and how long one may take.
 AT_ONCE = 2
@@ -241,7 +252,7 @@ class Conversion:
     from it ends the conversion. Raises Failed when it cannot begin.
 
     Its answers are a process's: ``poll`` None while it runs, then 0 when
-    all of it was made, 1 when not (``error`` says why, ``reason`` its
+    all there was of it was made, 1 when not (``error`` says why, ``reason`` its
     DOPE_REASON). ``started``: where in the source it really begins, None
     until it is known; ``missing``: pieces of an HLS film its server did not
     have; ``dropped``: frames left out to keep up."""
@@ -298,7 +309,8 @@ class Conversion:
                 now = self._p.recording
                 self._note(now)
                 if now.state not in (1, 2):
-                    code = 0 if now.state == 3 and not stopping else 1
+                    said = str(self._p.record_error or "") if now.state == 4 else ""
+                    code = 0 if made_all(now.state, self.reason, said) and not stopping else 1
                     break
                 if stopping:
                     self._p.stop_recording()

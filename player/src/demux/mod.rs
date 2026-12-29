@@ -293,6 +293,12 @@ pub trait Demuxer {
     fn duration(&self) -> Option<u64> {
         None
     }
+    /// Allt som kom är läst, och `last` är den sista tiden i det. Säger filen själv att den
+    /// innehåller mer ger det här tiden där något började saknas, och hela längden om den är känd,
+    /// i 90 kHz.
+    fn breaks_off(&self, _last: u64) -> Option<(u64, Option<u64>)> {
+        None
+    }
     /// Kapitlen, så långt de är lästa.
     fn chapters(&self) -> &[Chapter] {
         &[]

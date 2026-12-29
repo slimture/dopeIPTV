@@ -530,6 +530,12 @@ impl Demuxer for MkvDemuxer {
         &self.tracks
     }
 
+    /// Är längden okänd, som i en sändning, går det inte att veta.
+    fn breaks_off(&self, last: u64) -> Option<(u64, Option<u64>)> {
+        let end = self.position + self.data().len() as u64;
+        self.segment_end.is_some_and(|s| end < s).then_some((last, self.duration))
+    }
+
     fn chapters(&self) -> &[Chapter] {
         &self.chapters
     }

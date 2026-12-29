@@ -146,6 +146,11 @@ pub struct Mp4Demuxer {
     resume: Option<u64>,
     /// Filen slutar här, märkte vi.
     limit: Option<u64>,
+    /// Tiden för det första i bild eller ljud som låg bortom slutet.
+    cut_at: Option<i64>,
+    /// Så lång är en fil i bitar enligt huvudet eller registret först i den. `duration` kan vara
+    /// uppskattad, när filen växer eller slutet är läst.
+    stated: Option<u64>,
     /// Så långt fram har något prov legat.
     furthest: u64,
     hops: u64,
@@ -630,7 +635,7 @@ impl Mp4Demuxer {
         let opened: Vec<_> = self.streams.iter().map(|s| (s.id, s.opened)).collect();
         (self.tracks, self.streams) = (movie.tracks, movie.streams);
         self.streams.iter_mut().for_each(|s| s.opened = opened.iter().find(|o| o.0 == s.id).and_then(|o| o.1));
-        (self.duration, self.fragmented) = (movie.duration, movie.fragmented);
+        (self.duration, self.fragmented, self.stated) = (movie.duration, movie.fragmented, movie.duration);
         self.length.open = movie.fragmented && movie.duration.is_none();
         self.chapters = movie.chapters;
         self.tags = Some(Arc::new(movie.tags)).filter(|t| !t.is_empty());
@@ -747,6 +752,11 @@ impl Mp4Demuxer {
         let (mut ahead, mut behind, mut late) = (None::<(u64, usize)>, None::<(u64, usize)>, None::<(i64, u64, usize)>);
         for (at, stream) in self.streams.iter_mut().enumerate() {
             if let Some(limit) = self.limit {
+                stream.prepare();
+                let next = stream.next.as_ref().filter(|n| stream.known && n.sample.offset.saturating_add(n.sample.size.into()) > limit);
+                if let Some(next) = next.filter(|_| matches!(stream.medium, Medium::Video | Medium::Audio)) {
+                    self.cut_at = Some(self.cut_at.map_or(next.pts, |c| c.min(next.pts)));
+                }
                 self.losses += u64::from(stream.cut(limit));
             }
             stream.prepare();
@@ -934,6 +944,14 @@ impl Demuxer for Mp4Demuxer {
 
     fn duration(&self) -> Option<u64> {
         self.duration
+    }
+
+    /// I bitar står det inte var allt ska ligga, men ofta hur lång hela är.
+    fn breaks_off(&self, last: u64) -> Option<(u64, Option<u64>)> {
+        if self.fragmented {
+            return self.stated.map(|whole| (last, Some(whole)));
+        }
+        self.cut_at.map(|at| (at.max(0) as u64, self.duration))
     }
 
     fn keys(&mut self, given: &Keys, listed: Option<keys::Secret>) {

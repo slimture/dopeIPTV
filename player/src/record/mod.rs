@@ -17,7 +17,7 @@ mod recode;
 mod remake;
 mod sets;
 mod shape;
-mod source;
+pub(crate) mod source;
 mod timeline;
 mod ts;
 mod vtt;

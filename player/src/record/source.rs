@@ -105,6 +105,10 @@ pub(crate) trait Listener {
     fn start(&self) -> f64 {
         0.0
     }
+    /// Är det ett fel när en fil tar slut före det som den själv säger?
+    fn wants_all(&self) -> bool {
+        false
+    }
     /// Behöver veta hur lång också en fil i TS är, vad det än kostar i läsning.
     fn measures(&self) -> bool {
         self.start() > 0.0
@@ -150,6 +154,9 @@ impl Listener for Tap {
     }
     fn missing(&mut self, count: u64) {
         Tap::missing(self, count);
+    }
+    fn wants_all(&self) -> bool {
+        true
     }
     fn choice(&self, tracks: &[Track]) -> Option<Option<usize>> {
         let options = &self.options;
@@ -369,6 +376,9 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
                 late = Some(demuxer.at_lane()).filter(|_| parts > 0);
             }
         }
+        if end && tap.wants_all() && tap.has_any() && is_cut_short(&input, demuxer.as_ref()) {
+            return Err(Fail::new(Cause::Missing, CUT_SHORT));
+        }
         if end {
             let Some(next) = inputs.pop_front() else { return empty(tap, &tracks, demuxer.as_ref().and_then(|d| Some((unplayable(d, &own), d.error()?)))) };
             input = next;
@@ -378,6 +388,15 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
             tap.new_part();
         }
     }
+}
+
+pub(crate) const CUT_SHORT: &str = "filen tog slut för tidigt";
+
+/// Servern kan stänga mitt i en film utan att det syns på förbindelsen, när den inte har sagt hur
+/// lång den är. Då är det filen själv som får svara.
+pub(crate) fn is_cut_short(input: &Source, demuxer: Option<&Auto>) -> bool {
+    let listed = matches!(input, Source::Net(feed) if feed.list().is_some());
+    !listed && demuxer.is_some_and(Auto::is_cut_short)
 }
 
 /// Ungefär hur lång en fil i TS är, som inte själv säger det: takten i början och

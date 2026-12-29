@@ -15,6 +15,7 @@ mod server;
 mod writer;
 
 mod avbrott;
+mod avhuggen;
 mod bilden;
 mod c;
 mod disken;

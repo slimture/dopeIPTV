@@ -42,7 +42,7 @@ use crate::net::patience::{Supply, WORTH};
 use crate::net::{Cause, Chunk, Feed, Listed, cancel::Cancel, http::{Note, Notes, Trouble}, shift::Tail};
 use crate::protect::widevine::Stage;
 use crate::protect::{Protection, Vault};
-use crate::record::{Recording, Tap};
+use crate::record::{Fail, Recording, Tap, source};
 use crate::text::{self, Cue, Look};
 use crate::video::card::{self, Route};
 use crate::video::{Decoder, Picture, Pixels, budget, effort};
@@ -1841,7 +1841,8 @@ fn read(shared: &Shared, input: Source, number: u64) {
             // Den som byter kanal har inte gjort fel.
             let cut_off = input.cancel().is_some_and(|c| c.is_cancelled());
             let error = result.err().filter(|_| !cut_off).or(state.error.clone().filter(|_| hopeless));
-            state.untap(error.map(|e| plain.unwrap_or(e.into())));
+            let short = || (end && !cut_off && source::is_cut_short(input, demuxer.as_ref())).then(|| Fail::new(Cause::Missing, source::CUT_SHORT));
+            state.untap(error.map(|e| plain.unwrap_or(e.into())).or_else(short));
         }
         if state.paused {
             // Ingen annan ser efter förrådet medan den som visar sover.
