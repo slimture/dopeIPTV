@@ -22,6 +22,9 @@ from .log import log
 
 #: What a recorder that never gets a byte is given before it has failed (s).
 STARVED_S = 30.0
+#: How long an archive's stretch may give nothing while the player asks for it
+#: again. For a file cut halfway it gives up by itself after about 20.
+ENDED_S = 30.0
 _TICK = 0.2
 
 
@@ -83,14 +86,16 @@ class OwnRecorder:
     player's thread: it reads no faster than that takes it, and ends where
     that says False. *agent*: the app's own user agent for it, else
     core/agent_fallback.py's; a server that turns dopeIPTV's away is asked
-    once more as VLC, once the first connection is closed."""
+    once more as VLC, once the first connection is closed. *live* False: an
+    archive's stretch, which a new connection starts again from its top, so
+    that ends it (``_over``)."""
 
     pid = 0
     stdin: Inlet | None = None
 
     def __init__(self, url: str, path: str | Callable[[bytes], bool],
                  source: dict | None = None, seconds: float | None = None,
-                 keys: tuple[tuple[str, str], ...] = (), agent: str = "") -> None:
+                 keys: tuple[tuple[str, str], ...] = (), agent: str = "", live: bool = True) -> None:
         if player_exec.own_core is None:
             raise RuntimeError("no player of the app's own")
         self.returncode: int | None = None
@@ -103,7 +108,8 @@ class OwnRecorder:
         #: The user agent sent where the app chose it - never one the person
         #: or the playlist named, which is never replaced.
         self._sent = ""
-        self._let_in = False
+        self._let_in, self._again = False, 0        # connections made again
+        self._live, self._grew = live, (0, 0.0)     # the bytes there were, and when
         self._open(agent)
         threading.Thread(target=self._watch, daemon=True, name="own-recorder").start()
 
@@ -144,6 +150,20 @@ class OwnRecorder:
         self._open(agent_fallback.agent(self._url))
         return True
 
+    def _over(self) -> bool:
+        """Whether an archive's stretch has ended: a server that says neither
+        how long it is nor gives parts of it leaves the player to think that
+        a channel dropped, and it asks again - to be sent the programme from
+        its top once more, or turned away for as long as it asks. One cut
+        halfway and gone on with from there is the same stretch still."""
+        now = time.monotonic()
+        if self.bytes != self._grew[0]:
+            self._grew = self.bytes, now
+        over = self._again > 0 or bool(self.bytes and self.reason and now - self._grew[1] >= ENDED_S)
+        if over:
+            log.info("dopeplayer: the archive has no more of it - ended")
+        return over
+
     def _watch(self) -> None:
         begun, code = time.monotonic(), 1
         try:
@@ -160,6 +180,9 @@ class OwnRecorder:
                 if state in (3, 4):
                     code = 0 if state == 3 else 1
                     break
+                if not self._live and not stopping and self._over():
+                    self._stop.set()
+                    continue
                 if stopping and state in (0, 1):
                     break                                   # nothing came to be kept
                 if not self.bytes and time.monotonic() - begun > STARVED_S:
@@ -177,7 +200,7 @@ class OwnRecorder:
     def _look(self) -> int:
         now = self._core.recording()
         self.bytes, self.seconds, self.omitted = max(0, now.bytes), now.seconds, now.omitted
-        self.missing = int(getattr(now, "missing", 0))
+        self.missing, self._again = int(getattr(now, "missing", 0)), int(getattr(now, "reconnects", 0))
         self.error, self.reason = self._core.record_error(), int(getattr(now, "reason", 0))
         if self.bytes and self._sent and not self._let_in:
             from . import agent_fallback

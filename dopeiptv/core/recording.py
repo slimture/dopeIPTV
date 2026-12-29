@@ -2686,7 +2686,8 @@ class RecordingManager(QObject):
             path = self.reserve_path(str(j.get("title") or ""), str(j.get("folder") or ""),
                                      str(j.get("channel") or ""))
             j["proc"] = OwnRecorder(url, path, src, max(1.0, j["stop"] - time.time()) if j.get("stop") else None,
-                                    keys, agent_fallback.agent(url, RECORD_UA))
+                                    keys, agent_fallback.agent(url, RECORD_UA),
+                                    live=live_address(url) or not piped(url))
             if j["proc"].stdin is not None:         # a DVB tuner's channel: the app reads it
                 j["_feed"] = Feed(j["proc"], url, src, live=live_address(url))
                 j["_feed"].start()

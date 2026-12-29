@@ -141,6 +141,10 @@ def test_a_recording_starts_no_program(tmp_path, monkeypatch):
     for url in (live, arch, *others):
         rm._spawn({"url": url, "title": "T", "stop": None})
     assert [r.url for r in begun] == [live, arch, *others] and started == []
+    # An archive's stretch ends where it ends; a list says that itself.
+    assert [r.url for r in begun if not r.live] == [arch]
+    rm._spawn({"url": arch.replace("1.ts", "1.m3u8"), "title": "T", "stop": None})
+    assert begun[-1].live
     # What server mode records from a channel's buffer.
     assert recording.piped(live) and recording.piped(arch)
     assert not any(recording.piped(url) for url in others)

@@ -102,8 +102,8 @@ def fake_recorders(monkeypatch, code: int | None = None) -> list:
     class Recorder:
         error, reason, omitted, missing, bytes, seconds = "", 0, 0, 0, 0, 0.0
 
-        def __init__(self, url, path, source=None, seconds=None, keys=(), agent="") -> None:
-            self.url, self.path, self.source = url, path, source
+        def __init__(self, url, path, source=None, seconds=None, keys=(), agent="", live=True) -> None:
+            self.url, self.path, self.source, self.live = url, path, source, live
             self.until, self.keys, self.agent = seconds, keys, agent
             self.returncode = code
             self.stdin = None

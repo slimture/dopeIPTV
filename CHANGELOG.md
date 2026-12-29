@@ -295,6 +295,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   the room the next try needs.
 - A film downloaded to its end is not fetched all over again when the app closes while
   it is being saved as MP4: that alone is done at the next start.
+- A recording of a programme from the archive ends when its stream does. Some servers
+  made the player ask for it again until the recording's time was up, or record it
+  from its beginning once more.
 
 ### Removed
 

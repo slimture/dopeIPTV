@@ -1,5 +1,6 @@
 """The app's own recorder against a server on this computer: one that turns
-dopeIPTV's user agent away is asked once more as VLC."""
+dopeIPTV's user agent away is asked once more as VLC, and an archive's
+stretch ends where it ends."""
 from __future__ import annotations
 
 import http.server
@@ -10,14 +11,14 @@ import pytest
 
 from dopeiptv.core import agent_fallback, nerd, own_recorder, stream_extras
 from dopeiptv.core.playlist_extras import Extras
-from tests.own_player import CLIP, app_player, needs_player
+from tests.own_player import CLIP, app_player, needs_player, until
 
 BYTES = Path(CLIP).read_bytes()
 
 
 class Server:
     """Answers with what *answer*(the request's number, its headers) gives:
-    a status and a body. ``asked``: each request's user agent; ``most``: the
+    a status, a body and headers. ``asked``: each request's user agent; ``most``: the
     most answered at one time."""
 
     def __init__(self) -> None:
@@ -37,13 +38,15 @@ class Server:
                     outer.now += 1
                     outer.most = max(outer.most, outer.now)
                 try:
-                    code, body = outer.answer(n, self.headers)
+                    code, body, *more = outer.answer(n, self.headers)
                     self.send_response(code)
                     self.send_header("Content-Type", "video/mp2t")
-                    if code != 200:
+                    for name, value in more[0].items() if more else ():
+                        self.send_header(name, value)
+                    if code >= 400:
                         self.send_header("Content-Length", "0")
                     self.end_headers()
-                    self.wfile.write(body if code == 200 else b"")
+                    self.wfile.write(body)
                 except OSError:
                     pass
                 finally:
@@ -139,3 +142,61 @@ def test_a_user_agent_the_playlist_names_is_never_replaced(server, tmp_path):
         stream_extras.clear()
     assert set(server.asked) == {agent_fallback.DEFAULT}
     assert not agent_fallback.agent_for(url)
+
+
+# -- an archive's stretch ------------------------------------------------------------
+
+LONG = BYTES * 30
+
+
+def _archive(server, tmp_path, live=False):
+    out = tmp_path / "out.ts"
+    return own_recorder.OwnRecorder(server.base + "/timeshift/u/p/60/2026-12-29:20-00/1.ts", str(out), live=live), out
+
+
+@needs_player
+def test_an_archive_that_ends_is_ended_where_asking_again_is_refused(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(own_recorder, "ENDED_S", 1.5)
+    server.answer = lambda n, _headers: (200, LONG) if n == 1 else (404, b"")
+    rec, out = _archive(server, tmp_path)
+    assert rec.wait(15) == 0, rec.error
+    assert out.stat().st_size > len(BYTES) * 20
+
+
+@needs_player
+def test_an_archive_is_never_recorded_from_its_top_once_more(server, tmp_path):
+    """A server whose stream does not begin with the very same bytes the next
+    time is one the player takes for a channel that is back."""
+    server.answer = lambda n, _headers: (200, LONG if n == 1 else LONG[188 * 7:])
+    rec, _out = _archive(server, tmp_path)
+    asked = until(lambda: len(server.asked) > 1, 10)
+    assert rec.wait(15) == 0 and asked
+    assert len(server.asked) == 2, "asked for it again and again"
+
+
+@needs_player
+def test_an_archive_cut_halfway_is_still_gone_on_with_from_there(server, tmp_path):
+    """Its server says how long it is and gives parts of it."""
+    begun: list[int] = []
+
+    def answer(_n, headers):
+        at = int(str(headers.get("Range") or "bytes=0-").split("=")[1].split("-")[0])
+        begun.append(at)
+        # Every connection is cut a third further on.
+        return 206, LONG[at:at + len(LONG) // 3], {
+            "Content-Range": f"bytes {at}-{len(LONG) - 1}/{len(LONG)}",
+            "Accept-Ranges": "bytes", "Content-Length": str(len(LONG) - at)}
+    server.answer = answer
+    rec, out = _archive(server, tmp_path)
+    assert rec.wait(40) == 0, rec.error
+    assert out.stat().st_size > len(BYTES) * 22 and any(begun)
+
+
+@needs_player
+def test_a_channel_is_gone_on_with_as_ever(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(own_recorder, "ENDED_S", 0.5)
+    server.answer = lambda n, _headers: (200, LONG[188 * 7 * n:]) if n != 2 else (404, b"")
+    rec, _out = _archive(server, tmp_path, live=True)
+    assert until(lambda: len(server.asked) > 3, 20) and rec.poll() is None
+    rec.terminate()
+    assert rec.wait(15) == 0
