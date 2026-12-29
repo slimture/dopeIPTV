@@ -1167,7 +1167,6 @@ div.item { cursor: default; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fb-head .sig.words { font-family: inherit; font-size: 14px; }
 .fb-head .count { font-weight: 750; color: var(--text); }
-.fb-meta { color: var(--muted); font-size: 12.5px; padding: 0 6px; }
 .chip.kind-error { color: var(--s3); background: color-mix(in srgb, var(--s3) 14%, transparent); }
 .chip.kind-crash { color: var(--down); background: color-mix(in srgb, var(--down) 14%, transparent); }
 .chip.t-bug { color: var(--down); background: color-mix(in srgb, var(--down) 13%, transparent); }
@@ -1176,15 +1175,10 @@ div.item { cursor: default; }
 .chip.t-question { color: var(--s3); background: color-mix(in srgb, var(--s3) 14%, transparent); }
 .chip.st-new { color: var(--heart); background: color-mix(in srgb, var(--heart) 12%, transparent); }
 .chip.st-fixed { color: var(--up); background: color-mix(in srgb, var(--up) 14%, transparent); }
-.fb-body { padding: 8px 6px 4px; }
-.fb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .btn.quiet { background: none; color: var(--text-2); }
 .fb-text { margin: 0; max-height: 420px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 12.5px;
   background: color-mix(in srgb, var(--text) 5%, transparent); border-radius: 10px; padding: 10px 12px; }
 .fb-note { margin: 4px 2px 0; }
-.fb-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 2px 0 10px; }
-.fb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-end: auto; }
-.fb-chips .chip-f.on { color: var(--text); background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .fb-select { font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 9px; border: 1px solid var(--line);
   background: var(--surface); color: var(--text); }
 
@@ -1198,74 +1192,45 @@ div.item { cursor: default; }
 .chip.from-site { color: var(--text-2); background: color-mix(in srgb, var(--text) 9%, transparent); }
 /* Answering feedback (feedback.js): a quiet block under a report's
    conversation, above a problem's latest report. */
-.fb-answer { margin: 10px 0; padding: 12px; border-radius: 10px; background: var(--page);
-  display: flex; flex-direction: column; gap: 8px; }
-.fb-answer-head { margin: 0; font-size: 13px; color: var(--text-2); }
-.fb-said { margin: 0; font-size: 13px; color: var(--text); }
 .fb-version, .fb-words-in { font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
   border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: min(100%, 560px); box-sizing: border-box; }
 .chip.answered { color: var(--up); background: color-mix(in srgb, var(--up) 12%, transparent); }
-/* A report's conversation (feedback.js thread()): the report, each answer
-   and each reply in order; their replies set off by a line in the accent.
-   "Let them reply" under the answer's words; a report or a reply that came
-   in while the page was open lights up for a moment. */
-.fb-thread { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 10px; }
-.fb-entry { display: flex; flex-direction: column; gap: 6px; }
-.fb-entry-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; color: var(--muted); }
-.fb-entry-who { font-weight: 650; color: var(--text-2); }
-.fb-entry.answer, .fb-entry.reply { padding: 8px 12px; border-radius: 10px; background: var(--page); }
-.fb-entry.reply { border-inline-start: 3px solid var(--accent); }
-.fb-reply-text { margin: 0; font-size: 14px; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+/* A report or a reply that came in while the page was open lights up for a
+   moment. */
 .chip.reply-waiting { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .chip.can { color: var(--s1); background: color-mix(in srgb, var(--s1) 12%, transparent); }
 .chip.archived { color: var(--muted); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .fb-open { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13.5px; color: var(--text); cursor: pointer; }
 .fb-open input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
 .fb-open .muted { font-size: 12.5px; }
-.fb-answer .fb-who { margin: 8px 0 4px; padding-bottom: 10px; border-bottom: 1px solid var(--line); align-items: center; }
-.fb-who-to { font-size: 13px; font-weight: 650; color: var(--text-2); margin-inline-end: 2px; }
 @media (hover: none) { .fb-open input { width: 22px; height: 22px; } .fb-open { min-height: 40px; } }
-/* A card's muted line keeps 10px above it (.card .muted): not in the answer
-   box, where it sits beside a switch or a button, on their line. */
-.fb-answer .muted { margin: 0; }
-.fb-answer .fb-actions { align-items: center; }
 .btn.quiet.danger { color: var(--down); }
 .fb-row.fresh { animation: visit-fresh 6s ease-out; }
 @media (prefers-reduced-motion: reduce) { .fb-row.fresh { animation: none; } }
 /* Copying a report (feedback.js): a quiet pill at the end of its line, a
    word when it is done; the textarea the fallback copies from, out of sight
    (16px, or iOS zooms in on it). Which build sent it: "source" marked. */
-.fb-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.fb-meta-text { flex: 1 1 auto; min-width: 0; }
 .fb-copy { font: inherit; font-size: 12.5px; font-weight: 650; line-height: 1.3; cursor: pointer; border: 0;
   border-radius: 999px; padding: 4px 11px; margin-inline-start: auto; color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .fb-copy:hover { background: color-mix(in srgb, var(--accent) 17%, transparent); }
 .fb-copy:focus-visible, .fb-copy-all:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.fb-copy.done, .fb-copy-all.done, .fb-actions .btn.done { color: var(--up); background: color-mix(in srgb, var(--up) 14%, transparent); }
-.fb-copy.again, .fb-copy-all.again, .fb-actions .btn.again { color: var(--text);
+.fb-copy.done, .fb-copy-all.done { color: var(--up); background: color-mix(in srgb, var(--up) 14%, transparent); }
+.fb-copy.again, .fb-copy-all.again { color: var(--text);
   background: color-mix(in srgb, var(--accent) 22%, transparent); }
 @media (hover: none) { .fb-copy { padding: 6px 13px; } }
-/* Picking several (feedback.js): a box before each row (Shift for a run),
-   the bar over the list saying how many and acting on them all - held under
-   the page's top while something is picked (--fb-top: its height). */
+/* Picking several (feedback.js): a box before each row (Shift for a run). */
 .fb-line { display: flex; align-items: center; gap: 2px; }
 .fb-line .fb-head { flex: 1; min-width: 0; }
 .fb-pick { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 32px;
   cursor: pointer; }
 .fb-pick input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.fb-line + .fb-meta { padding-inline-start: 38px; }
 .fb-row.picked .fb-line { background: color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 8px; }
-.fb-pick-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 4px; padding: 2px 0; }
-.fb-pick-bar.on { position: sticky; top: var(--fb-top, 0px); z-index: 3; background: var(--surface); padding: 6px 0;
-  box-shadow: 0 1px 0 var(--line); }
 .fb-pick-all { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: auto; font-size: 13px;
   color: var(--muted); cursor: pointer; }
-.fb-pick-bar.on .fb-pick-all { color: var(--text); font-weight: 650; }
 @media (hover: none) {
   .fb-pick { width: 40px; height: 40px; }
   .fb-pick input { width: 20px; height: 20px; }
-  .fb-line + .fb-meta { padding-inline-start: 48px; }
 }
 .chip.b-source { color: color-mix(in srgb, var(--s2) 78%, var(--text)); background: color-mix(in srgb, var(--s2) 14%, transparent); }
 .copy-buffer { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0;
@@ -1304,24 +1269,9 @@ div.item { cursor: default; }
   .fb-head { flex-wrap: wrap; gap: 6px 8px; padding: 6px; }
   .fb-head .sig { flex: 1 0 100%; order: 1; white-space: normal; overflow-wrap: anywhere;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-  .fb-meta { padding-inline-end: 0; }
-  .fb-controls { gap: 8px; }
-  .fb-chips { margin-inline-end: 0; }
-  .fb-controls .fb-select { flex: 1 1 140px; min-width: 0; padding: 8px 10px; }
-  .fb-body { padding: 8px 0 4px; }
-  /* The marks over an open report: two to a row, the copy across them. */
-  .fb-marks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  .fb-marks > .btn:first-child { grid-column: 1 / -1; }
-  .fb-marks .btn { padding: 10px 8px; }
-  .fb-marks .btn.quiet { background: color-mix(in srgb, var(--text) 5%, transparent); }
   .fb-text { font-size: 13px; max-height: 60vh; padding: 10px; }
-  .fb-answer { padding: 12px 10px; margin: 10px 0 12px; }
-  .fb-answer-head, .fb-said, .fb-reply-text { overflow-wrap: anywhere; }
-  .fb-answer .fb-chips .chip-f { padding: 8px 12px; }
   .fb-version, .fb-words-in { width: 100%; padding: 10px 12px; }
   .fb-words-in { min-height: 120px; }
-  .fb-answer .fb-actions .btn { flex: 1 1 100%; padding: 12px 16px; }
-  .fb-entry.answer, .fb-entry.reply { padding: 8px 10px; }
 }
 
 /* -- the Waiting list tab (waitlist.js): who asked to test the Apple app ---- */
