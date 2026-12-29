@@ -72,7 +72,7 @@ class Info(c.Structure):
 
 # protection i Info är bitar, och license är ett av de andra.
 SYSTEM_CLEARKEY, SYSTEM_WIDEVINE, SYSTEM_PLAYREADY, SYSTEM_FAIRPLAY, SYSTEM_UNKNOWN, SYSTEM_COMMON = (1 << n for n in range(6))
-LICENSE_NONE, LICENSE_GRANTED, LICENSE_UNREADABLE, LICENSE_REFUSED, LICENSE_SILENT, LICENSE_WRONG, LICENSE_MISSING, LICENSE_UNSUPPORTED = range(8)
+LICENSE_NONE, LICENSE_GRANTED, LICENSE_UNREADABLE, LICENSE_REFUSED, LICENSE_SILENT, LICENSE_WRONG, LICENSE_MISSING, LICENSE_UNSUPPORTED, LICENSE_FORBIDDEN = range(9)
 
 
 class Load(c.Structure):
@@ -191,6 +191,7 @@ def _load():
         ("dope_reason", c.c_int32, player),
         ("dope_fault", c.c_int32, player),
         ("dope_get_memory", c.c_size_t, player, text, c.c_size_t),
+        ("dope_fairplay_link", c.c_size_t, player, text, c.c_size_t),
         ("dope_event", c.c_uint64, player, c.c_uint64, text, c.c_size_t),
         ("dope_gl_new", gl, GET_PROC, c.c_void_p, text, c.c_size_t),
         ("dope_gl_draw", None, gl, player, c.c_uint32, c.c_int32, c.c_int32, c.c_int32),
@@ -550,6 +551,16 @@ class Player:
     def fault(self):
         """Vems felet är att bilden står still just nu: se DOPE_FAULT i dopeplayer.h. 0 är inget."""
         return _lib.dope_fault(self._p)
+
+    @property
+    def fairplay_link(self):
+        """Länken (skd://...) när strömmen är låst med FairPlay, annars None. Kan vara hemlig."""
+        text = c.create_string_buffer(2000)
+        size = _lib.dope_fairplay_link(self._p, text, len(text))
+        if size >= len(text):
+            text = c.create_string_buffer(size + 1)
+            _lib.dope_fairplay_link(self._p, text, len(text))
+        return text.value.decode(errors="replace") or None
 
     @property
     def memory(self):

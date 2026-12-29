@@ -81,9 +81,10 @@ fn tell(name: &str, felt: &Felt, seen: &Seen) {
 }
 
 /// Som en riktig kanal, avläst ur loggen 25 december 2026: förrådet i sekunder.
-/// Loggen börjar vid 5 s. Punkterna före är antagna: 1,8 s tyst, utan att det tog slut.
+/// Loggen börjar vid 5 s. Punkterna före är antagna: 2 s tyst, utan att det tog slut. Efter
+/// tystnaden är cirka 1,2 s kvar, för spelaren varnar med rätta under 1 s.
 fn real(time: f64) -> f64 {
-    const RESERVE: [(f64, f64); 9] = [(0.0, 3.2), (2.0, 1.2), (2.2, 10.0), (5.0, 13.3), (10.0, 12.8), (15.0, 8.2), (20.0, 9.0), (25.0, 8.4), (40.0, 9.8)];
+    const RESERVE: [(f64, f64); 9] = [(0.0, 3.4), (2.0, 1.4), (2.2, 10.0), (5.0, 13.3), (10.0, 12.8), (15.0, 8.2), (20.0, 9.0), (25.0, 8.4), (40.0, 9.8)];
     let next = RESERVE.iter().position(|p| p.0 > time).unwrap_or(RESERVE.len() - 1);
     let (a, b) = (RESERVE[next - 1], RESERVE[next]);
     time + a.1 + (b.1 - a.1) * (time - a.0) / (b.0 - a.0)

@@ -538,7 +538,18 @@ impl Client {
         let fixed = |name: &str| ["Host", "Content-Length", "Transfer-Encoding", "Connection", "Accept-Encoding"].iter().any(|f| f.eq_ignore_ascii_case(name));
         let extra: Vec<_> = self.post.iter().filter(|p| p.is_at_home(url)).flat_map(|p| &p.headers).filter(|h| !fixed(&h.0)).collect();
         let sent = |name: &str| extra.iter().any(|h| h.0.eq_ignore_ascii_case(name));
-        let own = |name: &str| sent(name) || self.options.headers.iter().any(|h| h.0.eq_ignore_ascii_case(name));
+        let home = match (&self.home, &self.post) {
+            (Some(home), Some(post)) => post.is_at_home(url) && home.same_place(url),
+            (home, post) => home.as_ref().map_or(post.is_none(), |h| h.trusts(url)),
+        };
+        // Strömmens egna rader kan ha kontots nyckel, vad de än heter. En licensserver någon annanstans
+        // får bara veta vilken spelare det är.
+        let carried = |name: &str| {
+            let is = |names: &[&str]| names.iter().any(|n| n.eq_ignore_ascii_case(name));
+            home || if self.post.is_some() { is(&["User-Agent"]) } else { !is(&["Authorization", "Cookie"]) }
+        };
+        let given = |name: &str| self.options.headers.iter().any(|h| h.0.eq_ignore_ascii_case(name));
+        let own = |name: &str| sent(name) || given(name) && carried(name);
         if !own("User-Agent") {
             add("User-Agent", &self.options.user_agent)?;
         }
@@ -558,17 +569,10 @@ impl Client {
             }
             add("Content-Length", &body.len().to_string())?;
         }
-        let home = match (&self.home, &self.post) {
-            (Some(home), Some(post)) => post.is_at_home(url) && home.same_place(url),
-            (home, post) => home.as_ref().map_or(post.is_none(), |h| h.trusts(url)),
-        };
-        for (name, value) in self.options.headers.iter().filter(|h| !sent(&h.0)) {
-            let secret = ["Authorization", "Cookie"].iter().any(|s| s.eq_ignore_ascii_case(name));
-            if !secret || home {
-                add(name, value)?;
-            }
+        for (name, value) in self.options.headers.iter().filter(|h| !sent(&h.0) && carried(&h.0)) {
+            add(name, value)?;
         }
-        if let Some(from) = self.auth(url, first).filter(|_| !own("Authorization") || self.post.is_some() && !home && !sent("Authorization")) {
+        if let Some(from) = self.auth(url, first).filter(|_| !own("Authorization") && (self.post.is_some() || !given("Authorization"))) {
             let (user, basic) = (from.user(), from.auth.as_ref().map(|a| format!("Basic {a}")));
             let login = self.logins.iter_mut().find(|l| l.0.same_place(url));
             let digest = login.zip(user).map(|(l, (name, password))| l.1.line(&name, &password, method, &url.target));
@@ -980,8 +984,8 @@ mod tests {
     #[test]
     fn det_som_skickas_haller_sig_till_en_och_samma_server() {
         let url = |text: &str| Url::parse(text).unwrap();
-        let options = Options { headers: vec![("Authorization".into(), "strom".into()), ("X-Sida".into(), "ja".into())], ..Options::default() };
-        for (stream, first, to, own, streams) in [
+        let options = Options { headers: vec![("Authorization".into(), "strom".into()), ("X-Sida".into(), "ja".into()), ("User-Agent".into(), "Tv/1".into())], ..Options::default() };
+        for (stream, first, to, row, streams) in [
             ("http://a/", "http://a/l", "http://a/l", true, true),
             ("http://a/", "https://a/l", "https://a/l", true, false), // Ett annat schema är en annan server.
             ("http://a/", "http://a/l", "https://a/l", false, false),
@@ -993,7 +997,8 @@ mod tests {
             client.home = Some(url(stream));
             client.post = Some(Post { body: Some(Vec::new()), headers: vec![("X-Rad".into(), "ja".into())], to: url(first), astray: false });
             let text = String::from_utf8(client.request(&url(to), None, &url(first)).unwrap()).unwrap();
-            assert_eq!((text.contains("X-Rad"), text.contains("Authorization"), text.contains("X-Sida")), (own, streams, true), "{stream} {first} {to}");
+            assert_eq!((text.contains("X-Rad"), text.contains("Authorization"), text.contains("X-Sida")), (row, streams, streams), "{stream} {first} {to}");
+            assert_eq!(text.matches("User-Agent: Tv/1\r\n").count(), 1);
         }
     }
 }

@@ -58,6 +58,8 @@ pub enum Outcome {
     Missing,
     /// Enheten har inget Widevine som går att använda.
     Unsupported,
+    /// Det finns en att fråga, men `Licensing` tillåter det inte.
+    Forbidden,
 }
 
 /// Vem som ställer frågan och tar emot svaret.
@@ -187,7 +189,16 @@ impl State {
     /// Vart frågan ska: licensraden först, annars den adress som strömmen själv säger. Då följer
     /// inga av radens rubriker med.
     fn route(&self, ids: &[Id]) -> Result<Option<Route>, Unreadable> {
-        if self.licensing == Licensing::No {
+        self.route_as(self.licensing, ids)
+    }
+
+    /// Finns det en att fråga, som inte får frågas?
+    fn is_forbidden(&self, ids: &[Id]) -> bool {
+        matches!((self.route(ids), self.route_as(Licensing::Stream, ids)), (Ok(None), Ok(Some(_))))
+    }
+
+    fn route_as(&self, licensing: Licensing, ids: &[Id]) -> Result<Option<Route>, Unreadable> {
+        if licensing == Licensing::No {
             return Ok(None);
         }
         match &self.line {
@@ -206,7 +217,7 @@ impl State {
             (Some(Ok(line)), Some(pssh)) => return Ok(Some((system(pssh), line.url.clone(), line.headers.clone()))),
             _ => {}
         }
-        if self.licensing == Licensing::Given {
+        if licensing == Licensing::Given {
             return Ok(None);
         }
         if let Some(url) = self.stated(System::ClearKey, ids) {
@@ -308,6 +319,13 @@ impl Vault {
     /// Skydden, i den ordning de har kommit.
     pub fn protections(&self) -> Vec<Protection> {
         self.lock().seen.clone()
+    }
+
+    /// Länken som Apples spelare behöver för att be om nyckeln, den senaste som strömmen har sagt.
+    pub fn fairplay_link(&self) -> Option<String> {
+        let state = self.lock();
+        let mut links = state.seen.iter().rev().filter(|p| p.system == System::FairPlay).filter_map(|p| p.address.as_ref());
+        links.find(|a| a.get(..6).is_some_and(|start| start.eq_ignore_ascii_case("skd://"))).cloned()
     }
 
     pub fn systems(&self) -> Systems {
@@ -412,7 +430,12 @@ impl Vault {
                 state.outcome = Some(Outcome::Unreadable);
                 return false;
             }
-            Ok(None) => return false,
+            Ok(None) => {
+                if state.is_forbidden(&ids) {
+                    state.outcome = Some(Outcome::Forbidden);
+                }
+                return false;
+            }
             // Samma licens som en vi redan har. Mer än den ger inte servern.
             Ok(Some((Way::System { session: Some(session), .. }, ..))) if !session.is_lost() => {
                 state.open(&ids, &session);
@@ -631,7 +654,11 @@ mod tests {
             let vault = Vault::new(licensing);
             vault.serve();
             vault.note([clear("https://strom/a", [1; 16])]);
-            assert_eq!((vault.want(&[[1; 16]]), vault.is_waiting(), vault.outcome()), (from_stream, from_stream, None), "{licensing:?}");
+            let outcome = Some(Outcome::Forbidden).filter(|_| !from_stream);
+            assert_eq!((vault.want(&[[1; 16]]), vault.is_waiting(), vault.outcome()), (from_stream, from_stream, outcome), "{licensing:?}");
+            // Finns det ingen att fråga är det inget förbud.
+            let vault = Vault::new(licensing);
+            assert!(!vault.want(&[[1; 16]]) && vault.outcome().is_none(), "{licensing:?}");
             let vault = Vault::new(licensing);
             vault.serve();
             vault.equip(&[], line());
@@ -708,6 +735,16 @@ mod tests {
         vault.equip(&[], License::parse(Some(System::ClearKey), "https://rad/b"));
         let many: Vec<Id> = (0..5000u128).map(u128::to_be_bytes).collect();
         assert!(vault.want(&many) && vault.take().unwrap().ids.len() == MOST_KEYS);
+    }
+
+    #[test]
+    fn lanken_till_fairplay_ar_den_senaste() {
+        let vault = Vault::default();
+        let fair = |address: &str| Protection { address: Some(address.into()), ..Protection::new(System::FairPlay) };
+        vault.note([Protection::new(System::FairPlay), clear("skd://fel", [1; 16]), fair("https://fel"), fair("å"), fair("skd:/å/")]);
+        assert_eq!(vault.fairplay_link(), None);
+        vault.note([fair("skd://ett"), fair("SKD://två"), fair("data:,x")]);
+        assert_eq!(vault.fairplay_link().as_deref(), Some("SKD://två"));
     }
 
     #[test]

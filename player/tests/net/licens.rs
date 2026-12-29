@@ -10,7 +10,8 @@ use dopeplayer::net::{Cause, Chunk, Feed, Options};
 use dopeplayer::protect::Outcome;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 pub const ADDRESS: &str = "/licens?hemlig=1";
@@ -191,23 +192,53 @@ fn det_som_ar_hemligt_stannar_hos_sin_server() {
         let to = other.url("/vidare");
         move |r, s| { question(r, s); respond(s, "302 Found", &format!("Location: {to}\r\n"), b"") }
     });
-    let options = || Options { headers: vec![("Authorization".into(), "Bearer strom".into()), ("Cookie".into(), "strom=1".into()), ("Referer".into(), "http://sida".into())], ..hasty() };
+    let options = || Options { headers: vec![("Authorization".into(), "Bearer strom".into()), ("Cookie".into(), "strom=1".into()), ("Referer".into(), "http://sida".into()), ("X-Token".into(), "kontot".into()), ("User-Agent".into(), "Tv/1".into())], ..hasty() };
     // Adressen i strömmen, och en egen rad: då är det den egna som gäller.
     for own in [false, true] {
         let server = serve(film.clone(), Some(if own { "http://127.0.0.1:1/fel".into() } else { first.url(ADDRESS) }), |_, _| panic!("licensen finns någon annanstans"));
         let line = if own { format!("{}|Authorization=Bearer+rad&Cookie=rad%3D1", first.url(ADDRESS)) } else { String::new() };
         let got = read(&server.url("/dash"), &line, options());
         assert!(got.error.is_none() && got.data() == right.data(), "{:?}", got.error);
-        assert!(server.requests().iter().all(|r| r.head.contains("Bearer strom") && r.head.contains("strom=1") && !r.head.contains("rad")));
+        assert!(server.requests().iter().all(|r| r.head.contains("Bearer strom") && r.head.contains("strom=1") && r.head.contains("X-Token: kontot\r\n") && !r.head.contains("rad")));
         assert_eq!((server.most_open(), server.refused()), (1, 0));
     }
     let heads = |server: &Server| server.requests().into_iter().map(|r| r.head).collect::<Vec<_>>();
     let (here, there) = (heads(&first), heads(&other));
     assert_eq!((here.len(), there.len()), (2, 4));
-    assert!(here.iter().chain(&there).all(|h| !h.contains("strom") && h.contains("Referer: http://sida\r\n")));
+    // Strömmens rader stannar hos strömmens server, vad de än heter. Bara spelarens namn följer med.
+    for hidden in ["strom", "X-Token", "kontot", "Referer"] {
+        assert!(here.iter().chain(&there).all(|h| !h.contains(hidden)), "{hidden}");
+    }
+    assert!(here.iter().chain(&there).all(|h| h.matches("User-Agent: ").count() == 1 && h.contains("User-Agent: Tv/1\r\n")));
     assert!(!here[0].contains("Authorization") && here[1].contains("Authorization: Bearer rad\r\n") && here[1].contains("Cookie: rad=1\r\n"));
     // Efter en omdirigering till en annan dator följer radens rubriker inte med.
     assert!(there.iter().all(|h| !h.contains("Authorization") && !h.contains("Cookie") && h.starts_with("POST ")));
+}
+
+/// Är det strömmens egen server som har licenserna får den samma rader som strömmen, tills den skickar
+/// frågan någon annanstans.
+#[test]
+fn strommens_rader_till_strommens_egen_licensserver() {
+    let other = Server::new(grant);
+    let to = other.url("/mal");
+    let away = Arc::new(AtomicBool::new(false));
+    let leave = away.clone();
+    let server = serve(FILM.clone(), None, move |r, s| {
+        if !leave.load(Ordering::SeqCst) {
+            return grant(r, s);
+        }
+        question(r, s);
+        respond(s, "307 Temporary Redirect", &format!("Location: {to}\r\n"), b"")
+    });
+    let options = || Options { headers: vec![("X-Token".into(), "kontot".into())], ..hasty() };
+    for gone in [false, true] {
+        away.store(gone, Ordering::SeqCst);
+        let got = read(&server.url("/dash"), &server.url(ADDRESS), options());
+        assert!(got.error.is_none() && got.outcome == Some(Outcome::Granted), "{gone}: {:?}", got.error);
+    }
+    assert!(server.requests().iter().all(|r| r.head.contains("X-Token: kontot\r\n")));
+    let there = other.requests();
+    assert!(!there.is_empty() && there.iter().all(|r| !r.head.contains("X-Token")));
 }
 
 #[test]

@@ -118,6 +118,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - An episode whose stream broke off while it was cast goes on from where it
   stopped, instead of the next one starting - also when its server no longer had
   the rest of it.
+- A stream's own headers go to a key server only where that is the stream's own
+  server.
 - Subtitles on a Chromecast no longer disappear partway through a film from a
   provider that sends little faster than the film plays.
 - Stop while a cast to an Apple TV is being made ready no longer opens Apple's list

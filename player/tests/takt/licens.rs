@@ -256,13 +256,16 @@ fn last_med_widevine_sager_det() {
             "/licens" => panic!("ingen ska fråga"),
             _ => respond(s, "200 OK", "", text.as_bytes()),
         });
-        let (mut cause, mut info) = (None, None);
+        let (mut cause, mut info, mut link) = (None, None, None);
         let path = if name == "mp4" { "/fil" } else { "/m" };
         let seen = watch_locked(net(&server.url(path)), Keys::default(), 1.0, Duration::from_secs(8), |player, _| {
             cause = player.cause().or(cause);
             info = Some(player.info());
+            link = player.fairplay_link();
         });
-        let systems = info.unwrap().systems;
+        let info = info.unwrap();
+        assert_eq!((link.as_deref(), info.license), (Some("skd://x").filter(|_| name.contains("Fair")), None), "{name}");
+        let systems = info.systems;
         println!("{name}: {:?} {cause:?} {systems} efter {:?}", seen.error, seen.length);
         assert_eq!((seen.error.as_deref(), cause), (Some(wanted), Some(Cause::Key)), "{name}");
         assert!(systems.has(if name.contains("Fair") { System::FairPlay } else { System::Widevine }) && !systems.has(System::ClearKey), "{name}");

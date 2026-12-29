@@ -63,7 +63,14 @@ fn vem_som_far_fragas() {
                 before = now;
                 let open = wanted.is_some() || given == key;
                 assert_eq!(got.error.as_deref(), Some(LOCKED).filter(|_| !open), "{name}");
-                assert_eq!(got.outcome, wanted.map(|_| Outcome::Granted), "{name}");
+                // Det finns någon att fråga, men den får inte frågas. Med nyckeln angiven behövs ingen.
+                let barred = !open && match license {
+                    Licensing::Stream => false,
+                    Licensing::Given => listed,
+                    Licensing::No => true,
+                };
+                let outcome = if barred { Some(Outcome::Forbidden) } else { wanted.map(|_| Outcome::Granted) };
+                assert_eq!(got.outcome, outcome, "{name}");
             }
         }
     }
@@ -85,7 +92,7 @@ def player(mode, given, **more):
 for mode, given, opens, asks in [("stream", "", True, True), ("given", "", False, False), ("no", "", False, False),
                                  ("given", line, True, True), ("no", line, False, False), ("no", key, True, False)]:
     print("läge", mode, len(given), flush=True)
-    wanted = d.LICENSE_GRANTED if asks else d.LICENSE_NONE
+    wanted = d.LICENSE_GRANTED if asks else d.LICENSE_NONE if opens else d.LICENSE_FORBIDDEN
     for more in ({}, {"timeshift": 20}):
         p = player(mode, given, **more)
         p.open(base + "/dash")

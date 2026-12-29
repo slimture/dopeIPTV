@@ -144,7 +144,7 @@ int main(int argc, char **argv) {
         assert(info.depth == 8 && info.dolby_vision == 0x01010101 && info.atmos == 0x01010101);
         dope_get_info(p, &info, sizeof info);
         assert(info.dolby_vision == 0 && info.atmos == 0);
-        assert(info.protection == 0 && info.license == DOPE_LICENSE_NONE && info.license_code == 0 && info.reserved2 == 0 && info.protection_level[0] == 0);
+        assert(info.protection == 0 && info.license == DOPE_LICENSE_NONE && info.license_code == 0 && info.reserved2 == 0 && info.protection_level[0] == 0 && dope_fairplay_link(p, text, sizeof text) == 0);
         assert(is_picture(p, 8, 420, big ? 709 : 601, 709, DOPE_TRANSFER_SDR, DOPE_RANGE_LIMITED));
         dope_get_info(p, &info, sizeof info);
         assert(!strcmp(info.container, "MPEG-TS") && info.video_bitrate > 1000000 && info.video_bitrate < 8000000);

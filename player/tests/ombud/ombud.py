@@ -74,13 +74,17 @@ def serve(connection, secret):
             except (EOFError, OSError):
                 child.kill()  # Den som frågade har slutat.
 
-        threading.Thread(target=into, daemon=True).start()
+        reader = threading.Thread(target=into, daemon=True)
+        reader.start()
         readers = [threading.Thread(target=out, args=a) for a in ((1, child.stdout), (2, child.stderr))]
         [r.start() for r in readers]
         [r.join() for r in readers]
         code = child.wait()
         try:
             send(3, bytes([code & 255 or (1 if code else 0)]))
+            # Stängs den medan något är oläst kastas svaret på vägen. Den som frågade lägger på först.
+            connection.shutdown(socket.SHUT_WR)
+            reader.join(30)
         except OSError:
             pass
 

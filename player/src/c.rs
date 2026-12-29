@@ -1102,6 +1102,14 @@ pub unsafe extern "C" fn dope_get_memory(handle: *mut Handle, out: *mut c_char, 
 }
 
 /// # Safety
+/// Som `dope_error`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dope_fairplay_link(handle: *mut Handle, out: *mut c_char, size: usize) -> usize {
+    // SAFETY: enligt huvudfilen.
+    unsafe { write_text(&with(handle, None, |p| p.player.as_ref()?.fairplay_link()).flatten().unwrap_or_default(), out, size) }
+}
+
+/// # Safety
 /// Som `dope_new`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_reason(handle: *mut Handle) -> i32 {
@@ -1417,6 +1425,7 @@ pub unsafe extern "C" fn dope_get_info(handle: *mut Handle, out: *mut Info, size
             Some(Outcome::Wrong) => (5, 0),
             Some(Outcome::Missing) => (6, 0),
             Some(Outcome::Unsupported) => (7, 0),
+            Some(Outcome::Forbidden) => (8, 0),
         };
         let info = Info {
             av_sync: info.sync.unwrap_or(f64::NAN),

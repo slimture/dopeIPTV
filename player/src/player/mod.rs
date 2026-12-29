@@ -941,6 +941,12 @@ impl Player {
         vault.protections()
     }
 
+    /// Länken som Apples spelare behöver, när strömmen är låst med FairPlay. Kan vara hemlig.
+    pub fn fairplay_link(&self) -> Option<String> {
+        let vault = self.shared.lock().vault.clone();
+        vault.fairplay_link()
+    }
+
     pub fn stats(&self) -> Stats {
         self.shared.lock().stats
     }

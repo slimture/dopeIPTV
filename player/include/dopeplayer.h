@@ -118,8 +118,7 @@ typedef struct dope_info {
 #define DOPE_SYSTEM_UNKNOWN 16
 #define DOPE_SYSTEM_COMMON 32     /* låst, och bara nycklarnas namn är kända */
 
-#define DOPE_LICENSE_NONE 0       /* ingen har behövts, det finns ingen att fråga, eller så får
-                                   * den inte frågas enligt "license" */
+#define DOPE_LICENSE_NONE 0       /* ingen har behövts, eller så finns det ingen att fråga */
 #define DOPE_LICENSE_GRANTED 1
 #define DOPE_LICENSE_UNREADABLE 2 /* licensraden i "clearkey" eller "widevine" ber om något som inte stöds */
 #define DOPE_LICENSE_REFUSED 3    /* servern nekade */
@@ -127,6 +126,7 @@ typedef struct dope_info {
 #define DOPE_LICENSE_WRONG 5      /* svaret var ingen licens */
 #define DOPE_LICENSE_MISSING 6    /* svaret saknade nyckeln */
 #define DOPE_LICENSE_UNSUPPORTED 7 /* enheten har inget Widevine som går att använda */
+#define DOPE_LICENSE_FORBIDDEN 8  /* det finns en att fråga, men "license" tillåter det inte */
 
 #define DOPE_MATRIX_RGB 1
 #define DOPE_MATRIX_DOLBY 2 /* Dolby Vision profil 5. De andra profilerna har bilden i 2020 */
@@ -170,12 +170,14 @@ void dope_free(dope_player *player);
  * "drm" och "drm_legacy" för com.widevine.alpha. Rubrikerna skickas bara till den adressen. Tomt
  * är den server som strömmen själv anger, utan rubriker. Används bara på Android, där systemet har
  * nycklarna: se dope_protected_window. Går att sätta överallt. Gäller från nästa dope_open.
+ * "header:Namn" når bara en licensserver som är strömmens egen (samma protokoll, dator och port), så
+ * det som en annan behöver får stå på raden i "clearkey" eller "widevine". User-Agent når alla.
  * "license": vem som får frågas efter nycklar. "stream" är det vanliga: servern i "clearkey"
  * eller "widevine", och annars den som strömmen själv anger. "given" är bara den angivna, aldrig en
  * som strömmen anger. "no" är ingen alls. Nycklar som står i "clearkey" fungerar alltid. En
  * KODIPROP-rad i strömmens egen lista läses aldrig. Frågan går genom "proxy" som allt annat. Gäller
  * uppspelning, inspelning, "timeshift", ljud från en egen adress, dope_look och dope_picture.
- * Frågades ingen är license i dope_get_info DOPE_LICENSE_NONE. Nycklar till HLS med AES-128
+ * Finns det en server som inte får frågas är license i dope_get_info DOPE_LICENSE_FORBIDDEN. Nycklar till HLS med AES-128
  * hör till strömmen och hämtas ändå.
  * "timeshift": så många MB av en sändning som sparas, så att den går att pausa
  * länge och spola i: se dope_get_window. 0 är av, och det vanliga. 8 Mbit/s är 60 MB
@@ -781,6 +783,13 @@ int32_t dope_fault(dope_player *player);
  * dope_set "memory" nästa gång. Hämta den före dope_open och dope_stop. Aldrig
  * någon adress i den. Skriver som dope_error, och 0 är inget att spara. */
 size_t dope_get_memory(dope_player *player, char *text, size_t size);
+
+/* Länken (skd://...) i en ström som är låst med FairPlay, den senaste som strömmen har sagt.
+ * Spelaren låser inte upp FairPlay: det gör Apples egen spelare, som ska få strömmens adress.
+ * Finns så snart listan är läst, också efter att spelaren har gett upp, tills nästa dope_open
+ * eller dope_stop. Skriver som dope_error, och 0 är att det inte finns någon. Den kan vara
+ * hemlig, och skrivs därför aldrig i fel eller händelser. */
+size_t dope_fairplay_link(dope_player *player, char *text, size_t size);
 
 /* Loggen över hur kanalen mår: stopp, avbrott, ojämnt nät, nekade svar,
  * byte av kvalitet och vad spelaren gjorde åt det, och spår i format vi inte
