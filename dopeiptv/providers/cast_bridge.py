@@ -308,8 +308,14 @@ class _Spool:
 
     PIECE = 16_000_000          # a few seconds of a copied broadcast
 
-    def __init__(self, folder: str, cap: int) -> None:
+    def __init__(self, folder: str, cap: int, room: int = 0) -> None:
         self.folder, self.cap = folder, cap
+        #: All it may take (a private cast's memory): three quarters of it are
+        #: used ahead of the television, in pieces small enough that the one
+        #: behind and the one being written fit in the rest.
+        self.room = room
+        if room:
+            self.PIECE = min(self.PIECE, room // 16)
         self.index = 0          # the piece being written
         self.total = 0
         # The fragmented MP4's opening - everything before the first moof.
@@ -323,6 +329,7 @@ class _Spool:
         self._wrote = 0
         self._at: dict[int, int] = {}       # reader id -> piece it is on
         self.oldest = 0                     # the first piece still on disk
+        self._done = False                  # its run is over: gone with its last reader
         self._lock = threading.Lock()
         os.makedirs(folder, exist_ok=True)
 
@@ -332,6 +339,9 @@ class _Spool:
     def write(self, data: bytes, stopping: threading.Event) -> bool:
         """Take *data* - waiting while the cap's worth lies ahead of the
         television; False when the run is to end."""
+        return all(self._write(data[at:at + self.PIECE], stopping) for at in range(0, len(data), self.PIECE))
+
+    def _write(self, data: bytes, stopping: threading.Event) -> bool:
         while not self._room():
             if not self.full:
                 log.info("cast bridge: %d MB ahead of the television - waiting for it", self.cap // 10**6)
@@ -340,6 +350,8 @@ class _Spool:
                 return False
         self.full = False
         with self._lock:
+            if self._done:
+                return False
             if self._sniff is not None:
                 self._sniff += data
                 cut = self._sniff.find(b"moof")
@@ -365,7 +377,7 @@ class _Spool:
         # the length of the sending, is what a pause actually costs.
         with self._lock:
             behind = self.index - (min(self._at.values()) if self._at else 0)
-            return behind * self.PIECE < self.cap
+            return behind * self.PIECE < (min(self.cap, self.room * 3 // 4) if self.room else self.cap)
 
     def _roll(self) -> None:
         if self._w is not None:
@@ -400,6 +412,8 @@ class _Spool:
         return _SpoolReader(self)
 
     def close(self) -> None:
+        """Nothing more is written. What there is goes once nobody reads it:
+        a television plays on to the end of what was made for it."""
         with self._lock:
             if self._w is not None:
                 try:
@@ -407,6 +421,14 @@ class _Spool:
                 except OSError:
                     pass
                 self._w = None
+            self._done = True
+        self.tidy()
+
+    def tidy(self) -> None:
+        with self._lock:
+            over = self._done and not self._at
+        if over:
+            shutil.rmtree(self.folder, ignore_errors=True)
 
 
 class _SpoolReader:
@@ -464,6 +486,7 @@ class _SpoolReader:
             self._f = None
         with self.spool._lock:
             self.spool._at.pop(id(self), None)
+        self.spool.tidy()
 
 
 def _same(given: str, own: str | None) -> bool:
@@ -720,6 +743,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             self.wfile.write(init)
             while bridge.folder is made and bridge.texts is texts:
                 more = bridge.running()         # before the look: its last segment counts
+                number = max(number, made.oldest)
                 segment = made.segment(number)
                 if segment is None:
                     if made.ended or not more:
@@ -863,9 +887,12 @@ class CastBridge:
         # same way every time. Read by spawn(), so a run that cannot work is
         # not attempted twice more while the TV waits.
         self.fatal: str = ""
+        #: What the last run said as it broke off by itself, "" for one that
+        #: goes or came to its end.
+        self.broken = ""
         # How much room a pause may take. Set from Settings; the default is
         # about half an hour of a paused HD channel.
-        self.cap = self.CAP
+        self._cap = self.CAP
         # Which run of the bridge this is. A request that is still retrying
         # belongs to the run it began in - see first_frames().
         self.generation = 0
@@ -895,6 +922,29 @@ class CastBridge:
         # One run at a time between start() and the watch that may end it.
         self._run_lock = threading.RLock()
         self._spawning = threading.Lock()
+        #: One start at a time in first_frames - the run's own, so that a
+        #: newer run never waits for the tries of the one before.
+        self._starting = threading.Lock()
+
+    @property
+    def cap(self) -> int:
+        return self._cap
+
+    @cap.setter
+    def cap(self, value: int) -> None:
+        """Said while a run goes, it holds from now on."""
+        self._cap = value
+        with self._lock:
+            made, spools = self.folder, list(self._spools.values())
+        if made is not None:
+            made.cap = value
+        for spool in spools:
+            spool.cap = value
+
+    def broke_off(self) -> str:
+        """Why what is served stops before the stream's own end; "" when it
+        does not."""
+        return self.fatal or self.broken
 
     @staticmethod
     def available() -> bool:
@@ -948,8 +998,8 @@ class CastBridge:
             with self._run_lock:
                 if self.generation != gen or self._server is None:
                     return
-                if (self.hls or self.texts is not None) and self._procs:
-                    if self._unread():
+                if self._procs:
+                    if (self.hls or self.texts is not None) and self._unread():
                         self._stop()
                         return
                     if not self.private and self._disk_full():
@@ -999,12 +1049,12 @@ class CastBridge:
         return True
 
     def _disk_full(self) -> bool:
-        """Less free where the work is than a recording leaves (every segment
-        is kept, so the TV can go back in them): the converter stops, and the
+        """Less free where the work is than a recording leaves (a playlist
+        keeps every segment, so the TV can go back in them): the converter stops, and the
         TV plays what there is."""
         from ..core.recording import DISK_FLOOR
         try:
-            free = shutil.disk_usage(self.hls_dir or "").free
+            free = shutil.disk_usage(self._tmp or "").free
         except OSError:
             return False
         if free >= DISK_FLOOR:
@@ -1048,9 +1098,10 @@ class CastBridge:
             log.info("cast bridge: a private cast's work in memory (%d MB)", room >> 20)
         self.peers = receiver_addresses(receiver)
         self._refused_told = False
-        self.fatal = self.unfit = ""    # a new run gets to fail on its own terms
+        self.fatal = self.unfit = self.broken = ""    # a new run gets to fail on its own terms
         self.reason, self._anew, self._track_gone = 0, False, 0
         self.handed = []
+        self._starting = threading.Lock()
         self.generation += 1
         self.asked_at = time.monotonic()
         if feed is None:
@@ -1368,7 +1419,11 @@ class CastBridge:
         up within seconds, so hold the opening back until there is enough of
         it to be sure, and until then a failure costs nothing but a wait.
         """
-        mine = self.generation
+        mine, turn = self.generation, self._starting
+        with turn:                      # a receiver may ask twice at once
+            return self._first_frames(mine)
+
+    def _first_frames(self, mine: int) -> tuple[cast_player.Conversion | None, "_Spool | None"]:
         # Already running for this stretch? Then this is the same stream
         # asked for twice - a receiver reconnecting, or checking - and it
         # reads the spool that is already filling. Starting a second converter
@@ -1447,7 +1502,10 @@ class CastBridge:
             time.sleep(wait)
         if self.generation != gen or self._server is None:
             return None
-        cap = min(self.cap, self._private_cap) if self.private else self.cap
+        # A private run's room is the bridge's to guard (_watch): its files
+        # wait well before that.
+        cap, room = self.cap, self._private_cap if self.private else 0
+        self.broken = ""
         made: cast_player.Folder | None
         endless = feed is None and _endless(source)
         spool = None
@@ -1461,14 +1519,14 @@ class CastBridge:
         track = wanted[min(self._track_gone, len(wanted) - 1)]
         if self.texts is not None:
             from . import cast_beside
-            made = cast_beside.Joined(self.hls_dir or "", self.texts, cap)
+            made = cast_beside.Joined(self.hls_dir or "", self.texts, cap, room)
             put: Callable[..., bool] = made.put
         elif self.hls:
-            made = cast_player.Folder(self.hls_dir or "", None, self.subs, from_start=not endless, cap=cap)
+            made = cast_player.Folder(self.hls_dir or "", None, self.subs, from_start=not endless, cap=cap, room=room)
             put = made.put
         else:
             made = None
-            spool = _Spool(tempfile.mkdtemp(prefix="spool", dir=self._tmpdir()), cap)
+            spool = _Spool(tempfile.mkdtemp(prefix="spool", dir=self._tmpdir()), cap, room)
 
             def spooled(_name: str | None, data: bytes | None, stopping: threading.Event, spool=spool) -> bool:
                 return data is None or spool.write(data, stopping)
@@ -1513,6 +1571,8 @@ class CastBridge:
                 feed.detach()
             if body is not None:
                 body.close()
+            if spool is not None:
+                spool.close()
             return None
         with self._lock:
             if self.generation == gen and self._server is not None:
@@ -1522,6 +1582,8 @@ class CastBridge:
                     self._spools[proc] = spool
                 return proc
         proc.terminate()                    # the cast moved on meanwhile
+        if spool is not None:
+            spool.close()
         return None
 
     def _fits(self, head: bytes) -> bool:
@@ -1564,7 +1626,10 @@ class CastBridge:
         """Why a run ended by itself, before its time: in the player's words,
         which name no address. Thrown away, it would leave exactly the kind
         of silent failure this whole feature exists to end."""
-        if not code or not error or self.fatal or self._anew or self.generation != gen:
+        if not code or self.fatal or self._anew or self.generation != gen:
+            return
+        self.broken = error or "the converter stopped"
+        if not error:
             return
         self.reason = reason
         log.info("cast bridge: the player: %s", error)

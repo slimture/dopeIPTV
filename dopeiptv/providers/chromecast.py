@@ -1363,7 +1363,8 @@ class ChromecastManager:
         """See CastHub.holds."""
         folder = self.bridge.folder
         made = folder.seconds if folder is not None else 0.0
-        return self.position_offset, self.position_offset + max(0.0, made - self.EDGE_S)
+        gone = folder.gone() if folder is not None else 0.0     # a private film's beginning
+        return self.position_offset + gone, self.position_offset + max(0.0, made - self.EDGE_S)
 
     def seek(self, seconds: float) -> None:
         """Move the picture on the TV to *seconds* into the title."""

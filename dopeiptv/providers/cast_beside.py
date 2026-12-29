@@ -310,11 +310,10 @@ class Joined(cast_player.Folder):
     """The files of a run that is served as one MP4: the picture and the one
     sound in the main segments, the text to *texts* and never to the disk."""
 
-    def __init__(self, path: str, texts: Texts, cap: int = 0) -> None:
-        super().__init__(path, cap=cap)
+    def __init__(self, path: str, texts: Texts, cap: int = 0, room: int = 0) -> None:
+        super().__init__(path, cap=cap, room=room)
         self.texts = texts
         self.zero: float | None = None      # where the film's time begins (Joiner)
-        self._gone = 0
 
     def put(self, name: str | None, data: bytes | None, stopping: threading.Event) -> bool:
         if name is not None and name.startswith("text"):
@@ -338,15 +337,13 @@ class Joined(cast_player.Folder):
         except OSError:
             return None
         self.asked(f"main-{number:05d}.m4s")
-        while self._gone < number - BEHIND:
-            try:
-                os.remove(os.path.join(self.path, f"main-{self._gone:05d}.m4s"))
-            except OSError:
-                pass
-            self._gone += 1
+        with self._changed:
+            while self.first < number - BEHIND:
+                self._drop("main", self.first)
+                self.first += 1
         return data
 
     @property
     def oldest(self) -> int:
         """The first segment there still is."""
-        return self._gone
+        return self.first

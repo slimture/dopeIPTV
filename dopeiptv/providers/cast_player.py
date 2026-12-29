@@ -477,10 +477,12 @@ class Folder:
     """The files of one HLS run, in *path*. ``put`` takes them from the run:
     each whole at once, a playlist never half written. With *cap*, the run
     waits while more than that many bytes lie ahead of the TV: a film is not
-    fetched faster than somebody might see it, and a pause costs no more."""
+    fetched faster than somebody might see it, and a pause costs no more.
+    With *room* - all that a private cast may take in memory - what the TV is
+    well past goes as that fills, and the run waits when nothing more can."""
 
     def __init__(self, path: str, audio: dict[str, Any] | None = None, subs: dict[str, Any] | None = None,
-                 from_start: bool = False, cap: int = 0) -> None:
+                 from_start: bool = False, cap: int = 0, room: int = 0) -> None:
         self.path, self.cap, self.from_start = path, cap, from_start
         self._audio, self._subs = Wanted.of(audio), Wanted.of(subs)
         self._lists: set[str] | None = None     # the playlists that are kept, once chosen
@@ -488,6 +490,10 @@ class Folder:
         self._asked = -1                        # the furthest segment the TV has asked for
         self._seconds, self.count, self.ended = 0.0, 0, False
         self._leading = ""
+        self.room, self.first = room, 0         # the first segment there still is
+        self._have: dict[str, dict[int, int]] = {}      # with a room: playlist -> number -> bytes
+        self._at: dict[str, int] = {}           # ... and the segment the TV asked it for last
+        self._lengths: list[float] = []         # ... and the seconds of each
         self._changed = threading.Condition()
         os.makedirs(path, exist_ok=True)
 
@@ -500,9 +506,11 @@ class Folder:
         if data is None:
             file.unlink(missing_ok=True)
             hit = _SEGMENT.match(name)
-            if hit and hit.group(1) == self._leading:
+            if hit:
                 with self._changed:             # gone from a window: not ahead of anybody
-                    self._segments.pop(int(hit.group(2)), None)
+                    self._have.get(hit.group(1), {}).pop(int(hit.group(2)), None)
+                    if hit.group(1) == self._leading:
+                        self._segments.pop(int(hit.group(2)), None)
             return True
         hit = _SEGMENT.match(name)
         listed = hit.group(1) if hit else name.partition("-init")[0].removesuffix(".m3u8")
@@ -517,7 +525,10 @@ class Folder:
             if self.from_start:
                 data = start_at_beginning(data)
         if hit and leads:
-            self._wait(int(hit.group(2)), len(data), stopping)
+            self._wait(listed, int(hit.group(2)), len(data), stopping)
+        if hit and self.room:
+            with self._changed:
+                self._have.setdefault(listed, {})[int(hit.group(2))] = len(data)
         half = file.with_name(name + ".tmp")
         half.write_bytes(data)
         os.replace(half, file)
@@ -533,6 +544,7 @@ class Folder:
             listed = hit.group(1) if hit else each.partition("-init")[0].removesuffix(".m3u8")
             if listed + ".m3u8" not in self._lists and each != MASTER:
                 Path(self.path, each).unlink(missing_ok=True)
+                self._have.pop(listed, None)
         return text.encode()
 
     def _sound(self, uri: str) -> str:
@@ -546,19 +558,75 @@ class Folder:
             self._seconds = written(playlist)
             self.count = sum(1 for line in playlist.splitlines() if line.strip() and not line.startswith(b"#"))
             self.ended = b"#EXT-X-ENDLIST" in playlist
+            if self.room:
+                self._lengths = lengths(playlist)
             self._changed.notify_all()
 
-    def _wait(self, number: int, size: int, stopping: threading.Event) -> None:
+    def _wait(self, listed: str, number: int, size: int, stopping: threading.Event) -> None:
         with self._changed:
             self._segments[number] = size
-            while self.cap and self.ahead() - size >= self.cap and not stopping.is_set():
+            while not stopping.is_set() and (self.cap and self.ahead() - size >= self.cap
+                                             or self.room and not self._fits(listed, size)):
                 self._changed.wait(0.2)
+
+    #: Segments kept behind the TV for as long as there is room for them.
+    KEEP = 3
+    #: How many a TV may need ahead of it before it begins.
+    TO_BEGIN = 3
+
+    def _fits(self, listed: str, size: int) -> bool:
+        """Whether *size* more goes in the room, what the TV is past let go
+        of for it. Three quarters of it are used, so that the converter waits
+        well before the bridge has to stop it - but a TV with nothing new to
+        ask for would wait for ever, and one that begins wants a few."""
+        line = self.room * 3 // 4
+        over = self._held() + size - line
+        if over > 0:
+            over -= self._let_go(listed, over)
+        if over <= 0:
+            return True
+        at = self._at.get(listed, -1)
+        new = sum(1 for n in self._have.get(listed, {}) if n > at)
+        return not new or new < self.TO_BEGIN and line + over <= self.room * 15 // 16
+
+    def _held(self) -> int:
+        return sum(sum(have.values()) for have in self._have.values())
+
+    def _let_go(self, listed: str, wanted: int) -> int:
+        """The oldest segments gone, in every playlist, until *wanted* bytes
+        are: those well behind what the TV asks for, then all behind it. The
+        bytes that went."""
+        at, gone = self._at.get(listed, -1), 0
+        for keep in (self.KEEP, 0):
+            for number in sorted({n for have in self._have.values() for n in have if n < at - keep}):
+                if gone >= wanted:
+                    return gone
+                for name, have in self._have.items():
+                    if number in have and number < self._at.get(name, at) - keep:
+                        size = have[number]
+                        gone += size if self._drop(name, number) else 0
+                self.first = max(self.first, min(self._have.get(listed) or [0]))
+        return gone
+
+    def _drop(self, name: str, number: int) -> bool:
+        """The segment's file gone (Windows keeps one that is being read)."""
+        kind = "vtt" if name.startswith("text") else "m4s"
+        try:
+            Path(self.path, f"{name}-{number:05d}.{kind}").unlink(missing_ok=True)
+        except OSError:
+            return False
+        self._have.get(name, {}).pop(number, None)
+        return True
 
     # -- for the TV
 
     def asked(self, name: str) -> None:
         """The TV asks for the file *name*."""
         hit = _SEGMENT.match(name)
+        if hit and self.room and int(hit.group(2)) >= self.first:
+            with self._changed:
+                self._at[hit.group(1)] = int(hit.group(2))
+                self._changed.notify_all()
         if hit and hit.group(1) == self._leading:
             with self._changed:
                 self._asked = max(self._asked, int(hit.group(2)))
@@ -574,6 +642,11 @@ class Folder:
         """How long the playlist is."""
         return self._seconds
 
+    def gone(self) -> float:
+        """Seconds at the beginning that are not there any more."""
+        with self._changed:
+            return sum(self._lengths[:self.first]) if self.from_start else 0.0
+
     def ready(self, lead: int, seconds: float = 0.0) -> bool:
         """Whether the TV can be handed the playlist: *lead* segments of it,
         *seconds* of it - a segment is as long as the picture is from one key
@@ -583,13 +656,18 @@ class Folder:
             and os.path.exists(os.path.join(self.path, MASTER))
 
 
-def written(playlist: bytes) -> float:
-    """Seconds of media an HLS playlist lists (its EXTINFs)."""
-    total = 0.0
+def lengths(playlist: bytes) -> list[float]:
+    """The seconds of each segment an HLS playlist lists (its EXTINFs)."""
+    out = []
     for line in playlist.splitlines():
         if line.startswith(b"#EXTINF:"):
             try:
-                total += float(line[8:].split(b",", 1)[0])
+                out.append(float(line[8:].split(b",", 1)[0]))
             except ValueError:
                 continue
-    return total
+    return out
+
+
+def written(playlist: bytes) -> float:
+    """Seconds of media an HLS playlist lists."""
+    return sum(lengths(playlist))

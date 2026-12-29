@@ -337,8 +337,7 @@ def test_a_private_casts_work_is_in_memory_with_a_cap_of_its_own(tmp_path, monke
         assert not plain.private and plain.on_disk() and str(plain.hls_dir).startswith(str(disk))
     finally:
         plain.stop()
-    # The spool a pause is kept in: no more than the memory's own cap.
-    assert "min(self.cap, self._private_cap) if self.private else self.cap" in inspect.getsource(cb)
+    # The files wait before that room is full: tests/test_cast_room.py.
 
 
 def _until(cond, seconds=5.0):

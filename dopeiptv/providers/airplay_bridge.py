@@ -19,7 +19,8 @@ picture it refuses (MPEG-2, MPEG-4 Part 2, VP9...) is made H.264 by the same
 player (cast_picture.py). What nobody knew of the stream is found out as it
 is read, and it is begun again as H.264 once (``_ended``). A channel keeps a rolling live playlist (LIVE_WINDOW_S of it, so a pause holds); a
 film keeps every segment and its playlist ends as a VOD one, so the TV's
-own remote can scrub it.
+own remote can scrub it - but for one that plays privately, whose beginning
+goes as its room in memory fills.
 
 The archive and the rewind buffer come in pieces (providers/cast_feed.py):
 then the converter reads them one after the other, and the playlist
@@ -57,7 +58,7 @@ from ..core.log import log
 from ..core.player_exec import NO_WINDOW
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
 from . import cast_feed, cast_picture, cast_player
-from .cast_bridge import (PRIVATE_CAP, WATCH_EVERY, _endless, _hls_file, _hls_name_ok,
+from .cast_bridge import (PRIVATE_CAP, WATCH_EVERY, CastBridge, _endless, _hls_file, _hls_name_ok,
                           _timeshift, cast_cache_dir, folder_bytes, lan_address,
                           private_cap, private_cast_dir)
 from .cast_bridge import hand_over as cast_hand_over
@@ -572,9 +573,9 @@ class AirPlayBridge:
         self.remote_seen = False
         #: Seconds of a film before what is made, told to the TV as missing.
         self.before = 0.0
-        # How far a film may be made ahead of the TV - set by the cast strip;
-        # a channel is bound by its window (LIVE_WINDOW_S).
-        self.cap = 0
+        # How far a film may be made ahead of the TV, as Settings say
+        # (CastHub.set_room); a channel is bound by its window (LIVE_WINDOW_S).
+        self._cap = CastBridge.CAP
         #: The pieces the converter reads (the archive, the rewind buffer), if any.
         self.feed: cast_feed.Feed | None = None
         #: How the player reads an http(s) stream: its alias through the app's
@@ -600,6 +601,23 @@ class AirPlayBridge:
     @staticmethod
     def available() -> bool:
         return cast_player.available()
+
+    @property
+    def cap(self) -> int:
+        return self._cap
+
+    @cap.setter
+    def cap(self, value: int) -> None:
+        """Said while a film goes, it holds from now on."""
+        self._cap = value
+        made = self.made
+        if made is not None and made.cap:
+            made.cap = value
+
+    def broke_off(self) -> str:
+        """Why what is served stops before the stream's own end; "" when it
+        does not."""
+        return self.error
 
     @property
     def hls(self) -> bool:
@@ -718,7 +736,7 @@ class AirPlayBridge:
         # The chosen sound alone is taken, by its number in the stream.
         self._first_at = 0.0
         self.made = _Folder(self.folder or "", None, subs, from_start=not rolling,
-                            cap=0 if self.private else self.cap)
+                            cap=0 if rolling else self.cap, room=self._private_cap if self.private else 0)
         self.before = 0.0 if p.live or feed is not None or start < BEFORE_LEAST_S else start
         origin: Any = p.url if way is None or way.bridge is not None else way.address
         body: cast_feed.Body | None = None

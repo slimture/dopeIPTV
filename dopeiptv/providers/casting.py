@@ -41,6 +41,10 @@ def _encrypted(url: str) -> bool:
     return extras is not None and extras.encrypted
 
 
+#: Room for a pause unless the settings say otherwise, in gigabytes.
+PAUSE_GB = 4.5
+
+
 class CastHub:
     def __init__(self, chromecast: Any = None, dlna: Any = None,
                  kodi: Any = None, settings: Any = None) -> None:
@@ -129,6 +133,24 @@ class CastHub:
     @property
     def bridge(self) -> Any:
         return self._current.bridge
+
+    def set_room(self, gigabytes: Any) -> None:
+        """How much may be made ahead of the TV - how long a pause may be
+        (cast_pause_gb in the settings): for the cast that runs too."""
+        try:
+            room = int(max(0.1, float(gigabytes or PAUSE_GB)) * 10**9)
+        except (TypeError, ValueError, OverflowError):
+            room = int(PAUSE_GB * 10**9)
+        for mgr in self._managers():
+            bridge = getattr(mgr, "bridge", None)
+            if bridge is not None and hasattr(bridge, "cap"):
+                bridge.cap = room
+
+    def connected(self) -> bool:
+        """The device is there and says how it is; False where nobody can
+        tell."""
+        fn = getattr(self._current, "connected", None)
+        return bool(callable(fn) and fn())
 
     def position(self) -> float:
         return self._current.position()
