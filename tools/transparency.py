@@ -226,7 +226,7 @@ CODE: dict[str, list[dict]] = {
          "names": ["JOBS_MAX", "RULES_MAX", "RecIds", "Seen"]},
         # The event stream: who is told what, and how many streams.
         {"id": "events", "repo": "app", "path": "dopeiptv/services/server_events.py",
-         "names": ["EVENTS", "WATCH_EVENTS", "ADMIN_ONLY", "_CONNECTION", "RING", "STREAMS_MAX",
+         "names": ["WATCH_EVENTS", "ADMIN_ONLY", "_CONNECTION", "RING", "STREAMS_MAX",
                    "PER_DEVICE", "QUEUE_MAX", "view"],
          "with": [{"repo": "app", "path": "dopeiptv/services/server_api.py",
                    "names": ["_Handler._events"]}]},
@@ -329,6 +329,9 @@ CODE: dict[str, list[dict]] = {
     ],
     "hosts": [
         {"id": "route", "repo": "app", "path": "dopeiptv/providers/cast_bridge.py", "names": ["lan_address"]},
+        # Our own player (2.1.0): whom it asks for keys, and what it follows.
+        {"id": "player", "repo": "app", "path": "dopeiptv/media/dope_core.py", "names": ["_key_server"],
+         "with": [{"repo": "app", "path": "dopeiptv/core/net_bridge.py", "names": ["follow_schemes"]}]},
     ],
     "builds": [
         {"id": "allowed", "repo": "app", "path": "dopeiptv/core/build_check.py", "names": ["kind", "allowed"]},
@@ -538,7 +541,6 @@ HOSTS: dict[str, tuple[str, str]] = {
     "8.8.4.4": ("talks", "dns"),
     "solecraft.se": ("link", "ours"),
     "www.imdb.com": ("link", "imdb"),
-    "mpv.io": ("link", "mpv"),
     "www.twitch.tv": ("name", "web"),
     "twitch.tv": ("name", "web"),
     "youtube.com": ("name", "web"),
