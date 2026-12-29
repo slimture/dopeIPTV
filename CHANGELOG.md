@@ -293,6 +293,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - A recording being saved as MP4 as the app closes is stopped cleanly and done again
   at the next start. What such a stop left half-made is removed, and no longer takes
   the room the next try needs.
+- A film downloaded to its end is not fetched all over again when the app closes while
+  it is being saved as MP4: that alone is done at the next start.
 
 ### Removed
 

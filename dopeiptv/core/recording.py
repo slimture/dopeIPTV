@@ -2456,7 +2456,7 @@ class RecordingManager(QObject):
     def _remux_done(self, src: str, final: str, why: str) -> None:
         self._remuxing.discard(src)
         self._remux_let_go(src)
-        if self._closing:
+        if self._closing or why == rec_mp4.STOPPED:
             return                      # cut short: done at the next start
         journal = rec_mp4.Journal(self.settings)
         entry = journal.get(src) or {}

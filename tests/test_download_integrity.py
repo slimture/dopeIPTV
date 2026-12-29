@@ -1,6 +1,8 @@
 """A stopped or resumed download owns only its own bytes."""
 from __future__ import annotations
 
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -116,3 +118,109 @@ def test_saved_job_checks_the_file_without_persisting_the_providers_etag(tmp_pat
     with pytest.raises(dl._Again):
         q._read_answer(restored, new, part, str(tmp_path), len(body), [0])
     assert Path(part).read_bytes() == b""
+
+
+# -- a film whole on the disk whose saving as MP4 was cut short ------------------
+
+class _WholeFilm:
+    """The player, which reads the film to its end."""
+
+    returncode, reason, error, missing = 0, 0, "", 0
+
+    def __init__(self, _url, take, *_a):
+        assert take(b"\x47" * 5000)
+
+    def poll(self):
+        return 0
+
+
+def _cut_short(tmp_path, monkeypatch):
+    """The queue as it was saved when the app closed during the remux."""
+    asked = []
+    settings = Settings({dl.DIR_KEY: str(tmp_path)})
+
+    def make():
+        return dl.Downloads(settings, gated=False, free=lambda folder: 10**12,
+                            resolve=lambda j: asked.append(j.id) or ("https://example.invalid/f.m3u8", None))
+    monkeypatch.setattr(own_recorder, "OwnRecorder", _WholeFilm)
+    repacking = threading.Event()
+
+    def endless(_src, part, _timeout):
+        Path(part).write_bytes(b"half")
+        repacking.set()
+        deadline = time.monotonic() + 20
+        while not any(rec_mp4._running.values()) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return 1, "stopped", 0.0
+    monkeypatch.setattr(rec_mp4, "_own", endless)
+    monkeypatch.setattr(rec_mp4, "SPARE_BYTES", 0)
+    q = make()
+    monkeypatch.setattr(q, "_own_reads", True)
+    job = q.add("movie", "a", 1, title="News")
+    q.start()
+    assert repacking.wait(10)
+    q.close(5)
+    q.save()
+    assert len(asked) == 1 and not q.items()
+    assert [p.name for p in tmp_path.rglob("*") if p.is_file()] == ["News.ts"]
+    return make, asked, job.id
+
+
+def test_a_film_whole_when_the_app_closed_is_never_fetched_again(tmp_path, monkeypatch):
+    make, asked, _id = _cut_short(tmp_path, monkeypatch)
+
+    def whole(src, part, _timeout):
+        Path(part).write_bytes(Path(src).read_bytes())
+        return 0, "", 60.0
+    monkeypatch.setattr(rec_mp4, "_own", whole)
+    monkeypatch.setattr(rec_mp4, "_lost", lambda *_a: "")
+    q = make()
+    q._work(q._next())
+    assert q.take_events()[0][0] == "done"
+    assert len(asked) == 1, "asked its provider again"
+    assert [Path(i.path).name for i in q.items()] == ["News.mp4"]
+    assert not list(tmp_path.rglob("*.ts")) and not q.jobs()
+
+
+def test_cancelled_instead_its_film_goes_too(tmp_path, monkeypatch):
+    make, _asked, job_id = _cut_short(tmp_path, monkeypatch)
+    q = make()
+    q.cancel(job_id)
+    assert not [p for p in tmp_path.rglob("*") if p.is_file()] and not q.jobs()
+
+
+@pytest.mark.parametrize("where", ["another", "outside", "link"])
+def test_only_the_jobs_own_film_is_taken_or_removed(tmp_path, where):
+    root = tmp_path / "Downloads"
+    (root / "Movies").mkdir(parents=True)
+    film = root / "Movies" / "Other.ts"
+    if where == "another":
+        film.write_bytes(b"\x47" * 500)
+        Path(str(film) + dl.SIDECAR).write_text(
+            '{"format": 1, "kind": "movie", "source": "a", "stream_id": "2", "key": "2", "title": "Other"}')
+    else:
+        away = tmp_path / "away.ts"
+        away.write_bytes(b"\x47" * 500)
+        if where == "outside":
+            film = away
+        else:
+            film.symlink_to(away)
+    q = queue(root, "m3u8")
+    job = q.add("movie", "a", 1, title="News")
+    q._jobs[0].whole = str(film)
+    assert q._whole_of(q._jobs[0]) == ""
+    q.cancel(job.id)
+    assert film.read_bytes() == b"\x47" * 500
+
+
+def test_a_film_whose_mp4_was_ready_is_only_given_its_words(tmp_path, monkeypatch):
+    q = queue(tmp_path, "m3u8")
+    q.add("movie", "a", 1, title="News")
+    (tmp_path / "Movies").mkdir()
+    film = tmp_path / "Movies" / "News.mp4"
+    film.write_bytes(b"\x00" * 500)
+    q._jobs[0].whole = str(film)
+    monkeypatch.setattr(q, "_address", lambda _j: pytest.fail("asked its provider"))
+    monkeypatch.setattr(rec_mp4, "remux", lambda _p: pytest.fail("made again"))
+    q._work(q._next())
+    assert [i.path for i in q.items()] == [str(film)] and film.exists()

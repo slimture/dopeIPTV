@@ -578,6 +578,9 @@ class Job:
     done: int = 0
     total: int = 0
     part: str = ""
+    #: An HLS film read to its end, being saved as MP4: its .ts, then the
+    #: file it is. Never fetched again while it is there.
+    whole: str = ""
     added: float = 0.0
     #: This session only: the person said it may run beside what else of
     #: the app's uses the account (one more connection, asked first).
@@ -605,7 +608,7 @@ class Job:
                 "ext": self.ext, "meta": dict(self.meta), "poster": self.poster,
                 "series_poster": self.series_poster, "state": self.state, "why": self.why,
                 "detail": self.detail, "done": int(self.done), "total": int(self.total),
-                "part": self.part, "added": float(self.added), "tag_id": self.tag_id}
+                "part": self.part, "whole": self.whole, "added": float(self.added), "tag_id": self.tag_id}
 
     @classmethod
     def from_dict(cls, d: Any) -> Job | None:
@@ -637,7 +640,8 @@ class Job:
                    meta=clean_meta(d.get("meta") if isinstance(d.get("meta"), dict) else {}),
                    poster=text("poster", 4096), series_poster=text("series_poster", 4096),
                    state=state, why=text("why", 40), detail=text("detail", 200),
-                   done=num("done"), total=num("total"), part=text("part", 4096), added=added,
+                   done=num("done"), total=num("total"), part=text("part", 4096),
+                   whole=text("whole", 4096), added=added,
                    tag_id=text("tag_id", 64))
 
 
@@ -1303,6 +1307,7 @@ class Downloads:
             self.dirty = True
             self._bump()
         self._drop_part(part)
+        self._drop_whole(j)
         log.info("downloads: %s cancelled", for_log(j.title))
 
     def _order(self) -> tuple[list[Job], list[Job]]:
@@ -1420,7 +1425,8 @@ class Downloads:
 
     def close(self, wait: float = 2.0) -> None:
         """The app closes: the running job stops (it carries on at the next
-        start) and the worker ends."""
+        start, a film being saved as MP4 with that) and the worker ends."""
+        end = time.monotonic() + wait
         self._closed = True
         with self._lock:
             if self._current is not None:
@@ -1428,7 +1434,9 @@ class Downloads:
         self._wake.set()
         t = self._thread
         if t is not None and t.is_alive() and wait:
-            t.join(wait)
+            from . import rec_mp4
+            rec_mp4.stop_all(wait)
+            t.join(max(0.1, end - time.monotonic()))
 
     def wake(self) -> None:
         self._wake.set()
@@ -1494,7 +1502,13 @@ class Downloads:
     def _work(self, job: Job) -> None:
         log.info("downloads: %s - starting", for_log(job.title))
         try:
-            if server_of(job.source):
+            whole = self._whole_of(job)
+            if whole:
+                url = ""
+                self._check()
+                log.info("downloads: %s is here already - not fetched again", for_log(job.title))
+                path = self._saved(job, whole)
+            elif server_of(job.source):
                 url = ""
                 self._check()
                 path = self._fetch_server(job)
@@ -1513,12 +1527,12 @@ class Downloads:
                     self._rest_until = time.monotonic() + self.rest_s
             log.info("downloads: %s - done (%d MB)", for_log(job.title), item.size // 10**6)
         except _Stopped as s:
-            part = ""
+            part, cancelled = "", False
             with self._lock:
                 if self._halt == "cancel" or s.reason == "cancel":
                     if job in self._jobs:
                         self._jobs.remove(job)
-                    part = job.part
+                    part, cancelled = job.part, True
                 elif s.reason == "pause":
                     job.state = PAUSED
                 else:
@@ -1526,6 +1540,8 @@ class Downloads:
                 self.dirty = True
             if part:
                 self._drop_part(part)
+            if cancelled:
+                self._drop_whole(job)
             log.info("downloads: %s - %s", for_log(job.title),
                      {"cancel": "cancelled", "pause": "paused", "close": "the app closes",
                       "private": "waits while viewing privately"}.get(
@@ -1635,6 +1651,33 @@ class Downloads:
     def _drop_part(self, part: str) -> None:
         if part and part.endswith(PART) and _inside(self._folder, part):
             _drop(part)
+
+    def _whole_of(self, job: Job) -> str:
+        """The file of a film read to its end whose saving as MP4 was cut
+        short, "" for none: a film of the downloads folder with no sidecar
+        but the job's own - never another download's, whatever the settings
+        say."""
+        path = job.whole
+        if not path or not path.endswith((".ts", ".mp4")) or not _size(path) \
+                or not _stays_inside(self._folder, os.path.dirname(path)) or not _inside(self._folder, path):
+            return ""
+        if os.path.lexists(path + SIDECAR):
+            info = read_sidecar(path + SIDECAR) or {}
+            if _ident(info.get("source"), info.get("kind"), info.get("stream_id")) != job.ident:
+                return ""
+        return path
+
+    def _drop_whole(self, job: Job) -> None:
+        path = self._whole_of(job)
+        if path and not os.path.lexists(path + SIDECAR):
+            from . import rec_mp4
+            rec_mp4.drop_halves(path)
+            _drop(path)
+
+    def _keep_whole(self, job: Job, path: str) -> None:
+        with self._lock:
+            job.whole = path
+            self.dirty = True
 
     # -- space ----------------------------------------------------------------------
 
@@ -2049,15 +2092,24 @@ class Downloads:
     def _as_mp4(self, job: Job, part: str) -> str:
         """The film whole in *part*, as a file of its own: MP4, or the .ts
         where it could not be made one."""
-        folder = os.path.dirname(part)
         stem = part[:-len(PART)]
         ts, n = stem + ".ts", 2
         while os.path.lexists(ts):
             ts = f"{stem} ({n}).ts"
             n += 1
         os.replace(part, ts)
+        self._keep_whole(job, ts)
+        return self._saved(job, ts)
+
+    def _saved(self, job: Job, whole: str) -> str:
+        """The film *whole* made an MP4, where it is not one yet. The app
+        closing meanwhile leaves the job with its .ts for the next start."""
+        folder = os.path.dirname(whole)
         from . import rec_mp4
-        result = rec_mp4.remux(ts)
+        result = rec_mp4.remux(whole) if whole.endswith(".ts") else rec_mp4.Result(True, whole)
+        if not result.ok and result.why == rec_mp4.STOPPED:
+            raise _Stopped("close")
+        self._keep_whole(job, result.path)
         if not result.ok:
             log.info("downloads: %s kept as .ts (%s)", for_log(job.title), result.why)
         try:
@@ -2066,6 +2118,7 @@ class Downloads:
                 raise _Failed(WHY_CAP)
         except _Failed:
             _drop(result.path)
+            self._keep_whole(job, "")
             raise
         return result.path
 
