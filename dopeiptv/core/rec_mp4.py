@@ -16,7 +16,7 @@ meanwhile - keeps the .ts as it is and leaves no half MP4 behind. The MP4 is wri
 show (``.mp4.part``) and renamed only when it passed; the title and
 description beside it (``.info.json``) move with it.
 
-A remux the app's closing cut short, or that was due as it closed, is
+A remux the app's closing cut short (``stop_all``), or that was due as it closed, is
 kept in a small journal (``JOURNAL``) and done at the next start - as is
 the command after the recording, which gets the final file.
 """
@@ -26,6 +26,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
@@ -40,6 +42,8 @@ SETTING = "rec_save_mp4"
 SUBS_SETTING = "rec_mp4_keep_subs"
 #: Result.why of a recording kept as .ts for them - by choice, no failure.
 SUBS_KEPT = "it has teletext or subtitles, which an MP4 cannot carry"
+#: Result.why of one the app's closing cut short.
+STOPPED = "the app closes"
 #: Remuxes still to do (the app closed first): JSON list of entries.
 JOURNAL = "rec_mp4_pending"
 #: The MP4 while it is written; renamed once it passed.
@@ -107,6 +111,18 @@ def part_path(src: str) -> str:
     return os.path.splitext(src)[0] + PART
 
 
+def hidden_path(src: str) -> str:
+    """Where the player writes the MP4 for *src*: it goes by the file's
+    ending, so the file has a hidden name of its own until it is the part."""
+    return os.path.join(os.path.dirname(src), HIDDEN + os.path.splitext(os.path.basename(src))[0] + ".mp4")
+
+
+def drop_halves(src: str) -> None:
+    """What an earlier remux of *src* left half-made - a crash, a power cut."""
+    _drop(part_path(src))
+    _drop(hidden_path(src))
+
+
 def target(src: str, exists: Callable[[str], bool] = os.path.exists) -> str:
     """The MP4's name: the recording's own with .mp4 - its name template's
     folders and all - or "name (2).mp4"... when another file has it."""
@@ -129,13 +145,11 @@ class Result:
 
 def _own(src: str, part: str, timeout: float) -> tuple[int, str, float]:
     """The app's own player makes the MP4: (0, what an MP4 could not take,
-    its length), or (1, why, 0). It goes by the file's ending, so the file
-    has a hidden name of its own until it is *part*."""
+    its length), or (1, why, 0)."""
     from . import own_recorder, player_exec
     if not player_exec.own_records():
         return 1, "the player cannot", 0.0
-    making = os.path.join(os.path.dirname(part), HIDDEN + os.path.basename(part)[:-len(PART)] + ".mp4")
-    _drop(making)
+    making = hidden_path(src)
     code, said, recorder = own_recorder.repack(src, making, timeout)
     if code == 0:
         try:
@@ -288,11 +302,50 @@ def _jumped(clocks: list[float]) -> float:
     return max(0.0, (max(clocks) - min(clocks)) - held)
 
 
+#: The remuxes running now, each with whether it was told to stop.
+_running: dict[str, bool] = {}
+_quiet = threading.Condition()
+
+
+def stop_all(wait: float = 2.0) -> int:
+    """The app closes: every remux running now is ended, its .ts kept and
+    nothing left of the MP4. Waits for them, *wait* seconds at most. How
+    many there were."""
+    from . import own_recorder
+    end = time.monotonic() + wait
+    with _quiet:
+        count = len(_running)
+        for src in _running:
+            _running[src] = True
+        while _running:
+            own_recorder.stop_repacks()         # one that only now began, too
+            left = end - time.monotonic()
+            if left <= 0:
+                break
+            _quiet.wait(min(0.1, left))
+    return count
+
+
 def remux(src: str, free: Callable[[str], int] | None = None, keep_subtitles: bool = False) -> Result:
+    """``_remux``, which ``stop_all`` can end (why: STOPPED)."""
+    with _quiet:
+        _running[src] = False
+    stopped = False
+    try:
+        result = _remux(src, free, keep_subtitles)
+    finally:
+        with _quiet:
+            stopped = _running.pop(src, False)
+            _quiet.notify_all()
+    return Result(False, result.path, STOPPED) if stopped and not result.ok else result
+
+
+def _remux(src: str, free: Callable[[str], int] | None, keep_subtitles: bool) -> Result:
     """*src* into an MP4 beside it, and *src* deleted once the MP4 passed;
     *src* kept, and nothing left of the MP4, otherwise. Never raises for a
     file or a player that fails: the Result says why. *keep_subtitles*: a
     recording with teletext or subtitles is left a .ts (why: SUBS_KEPT)."""
+    drop_halves(src)            # they take the room it needs
     try:
         size = os.path.getsize(src)
     except OSError as e:
@@ -302,7 +355,6 @@ def remux(src: str, free: Callable[[str], int] | None = None, keep_subtitles: bo
         shutil.disk_usage(os.path.dirname(src) or ".").free
     if room < size * 1.05 + SPARE_BYTES:
         return Result(False, src, "too little room on the disk for the MP4")
-    _drop(part)
     code, said, seconds = _own(src, part, BASE_TIMEOUT_S + size / BYTES_PER_S)
     if code == 0 and said and keep_subtitles and _only_texts(said):
         _drop(part)

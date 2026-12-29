@@ -290,6 +290,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   that press. It could step to another channel instead.
 - A provider that turns dopeIPTV's user agent away and lets VLC's in can be recorded
   and downloaded from again: the recorder asks once more as VLC, as the player does.
+- A recording being saved as MP4 as the app closes is stopped cleanly and done again
+  at the next start. What such a stop left half-made is removed, and no longer takes
+  the room the next try needs.
 
 ### Removed
 

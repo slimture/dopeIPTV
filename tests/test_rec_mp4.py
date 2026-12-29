@@ -16,9 +16,10 @@ from pathlib import Path
 import pytest
 
 from dopeiptv.core import rec_mp4
-from tests.own_player import CLIP, app_player, needs_player
+from tests.own_player import CLIP, app_player, endless_repacks, needs_player, until
 
 PY = sys.executable
+REAL_OWN = rec_mp4._own
 
 def test_only_a_ts_is_remuxed_and_its_mp4_is_named_beside_it(tmp_path):
     assert rec_mp4.wanted("/r/Show 2026-11-15 21.00.ts") and rec_mp4.wanted("/r/X.TS")
@@ -534,6 +535,73 @@ def test_resuming_never_deletes_the_other_recorders_part(tmp_path, manager):
     assert got == claims.TAKEN
     rm._resume_remuxes()
     assert part.read_bytes() == b"in progress" and not rm._remuxing
+
+
+def _hidden(src) -> str:
+    return str(Path(src).with_name(f".dope-{Path(src).stem}.mp4"))
+
+
+def _halves(src) -> list[str]:
+    halves = [rec_mp4.part_path(src), _hidden(src)]
+    for half in halves:
+        Path(half).write_bytes(b"half")
+    return halves
+
+
+def test_what_a_cut_short_remux_left_goes_first_even_where_there_is_no_room(tmp_path, own):
+    own()
+    src = _ts(tmp_path)
+    halves = _halves(src)
+    res = rec_mp4.remux(src, free=lambda _folder: 0)
+    assert not res.ok and "room" in res.why and os.path.exists(src)
+    assert not any(map(os.path.exists, halves))
+
+
+def test_what_was_left_of_a_recording_deleted_since_goes_at_the_next_start(tmp_path, manager):
+    settings, make, _app = manager
+    src = str(tmp_path / "rec" / "gone.ts")
+    halves = _halves(src)
+    rec_mp4.Journal(settings).add(src, "Gone")
+    make()._resume_remuxes()
+    assert rec_mp4.Journal(settings).items() == []
+    assert not any(map(os.path.exists, halves))
+
+
+def test_the_closing_ends_a_remux_and_the_next_start_does_it_again(tmp_path, manager, own, monkeypatch):
+    settings, make, app = manager
+    with monkeypatch.context() as real:
+        real.setattr(rec_mp4, "_own", REAL_OWN)
+        begun = endless_repacks(real)
+        rm = make()
+        src = _ts(tmp_path / "rec")
+        rm._remux(src, "News", "One")
+        _wait(app, lambda: bool(begun))
+        assert os.path.exists(_hidden(src))
+        started = time.monotonic()
+        rm.shutdown()
+        assert time.monotonic() - started < 4
+        assert not any(n.endswith((".mp4", ".part")) for n in os.listdir(tmp_path / "rec"))
+        _wait(app, lambda: not rm._remuxing)
+        assert os.path.exists(src) and rec_mp4.Journal(settings).get(src)["title"] == "News"
+    own()
+    make()._resume_remuxes()
+    _wait(app, lambda: _marked(str(tmp_path / "rec" / "Show.mp4")))
+    assert not os.path.exists(src) and rec_mp4.Journal(settings).items() == []
+
+
+def test_a_stopped_repack_is_never_taken_for_a_whole_one(tmp_path, monkeypatch):
+    import threading
+
+    from dopeiptv.core import own_recorder
+    begun = endless_repacks(monkeypatch)
+    got = []
+    out = str(tmp_path / "out.mp4")
+    t = threading.Thread(target=lambda: got.append(own_recorder.repack("x.ts", out, 30)), daemon=True)
+    t.start()
+    assert until(lambda: bool(begun))
+    # The player says that it went well.
+    assert until(lambda: own_recorder.stop_repacks() or not t.is_alive(), 10)
+    assert got == [(1, "stopped", None)]
 
 
 def test_remux_never_replaces_a_file_that_is_still_being_written(tmp_path, manager, monkeypatch):

@@ -405,12 +405,14 @@ def test_a_sidecar_keeps_its_rule_and_keep_through_edits(app, tmp_path):
 def test_the_windows_delete_takes_the_same_path(app, tmp_path):
     s, rec, rid, root = _setup(tmp_path)
     path = _recording(rec, root, "x.ts", rid, 1)
-    with open(rec_mp4.part_path(path), "wb") as f:
-        f.write(b"half")
+    halves = (rec_mp4.part_path(path), os.path.join(root, ".dope-x.mp4"))
+    for half in halves:
+        with open(half, "wb") as f:
+            f.write(b"half")
     rec_mp4.Journal(s).add(path, "x", "One")
     rec.jobs.append({"id": "d", "status": "done", "path": path})
     rec.delete_recording(path)
-    assert not any(os.path.exists(p) for p in (path, path + ".info.json", rec_mp4.part_path(path)))
+    assert not any(os.path.exists(p) for p in (path, path + ".info.json", *halves))
     assert not rec_mp4.Journal(s).get(path) and not rec.jobs
     with pytest.raises(OSError):
         rec.delete_recording(path)

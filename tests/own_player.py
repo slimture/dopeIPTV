@@ -124,6 +124,37 @@ def fake_recorders(monkeypatch, code: int | None = None) -> list:
     return begun
 
 
+def endless_repacks(monkeypatch) -> list:
+    """The player's cores as ones that repack a file until they are told to
+    stop, and then say that it went well, as the player does. Each begun, in
+    a list; what they write is in the file by then."""
+    from dopeiptv.core import player_exec
+    begun: list = []
+
+    class Core(dict):
+        state = 2
+
+        def record_open(self, url, to) -> None:
+            if not url:
+                self.state = 3
+                return
+            with open(to, "wb") as fh:
+                fh.write(b"half an MP4")
+            begun.append(url)
+
+        def recording(self) -> SimpleNamespace:
+            return SimpleNamespace(state=self.state, bytes=11, seconds=60.0, omitted=0)
+
+        def record_error(self) -> str:
+            return ""
+
+        def terminate(self) -> None:
+            pass
+    monkeypatch.setattr(player_exec, "own_core", lambda: lambda **_options: Core())
+    monkeypatch.setattr(player_exec, "own_records", lambda: True)
+    return begun
+
+
 def copy_through(bridge, address: str, to: str, seconds: float = 60.0):
     """*address* read through *bridge* by the app's own player, copied to
     *to* as MPEG-TS the way own_stream.open_copy asks for it; ended when it

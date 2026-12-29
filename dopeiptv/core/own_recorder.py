@@ -199,12 +199,33 @@ class OwnRecorder:
     kill = terminate
 
 
+#: The repacks running now, each with whether it was told to stop.
+_repacks: dict[OwnRecorder, bool] = {}
+_repacks_lock = threading.Lock()
+
+
+def stop_repacks() -> None:
+    """Every repack running now told to stop: none of them is whole."""
+    with _repacks_lock:
+        for recorder in _repacks:
+            _repacks[recorder] = True
+            recorder.terminate()
+
+
 def repack(src: str, out: str, timeout: float) -> tuple[int, str, OwnRecorder | None]:
     """The file *src* as *out* (MP4 by its ending): (0, what could not go
     along, the recorder), or (1, why, None)."""
     try:
         recorder: Any = OwnRecorder(src, out)
-        recorder.wait(timeout)
+        with _repacks_lock:
+            _repacks[recorder] = False
+        try:
+            recorder.wait(timeout)
+        finally:
+            with _repacks_lock:
+                stopped = _repacks.pop(recorder)
+        if stopped:
+            return 1, "stopped", None           # its file looks finished, and is not
     except subprocess.TimeoutExpired:
         recorder.terminate()
         return 1, "timed out", None

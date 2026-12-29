@@ -2233,7 +2233,7 @@ class RecordingManager(QObject):
         os.remove(path)
         extras = [self.info_path(path)]
         if path not in self._remuxing:
-            extras.append(rec_mp4.part_path(path))
+            extras += [rec_mp4.part_path(path), rec_mp4.hidden_path(path)]
         for extra in extras:
             try:
                 os.remove(extra)
@@ -2416,6 +2416,8 @@ class RecordingManager(QObject):
                 recorder.join(30.0)
             if getattr(recorder, "alive", False) or getattr(recorder, "error", ""):
                 res = rec_mp4.Result(False, path, self._WRITER_NOT_DONE)
+            elif self._closing:
+                res = rec_mp4.Result(False, path, rec_mp4.STOPPED)
             else:
                 res = rec_mp4.remux(path, keep_subtitles=keep_subtitles)
         except Exception as e:          # never lose the .ts over a bug here
@@ -2487,12 +2489,14 @@ class RecordingManager(QObject):
 
     def _resume_remuxes(self) -> None:
         """The remuxes the last run left: each whose .ts is still there done
-        now (remux removes the part after taking the claim), the rest forgotten."""
+        now (remux removes the half MP4 after taking the claim), the rest
+        forgotten, what they left half-made with them."""
         journal = rec_mp4.Journal(self.settings)
         for e in journal.items():
             ts = e["ts"]
             if not os.path.isfile(ts):
                 journal.done(ts)
+                rec_mp4.drop_halves(ts)
                 continue
             self._remux(ts, str(e.get("title") or ""), str(e.get("channel") or ""))
 
@@ -3319,6 +3323,9 @@ class RecordingManager(QObject):
             elif j["status"] == "recording" and not j.get("inplayer"):
                 self._stop_proc(j)
                 j["status"] = "done"
+        left = rec_mp4.stop_all()
+        if left:
+            log.info("recording: %d MP4(s) left for the next start", left)
         self._claims_settle()
         self._save(final=True)          # no tick comes after it
         self._share_end()
