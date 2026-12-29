@@ -377,6 +377,8 @@ BETA_KEYS = ["apple_news_go", "sp_app_p", "apple_desc", "help_server_apple_a", "
              "help_more_server_a", "help_more_appletv_a"]
 #: The Android app's, until that one is on Google Play (android.json).
 ANDROID_BETA_KEYS = ["android_desc", "android_intro", "android_sec_p", "android_go"]
+#: Marked the same way, for a part of the app being tested: no "beta" in it.
+ANDROID_TESTED_KEYS = ["android_does_home"]
 
 
 def test_the_texts_marks_are_whole_in_every_language():
@@ -387,13 +389,13 @@ def test_the_texts_marks_are_whole_in_every_language():
         words = json.load(open(_f("lang", f), encoding="utf-8"))
         for k, v in words.items():
             marked = isinstance(v, str) and ("[beta]" in v or "[/beta]" in v or "[store]" in v)
-            assert marked == (k in BETA_KEYS + ANDROID_BETA_KEYS), (f, k)
-        for k in BETA_KEYS + ANDROID_BETA_KEYS:
+            assert marked == (k in BETA_KEYS + ANDROID_BETA_KEYS + ANDROID_TESTED_KEYS), (f, k)
+        for k in BETA_KEYS + ANDROID_BETA_KEYS + ANDROID_TESTED_KEYS:
             v = words[k]
             assert (v.count("[beta]"), v.count("[/beta]")) == (1, 1), (f, k)
             assert v.index("[beta]") < v.index("[/beta]"), (f, k)
             assert v.count("[store]") == (k == "help_server_apple_a"), (f, k)
-            assert BETA.search(v[v.index("[beta]"):v.index("[/beta]")][6:]), (f, k)
+            assert k in ANDROID_TESTED_KEYS or BETA.search(v[v.index("[beta]"):v.index("[/beta]")][6:]), (f, k)
             rest = re.sub(r"\[beta\].*?\[/beta\]|\[store\]", "", v)
             assert 'href="/apple/"' not in rest, (f, k)
             assert rest.count("<") == rest.count(">") and rest.strip(), (f, k)
@@ -428,14 +430,16 @@ def test_every_page_goes_from_the_beta_to_the_store_by_itself(release, tmp_path,
 
 def test_the_site_for_ai_says_what_the_settings_file_says():
     """public/llms.txt is written by hand: with the App Store address in
-    apple.json its two lines about the beta and the waiting list are to go."""
+    apple.json its two lines about the beta and the waiting list are to go
+    (the Android app's two: test_android_store.py)."""
     conf = json.load(open(_f("apple.json"), encoding="utf-8"))
     with open(os.path.join(ROOT, "public", "llms.txt"), encoding="utf-8") as fh:
-        llms = fh.read()
+        lines = [ln for ln in fh if re.match(r"- (\*\*|\[)iPhone, iPad and Apple TV", ln)]
+    assert len(lines) == 2
     if conf["app_store"]:
-        assert "in beta" not in llms and "waiting list" not in llms and conf["app_store"] in llms
+        assert "beta" not in "".join(lines) and "waiting list" not in "".join(lines) and conf["app_store"] in lines[0]
     else:
-        assert "in beta" in llms and "waiting list" in llms
+        assert all("in beta" in ln and "waiting list" in ln for ln in lines)
 
 
 def test_the_three_screens_stand_under_the_headline(release, tmp_path):
