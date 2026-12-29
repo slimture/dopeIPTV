@@ -52,6 +52,9 @@ website/
 │                           added above, an old one kept at least three years after the last app that has it
 │   ├── android.json        dopeIPTV for Android, an app of its own: its Google Play address (empty: in beta, with a
 │   │                       waiting list), what it does, its pictures on /android/ and on the front page
+│   ├── player.json         the player's page, /player/: its words in every language, what was measured, how, and
+│   │                       which formats play where; the charts of /player/tech/ (English and Swedish)
+│   ├── player/{en,sv}.html /player/tech/, the page behind it (English for the other languages)
 │   ├── formats.json        dates and numbers per language, as ICU 76.1 writes them
 │   ├── spots.json          where each feature picture shows its feature, per language (the same tool;
 │                           the front page no longer uses it since its December 2026 look)

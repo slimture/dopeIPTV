@@ -29,12 +29,16 @@ def _read(*parts):
         return fh.read()
 
 
+LANGS = set(json.loads(_read("i18n.json"))["names"])
+
+
 def _data():
     return json.loads(_read("player.json"))
 
 
 def _render(tmp_path, page, lang):
     words = "sv" if lang == "sv" else "en"
+    codes = sorted(json.loads(_read("i18n.json"))["names"])
     files = {n: os.path.join(SITE, f) for n, f in {
         "site": "i18n.json", "helpfile": "help.json", "featfile": "features.json", "fmt": "formats.json",
         "legal": "legal.json", "en": "lang/en.json", "tr": f"lang/{lang}.json", "spots": "spots.json",
@@ -47,7 +51,7 @@ def _render(tmp_path, page, lang):
     for k, v in {"page": page, "lang": lang, "year": "2026", "sums": "", "pics_v": "x", "tips": "",
                  "tip_url": "", "tip_hint": "", "blang": words}.items():
         args += ["--arg", k, v]
-    for k, v in {"avail": '["en","sv","ar"]', "asset_urls": "{}", "screenshots": "[]", "help_mtime": "0",
+    for k, v in {"avail": json.dumps(codes), "asset_urls": "{}", "screenshots": "[]", "help_mtime": "0",
                  "tplangs": "[]"}.items():
         args += ["--argjson", k, v]
     for k, v in files.items():
@@ -60,10 +64,13 @@ def _render(tmp_path, page, lang):
     return done.stdout
 
 
-def test_both_languages_say_the_same_things():
+def test_every_language_says_the_same_things():
     d = _data()
-    assert set(d["text"]["en"]) == set(d["text"]["sv"]) and all(all(v.values()) for v in d["text"].values())
-    assert len(d["about"]["en"]) == len(d["about"]["sv"])
+    assert set(d["text"]) == set(d["about"]) == LANGS
+    for lang, words in d["text"].items():
+        assert set(words) == set(d["text"]["en"]) and all(words.values()), lang
+        assert len(d["about"][lang]) == len(d["about"]["en"]) and all(d["about"][lang]), lang
+        assert "%N%" in words["d_up"], lang
     en, sv = _read("player", "en.html"), _read("player", "sv.html")
     assert CHART.findall(en) == CHART.findall(sv)
     assert set(CHART.findall(en)) == set(d["tech"]["charts"])
@@ -90,11 +97,16 @@ def test_the_numbers_agree_and_say_where_they_come_from():
 
 @needs_jq
 @pytest.mark.parametrize("page", ["player", "player-tech"])
-@pytest.mark.parametrize("lang", ["en", "sv", "ar"])
+@pytest.mark.parametrize("lang", ["en", "sv", "ar", "de", "fa"])
 def test_the_pages_as_they_are_served(tmp_path, page, lang):
     html = _render(tmp_path, page, lang)
     assert "<!--pl:" not in html and "{{" not in html
-    assert ("legal-note" in html) == (lang == "ar")
+    own = page == "player" or lang in ("en", "sv")
+    assert ("legal-note" in html) == (not own)
+    if page == "player":
+        main = html[html.index('<main id="top"'):].split(">", 1)[0]
+        assert f'lang="{lang}" dir="{"rtl" if lang in ("ar", "fa") else "ltr"}"' in main
+    assert html.count('rel="alternate"') == (len(LANGS) if page == "player" else 2) + 1
     doc = html[html.index("<main"):html.index("</main>")]
     assert " style=" not in doc and "<script" not in doc
     ids = re.findall(r' id="([^"]+)"', html)
@@ -154,12 +166,12 @@ def test_the_front_pages_speed_is_the_measured_one():
     widths = [float(x) for x in re.findall(r'<rect width="([\d.]+)%"', own)]
     for shown, real in zip(widths, (50, fps["all"], fps["4k"]), strict=True):
         assert abs(shown - real / fps["all"] * 100) < 0.05
-    for lang in ("en", "sv"):
+    for lang in sorted(LANGS):
         t = json.loads((root / f"site/lang/{lang}.json").read_text(encoding="utf-8"))
         words = json.dumps(t, ensure_ascii=False)
         said = {k: int(re.sub(r"\D", "", re.search(rf'"{k}": "([^"]*)"', words)[1]))
                 for k in ("own_tvn", "own_hdn", "own_uhdn", "own_xn")}
-        assert said == {"own_tvn": 50, "own_hdn": round(fps["all"]), "own_uhdn": round(fps["4k"]),
+        assert lang and said == {"own_tvn": 50, "own_hdn": round(fps["all"]), "own_uhdn": round(fps["4k"]),
                         "own_xn": round(fps["all"] / 50)}
 
 

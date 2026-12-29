@@ -48,6 +48,7 @@ def _module():
     for name in ("donate", "stats_collect", "analysis"):
         sys.modules.pop(name, None)
     import stats_collect
+    stats_collect._swap_devices = lambda: []    # plain swap on this computer stops a run
     assert stats_collect.STATS_DIR == stats
     return stats_collect, stats
 

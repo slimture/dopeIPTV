@@ -532,6 +532,9 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     + "</footer>\n";
   def common:
     {lang: ($lang | h),
+     # A nought and a one that stand alone, in the reader's own digits.
+     n0: ("0" | localdigits((($F.formats[$lang] // {}).digits) // "0123456789")),
+     n1: ("1" | localdigits((($F.formats[$lang] // {}).digits) // "0123456789")),
      dir: (if ($S.rtl | index($lang)) then "rtl" else "ltr" end),
      locale: ($S.locale[$lang] // "en_US" | h),
      css: ($asset_urls["/style.css"] | h), navjs: ($asset_urls["/nav.js"] | h),
@@ -982,7 +985,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
       "downloadUrl": "\($SITE)/#download", "installUrl": "\($SITE)/#download",
       "featureList": ["Xtream Codes, M3U and Stalker portals", "Enigma2, Tvheadend, Jellyfin, Emby and Plex",
         "Full XMLTV EPG guide", "Live timeshift and catch-up TV", "One-click recording",
-        "Multiview — up to nine channels at once", "Built-in mpv player",
+        "Multiview — up to nine channels at once", "A player of its own, dopeplayer",
         "Home: continue watching, favourites and a watch-later list",
         "Every source: all your sources' channels in one list",
         "Downloads to watch offline",
@@ -1695,19 +1698,23 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 # the language's own words' business, never the script's alone (data-end).
   # The comparison with FFmpeg (player.json compare): a group of rows for each
   # computer and number of cores, each program's bar with a dot for every run.
-  def pl_num($bl): (if . >= 100 then round else (. * 10 | round / 10) end) | (tostring + (if . < 100 and . == floor then ".0" else "" end))
-    | (if length > 3 and (contains(".") | not) then .[:-3] + (if $bl == "sv" then "\u00a0" else "," end) + .[-3:] else . end)
-    | if $bl == "sv" then gsub("\\."; ",") else . end;
+  def pl_num($bl):
+    ($F.formats[$bl] // {group: ",", digits: "0123456789"}) as $f
+    | (if $f.group == "," then "." elif $f.group == "\u066c" then "\u066b" else "," end) as $dot
+    | (if . >= 100 then round else (. * 10 | round / 10) end) | (tostring + (if . < 100 and . == floor then ".0" else "" end))
+    | (if contains(".") then sub("\\."; $dot) elif length > 3 then .[:-3] + $f.group + .[-3:] else . end)
+    | localdigits($f.digits);
   def pl_cmp_bar($x; $top; $was):
     "<svg class=\"pv-cb\(if $was then " is-ff" else "" end)\" aria-hidden=\"true\" focusable=\"false\"><rect width=\"\($x.fps / $top * 10000 | round / 100)%\" height=\"16\" y=\"2\" rx=\"4\"/></svg>";
   # How far the player is from FFmpeg, in words: under ten percent either way is on a par.
-  def pl_diff($c; $w):
+  def pl_diff($c; $w; $bl):
     (($c.ours.fps / $c.ffmpeg.fps - 1) * 100 | round) as $d
     | (if $d >= 10 then ["is-up", $w.d_up] elif $d <= -10 then ["is-down", $w.d_down] else ["is-same", $w.d_same] end) as $s
-    | "<span class=\"pv-diff \($s[0])\">\($s[1] | gsub("%N%"; "\($d | fabs)") | h)</span>";
+    | "<span class=\"pv-diff \($s[0])\">\($s[1] | gsub("%N%"; $d | fabs | tostring | localdigits(($F.formats[$bl] // {digits: "0123456789"}).digits)) | h)</span>";
   # What it plays, to look at: a card a group, its number and its formats as
   # tiles; player.js picks the device and fades what that one does not play.
-  def pl_cards($P; $w):
+  def pl_cards($P; $w; $bl):
+    def n: tostring | localdigits(($F.formats[$bl] // {digits: "0123456789"}).digits);
     {g_pic: ["d_pic", "<rect x=\"3\" y=\"5\" width=\"18\" height=\"12\" rx=\"2.4\"/><path d=\"M9 20.5h6\"/>"],
      g_snd: ["d_snd", "<path d=\"M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3\"/>"],
      g_box: ["d_box", "<path d=\"M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2l2 2.4H18a2.5 2.5 0 0 1 2.5 2.5v6.6A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z\"/>"],
@@ -1715,7 +1722,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     | "<div class=\"pk\">\n"
     + ([$P.formats | to_entries[] | .key as $k
         | [.value[] | select(.[2] == null)] as $f | ([$f[] | select(.[1] == "pa")] | length) as $ap
-        | "<div class=\"pk-card\"><div class=\"pk-top\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">\($look[$k][1])</svg><b data-pc=\"\($f | length)\" data-ap=\"\($ap)\" aria-hidden=\"true\">\($f | length)</b></div>"
+        | "<div class=\"pk-card\"><div class=\"pk-top\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">\($look[$k][1])</svg><b data-pc=\"\($f | length | n)\" data-ap=\"\($ap | n)\" aria-hidden=\"true\">\($f | length | n)</b></div>"
           + "<h3>\($w[$k] | h)</h3><p>\($w[$look[$k][0]] | h)</p><ul>"
           + ([$f[] | "<li\({p: " class=\"not-ap\"", pq: " class=\"part-ap\""}[.[1]] // "")>\(.[0] | h)\({p: $w.not_ap, pq: $w.part_ap}[.[1]] | if . then "<span class=\"sr-only\"> (\(h))</span>" else "" end)</li>"] | add)
           + "</ul></div>\n"] | add) + "</div>\n";
@@ -1736,7 +1743,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
       | [$P.compare.cases[] | select(.on == $m and .view == $v)] as $c
       | ([$c[] | .ours.fps, .ffmpeg.fps] | max) as $top
       | "        <div class=\"pv-cg\" data-on=\"\($m)\" data-view=\"\($v)\"><h3>\($w["c_" + $m] | h) · \($w.c_cores | h): \($w["c_v" + $v] | h)</h3><ul>\n"
-        + ([$c[] | "          <li><p class=\"pv-ch\"><b>\(.format | h)</b>\(pl_diff(.; $w))</p>"
+        + ([$c[] | "          <li><p class=\"pv-ch\"><b>\(.format | h)</b>\(pl_diff(.; $w; $bl))</p>"
             + ([{x: .ours, n: $w.c_ours, was: false}, {x: .ffmpeg, n: "FFmpeg", was: true}
                 | "<span class=\"pv-cr\"><span class=\"pv-cn\">\(.n | h)</span>\(.x as $x | .was as $was | pl_cmp_bar($x; $top; $was))<span class=\"pv-cv\"><b>\(.x.fps | pl_num($bl))</b><span class=\"sr-only\"> \($w.c_fps | h)</span></span></span>"] | add)
             + "</li>\n"] | add) + "        </ul></div>\n"] | add;
@@ -1749,19 +1756,19 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
         + "</tbody></table></div></details>\n"] | add;
   def page_player:
     ($ARGS.named.plfile[0] // error("render.jq: no player.json")) as $P
-    | (if $lang == "sv" then "sv" else "en" end) as $bl
+    | (if $P.text[$lang] then $lang else "en" end) as $bl
     | $P.text[$bl] as $w
     | "/player/" as $path
     | $tpl
     | expand(common + ($w | with_entries(.key |= "p_" + . | .value |= h))
-             + {blang: $bl, bdir: "ltr", canonical: (url($path; $bl) | h),
+             + {blang: $bl, bdir: (if ($S.rtl | index($bl)) then "rtl" else "ltr" end), canonical: (url($path; $bl) | h),
                 pljs: ($asset_urls["/player.js"] // "/player.js" | h)};
-        {hreflang: (([("en", "sv") as $c
+        {hreflang: (([$avail[] | select($P.text[.] != null) | . as $c
            | "<link rel=\"alternate\" hreflang=\"\($c)\" href=\"\(url($path; $c) | h)\">\n"] | add)
            + "<link rel=\"alternate\" hreflang=\"x-default\" href=\"\($SITE + $path | h)\">\n"),
          nav: nav("player"),
          note: (if $bl == $lang then "" else "      <p class=\"legal-note\">\(t("tp_only_en") | h)</p>\n" end),
-         formats: pl_cards($P; $w),
+         formats: pl_cards($P; $w; $bl),
          compare: pl_compare($P; $w; $bl),
          dots: ([$P.dots | to_entries[] | . as $g | range($g.value) | "<i class=\"g\($g.key + 1)\"></i>"] | add),
          about: ("        <ul>\n" + ([$P.about[$bl][] | "          <li>\(h)</li>\n"] | add) + "        </ul>\n")});
@@ -1813,7 +1820,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   def page_sitemap:
     [["/", (if ($R.published_at | truthy) then (try ($R.published_at | tostring | fromdateiso8601) catch null) else null end)],
      ["/help/", $help_mtime], ["/features/", $help_mtime], ["/server/", $help_mtime], ["/apple/", $help_mtime], ["/android/", $help_mtime],
-     ["/apple/support/", $help_mtime]] as $pages
+     ["/apple/support/", $help_mtime], ["/player/", $help_mtime]] as $pages
     | "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
       + "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n"
       + ([$pages[] as [$path, $ts] | $avail[] as $code
@@ -1838,6 +1845,13 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
                 | "    <xhtml:link rel=\"alternate\" hreflang=\"\($alt | h)\" href=\"\(url($path; $alt) | h)\"/>\n"] | add)
             + "    <xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"\($SITE + $path | h)\"/>\n"
             + "  </url>\n"] | add)
+      # The player's page to read, in English and Swedish.
+      + ([("en", "sv") as $code
+          | "  <url>\n    <loc>\(url("/player/tech/"; $code) | h)</loc>\n"
+            + "    <lastmod>\($ARGS.named.plfile[0].updated | h)</lastmod>\n"
+            + ([("en", "sv") as $alt
+                | "    <xhtml:link rel=\"alternate\" hreflang=\"\($alt)\" href=\"\(url("/player/tech/"; $alt) | h)\"/>\n"] | add)
+            + "    <xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"\($SITE + "/player/tech/" | h)\"/>\n  </url>\n"] | add)
       # Audit us, in the languages it is written in.
       + (($ARGS.named.tpfile[0] // null) as $TP | ($ARGS.named.tplangs // []) as $TPL
          | if $TP == null then "" else
