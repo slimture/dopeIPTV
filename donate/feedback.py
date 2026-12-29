@@ -62,6 +62,16 @@ out of the lists and the unread count, under Archived. Deleted: a report
 for good, with its answers, follow-ups and code hash - or every report of a
 problem - the file rewritten whole and swapped in, as prune does.
 
+For the ones who answer, several of them (feedback-desk.json): who has a
+report or a problem in hand ("who", an admin's name for signing in), what
+they write to each other about it ("notes"), one put back to be answered
+("todo"), and the answers they saved to use again ("canned", shared). An
+answer keeps who wrote it ("by"). None of it ever leaves the admin page:
+the app is told an answer's own words alone (_for_app), and the plain text
+and the export are without it. The notes go when their report goes. An
+answer says how many the page had seen ("known"): one written meanwhile by
+somebody else stops it (Changed), so nobody is answered twice.
+
 Which build sent it: the app's X-dopeIPTV-Build header (official.py) -
 "official" or "source"; "unknown" for none (apps from before it, the
 site's footer). A modified build is refused before anything is read
@@ -76,6 +86,7 @@ import datetime as dt
 import errno
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -448,6 +459,44 @@ def _t(row: dict) -> float:
         return float("inf")                      # never dropped for its age: it cannot be read
 
 
+def _desk_path(stats_dir: str) -> str:
+    return os.path.join(stats_dir, "feedback-desk.json")
+
+
+def _desk(stats_dir: str, write: bool = False) -> dict:
+    """Who has what in hand, the notes and the saved answers; *write* as for
+    _state. "since": when the page began to keep what is read but not
+    answered among what is to do - older ones are taken as done."""
+    try:
+        with open(_desk_path(stats_dir), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError) as e:
+        if write and isinstance(e, OSError) and not isinstance(e, FileNotFoundError):
+            raise
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    if not isinstance(data.get("case"), dict):
+        data["case"] = {}
+    if not isinstance(data.get("canned"), list):
+        data["canned"] = []
+    return data
+
+
+def _case(desk: dict, key: str) -> dict:
+    got = desk["case"].get(key)
+    return got if isinstance(got, dict) else {}
+
+
+def _case_set(desk: dict, key: str, case: dict) -> None:
+    """*case* kept - or its row gone when it says nothing any more."""
+    case = {k: v for k, v in case.items() if v}
+    if case:
+        desk["case"][key] = case
+    else:
+        desk["case"].pop(key, None)
+
+
 def _remove(stats_dir: str, goes, groups: tuple[str, ...] = ()) -> int:
     """The reports *goes(row)* names taken out of feedback.jsonl, each with
     its follow-ups, the answers written to it and its marks - and for
@@ -491,6 +540,11 @@ def _remove(stats_dir: str, goes, groups: tuple[str, ...] = ()) -> int:
                 arch.pop(key, None)
             state["archived"] = arch
             _write_json(state_path, state)
+        desk = _desk(stats_dir, write=True)
+        if marks & set(desk["case"]):
+            for key in marks:
+                desk["case"].pop(key, None)
+            _write_json(_desk_path(stats_dir), desk)
     return len(gone)
 
 
@@ -705,7 +759,161 @@ def archive(stats_dir: str, key, on: bool) -> bool:
             return True                          # none archived: nothing to write
         data["archived"] = arch
         _write_json(_paths(stats_dir)[1], data)
+        _no_todo(stats_dir, keys)
     return True
+
+
+def _no_todo(stats_dir: str, keys: list[str], who: str = "") -> None:
+    """Under _LOCK: *keys* no longer put back to be answered; *who*, when
+    nobody has them in hand, has."""
+    desk = _desk(stats_dir, write=True)
+    was = json.dumps(desk["case"], sort_keys=True)
+    for k in keys:
+        case = dict(_case(desk, k))
+        case.pop("todo", None)
+        if who and not case.get("who"):
+            case["who"] = who
+        _case_set(desk, k, case)
+    if json.dumps(desk["case"], sort_keys=True) != was:
+        _write_json(_desk_path(stats_dir), desk)
+
+
+def todo(stats_dir: str, key) -> bool:
+    """A report or a problem (or several) back to what is to do: out of the
+    archive, and kept there until answered or done."""
+    keys = _keys(key)
+    if keys is None or not archive(stats_dir, keys, False):
+        return False
+    with _LOCK:
+        desk = _desk(stats_dir, write=True)
+        for k in keys:
+            _case_set(desk, k, dict(_case(desk, k), todo=True))
+        _write_json(_desk_path(stats_dir), desk)
+    return True
+
+
+#: An admin's name for signing in, as admin_auth and nginx have it.
+_WHO = re.compile(r"^[A-Za-z0-9_.@-]{1,64}$")
+NOTE_TEXT, NOTES_MOST = 2000, 100
+CANNED_TITLE, CANNED_TEXT, CANNED_MOST = 60, 1500, 60
+
+
+def assign(stats_dir: str, key, who: str) -> bool:
+    """*who* has the reports or problems *key* in hand; "" for nobody."""
+    keys = _keys(key)
+    if keys is None or (who and not _WHO.match(who)):
+        return False
+    with _LOCK:
+        desk = _desk(stats_dir, write=True)
+        for k in keys:
+            _case_set(desk, k, dict(_case(desk, k), who=who))
+        _write_json(_desk_path(stats_dir), desk)
+    return True
+
+
+def _words(text, most: int) -> str:
+    return _SURROGATE.sub("\ufffd", str(text or "").strip()[:most])
+
+
+def note(stats_dir: str, key: str, text: str, by: str) -> bool:
+    """A note on a report or a problem, for the other admins alone."""
+    text = _words(text, NOTE_TEXT)
+    if not _ID.match(key or "") or not text or not _WHO.match(by or ""):
+        return False
+    with _LOCK:
+        desk = _desk(stats_dir, write=True)
+        case = dict(_case(desk, key))
+        notes = [n for n in case.get("notes") or [] if isinstance(n, dict)]
+        if len(notes) >= NOTES_MOST:
+            return False
+        notes.append({"id": uuid.uuid4().hex[:10], "t": int(time.time()), "by": by, "text": text})
+        case["notes"] = notes
+        _case_set(desk, key, case)
+        _write_json(_desk_path(stats_dir), desk)
+    return True
+
+
+def note_delete(stats_dir: str, key: str, nid: str, by: str) -> bool:
+    """One's own note gone."""
+    with _LOCK:
+        desk = _desk(stats_dir, write=True)
+        case = dict(_case(desk, key))
+        notes = [n for n in case.get("notes") or [] if isinstance(n, dict)]
+        keep = [n for n in notes if not (n.get("id") == nid and n.get("by") == by)]
+        if len(keep) == len(notes):
+            return False
+        case["notes"] = keep
+        _case_set(desk, key, case)
+        _write_json(_desk_path(stats_dir), desk)
+    return True
+
+
+def canned_save(stats_dir: str, cid: str, title: str, text: str, by: str) -> str:
+    """An answer saved to use again, shared by everyone who answers: a new
+    one (*cid* empty) or that one with other words. Its id; "" when it was
+    not saved."""
+    text = _words(text, CANNED_TEXT)
+    title = re.sub(r"\s+", " ", _words(title, CANNED_TITLE)) or re.sub(r"\s+", " ", text)[:40]
+    if not text or not _WHO.match(by or ""):
+        return ""
+    with _LOCK:
+        desk = _desk(stats_dir, write=True)
+        rows = [c for c in desk["canned"] if isinstance(c, dict)]
+        row = {"id": cid or uuid.uuid4().hex[:10], "title": title, "text": text, "by": by, "t": int(time.time())}
+        if cid:
+            if not any(c.get("id") == cid for c in rows):
+                return ""
+            rows = [row if c.get("id") == cid else c for c in rows]
+        elif len(rows) >= CANNED_MOST:
+            return ""
+        else:
+            rows.append(row)
+        desk["canned"] = rows
+        _write_json(_desk_path(stats_dir), desk)
+    return row["id"]
+
+
+def canned_delete(stats_dir: str, cid: str) -> bool:
+    with _LOCK:
+        desk = _desk(stats_dir, write=True)
+        rows = [c for c in desk["canned"] if isinstance(c, dict)]
+        keep = [c for c in rows if c.get("id") != cid]
+        if len(keep) == len(rows):
+            return False
+        desk["canned"] = keep
+        _write_json(_desk_path(stats_dir), desk)
+    return True
+
+
+def find(stats_dir: str, q: str) -> dict:
+    """The reports and problems that hold every word of *q*: in what was
+    written, the replies, the answers, the notes, the version, the system
+    or the id."""
+    words = [w for w in str(q or "").casefold().split() if w][:8]
+    if not words:
+        return {"items": [], "groups": []}
+    rows = [r for r in _rows(stats_dir) if isinstance(r, dict)]
+    data, desk, follows = _replies(stats_dir), _desk(stats_dir), _follows(rows)
+
+    def notes(key: str) -> list[str]:
+        return [str(n.get("text") or "") for n in _case(desk, key).get("notes") or [] if isinstance(n, dict)]
+    items, groups = [], set()
+    for r in rows:
+        if r.get("thread_of"):
+            continue
+        rid, sig = str(r.get("id") or ""), str(r.get("sig") or "")
+        key = _sig_key(sig) if sig or r.get("kind") != "feedback" else ""
+        hay = [rid, str(r.get("text") or ""), sig, str(r.get("version") or ""), str(r.get("os") or ""), *notes(rid)]
+        hay += [str(f.get("text") or "") for f in follows.get(rid, [])]
+        hay += [said(a) for a in _answers(r, data)]
+        if key:
+            hay += notes(key)
+        low = "\n".join(hay).casefold()
+        if all(w in low for w in words):
+            items.append(rid)
+            if key:
+                groups.add(key)
+    return {"items": items, "groups": sorted(groups)}
 
 
 def _sig_key(sig: str) -> str:
@@ -732,7 +940,7 @@ def revision(stats_dir: str) -> str:
     report or a reply in, an answer, a mark: the admin page asks with it now
     and then and is told "same" without a report being read."""
     parts = []
-    for path in (*_paths(stats_dir), _replies_path(stats_dir)):
+    for path in (*_paths(stats_dir), _replies_path(stats_dir), _desk_path(stats_dir)):
         try:
             st = os.stat(path)
             parts.append(f"{st.st_mtime_ns}:{st.st_size}")
@@ -761,13 +969,19 @@ def _replies(stats_dir: str, write: bool = False) -> dict:
     return data
 
 
+class Changed(Exception):
+    """Somebody else answered since the page was read."""
+
+
 def add_reply(stats_dir: str, target: str, key: str, code: str, text: str = "", version: str = "",
-              let_reply: bool | None = None) -> bool:
+              let_reply: bool | None = None, by: str = "", known: int | None = None) -> bool:
     """An answer to one report (*target* "report", its id) or to a group
     ("group", its key): one of REPLY_CODES, words of the admin's own, and
     for "fixed" the version it is fixed in (empty: the next one).
     *let_reply*: whether the person may reply to it - one report's answer
-    only, never a group's; None: as its code has it ("needinfo" does)."""
+    only, never a group's; None: as its code has it ("needinfo" does).
+    *by*: the admin who wrote it, for the admin page alone. *known*: how
+    many answers to it the page had - Changed when there are others now."""
     if target not in ("report", "group") or code not in REPLY_CODES or not _ID.match(key or ""):
         return False
     text = _SURROGATE.sub("\ufffd", (text or "").strip()[:1500])
@@ -781,10 +995,15 @@ def add_reply(stats_dir: str, target: str, key: str, code: str, text: str = "", 
         entry["version"] = version
     if target == "report" and (code == "needinfo" if let_reply is None else bool(let_reply)):
         entry["open"] = True
+    if by and _WHO.match(by):
+        entry["by"] = by
     with _LOCK:
         data = _replies(stats_dir, write=True)
+        if known is not None and len(data[target].get(key) or []) != known:
+            raise Changed
         data[target].setdefault(key, []).append(entry)
         _write_json(_replies_path(stats_dir), data)
+        _no_todo(stats_dir, [key], entry.get("by", ""))
     if code == "fixed" and target == "group":
         mark(stats_dir, key, "fixed")
     return True
@@ -921,6 +1140,67 @@ def _asking(stats_dir: str) -> list[dict]:
         return _asking_rows(stats_dir)
 
 
+_WORD = re.compile(r"[^\W\d_]{3,}")
+#: Everyday words that say nothing of what a message is about, in the
+#: languages most write in.
+_PLAIN = frozenset("""
+    the and for that this with have has had not but you your are was were can could would should will just when what which
+    from them they there then than also some any all one two out into only very much more like get got does did don doesn
+    how why who its his her our been being about after before while since please thanks thank hello app apps dopeiptv iptv
+    working work works good great best love lovely nice problem error issue
+    och att det som jag har med för inte den till ett när kan men man var här där sedan bara från också skulle vill
+    tack hej appen fungerar bra problem
+    und der die das ich ist nicht ein eine mit auf für wenn aber auch wie kann habe hat danke hallo geht
+    les des une pas est que qui pour dans avec sur mais merci bonjour vous quand plus
+    los las una por con para que pero como cuando gracias hola muy tengo está
+""".split())
+#: How alike two messages are to be shown as such (0-1), and in how many
+#: words of weight they must meet.
+LIKE_FROM, LIKE_WORDS, LIKE_MOST = 0.3, 2, 8
+
+
+def alike(rows: list[dict]) -> dict[str, list[str]]:
+    """{id: [ids]} - which of the written messages say much the same, the
+    most alike first: by the words they share, a rare one weighing more than
+    one found in many (tf-idf, cut to a word's first six letters so its
+    endings do not matter); the same topic or part of the app brings them a
+    little closer. Words alone: two languages do not meet."""
+    docs: list[tuple[str, dict, dict[str, float]]] = []
+    df: dict[str, int] = {}
+    for r in rows:
+        words = {w[:6] for w in _WORD.findall(str(r.get("text") or "")[:2000].casefold()) if w not in _PLAIN}
+        for w in words:
+            df[w] = df.get(w, 0) + 1
+        docs.append((str(r.get("id")), r, dict.fromkeys(words, 0.0)))
+    most = max(3, len(docs) // 6)               # in more messages than this it says nothing of any of them
+    where: dict[str, list[int]] = {}
+    for n, (_i, _r, vec) in enumerate(docs):
+        for w in list(vec):
+            if df[w] < 2 or df[w] > most:
+                vec[w] = 0.3 if df[w] < 2 else 0.0
+            else:
+                vec[w] = math.log((len(docs) + 1) / df[w])
+                where.setdefault(w, []).append(n)
+        size = math.sqrt(sum(v * v for v in vec.values())) or 1.0
+        for w in vec:
+            vec[w] /= size
+    score: dict[tuple[int, int], list[float]] = {}
+    for w, ns in where.items():
+        for i, a in enumerate(ns):
+            for b in ns[i + 1:]:
+                got = score.setdefault((a, b), [0.0, 0.0])
+                got[0] += docs[a][2][w] * docs[b][2][w]
+                got[1] += 1
+    out: dict[str, list[tuple[float, str]]] = {}
+    for (a, b), (s, n) in score.items():
+        ra, rb = docs[a][1], docs[b][1]
+        s += sum(0.05 for k in ("topic", "area") if ra.get(k) and ra.get(k) == rb.get(k))
+        if n >= LIKE_WORDS and s >= LIKE_FROM:
+            out.setdefault(docs[a][0], []).append((s, docs[b][0]))
+            out.setdefault(docs[b][0], []).append((s, docs[a][0]))
+    return {k: [i for _s, i in sorted(v, reverse=True)[:LIKE_MOST]] for k, v in out.items()}
+
+
 def summary(stats_dir: str, days: int) -> dict:
     """What the Feedback page shows: the numbers, a row a day, the problems
     grouped, the latest reports (without their full text) - a report with a
@@ -934,6 +1214,16 @@ def summary(stats_dir: str, days: int) -> dict:
     state = _state(stats_dir)
     arch = _archived(state)
     answered = _replies(stats_dir)
+    desk = _desk(stats_dir)
+
+    def hand(key: str) -> dict:
+        case = _case(desk, key)
+        return {"who": case.get("who") or "", "todo": bool(case.get("todo")), "notes": len(case.get("notes") or [])}
+
+    def told(answers: list[dict]) -> dict:
+        """Who answered last, and when."""
+        a = answers[-1] if answers else None
+        return {"told": {"by": a.get("by") or "", "t": a.get("t", 0)}} if a else {}
     per_day: dict[str, dict[str, int]] = {}
     by_version: dict[str, int] = {}
     by_os: dict[str, int] = {}
@@ -978,6 +1268,7 @@ def summary(stats_dir: str, days: int) -> dict:
         g["state"] = state.get(g["key"], "new")
         g["archived"] = g["key"] in arch
         g["all"] = everywhere.get(g["key"], g["count"])
+        g.update(hand(g["key"]), **told(answered["group"].get(g["key"], [])))
         group_list.append(g)
     group_list.sort(key=lambda g: (g["archived"], g["state"] == "fixed", -g["count"], -g["last"]))
     topics: dict[str, int] = {}
@@ -1003,8 +1294,15 @@ def summary(stats_dir: str, days: int) -> dict:
                       "open": bool(_open_to(answers, fl)),
                       # They replied to the latest answer: the admin's turn.
                       "waiting": bool(fl and latest and fl[-1].get("to") == latest),
+                      **hand(str(r["id"])), **told(answers),
                       **{k: r[k] for k in (*CHOICES, "from") if r.get(k)}})
     items = sorted(items, key=lambda i: -i["last"])[:300]
+    # Who else wrote of the same thing.
+    listed = {i["id"] for i in items if i["kind"] == "feedback"}
+    like = alike([r for r in reports if r.get("id") in listed])
+    for i in items:
+        if like.get(i["id"]):
+            i["like"] = like[i["id"]]
     open_groups = sum(1 for g in group_list if g["state"] != "fixed" and not g["archived"])
     return {"rev": rev, "total": len(rows), "kinds": kinds, "open_groups": open_groups, "topics": topics,
             "new": sum(1 for i in items if i["state"] == "new" and not i["archived"]),
@@ -1013,7 +1311,20 @@ def summary(stats_dir: str, days: int) -> dict:
             "by_version": sorted(by_version.items(), key=lambda kv: -kv[1]),
             "by_os": sorted(by_os.items(), key=lambda kv: -kv[1]),
             "by_build": sorted(by_build.items(), key=lambda kv: -kv[1]),
-            "groups": group_list[:100], "items": items}
+            "groups": group_list[:100], "items": items,
+            "canned": [c for c in desk["canned"] if isinstance(c, dict)], "since": desk.get("since") or 0}
+
+
+def desk_since(stats_dir: str) -> None:
+    """The day the page began to keep what is read but not answered to do,
+    written once."""
+    if _desk(stats_dir).get("since"):
+        return
+    with _LOCK:
+        desk = _desk(stats_dir, write=True)
+        if not desk.get("since"):
+            desk["since"] = int(time.time())
+            _write_json(_desk_path(stats_dir), desk)
 
 
 def _build(row: dict) -> str:
@@ -1120,12 +1431,12 @@ def plain_reply(f: dict, row: dict, answers: list[dict] | None = None) -> str:
 def _shown(a: dict, to: str | None) -> dict:
     """An answer as the admin page shows it: "open" as it was sent, "can"
     while they may still reply to it."""
-    out = {k: a[k] for k in ("t", "code", "text", "version", "open", "group") if k in a}
+    out = {k: a[k] for k in ("t", "code", "text", "version", "open", "group", "by") if k in a}
     out["can"] = bool(to) and a.get("id") == to
     return out
 
 
-def item(stats_dir: str, rid: str) -> dict | None:
+def item(stats_dir: str, rid: str, group: str = "") -> dict | None:
     """One report in full with its conversation: every answer and reply in
     order ("conversation"), which replies are unread, whether they may
     reply now - and its plain text (Copy), each reply's too."""
@@ -1153,6 +1464,12 @@ def item(stats_dir: str, rid: str) -> dict | None:
                            for e in _conversation(answers, fl)]
     out["unread"] = [str(f.get("id")) for f in fl if not state.get(str(f.get("id")))]
     out["open"] = bool(to)
+    # What the admins say of it - the problem's where it is opened as one -
+    # and how many answers it has, for the next one to say it knew.
+    case = _case(_desk(stats_dir), group or rid)
+    out["who"], out["notes"] = case.get("who") or "", [n for n in case.get("notes") or [] if isinstance(n, dict)]
+    out["known"] = {"report": len(data["report"].get(rid, [])),
+                    "group": len(data["group"].get(_sig_key(str(r.get("sig") or "")), []))}
     out["copy"] = plain(r, answers, fl)
     return out
 
@@ -1194,6 +1511,12 @@ def export(stats_dir: str, days: int, most: int = 200) -> dict:
     summary, and the latest reports with their whole text and the replies
     their senders wrote."""
     out = summary(stats_dir, days)
+    # What the admins keep among themselves stays here.
+    for k in ("canned", "since"):
+        out.pop(k, None)
+    for x in (*out["items"], *out["groups"]):
+        for k in ("who", "todo", "notes", "told", "like"):
+            x.pop(k, None)
     rows = [r for r in _rows(stats_dir) if isinstance(r, dict)]
     # The reply hashes stay here.
     texts = {r["id"]: r.get("text") or "" for r in rows if r.get("id") and not r.get("thread_of")}

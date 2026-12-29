@@ -84,7 +84,7 @@
   // Each place's name over it, and a line on what it holds.
   const PAGES = {
     home: ["Home", ""],
-    feedback: ["Inbox", "Questions from the site, feedback and error reports from the app."],
+    feedback: ["Inbox", ""],
     reviews: ["Reviews", "Nothing shows on dopeiptv.org until you approve it."],
     overview: ["Statistics", "The site and the app in numbers."],
     visitors: ["Statistics", "Every visit, one at a time."],
@@ -1268,9 +1268,9 @@
   }
   function openInbox(key) {
     navStep();
+    if (window.AdminFeedback) { window.AdminFeedback.open(key); }    // in the address from the start: Back leads here
     setTab("feedback");
     window.scrollTo(0, 0);
-    if (window.AdminFeedback) { window.AdminFeedback.open(key); }
   }
   function homeInbox(fb) {
     const card = cardHead($("home-inbox"), "Questions and feedback", "feedback", "Inbox");
@@ -1952,7 +1952,7 @@
     drawDl();
     const f = logFilter;
     ["day-prev", "day-pick", "day-next", "spans"].forEach((id) => { $(id).hidden = !!f; });
-    $("filter-clear").hidden = !f;
+    $("filter-clear").hidden = !f || depth() > 0;
     $("filter-clear").textContent = f && f.back === "analysis" ? "\u2039 Back to the analysis" : "\u2039 Back";
     $("analyse-this").hidden = !(f && f.by && FIND_DIMS[f.by] && window.AdminAnalysis);
     document.querySelectorAll("#spans button").forEach((b) => b.setAttribute("aria-checked", b.dataset.span === logSpan ? "true" : "false"));
@@ -2151,8 +2151,10 @@
   let started = false;                 // not before readHash: the first setTab would wipe it
   let pending = false, restoreY = null;
   try { history.scrollRestoration = "manual"; } catch (e) { /* the browser's own then */ }
+  let leaving = "";                    // the place a step leads from: what Back is called there
   function navStep() {
     pending = true;
+    leaving = $("page-title").textContent;
     try { history.replaceState(Object.assign({}, history.state, { scroll: window.scrollY }), ""); } catch (e) { /* fine */ }
   }
   function depth() { return (history.state && history.state.depth) || 0; }
@@ -2172,23 +2174,32 @@
     } else if (tab === "analysis") {
       h = "analysis" + (window.AdminAnalysis ? window.AdminAnalysis.toHash() : "");
     } else if (tab === "feedback") {
-      h = "inbox";
-    } else if (["overview", "account", "builds", "waitlist", "tips", "reviews"].indexOf(tab) >= 0) {
+      h = window.AdminFeedback ? window.AdminFeedback.toHash() : "inbox";
+    } else if (tab === "reviews") {
+      h = window.AdminReviews ? window.AdminReviews.toHash() : "reviews";
+    } else if (["overview", "account", "builds", "waitlist", "tips"].indexOf(tab) >= 0) {
       h = tab;
     }
     const url = h ? "#" + h : location.pathname + location.search;
     const same = h ? location.hash === "#" + h : !location.hash;
     try {
       if (pending && !same) {
-        history.pushState(Object.assign({ depth: depth() + 1, scroll: 0 }, extra), "", url);
+        history.pushState(Object.assign({ depth: depth() + 1, scroll: 0, from: leaving }, extra), "", url);
       } else {
         history.replaceState(Object.assign({}, history.state, { depth: depth() }, extra), "", url);
       }
     } catch (e) { /* the address stays as it was */ }
     pending = false;
-    $("nav-back").hidden = depth() < 1;
+    // The way back, by the name of where it leads; a view with a Back of its
+    // own (a visitor, a group of visits) keeps that one only when this one is
+    // not there - after a reload with nothing behind it.
+    $("nav-back").hidden = depth() < 1 || (tab === "feedback" && from() === $("page-title").textContent);
+    $("nav-back").querySelector(".l").textContent = from() || "Back";
+    $("nav-back").setAttribute("aria-label", from() ? "Back to " + from() : "Back");
+    $("visitor-back").hidden = depth() > 0;
     if (restoreY !== null) { window.scrollTo(0, restoreY); restoreY = null; }
   }
+  function from() { return (history.state && history.state.from) || ""; }
   // Back from a view the page cannot rebuild by itself (reloaded with no
   // entry behind it): where its own Back button led before.
   function back(fallback) {
@@ -2216,9 +2227,15 @@
       if (/^\d{4}-\d\d-\d\d$/.test(p.get("day") || "")) { logDay = p.get("day"); }
       return setTab("visitors");
     }
-    if (name === "feedback" || name === "inbox") { return setTab("feedback"); }
+    if (name === "feedback" || name === "inbox") {
+      if (window.AdminFeedback) { window.AdminFeedback.fromHash(p); }
+      return setTab("feedback");
+    }
     if (name === "payments" || name === "tips") { return setTab("tips"); }
-    if (name === "reviews") { return setTab("reviews"); }
+    if (name === "reviews") {
+      if (window.AdminReviews) { window.AdminReviews.fromHash(p); }
+      return setTab("reviews");
+    }
     if (name === "overview" || name === "sync") { return setTab("overview"); }
     if (name === "analysis" && window.AdminAnalysis) {
       window.AdminAnalysis.fromHash(h.slice("analysis".length));
@@ -2274,10 +2291,17 @@
     const a = e.target.closest ? e.target.closest("a[data-tab], a[data-section]") : null;
     if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { return; }
     e.preventDefault();
-    if (a.dataset.section === "statistics" && STATS.indexOf(tab) >= 0) { return; }    // in it already
-    const to = a.dataset.section === "statistics" ? lastStats : a.dataset.tab;
-    if (to === tab) { return; }
+    // The place one is in already: its beginning again - the inbox's list, the
+    // whole log after one visitor or a group - as in any app.
+    const to = a.dataset.section === "statistics" ? (STATS.indexOf(tab) >= 0 ? tab : lastStats) : a.dataset.tab;
+    if (to === tab) {
+      if (tab === "feedback" && window.AdminFeedback && !window.AdminFeedback.atList()) { window.AdminFeedback.home(); }
+      else if (tab === "visitors" && (logVisitor || logFilter)) { navStep(); loadDay(logDay); }
+      window.scrollTo(0, 0);
+      return;
+    }
     navStep();
+    if (to === "feedback" && window.AdminFeedback) { window.AdminFeedback.list(); }
     setTab(to);
     window.scrollTo(0, 0);
   });
@@ -2373,7 +2397,7 @@
     navCount: navCount, homeCount: homeCount, tipsSaid: tipsSaid,
     $: $, mk: mk, svg: svg, num: num, dayFmt: dayFmt, flag: flag, countryName: countryName, duration: duration,
     showTip: showTip, hideTip: hideTip, tipRow: tipRow, PAGE_NAMES: PAGE_NAMES, langNames: langNames,
-    helpName: helpName, writeHash: writeHash, step: navStep, listCard: listCard, rankList: rankList,
+    helpName: helpName, writeHash: writeHash, step: navStep, back: back, from: from, listCard: listCard, rankList: rankList,
     showFiltered: (by, value, label) => { navStep(); showFiltered(by, value, label); },
     showGroup: (label, keys) => { navStep(); showGroup(label, keys); },
     days: () => days,

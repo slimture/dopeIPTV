@@ -1,39 +1,43 @@
 /* The admin page's Inbox and Reviews.
  *
- * The Inbox: questions from the website, feedback and error reports from
- * the app (Send feedback…, and the offer after an error or a crash) in one
- * list beside the one open. Its filters over the page: To answer (what was
- * written and not read or answered yet, what they replied, the problems
- * nobody has looked at), Questions, Feedback (by what it is about),
- * Crashes (the problems grouped by what went wrong - the same error from
- * many people is one row), Answered and Archived; how far back it reaches
- * over the list, everything kept to begin with. The one open shows the
- * whole conversation - report, answer, reply, answer… - with the answer box
- * under it; a problem shows its latest report under the answer to everyone
- * who has it. Each can be marked seen or fixed, archived (out of the lists
- * and the count, under Archived) or deleted for good, and copied - as plain
- * text from its row (Copy; the service writes the text, feedback.py
- * plain(), the conversation after it included), the whole list as shown
- * (Copy all shown), or as a block to paste into a conversation with whoever
- * fixes it. Which build sent a report: "source" is marked, and the lists
- * filter by build. From the website only what was written is kept, and the
- * page's language: no browser or system is shown for it.
+ * The Inbox works as a shared mailbox does: a list, the conversation open
+ * beside it (on a phone in its place), the answer written at its foot. Four
+ * places over it:
+ *   To do             what needs an answer or a look: not answered yet, a
+ *                     reply to an answer, a problem nobody has looked at.
+ *                     Nothing leaves it by being opened - an answer or Done
+ *                     takes it out, a new reply brings it back.
+ *   Waiting for them  answered, and they may reply.
+ *   Done              answered or done, the archive included.
+ *   Problems          the errors and crashes, the same one from many people
+ *                     one row.
+ * Search reads everything (the whole conversations, the notes too); Filter
+ * holds the order and what is narrowed: the topic, the build, the version,
+ * how far back and, with more admins than one, who has it in hand.
  *
- * A conversation, still anonymous: an answer may let the person reply once
- * ("Let them reply", on by default for "Need more details"); their reply
- * shows in the thread and makes the report unread again.
+ * An answer: a ready one the app shows in the person's own language, words
+ * of one's own, or both - what is picked stands over the words as they will
+ * read it. Answers written often are saved and shared (Saved answers). It is
+ * kept as a draft in this browser until it is sent; sent, it goes after HOLD
+ * ms, with Undo until then - at once when the page is left. An answer may let the
+ * person reply once ("They can reply": on by itself for "Need more details"
+ * and for a question). Notes are for the admins alone.
+ *
+ * Several admins: who has a message in hand, who has it open right now, and
+ * an answer written meanwhile by somebody else stops the second one (409).
+ * None of that shows while there is one admin.
+ *
+ * Copying: every message its own Copy, the whole conversation, one as a
+ * block for a bug fix, and all the rows picked - as plain text the service
+ * writes (feedback.py plain()).
+ *
+ * The address says what is open (#inbox?view=done&open=i:ID), so Back leads
+ * from a message to the list, where it was, and a reload keeps it.
  *
  * New reports and replies come in by themselves: while the page is in
  * front the service is asked every EVERY ms with the revision the page has
  * (nothing read when nothing changed), and what is new is drawn in place -
- * the one open stays open with what is typed in it, the filters and the
- * scroll stay, the count beside Inbox follows.
- *
- * Several at once: a box before each row (Shift for a run of them), and
- * over the list what is picked - marked seen (fixed, for problems),
- * archived or deleted together, deletion asked first. What people wrote
- * can be ordered the latest, the oldest or the unread first. The numbers -
- * a bar a day, by version, system and build - folded under the list.
+ * never while something is typed, chosen or marked with the pointer.
  *
  * Reviews (AdminReviews): what people rate the app, from the app and the
  * website, waiting until shown on the site or hidden - nothing shows on
@@ -41,9 +45,9 @@
  * spam, asked first. The rating counts every review read, shown or hidden -
  * never one still waiting, as the site's.
  *
- * /admin/feedback, /admin/feedback-item, /admin/feedback-copy,
- * /admin/feedback-mark, /admin/feedback-reply, /admin/feedback-archive,
- * /admin/feedback-delete in donate.py (feedback.py); /admin/reviews,
+ * /admin/feedback, /admin/feedback-item, /admin/feedback-copy and the posts
+ * /admin/feedback-mark, -reply, -archive, -delete, -todo, -assign, -note,
+ * -canned, -find and -here in donate.py (feedback.py); /admin/reviews,
  * /admin/review-mark, /admin/review-delete for the reviews (a service
  * without them: said quietly). The app scrubs a report before the person
  * sends it; the service scrubs it again. An external file for the CSP.
@@ -63,46 +67,40 @@
   const OFTEN = { always: "every time", sometimes: "sometimes", once: "once" };
   // Which build sent it (X-dopeIPTV-Build; reports from before it are unknown).
   const BUILD = { official: "Official", source: "From source", unknown: "Unknown" };
-  // What the Inbox shows: its filters over the page.
-  const VIEWS = [["todo", "To answer"], ["questions", "Questions"], ["feedback", "Feedback"],
-                 ["crashes", "Crashes"], ["answered", "Answered"], ["archived", "Archived"]];
+  const VIEWS = [["todo", "To do"], ["waiting", "Waiting for them"], ["done", "Done"], ["problems", "Problems"]];
   let view = "todo";
   // How far back it reaches: everything kept, unless narrowed.
   const SPANS = [[0, "Any time"], [7, "The last 7 days"], [30, "The last 30 days"], [90, "The last 90 days"],
                  [365, "The last 12 months"]];
   let span = 0;
   const spanText = () => (span ? (span === 365 ? "the last 12 months" : "the last " + span + " days") : "everything kept");
-  // Feedback by what it is about, and every list by the build that sent it.
-  let topic = "", build = "";
-  // A list's sorting and filtering, folded away until asked for.
-  const tools = { g: false, i: false };
-  // Answers the app shows in its own language (feedback.py REPLY_CODES);
-  // words of one's own go with any of them, or alone as a note.
-  const REPLY = [["thanks", "Thanks, noted"], ["known", "Known problem, being worked on"],
-                 ["fixed", "Fixed in…"], ["needinfo", "Need more details"], ["note", "Own words only"]];
-  const SAID = { thanks: "Thanks - read and noted.", known: "A known problem, being worked on.",
-                 fixed: "Fixed in {v}.", needinfo: "More details would help.", note: "" };
-  let res = null, loading = false, again = false, refill = false;
-  // The report or problem open beside the list ("i:" + id, "g:" + key): kept
-  // open, with what is typed in it, when the lists are drawn again.
-  let open = null, openKey = "";
-  // Rows that came or changed since the last look: lit up for a moment.
-  let fresh = new Set();
-  // How the problems are ordered and which show: most people hit first,
-  // fixed ones out of the way, one version at a time if wanted.
+  // What the list is narrowed to (Filter), and its order: messages the
+  // latest first (a reply brings its report up), problems by how many they
+  // hit.
+  let topic = "", build = "", version = "", who = "", only = "open";
+  const WORD_SORTS = [["recent", "Latest first"], ["oldest", "Oldest first"], ["unread", "Unread first"]];
   const SORTS = [["count", "Most reported"], ["recent", "Most recent"], ["versions", "Most versions"],
                  ["new", "Newest problem"]];
-  let sort = "count", only = "open", version = "";
-  // What people wrote, in the order picked: the latest first (a reply
-  // brings its report up), the oldest first, or what is not read first.
-  const WORD_SORTS = [["recent", "Latest first"], ["oldest", "Oldest first"], ["unread", "Unread first"]];
-  let wordSort = "recent";
-  // Rows picked to act on together, per list ("g:" + a problem's key,
-  // "i:" + a report's id): kept while the lists are drawn again, dropped
-  // once their row is no longer shown - nothing is done to a row out of sight.
-  const picked = { g: new Set(), i: new Set() };
-  const lastPick = { g: "", i: "" };
-  const bars = { g: null, i: null };
+  let wordSort = "recent", sort = "count";
+  let filterOpen = false, picking = false;
+  // Searched for, and what holds it (the service's word); null: no search.
+  let q = "", found = null;
+  // Answers the app shows in its own language (feedback.py REPLY_CODES);
+  // words of one's own go with any of them, or alone as a note.
+  const REPLY = [["thanks", "Thanks"], ["known", "Known problem"], ["fixed", "Fixed in…"], ["needinfo", "Need more details"]];
+  const SAID = { thanks: "Thanks - read and noted.", known: "A known problem, being worked on.",
+                 fixed: "Fixed in {v}.", needinfo: "More details would help.", note: "" };
+  const WORDS_MOST = 1500, HOLD = 6000;
+  let res = null, loading = false, again = false;
+  // The one open: {rk, id, key, group, r (as loaded), form, el}; rk is "i:" and a
+  // report's id or "g:" and a problem's key.
+  let cur = null;
+  // The rows shown, in their order, and those lit up (new since the last look).
+  let shown = [], fresh = new Set();
+  // Rows picked to act on together; dropped once no longer shown - nothing
+  // is done to a row out of sight.
+  const picked = new Set();
+  let lastPick = "";
 
   const LOGIN = "/admin/login?next=" + encodeURIComponent("/admin/#inbox");
   function get(url) {
@@ -112,24 +110,39 @@
       return r.json();
     });
   }
-  function post(url, body) {
+  function send(url, body, leaving) {
     return fetch(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify(body) }).then((r) => r.ok);
+                        body: JSON.stringify(body), keepalive: !!leaving });
   }
+  const post = (url, body) => send(url, body).then((r) => r.ok);
   const plural = (n, one, more) => num.format(n) + " " + (n === 1 ? one : more);
+  const names = () => new Map(((res && res.team) || []).map((a) => [a.user, a.name || a.user]));
+  const nameOf = (user) => (res && user === res.me ? "You" : names().get(user) || user);
+  const several = () => ((res && res.team) || []).length > 1;
 
-  // What was written (feedback, a question from the website) against an
-  // error or a crash; a question: one picked as such in the app, or asked
-  // on the website.
+  // -- what is what --------------------------------------------------------------
+  // Written (feedback, a question from the website) against an error or a
+  // crash; a question: picked as such in the app, or asked on the website.
   const written = (i) => i.kind === "feedback";
   const isQuestion = (i) => i.topic === "question" || (i.from === "site" && !i.topic);
-  // What waits for an answer: not read yet, a reply to an answer, or asked
-  // for one in the app and not given it - until answered or archived.
-  const waitsForMe = (i) => written(i) && !i.archived && (i.state === "new" || !!i.waiting || (i.answerable && !i.replies));
-  const newProblem = (g) => !g.archived && g.state === "new";
+  // An error's own report is a row only once its sender and an admin talk;
+  // else its problem's row stands for it.
+  const talks = (i) => written(i) || !!(i.waiting || i.open || i.todo || i.thread);
+  // To do: put back by hand, a reply to an answer, not read, asked for an
+  // answer and not given it - or read here, with no way to answer, and not
+  // done yet (from the day the page began to count so: res.since).
+  function waitsForMe(i, r) {
+    if (i.archived || !talks(i)) { return false; }
+    if (i.todo || i.waiting) { return true; }
+    if (!written(i) || i.state === "fixed") { return false; }
+    return (i.state === "new" && (!i.replies || !!i.thread)) || (!i.replies && (i.answerable || i.last >= ((r || res || {}).since || Infinity)));
+  }
+  const waitsForThem = (i) => talks(i) && !i.archived && !!i.open && !waitsForMe(i);
+  const isDone = (i) => talks(i) && !waitsForMe(i) && !waitsForThem(i);
+  const newProblem = (g) => !g.archived && (g.state === "new" || !!g.todo);
   // How many wait in a summary: the count beside Inbox.
   function toAnswer(r) {
-    return (r.items || []).filter(waitsForMe).length + (r.groups || []).filter(newProblem).length;
+    return (r.items || []).filter((i) => waitsForMe(i, r)).length + (r.groups || []).filter(newProblem).length;
   }
   // What a row is, in a word or three.
   function label(i) {
@@ -148,21 +161,14 @@
     if (i.from === "site") { return "site" + (i.lang ? " · " + langName(i.lang) : ""); }
     return "app" + (i.version && i.version !== "?" ? " " + i.version : "");
   }
-  // How many each filter holds, before a list's own filters.
-  function viewCount(v) {
-    const items = (res.items || []).filter(written), groups = res.groups || [];
-    const n = {
-      todo: () => items.filter(waitsForMe).length + groups.filter(newProblem).length,
-      questions: () => items.filter((i) => !i.archived && isQuestion(i)).length,
-      feedback: () => items.filter((i) => !i.archived && !isQuestion(i)).length,
-      crashes: () => groups.filter((g) => !g.archived && g.state !== "fixed").length,
-      answered: () => items.filter((i) => !i.archived && i.replies && !i.waiting).length +
-                      groups.filter((g) => !g.archived && g.replies).length,
-      archived: () => items.filter((i) => i.archived).length + groups.filter((g) => g.archived).length,
-    }[v];
-    return n ? n() : 0;
-  }
   const saidText = (a) => (SAID[a.code] || "").replace("{v}", a.version || "the next version") + (a.text ? " " + a.text : "");
+  const isGroup = (x) => x.count !== undefined;
+  const rkOf = (x) => (isGroup(x) ? "g:" + x.key : "i:" + x.id);
+  function rowOf(rk) {
+    if (!res || !rk) { return null; }
+    const id = rk.slice(2);
+    return rk.charAt(0) === "g" ? (res.groups || []).find((g) => g.key === id) : (res.items || []).find((i) => i.id === id);
+  }
 
   // -- copying, phones included -----------------------------------------------
   // The clipboard takes text only during a tap: the Clipboard API where the
@@ -259,28 +265,138 @@
   function itemCopy(it) {
     return () => copies.get(it.id) || fetchCopies([it.id]).then((c) => c.get(it.id) || "(not found)\n");
   }
-  const RULE = "\n" + "-".repeat(60) + "\n\n";
-  // Everything the list shows, in its order, as one text.
-  function copyAll(what, shown, ids, one) {
-    return copyButton("Copy all shown", "btn btn-small quiet fb-copy-all", () => fetchCopies(ids).then((c) =>
-      "dopeIPTV " + what + " - " + shown.length + " shown, " + spanText() + (build ? ", build " + BUILD[build].toLowerCase() : "") +
-      RULE + shown.map((x) => one(x, c)).join(RULE)));
+
+  // -- what this browser remembers: the choices of the list, and the drafts ----------
+  const store = {
+    get: (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* this time only */ } },
+    drop: (k) => { try { localStorage.removeItem(k); } catch (e) { /* fine */ } },
+  };
+  // After Done and after an answer: the next one in the list, or the list.
+  let after = "next";
+  (function remembered() {
+    const c = store.get("admin-inbox") || {};
+    if (WORD_SORTS.some(([v]) => v === c.wordSort)) { wordSort = c.wordSort; }
+    if (SORTS.some(([v]) => v === c.sort)) { sort = c.sort; }
+    if (c.after === "list" || c.after === "stay") { after = c.after; }
+  }());
+  const remember = () => store.set("admin-inbox", { wordSort: wordSort, sort: sort, after: after });
+  const DRAFT = "admin-draft:";
+  const draftOf = (rk) => store.get(DRAFT + rk);
+  function keepDraft(rk, f) {
+    if (f.text.trim() || f.note.trim() || f.code) { store.set(DRAFT + rk, f); } else { store.drop(DRAFT + rk); }
   }
-  function buildSelect() {
+  // Drafts whose report is gone from the service go too.
+  function pruneDrafts() {
+    if (!res || span || (res.items || []).length >= 300 || (res.groups || []).length >= 100) { return; }
+    try {
+      Object.keys(localStorage).filter((k) => k.indexOf(DRAFT) === 0 && !rowOf(k.slice(DRAFT.length)))
+        .forEach((k) => localStorage.removeItem(k));
+    } catch (e) { /* fine */ }
+  }
+
+  // -- small pieces ------------------------------------------------------------------
+  function button(text, cls, run, title) {
+    const b = mk("button", cls || "", text);
+    b.type = "button";
+    if (title) { b.title = title; }
+    if (run) { b.addEventListener("click", () => run(b)); }
+    return b;
+  }
+  function select(name, options, value, run) {
     const sel = mk("select", "fb-select");
-    sel.setAttribute("aria-label", "Build");
-    [["", "Every build"], ["official", "Official"], ["source", "From source"], ["unknown", "Unknown build"]]
-      .forEach(([v, t]) => { const o = mk("option", "", t); o.value = v; o.selected = build === v; sel.append(o); });
-    sel.addEventListener("change", () => { build = sel.value; lists(); });
+    sel.setAttribute("aria-label", name);
+    options.forEach(([v, t]) => { const o = mk("option", "", t); o.value = String(v); o.selected = String(value) === String(v); sel.append(o); });
+    sel.addEventListener("change", () => run(sel.value));
     return sel;
   }
-  function sourceChip(n, total) {
-    const c = mk("span", "chip b-source", "Source");
-    c.title = n === undefined ? "Sent from an app run from source (a checkout)"
-      : num.format(n) + " of " + num.format(total) + " from an app run from source (a checkout)";
+  function chip(cls, text, title) {
+    const c = mk("span", "chip " + cls, text);
+    if (title) { c.title = title; }
     return c;
   }
+  // A button that opens a menu under it: *rows* gives [words, what it does,
+  // class] or an element, fresh each time. Escape, a click beside it or a
+  // choice closes it; the arrows walk it.
+  let menuOpen = null;
+  function closeMenu(back) {
+    if (!menuOpen) { return; }
+    const m = menuOpen;
+    menuOpen = null;
+    m.pop.remove();
+    m.b.setAttribute("aria-expanded", "false");
+    if (back) { m.b.focus(); }
+  }
+  function menuButton(text, cls, name, rows) {
+    const wrap = mk("div", "menu-wrap");
+    const b = button(text, cls, () => {
+      if (menuOpen && menuOpen.b === b) { closeMenu(true); return; }
+      closeMenu();
+      const pop = mk("div", "menu");
+      pop.setAttribute("role", "group");
+      pop.setAttribute("aria-label", name);
+      rows().filter(Boolean).forEach((r) => {
+        if (!Array.isArray(r)) { pop.append(r); return; }
+        pop.append(button(r[0], "menu-row" + (r[2] ? " " + r[2] : ""), () => { closeMenu(true); r[1](); }));
+      });
+      wrap.append(pop);
+      b.setAttribute("aria-expanded", "true");
+      menuOpen = { b: b, pop: pop, wrap: wrap };
+      const box = pop.getBoundingClientRect();
+      if (box.left < 8) { pop.classList.add("from-start"); }
+      if (box.bottom > window.innerHeight - 8 && box.top - box.height > 60) { pop.classList.add("up"); }
+      const first = pop.querySelector("button, input");
+      if (first) { first.focus({ preventScroll: true }); }
+    });
+    b.setAttribute("aria-label", name);
+    b.setAttribute("aria-expanded", "false");
+    b.title = name;
+    wrap.append(b);
+    return wrap;
+  }
+  document.addEventListener("click", (e) => {
+    if (menuOpen && e.target.isConnected && !menuOpen.wrap.contains(e.target)) { closeMenu(); }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!menuOpen) { return; }
+    if (e.key === "Escape") { e.preventDefault(); closeMenu(true); return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") { return; }
+    const all = [].slice.call(menuOpen.pop.querySelectorAll("button"));
+    const at = all.indexOf(document.activeElement);
+    e.preventDefault();
+    if (all.length) { all[(at + (e.key === "ArrowDown" ? 1 : all.length - 1) + (at < 0 && e.key === "ArrowUp" ? 1 : 0)) % all.length].focus(); }
+  });
+  // A line at the foot of the screen saying what was done, with a way back.
+  let toastTimer = 0;
+  function toast(text, act, run, ms) {
+    let t = $("toast");
+    if (!t) {
+      t = mk("div", "toast");
+      t.id = "toast";
+      t.setAttribute("role", "status");
+      document.body.append(t);
+    }
+    clearTimeout(toastTimer);
+    t.replaceChildren(mk("span", "", text));
+    if (act) { t.append(button(act, "link", () => { t.hidden = true; run(); })); }
+    t.hidden = false;
+    toastTimer = setTimeout(() => { t.hidden = true; }, ms || 6000);
+  }
+  const failed = () => toast("Could not save it - try again.");
+  // A change here: said to the service, and the lists asked again.
+  function change(url, body) {
+    return post(url, body).catch(() => false).then((ok) => {
+      if (!ok) { failed(); return false; }
+      reload();
+      return true;
+    });
+  }
+
+  // -- the list ------------------------------------------------------------------------
+  const narrow = () => !!(window.matchMedia && window.matchMedia("(max-width: 1100px)").matches);
   function show() {
+    if (res) { openWanted(); }
+    K.writeHash();
     if (loading) { again = true; return; }
     loading = true;
     later();
@@ -288,18 +404,20 @@
     const asked = span;
     get("/admin/feedback?days=" + asked).then((r) => {
       if (asked !== span) { return; }                // narrowed meanwhile: asked again
-      res = r;
-      waiting = null;
-      if (!span) { allRes = r; badgeRev = r.rev; }
-      draw();
+      take(r);
+      if (cur && cur.stale) { cur.stale = false; load(cur); }
     })
-      .catch((e) => { $("fb-status").textContent = "Could not load the reports: " + e.message; })
+      .catch((e) => { $("fb-status").textContent = "Could not load the messages: " + e.message; })
       .finally(() => { loading = false; if (again) { again = false; show(); } });
-    K.writeHash();
   }
-  // After a change made here (a mark, an answer, the archive): the lists
-  // again, and the one open drawn again with them.
-  function reload() { refill = true; show(); }
+  // After a change made here: the lists again, and the one open with them.
+  function reload() { if (cur) { cur.stale = true; } show(); }
+  function take(r) {
+    res = r;
+    waiting = null;
+    if (!span) { allRes = r; badgeRev = r.rev; }
+    draw();
+  }
 
   function big(label, value, note, cls) {
     const b = mk("div", "big" + (cls ? " " + cls : ""));
@@ -308,9 +426,7 @@
     b.append(mk("span", "label", label), row, mk("span", "note", note));
     return b;
   }
-
-  function draw() {
-    $("fb-status").textContent = "";
+  function numbers() {
     const k = res.kinds || {};
     const head = mk("div", "sum-head");
     const line = mk("p", "sentence");
@@ -328,80 +444,339 @@
     $("fb-versions").replaceChildren(K.listCard("By version", res.by_version || [], (v) => v),
                                      K.listCard("By system", res.by_os || [], (v) => v),
                                      K.listCard("By build", res.by_build || [], (v) => BUILD[v] || v));
-    filtersBar();
-    spanBar();
+  }
+  function draw() {
+    $("fb-status").textContent = "";
+    count(toAnswer(res));
+    numbers();
+    pruneDrafts();
+    if (cur && !rowOf(cur.rk) && !span) { close(); K.writeHash(); }
     lists();
-    if (refill) {
-      refill = false;
-      const a = open && open.fbArgs;
-      if (a) {
-        const g = a.group ? (res.groups || []).find((x) => x.key === a.key) : null;
-        if (!a.group || g) { load(open, a.id, a.key, g, false); }
-      }
-    }
-    if (!open) { blank(); }
+    if (!cur) { blank(); }
     openWanted();
   }
-  // The filters over the page, each with how many it holds.
+
+  // Where it stands, in a word: on every row and over the one open.
+  function status(x) {
+    if (isGroup(x)) {
+      return x.archived ? ["", "Archived"] : x.state === "fixed" ? ["green", "Fixed"] : x.state === "seen" && !x.todo ? ["amber", "Ongoing"] : ["red", "New"];
+    }
+    if (waitsForMe(x)) {
+      return x.waiting ? ["blue", "They replied"] : x.state === "new" ? ["red", "New"]
+        : x.who || x.replies || x.notes ? ["amber", "Ongoing"] : ["amber", "Not answered"];
+    }
+    return waitsForThem(x) ? ["amber", "Waiting for them"] : x.state === "fixed" ? ["green", "Fixed"] : ["green", "Done"];
+  }
+  const statusChip = (x) => chip("status " + status(x)[0], status(x)[1]);
+  const topicOf = (x) => (isQuestion(x) ? "Question" : TOPIC[x.topic] || KIND[x.kind] || "Feedback");
+  const answeredBy = (a) => (a.by ? nameOf(a.by) + " answered" : "Answered");
+  // Others who wrote of the same thing (feedback.py alike()), still kept.
+  const likeOf = (x) => (x.like || []).map((id) => rowOf("i:" + id)).filter(Boolean);
+  // The rows a place holds, before the search and Filter.
+  function inView(v) {
+    const items = res.items || [], groups = res.groups || [];
+    if (v === "todo") { return [items.filter((i) => waitsForMe(i)), groups.filter(newProblem)]; }
+    if (v === "waiting") { return [items.filter(waitsForThem), []]; }
+    if (v === "done") { return [items.filter(isDone), []]; }
+    return [[], groups.filter((g) => (only === "archived") === !!g.archived &&
+      (only === "all" || only === "archived" || (g.state === "fixed") === (only === "fixed")))];
+  }
+  // The places over the page: how many wait in the two that hold work.
   function filtersBar() {
     $("ib-filters").replaceChildren(...VIEWS.map(([v, name]) => {
-      const n = viewCount(v);
-      const b = mk("button", "chip-btn", name);
-      b.type = "button";
-      b.setAttribute("aria-pressed", v === view ? "true" : "false");
-      if (n || v === "todo") { b.append(mk("span", "c", num.format(n))); }
-      b.addEventListener("click", () => {
-        if (view === v) { return; }
-        view = v;
-        topic = "";
-        filtersBar();
-        lists();
-      });
+      const b = button(name, "chip-btn", () => go(v));
+      b.setAttribute("aria-pressed", v === view && !found ? "true" : "false");
+      const [a, g] = v === "problems" ? [[], (res.groups || []).filter((x) => !x.archived && x.state !== "fixed")] : inView(v);
+      if (v !== "done" && (a.length + g.length || v === "todo")) { b.append(mk("span", "c", num.format(a.length + g.length))); }
       return b;
     }));
   }
-  // How far back the Inbox reaches, over the list.
-  function spanBar() {
-    const sel = mk("select", "fb-select");
-    sel.setAttribute("aria-label", "How far back");
-    SPANS.forEach(([v, t]) => { const o = mk("option", "", t); o.value = String(v); o.selected = span === v; sel.append(o); });
-    sel.addEventListener("change", () => { span = Number(sel.value) || 0; show(); });
-    $("ib-tools").replaceChildren(sel, buildSelect());
+  // To another place: a step in the history, nothing open and nothing picked.
+  function go(v) {
+    if (v === view && !found && !cur) { return; }
+    if (v !== view) { K.step(); }
+    view = v;
+    clearSearch();
+    close();
+    picked.clear();
+    lists();
+    K.writeHash();
+    $("ib-rows").scrollTop = 0;
   }
-  // The lists the filter shows - what was written first, then the
-  // problems - and a word when neither holds anything.
-  function lists() {
-    const a = words(), b = problems();
-    const none = $("ib-none");
-    none.hidden = a || b;
-    if (!none.hidden) {
-      none.replaceChildren(mk("strong", "", view === "todo" ? "Nothing waits for you" : "Nothing here"),
-        document.createTextNode(view === "todo" ? "Everything is read and answered." :
-          build ? "Nothing from this build " + (span ? "in " + spanText() : "kept") + "." :
-          "Nothing like this " + (span ? "in " + spanText() : "kept") + "."));
+  function narrowedBy() {
+    return [topic && view !== "problems", build, version, who, span, view === "problems" && only !== "open"].filter(Boolean).length;
+  }
+  // The search, Filter and Select over the list. The field stays the same
+  // one while the lists are drawn again.
+  const field = mk("input", "ib-search");
+  Object.assign(field, { type: "search", placeholder: "Search every message", autocomplete: "off", spellcheck: false, maxLength: 200 });
+  field.setAttribute("aria-label", "Search every message");
+  let findTimer = 0;
+  function clearSearch() { clearTimeout(findTimer); q = ""; found = null; field.value = ""; }
+  function findNow() {
+    const words = field.value.trim();
+    q = words;
+    if (!words) { found = null; if (res) { lists(); } return; }
+    send("/admin/feedback-find", { q: words }).then((r) => { if (!r.ok) { throw new Error("HTTP " + r.status); } return r.json(); })
+      .then((r) => {
+        if (q !== words || !res) { return; }
+        found = { items: new Set(r.items), groups: new Set(r.groups) };
+        lists();
+      })
+      .catch((e) => { $("fb-status").textContent = "Could not search: " + e.message; });
+  }
+  field.addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(findNow, 250); });
+  field.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { clearTimeout(findTimer); findNow(); }
+    if (e.key === "Escape" && field.value) { e.preventDefault(); clearSearch(); lists(); }
+  });
+  function toolsBar() {
+    const box = $("ib-tools"), n = narrowedBy();
+    const f = button("Filter", "pill-btn" + (n ? " on" : ""), () => { filterOpen = !filterOpen; toolsBar(); });
+    if (n) { f.append(mk("span", "c", num.format(n))); }
+    f.setAttribute("aria-expanded", filterOpen ? "true" : "false");
+    const s = button(picking ? "Cancel" : "Select", "pill-btn", () => {
+      picking = !picking;
+      picked.clear();
+      lists();
+    }, "Pick several to act on together");
+    const line = mk("div", "ib-line");
+    const had = document.activeElement === field;
+    line.append(field, f, s);
+    const problems = view === "problems" && !found;
+    const order = mk("div", "ib-order");
+    order.append(mk("span", "", shown.length ? plural(shown.length, problems ? "problem" : "in the list", problems ? "problems" : "in the list") : ""),
+      select("Order", problems ? SORTS : WORD_SORTS, problems ? sort : wordSort, (v) => {
+        if (problems) { sort = v; } else { wordSort = v; }
+        remember();
+        lists();
+      }));
+    box.replaceChildren(line, order);
+    if (had) { field.focus(); }
+    if (!filterOpen) { return; }
+    const panel = mk("div", "ib-filter");
+    const row = (name, options, value, run) => {
+      const l = mk("label", "");
+      l.append(mk("span", "", name), select(name, options, value, (v) => { run(v); remember(); lists(); }));
+      panel.append(l);
+    };
+    if (problems) {
+      row("Which", [["open", "Not fixed"], ["fixed", "Fixed"], ["archived", "Archived"], ["all", "All but archived"]], only, (v) => { only = v; });
+    } else {
+      row("About", [["", "Everything"]].concat(Object.keys(TOPIC).map((k) => [k, TOPIC[k]])), topic, (v) => { topic = v; });
     }
+    row("Version", [["", "Every version"]].concat((res.by_version || []).map(([v]) => [v, v])), version, (v) => { version = v; });
+    row("Build", [["", "Every build"], ["official", "Official"], ["source", "From source"], ["unknown", "Unknown"]], build, (v) => { build = v; });
+    row("How far back", SPANS, span, (v) => { span = Number(v) || 0; show(); });
+    if (several()) {
+      row("In hand of", [["", "Anyone"], ["-", "Nobody"]].concat((res.team || []).map((a) => [a.user, nameOf(a.user)])), who, (v) => { who = v; });
+    }
+    row("After Done or an answer", [["next", "Open the next one"], ["stay", "Stay on it"], ["list", "Back to the list"]], after, (v) => { after = v; });
+    if (n) {
+      panel.append(button("Clear the filter", "link", () => {
+        const far = span;
+        topic = build = version = who = ""; only = "open"; span = 0;
+        lists();
+        if (far) { show(); }
+      }));
+    }
+    box.append(panel);
   }
-  // A list as a section of the Inbox: its name, how many, and behind a
-  // link its sorting and filtering and the boxes to pick several.
-  function section(box, p, title, n, controlsBar, ...rest) {
-    const sec = mk("div", "ib-sec" + (tools[p] ? " tools" : ""));
-    const head = mk("div", "ib-sec-head");
-    const h = mk("h3", "", title);
-    h.append(mk("span", "c", num.format(n)));
-    const more = mk("button", "link", tools[p] ? "Done" : "Select and sort");
-    more.type = "button";
-    more.setAttribute("aria-expanded", tools[p] ? "true" : "false");
-    more.addEventListener("click", () => {
-      tools[p] = !tools[p];
-      if (p === "g") { problems(); } else { words(); }
-      const again = box.querySelector(".ib-sec-head .link");
-      if (again) { again.focus(); }
+
+  // The rows shown: the place's or the search's, narrowed and in order.
+  function rows() {
+    let [items, groups] = found
+      ? [(res.items || []).filter((i) => talks(i) && found.items.has(i.id)), (res.groups || []).filter((g) => found.groups.has(g.key))]
+      : inView(view);
+    const mine = (x) => !who || (who === "-" ? !x.who : x.who === who);
+    items = items.filter((i) => mine(i) && (!build || i.build === build) && (!version || i.version === version) &&
+                                (!topic || (topic === "question" ? isQuestion(i) : i.topic === topic)));
+    groups = groups.filter((g) => mine(g) && (!build || (g.builds || {})[build]) && (!version || g.versions.indexOf(version) >= 0) &&
+                                  (!topic || view === "problems"));
+    const unread = (i) => (i.state === "new" ? 1 : 0);
+    items.sort({ recent: (a, b) => b.last - a.last, oldest: (a, b) => a.last - b.last,
+                 unread: (a, b) => unread(b) - unread(a) || b.last - a.last }[wordSort]);
+    groups.sort({ count: (a, b) => b.count - a.count || b.last - a.last, recent: (a, b) => b.last - a.last,
+                  versions: (a, b) => b.versions.length - a.versions.length || b.count - a.count,
+                  new: (a, b) => b.first - a.first }[sort]);
+    return [items, groups];
+  }
+  function lists() {
+    if (!res) { return; }
+    const [items, groups] = rows();
+    shown = items.concat(groups).map(rkOf);
+    filtersBar();
+    toolsBar();
+    picked.forEach((k) => { if (shown.indexOf(k) < 0) { picked.delete(k); } });
+    const box = $("ib-rows");
+    const parts = [];
+    const both = items.length && groups.length;
+    if (found) { parts.push(mk("p", "ib-found", plural(shown.length, "match", "matches") + " in everything kept")); }
+    [[items, "Messages"], [groups, found ? "Problems" : view === "problems" ? "Problems" : "New problems"]].forEach(([list, title]) => {
+      if (!list.length) { return; }
+      if (both) {
+        const h = mk("h3", "", title);
+        h.append(mk("span", "c", num.format(list.length)));
+        parts.push(h);
+      }
+      const ul = mk("ul", "fb-list");
+      ul.append(...list.map(row));
+      parts.push(ul);
     });
-    head.append(h, more);
-    controlsBar.hidden = !tools[p];
-    sec.append(head, controlsBar, ...rest);
-    box.replaceChildren(sec);
-    box.hidden = false;
+    if (!shown.length) { parts.push(nothing()); }
+    box.classList.toggle("picking", picking);
+    box.replaceChildren(...parts);
+    pickBar();
+    fit();
+  }
+  function nothing() {
+    const p = mk("div", "ib-empty");
+    const n = narrowedBy();
+    const [title, line] = found ? ["No match", "Nothing kept holds all of those words."]
+      : n ? ["Nothing here", "Nothing matches the filter."]
+      : view === "todo" ? ["All done", "Nothing waits for you."]
+      : view === "waiting" ? ["Nobody to wait for", "Answers that let the person reply wait here until they do."]
+      : view === "done" ? ["Nothing done yet", "What you answer or mark as done ends up here."]
+      : ["No problems", "No errors or crashes that are not fixed."];
+    p.append(mk("strong", "", title), mk("span", "", line));
+    return p;
+  }
+  function row(x) {
+    const g = isGroup(x), rk = rkOf(x);
+    const li = mk("li", "fb-row st-" + x.state + (fresh.has(rk) ? " fresh" : "") + (cur && cur.rk === rk ? " sel" : "") +
+                        (picked.has(rk) ? " picked" : ""));
+    li.dataset.key = rk;
+    const text = g ? x.sig || "(no message)" : x.preview || "(empty)";
+    const b = mk("button", "fb-head");
+    b.type = "button";
+    const top = mk("span", "who");
+    top.append(statusChip(x), mk("span", "what", g ? (KIND[x.kind] || "Report") + " · " + plural(x.count, "report", "reports") : topicOf(x)),
+               mk("span", "when", K.since(x.last)));
+    const facts = mk("span", "facts-line");
+    const bits = g ? [x.systems.join(", "), x.versions[x.versions.length - 1]] : [origin(x).replace(/^./, (l) => l.toUpperCase())];
+    if (x.told) { bits.push(answeredBy(x.told) + " " + K.since(x.told.t)); }
+    if (x.who && several() && !(x.told && x.told.by === x.who)) { bits.push("In hand: " + nameOf(x.who)); }
+    if (likeOf(x).length) { bits.push("+ " + likeOf(x).length + " alike"); }
+    if (x.notes) { bits.push(plural(x.notes, "note", "notes")); }
+    facts.append(mk("span", "", bits.filter(Boolean).join(" · ")));
+    if (draftOf(rk)) { facts.append(chip("draft", "Draft")); }
+    if (g ? (x.builds || {}).source : x.build === "source") { facts.append(g ? sourceChip(x.builds.source, x.count) : sourceChip()); }
+    const t = mk("span", "t");
+    t.append(top, mk("span", "pv" + (g ? " sig" : ""), text), facts);
+    b.append(mk("span", "dot" + (x.state === "new" || x.waiting ? (g ? " err" : "") : " read")), t);
+    b.title = when.format(new Date((g ? x.last : x.t) * 1000));
+    if (cur && cur.rk === rk) { b.setAttribute("aria-current", "true"); }
+    const line = mk("div", "fb-line");
+    b.addEventListener("click", (e) => { if (picking) { pick(rk, e.shiftKey, !picked.has(rk)); } else { openRow(rk); } });
+    if (picking) {
+      const lab = mk("label", "fb-pick"), box = mk("input");
+      box.type = "checkbox";
+      box.checked = picked.has(rk);
+      box.setAttribute("aria-label", "Select: " + text);
+      box.addEventListener("click", (e) => pick(rk, e.shiftKey, box.checked));
+      lab.append(box);
+      line.append(lab, b);
+    } else {
+      line.append(b, copyButton("Copy", "fb-copy", g ? groupCopy(x) : itemCopy(x)));
+    }
+    li.append(line);
+    return li;
+  }
+
+  // -- picking several -------------------------------------------------------------------
+  // Shift picks every row between this one and the one picked before.
+  function pick(rk, run, on) {
+    const a = shown.indexOf(lastPick), b = shown.indexOf(rk);
+    (run && a >= 0 ? shown.slice(Math.min(a, b), Math.max(a, b) + 1) : [rk]).forEach((k) => (on ? picked.add(k) : picked.delete(k)));
+    lastPick = rk;
+    document.querySelectorAll("#ib-rows .fb-row").forEach((li) => {
+      const is = picked.has(li.dataset.key);
+      li.classList.toggle("picked", is);
+      const box = li.querySelector(".fb-pick input");
+      if (box) { box.checked = is; }
+    });
+    pickBar();
+  }
+  // What goes when the rows picked are deleted, said before they go.
+  function deleteManyWords(items, groups) {
+    const sum = (list, f) => list.reduce((s, x) => s + (f(x) || 0), 0);
+    const what = [];
+    if (items.length) {
+      const more = [];
+      const answers = sum(items, (i) => i.replies), replies = sum(items, (i) => i.thread);
+      if (answers) { more.push(plural(answers, "answer", "answers")); }
+      if (replies) { more.push(plural(replies, "reply from them", "replies from them")); }
+      what.push(plural(items.length, "message", "messages") + (more.length ? " with " + more.join(" and ") : ""));
+    }
+    if (groups.length) {
+      const all = sum(groups, (g) => g.all || g.count), outside = all - sum(groups, (g) => g.count);
+      what.push(plural(groups.length, "problem", "problems") + " with " + (all === 1 ? "its one report" : "all " + plural(all, "report", "reports")) +
+        (outside > 0 ? " (" + num.format(outside) + " of them outside the period shown)" : "") + " and every answer and reply");
+    }
+    return "Delete " + what.join(", and ") + " for good? Whoever asked for answers in the app finds nothing any more." +
+      " This cannot be undone.";
+  }
+  const RULE = "\n" + "-".repeat(60) + "\n\n";
+  function pickBar() {
+    const bar = $("ib-bar");
+    bar.hidden = !picking;
+    if (!picking) { bar.replaceChildren(); return; }
+    const chosen = shown.filter((k) => picked.has(k)).map(rowOf).filter(Boolean);
+    const n = chosen.length, items = chosen.filter((x) => !isGroup(x)), groups = chosen.filter(isGroup);
+    const all = mk("label", "fb-pick-all"), box = mk("input");
+    box.type = "checkbox";
+    box.checked = n > 0 && n === shown.length;
+    box.indeterminate = n > 0 && n < shown.length;
+    box.addEventListener("change", () => {
+      const on = n < shown.length;                  // some or none picked: all of them; all of them: none
+      shown.forEach((k) => (on ? picked.add(k) : picked.delete(k)));
+      lists();
+      const f = bar.querySelector("input");
+      if (f) { f.focus(); }
+    });
+    all.append(box, mk("span", "", n ? num.format(n) + " of " + num.format(shown.length) + " picked" : "All " + num.format(shown.length)));
+    bar.replaceChildren(all);
+    if (!n) { return; }
+    const ids = items.map((i) => i.id), keys = groups.map((g) => g.key);
+    const every = (jobs, said, undo) => {
+      bar.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      Promise.all(jobs.map(([url, body]) => post(url, body).catch(() => false))).then((oks) => {
+        picked.clear();
+        picking = oks.indexOf(false) >= 0;
+        reload();
+        if (picking) { failed(); } else { toast(said, undo ? "Undo" : "", undo); }
+      });
+    };
+    const act = (text, run, cls) => bar.append(button(text, "pill-btn" + (cls ? " " + cls : ""), run));
+    const said = plural(n, "one", "of them");
+    if (items.length && (view !== "done" || found)) {
+      act("Done", () => every([["/admin/feedback-archive", { keys: ids, archived: true }]].concat(
+        keys.length ? [["/admin/feedback-mark", { keys: keys, state: "seen" }]] : []), "Done: " + said,
+        () => change("/admin/feedback-todo", { keys: ids })), "primary");
+    }
+    if (items.length && view === "done") { act("Back to To do", () => every([["/admin/feedback-todo", { keys: ids }]], "Back in To do: " + said)); }
+    act("Mark seen", () => every([].concat(ids.length ? [["/admin/feedback-mark", { keys: ids, state: "seen", threads: true }]] : [],
+      keys.length ? [["/admin/feedback-mark", { keys: keys, state: "seen" }]] : []), "Marked seen: " + said));
+    if (groups.length) {
+      act("Mark fixed", () => every([["/admin/feedback-mark", { keys: keys, state: "fixed" }]], "Marked fixed: " + plural(keys.length, "problem", "problems")));
+      const back = groups.every((g) => g.archived);
+      act(back ? "Unarchive" : "Archive", () => every([["/admin/feedback-archive", { keys: keys, archived: !back }]],
+        (back ? "Unarchived: " : "Archived: ") + plural(keys.length, "problem", "problems")));
+    }
+    if (several()) {
+      const sel = select("Give to", [["", "Give to…"]].concat((res.team || []).map((a) => [a.user, nameOf(a.user)]), [["-", "Nobody"]]), "",
+        (v) => { if (v) { every([["/admin/feedback-assign", { keys: ids.concat(keys), who: v === "-" ? "" : v }]], "Given to " + (v === "-" ? "nobody" : nameOf(v))); } });
+      bar.append(sel);
+    }
+    bar.append(copyButton("Copy", "pill-btn fb-copy-all", () => fetchCopies(chosen.map((x) => (isGroup(x) ? x.latest : x.id))).then((c) =>
+      "dopeIPTV inbox - " + plural(n, "one", "of them") + RULE +
+      chosen.map((x) => (isGroup(x) ? groupHead(x) + (c.get(x.latest) || "(not found)\n") : c.get(x.id) || "(not found)\n")).join(RULE))));
+    act("Delete…", () => {
+      if (!window.confirm(deleteManyWords(items, groups))) { return; }
+      if (cur && picked.has(cur.rk)) { close(); K.writeHash(); }
+      chosen.forEach((x) => { store.drop(DRAFT + rkOf(x)); copies.delete(isGroup(x) ? x.latest : x.id); });
+      every([["/admin/feedback-delete", { keys: ids, groups: keys }]], "Deleted: " + said);
+    }, "danger");
   }
 
   // A bar a day, errors and crashes on feedback.
@@ -437,712 +812,592 @@
     box.replaceChildren(legend, svg);
   }
 
-  function stateChip(state) {
-    return mk("span", "chip st-" + state, state === "fixed" ? "Fixed" : state === "seen" ? "Seen" : "New");
-  }
-  function chip(cls, text, title) {
-    const c = mk("span", "chip " + cls, text);
-    if (title) { c.title = title; }
-    return c;
-  }
 
-  // A row of a list: its key on it (the scroll is kept by it), lit up when
-  // it is new since the last look.
-  function row(rk, state) {
-    const li = mk("li", "fb-row st-" + state + (fresh.has(rk) ? " fresh" : "") + (openKey === rk ? " sel" : ""));
-    li.dataset.key = rk;
-    return li;
+  // -- the one open ------------------------------------------------------------------------
+  function blank() {
+    const box = mk("div", "ib-empty");
+    box.append(mk("strong", "", "Nothing open"), mk("span", "", "Pick a message to read it and answer."));
+    $("ib-conv").replaceChildren(box);
+    $("inbox").classList.remove("reading");
   }
-  // A row's conversation, in the pane beside the list: the one open stays
-  // open, with what is typed in it; *list* says it found its row again.
-  function bodyFor(rk, list) {
-    if (open && openKey === rk) { list.kept = true; return open; }
-    const body = mk("div", "fb-body");
-    body.hidden = true;
-    return body;
+  function close() {
+    cur = null;
+    wanted = "";
+    here();
+    markSel();
+    blank();
   }
-  // The one open whose row a filter leaves out stays open (an answer just
-  // sent moves it to Answered); gone from the service, it closes.
-  function letGo(prefix, list) {
-    if (openKey.charAt(0) !== prefix || list.kept || !res) { return; }
-    const id = openKey.slice(2);
-    const there = prefix === "g" ? (res.groups || []).some((g) => g.key === id) : (res.items || []).some((i) => i.id === id);
-    if (!there) { open = null; openKey = ""; blank(); }
-  }
-
-  // -- picking several ---------------------------------------------------------
-  // A box before each row; Shift picks every row between it and the one
-  // picked before. The bar over the list says how many and does to them all
-  // what a report's own buttons do to one (delete asks first, naming what goes).
-  const keyOf = (p, x) => p + ":" + (p === "g" ? x.key : x.id);
-  function prune(p, shown) {
-    const keep = new Set(shown.map((x) => keyOf(p, x)));
-    picked[p].forEach((k) => { if (!keep.has(k)) { picked[p].delete(k); } });
-  }
-  function setPicked(p, li, on) {
-    const set = picked[p];
-    if (on) { set.add(li.dataset.key); } else { set.delete(li.dataset.key); }
-    li.classList.toggle("picked", on);
-    const b = li.querySelector(".fb-line .fb-pick input");
-    if (b) { b.checked = on; }
-  }
-  function pickLine(p, rk, li, btn, what) {
-    const line = mk("div", "fb-line");
-    const lab = mk("label", "fb-pick");
-    const box = mk("input");
-    box.type = "checkbox";
-    box.checked = picked[p].has(rk);
-    box.setAttribute("aria-label", "Select: " + what);
-    li.classList.toggle("picked", box.checked);
-    box.addEventListener("click", (e) => {
-      const from = lastPick[p];
-      lastPick[p] = rk;
-      const rows = li.parentNode ? [].slice.call(li.parentNode.children) : [];
-      const a = rows.findIndex((x) => x.dataset.key === from);
-      if (!e.shiftKey || a < 0 || from === rk) { return; }
-      const b = rows.indexOf(li);
-      rows.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((x) => setPicked(p, x, box.checked));
+  function markSel() {
+    document.querySelectorAll("#ib-rows .fb-row").forEach((li) => {
+      const on = !!cur && li.dataset.key === cur.rk;
+      li.classList.toggle("sel", on);
+      const b = li.querySelector(".fb-head");
+      if (b && on) { b.setAttribute("aria-current", "true"); } else if (b) { b.removeAttribute("aria-current"); }
     });
-    box.addEventListener("change", () => { setPicked(p, li, box.checked); refreshBar(p); });
-    lab.append(box);
-    line.append(lab, btn);
+  }
+  // A row picked: a step in the history when nothing was open - from one
+  // message to another there is none, so Back is always the way to the list.
+  function openRow(rk, keep) {
+    if (cur && cur.rk === rk) { return; }
+    const x = rowOf(rk);
+    if (!x) { return; }
+    if (!cur && !keep) { K.step(); }
+    const at = shown.indexOf(rk);
+    cur = { rk: rk, at: at < 0 ? 0 : at, group: isGroup(x), id: isGroup(x) ? x.latest : x.id, key: isGroup(x) ? x.key : x.id,
+            r: null, form: null, el: mk("div", "ib-body") };
+    cur.el.append(headOf(), mk("p", "muted ib-load", "Loading…"));
+    $("ib-conv").replaceChildren(cur.el);
+    $("inbox").classList.add("reading");
+    markSel();
+    K.writeHash();
+    if (narrow()) { window.scrollTo(0, 0); }
+    load(cur);
+    here();
+  }
+  function load(c) {
+    return get("/admin/feedback-item?id=" + encodeURIComponent(c.id) + (c.group ? "&group=" + encodeURIComponent(c.key) : ""))
+      .then((r) => { if (cur === c) { fill(c, r); } })
+      .catch((e) => { if (cur === c && !c.r) { c.el.replaceChildren(headOf(), mk("p", "error", "Could not load it: " + e.message)); } });
+  }
+  // The next one to look at: the row that took this one's place in the list.
+  function nextRk() {
+    if (!cur) { return ""; }
+    const rest = shown.filter((k) => k !== cur.rk);
+    const at = shown.indexOf(cur.rk);
+    return rest[Math.min(at < 0 ? cur.at : at, rest.length - 1)] || "";
+  }
+  // Finished with the one open: on to what was chosen in Filter.
+  function onward() {
+    const rk = nextRk();
+    if (after === "stay") { return; }
+    if (after === "next" && rk) { openRow(rk); return; }
+    toList();
+  }
+  function toList() {
+    const rk = cur && cur.rk;
+    K.back(() => { close(); K.writeHash(); });
+    setTimeout(() => {
+      const li = [].slice.call(document.querySelectorAll("#ib-rows .fb-row")).find((x) => x.dataset.key === rk);
+      const b = li && li.querySelector(".fb-head");
+      if (b) { b.focus({ preventScroll: true }); }
+    }, 60);
+  }
+
+  // Done, and back: what the two big buttons do.
+  function done(c) {
+    const x = rowOf(c.rk), name = c.group ? "The problem" : "The message";
+    const job = c.group ? post("/admin/feedback-mark", { key: c.key, state: "seen" })
+      : post("/admin/feedback-archive", { key: c.key, archived: true });
+    job.catch(() => false).then((ok) => {
+      if (!ok) { failed(); return; }
+      if (x) { if (c.group) { x.state = "seen"; } else { x.archived = true; x.todo = false; } }
+      toast(name + (c.group ? " is looked at - it stays under Problems." : " is done."), "Undo", () => undone(c));
+      if (cur === c) { onward(); }
+      lists();
+      reload();
+    });
+  }
+  function undone(c) {
+    const job = c.group ? post("/admin/feedback-archive", { key: c.key, archived: false })
+      .then((ok) => ok && post("/admin/feedback-mark", { key: c.key, state: "new" })) : post("/admin/feedback-todo", { key: c.key });
+    job.catch(() => false).then((ok) => { if (ok) { reload(); } else { failed(); } });
+  }
+  function deleteWords(c) {
+    const r = c.r || {}, g = c.group ? rowOf(c.rk) : null;
+    if (g) { return deleteManyWords([], [g]); }
+    const talk = r.conversation || [];
+    const answers = talk.filter((e) => e.who === "answer" && !e.group).length, replies = talk.filter((e) => e.who === "reply").length;
+    const more = [answers ? plural(answers, "answer", "answers") : "", replies ? plural(replies, "reply from them", "replies from them") : ""].filter(Boolean);
+    return "Delete this message for good" + (more.length ? ", with " + more.join(" and ") : "") + "?" +
+      (r.answerable ? " Their app finds nothing for it any more." : "") + " This cannot be undone.";
+  }
+  function remove(c) {
+    if (!window.confirm(deleteWords(c))) { return; }
+    post("/admin/feedback-delete", { key: c.key, group: c.group }).catch(() => false).then((ok) => {
+      if (!ok) { failed(); return; }
+      store.drop(DRAFT + c.rk);
+      copies.delete(c.id);
+      toast("Deleted.");
+      if (cur === c) { const n = nextRk(); if (after === "next" && n) { openRow(n); } else { toList(); } }
+      show();
+    });
+  }
+
+  // Over the conversation: the way back, what it is and where it stands,
+  // Done, and the rest in a menu.
+  function headOf() {
+    const c = cur, x = rowOf(c.rk) || {}, r = c.r;
+    const head = mk("div", "ib-head");
+    const back = button("", "ib-back", toList, "Back");
+    back.append(mk("span", "", "\u2039"));
+    back.setAttribute("aria-label", "Back to " + (K.from() || "the list"));
+    const words = mk("div", "ib-title");
+    const h = mk("h2", "", c.group ? (KIND[x.kind] || "Report") + " · " + plural(x.count, "report", "reports") : topicOf(x));
+    const top = mk("div", "ib-name");
+    top.append(h, statusChip(x));
+    words.append(top, mk("div", "sub", c.group ? "First " + when.format(new Date(x.first * 1000)) + " · latest " + when.format(new Date(x.last * 1000))
+      : when.format(new Date(x.t * 1000)) + " · from the " + (x.from === "site" ? "website" : "app")));
+    const acts = mk("div", "ib-acts");
+    const isOpen = c.group ? newProblem(x) : waitsForMe(x) || waitsForThem(x);
+    if (isOpen) {
+      acts.append(button(c.group ? "Looked at" : "Done", "pill-btn primary", () => done(c),
+        c.group ? "Out of To do - it stays under Problems until it is fixed" : "Nothing more to do with it"));
+    } else { acts.append(button("Back to To do", "pill-btn", () => undone(c))); }
+    if (r) { acts.append(menuButton("\u22ef", "pill-btn ib-more", "More", () => moreRows(c, x))); }
+    head.append(back, words, acts);
+    return head;
+  }
+  function moreRows(c, x) {
+    const mark = (state) => () => change("/admin/feedback-mark", { key: c.key, state: state });
+    const copy = (text, get2) => { const b = copyButton(text, "menu-row", get2); return b; };
+    return [
+      copy("Copy the whole conversation", () => (c.group ? groupHead(x) : "") + (c.r.copy || "")),
+      copy("Copy for a bug fix", () => "```\n" + ((c.group ? groupHead(x) : "") + (c.r.copy || c.r.text || "")).replace(/\n+$/, "") + "\n```\n"),
+      mk("hr"),
+      x.state !== "fixed" ? ["Mark fixed", mark("fixed")] : ["Not fixed after all", mark("seen")],
+      c.group ? null : ["Mark unread", () => { mark("new")(); toList(); }],
+      c.group ? [x.archived ? "Unarchive" : "Archive", () => change("/admin/feedback-archive", { key: c.key, archived: !x.archived })] : null,
+      likeOf(x).length ? ["Pick it and the " + likeOf(x).length + " alike", () => pickAlike(x)] : null,
+      mk("hr"),
+      ["Delete…", () => remove(c), "danger"],
+    ];
+  }
+  // It and the ones that say the same, picked in the list to act on together.
+  function pickAlike(x) {
+    const ids = [x].concat(likeOf(x)).map((i) => i.id);
+    clearSearch();
+    field.value = q = "alike";
+    found = { items: new Set(ids), groups: new Set() };
+    picking = true;
+    picked.clear();
+    ids.forEach((id) => picked.add("i:" + id));
+    if (narrow()) { toList(); }
+    lists();
+  }
+  // What is known of who sent it, on a line: for a question from the
+  // website the language alone.
+  function factsOf(c, x, r) {
+    const bits = [];
+    if (c.group) {
+      bits.push((x.versions.length > 1 ? "Versions " : "Version ") + x.versions.join(", "), x.systems.join(", "),
+                plural(x.answerable || 0, "asked for an answer", "asked for an answer"));
+      if ((x.builds || {}).source) { bits.push(num.format(x.builds.source) + " from source"); }
+    } else if (r.from === "site") {
+      bits.push("From the website", r.lang ? langName(r.lang) : "");
+    } else {
+      bits.push("App " + (r.version || "?"), r.os || "?", r.build === "source" ? "From source" : "");
+    }
+    if (!c.group) { bits.push(AREA[r.area] || "", OFTEN[r.often] ? "Happens " + OFTEN[r.often] : ""); }
+    const line = mk("div", "ib-facts");
+    line.append(mk("span", "", bits.filter(Boolean).join(" · ")));
+    if (several()) {
+      const l = mk("label", "ib-hand");
+      l.append(mk("span", "", "In hand:"), select("In hand of", [["", "Nobody"]].concat((res.team || []).map((a) => [a.user, nameOf(a.user)])), x.who || "",
+        (v) => change("/admin/feedback-assign", { key: c.key, who: v })));
+      line.append(l);
+    }
     return line;
   }
-  function refreshBar(p) {
-    const old = bars[p];
-    if (!old || !old.isConnected) { return null; }
-    const bar = pickBar(p, old.fbShown);
-    old.replaceWith(bar);
-    return bar;
-  }
-  // What goes when the rows picked are deleted, said before they go.
-  function deleteManyWords(p, chosen) {
-    const n = chosen.length;
-    const sum = (f) => chosen.reduce((s, x) => s + (f(x) || 0), 0);
-    if (p === "g") {
-      const all = sum((g) => g.all || g.count);
-      const outside = all - sum((g) => g.count);
-      return "Delete " + (n === 1 ? "this problem" : "these " + num.format(n) + " problems") + " for good: " +
-        (all === 1 ? "its one report" : "all " + plural(all, "report", "reports")) +
-        (outside > 0 ? " (" + num.format(outside) + " of them outside the period shown)" : "") +
-        ", the answers to " + (n === 1 ? "it" : "them") + " and every reply to those? Whoever asked for answers in" +
-        " the app finds nothing any more. This cannot be undone.";
-    }
-    const parts = [];
-    const answers = sum((i) => i.replies), replies = sum((i) => i.thread), codes = sum((i) => (i.answerable ? 1 : 0));
-    if (answers) { parts.push(plural(answers, "answer", "answers")); }
-    if (replies) { parts.push(plural(replies, "reply from them", "replies from them")); }
-    return "Delete " + (n === 1 ? "this feedback" : "these " + plural(n, "feedback report", "feedback reports")) +
-      " for good" + (parts.length ? ", with " + parts.join(" and ") : "") +
-      (codes ? " - and " + (codes === 1 ? "its code, so their app finds" : "their codes, so their apps find") +
-               " nothing for " + (codes === 1 ? "it" : "them") + " any more" : "") +
-      "? This cannot be undone.";
-  }
-  function pickBar(p, shown) {
-    const set = picked[p];
-    const keys = shown.map((x) => keyOf(p, x));
-    const chosen = shown.filter((x) => set.has(keyOf(p, x)));
-    const n = chosen.length;
-    const bar = mk("div", "fb-pick-bar" + (n ? " on" : ""));
-    bar.fbShown = shown;
-    bars[p] = bar;
-    const all = mk("label", "fb-pick-all");
-    const span = mk("span", "fb-pick");
-    const box = mk("input");
-    box.type = "checkbox";
-    box.checked = n > 0 && n === keys.length;
-    box.indeterminate = n > 0 && n < keys.length;
-    box.setAttribute("aria-label", n === keys.length ? "Select none" : "Select all shown");
-    span.append(box);
-    all.append(span, mk("span", "", n ? num.format(n) + " of " + num.format(keys.length) + " selected"
-                                      : "Select all " + num.format(keys.length)));
-    box.addEventListener("change", () => {
-      // Some or none picked: all of them; all of them: none.
-      const on = n < keys.length;
-      const list = bar.parentNode;
-      keys.forEach((k) => (on ? set.add(k) : set.delete(k)));
-      if (list) { list.querySelectorAll(".fb-row").forEach((li) => setPicked(p, li, set.has(li.dataset.key))); }
-      const again = refreshBar(p);
-      const f = again && again.querySelector(".fb-pick-all input");
-      if (f) { f.focus(); }
-    });
-    bar.append(all);
-    if (!n) { return bar; }
-    const ids = chosen.map((x) => (p === "g" ? x.key : x.id));
-    const inArchive = view === "archived" || (p === "g" && view === "crashes" && only === "archived");
-    const act = (label, cls, title, run) => {
-      const b = mk("button", "btn btn-small quiet" + (cls ? " " + cls : ""), label);
-      b.type = "button";
-      if (title) { b.title = title; }
-      b.addEventListener("click", () => run(b));
-      bar.append(b);
-    };
-    // Done to them all: the picks let go and the lists asked again.
-    const send = (b, url, body) => {
-      b.disabled = true;
-      post(url, body).catch(() => false).then((ok) => {
-        if (!ok) { b.disabled = false; b.textContent = "Could not do it - try again"; return; }
-        set.clear();
-        reload();
-      });
-    };
-    act("Mark seen", "", "", (b) => send(b, "/admin/feedback-mark", { keys: ids, state: "seen", threads: p === "i" }));
-    if (p === "g") { act("Mark fixed", "", "", (b) => send(b, "/admin/feedback-mark", { keys: ids, state: "fixed" })); }
-    act(inArchive ? "Unarchive" : "Archive", "", inArchive ? "Back into the lists"
-        : "Out of the lists and the unread count - under Archived",
-        (b) => send(b, "/admin/feedback-archive", { keys: ids, archived: !inArchive }));
-    act("Delete…", "danger", "", (b) => {
-      if (!window.confirm(deleteManyWords(p, chosen))) { return; }
-      b.disabled = true;
-      post("/admin/feedback-delete", p === "g" ? { groups: ids } : { keys: ids }).catch(() => false).then((ok) => {
-        if (!ok) { b.disabled = false; b.textContent = "Could not delete them"; return; }
-        if (open && chosen.some((x) => keyOf(p, x) === openKey)) { open.hidden = true; open = null; openKey = ""; blank(); }
-        chosen.forEach((x) => copies.delete(p === "g" ? x.latest : x.id));
-        set.clear();
-        show();
-      });
-    });
-    act("Clear", "", "Select none", () => { set.clear(); if (p === "g") { problems(); } else { words(); } });
-    return bar;
-  }
 
-  function controls(shown) {
-    const bar = mk("div", "fb-controls");
-    const chips = mk("div", "fb-chips");
-    SORTS.forEach(([key, label]) => {
-      const b = mk("button", "chip-f" + (sort === key ? " on" : ""), label);
-      b.type = "button";
-      b.setAttribute("aria-pressed", sort === key ? "true" : "false");
-      b.addEventListener("click", () => { sort = key; problems(); });
-      chips.append(b);
-    });
-    const which = mk("select", "fb-select");
-    which.setAttribute("aria-label", "Which problems");
-    [["open", "Not fixed"], ["all", "All"], ["fixed", "Fixed"], ["archived", "Archived"]].forEach(([v, t]) => {
-      const o = mk("option", "", t); o.value = v; o.selected = only === v; which.append(o);
-    });
-    which.addEventListener("change", () => { only = which.value; filtersBar(); lists(); });
-    which.hidden = view !== "crashes";
-    const ver = mk("select", "fb-select");
-    ver.setAttribute("aria-label", "Version");
-    const all = mk("option", "", "Every version"); all.value = ""; ver.append(all);
-    (res.by_version || []).forEach(([v]) => { const o = mk("option", "", v); o.value = v; o.selected = version === v; ver.append(o); });
-    ver.addEventListener("change", () => { version = ver.value; problems(); });
-    bar.append(chips, which, ver);
-    if (shown.length) {
-      bar.append(copyAll("problems", shown, shown.map((g) => g.latest),
-                         (g, c) => groupHead(g) + (c.get(g.latest) || "(not found)\n")));
-    }
-    return bar;
-  }
-
-  // The problems: one row per kind of error (the same error from many
-  // people is one row), ordered as chosen - most reported first to begin
-  // with, so what hits the most people is at the top. Under To answer the
-  // ones nobody has looked at, under Crashes as chosen (not fixed to begin
-  // with), and those answered or archived under theirs. How many it shows.
-  function problems() {
-    const box = $("fb-problems");
-    let groups = res.groups || [];
-    if (view === "todo") { groups = groups.filter(newProblem); }
-    else if (view === "answered") { groups = groups.filter((g) => !g.archived && g.replies); }
-    else if (view === "archived") { groups = groups.filter((g) => g.archived); }
-    else if (view === "crashes") {
-      groups = groups.filter((g) => (only === "archived") === !!g.archived);
-      if (only === "open") { groups = groups.filter((g) => g.state !== "fixed"); }
-      if (only === "fixed") { groups = groups.filter((g) => g.state === "fixed"); }
-    } else { groups = []; }
-    if (version) { groups = groups.filter((g) => g.versions.indexOf(version) >= 0); }
-    if (build) { groups = groups.filter((g) => (g.builds || {})[build]); }
-    const by = {
-      count: (a, b) => b.count - a.count || b.last - a.last,
-      recent: (a, b) => b.last - a.last,
-      versions: (a, b) => b.versions.length - a.versions.length || b.count - a.count,
-      new: (a, b) => b.first - a.first,
-    }[sort];
-    groups.sort(by);
-    prune("g", groups);
-    const list = { kept: false };
-    const title = view === "todo" ? "New problems" : view === "crashes" ? "Problems" :
-      view === "answered" ? "Problems answered" : "Problems archived";
-    if (!groups.length) {
-      letGo("g", list);
-      if (view !== "crashes" || !(res.groups || []).length) { box.replaceChildren(); box.hidden = true; return 0; }
-      section(box, "g", title, 0, controls([]), mk("p", "empty", only === "archived" ? "Nothing archived " +
-        (span ? "in " + spanText() : "") + "." : "Nothing matches - try All" + (build || version ? " and Every build and version." : ".")));
-      return 1;
-    }
-    const ul = mk("ul", "fb-list");
-    groups.forEach((g) => {
-      const rk = "g:" + g.key;
-      const li = row(rk, g.state);
-      const btn = mk("button", "fb-head");
-      btn.type = "button";
-      const who = mk("span", "who");
-      who.append(mk("span", "what", (KIND[g.kind] || "Report") + " · " + plural(g.count, "report", "reports")),
-                 chip("red", g.versions[g.versions.length - 1] || "?", "Versions " + g.versions.join(", ")));
-      if ((g.builds || {}).source) { who.append(sourceChip(g.builds.source, g.count)); }
-      if (g.state === "fixed") { who.append(stateChip(g.state)); }
-      if (g.replies) { who.append(mk("span", "chip answered", "Answered")); }
-      if (g.archived) { who.append(chip("archived", "Archived")); }
-      who.append(mk("span", "when", K.since(g.last)));
-      const t = mk("span", "t");
-      t.append(who, mk("span", "pv sig", g.sig || "(no message)"));
-      btn.append(mk("span", "dot " + (g.state === "new" ? "err" : "read")), t);
-      btn.title = g.systems.join(", ") + " · first " + when.format(new Date(g.first * 1000)) +
-        " · last " + when.format(new Date(g.last * 1000));
-      const body = bodyFor(rk, list);
-      btn.addEventListener("click", () => toggle(body, rk, g.latest, g.key, g));
-      const line = pickLine("g", rk, li, btn, g.sig || "(no message)");
-      line.append(copyButton("Copy", "fb-copy", groupCopy(g)));
-      li.append(line);
-      ul.append(li);
-    });
-    letGo("g", list);
-    section(box, "g", title, groups.length, controls(groups), pickBar("g", groups), ul);
-    return groups.length;
-  }
-
-  // What people wrote, in the order picked (the latest first to begin
-  // with: a reply to an answer brings its report up). Feedback by what it
-  // is about too.
-  function topicChips(shown) {
-    const t = res.topics || {};
-    const chips = mk("div", "fb-chips ib-topics");
-    chips.setAttribute("role", "group");
-    chips.setAttribute("aria-label", "About");
-    const live = (res.items || []).filter((i) => written(i) && !i.archived && !isQuestion(i));
-    [["", "All", live.length]].concat(Object.keys(TOPIC).filter((k) => k !== "question").map((k) => [k, TOPIC[k], t[k] || 0]))
-      .forEach(([key, name, n]) => {
-        if (key && !n) { return; }
-        const on = topic === key;
-        const b = mk("button", "chip-f" + (on ? " on" : ""), name + " " + num.format(n));
-        b.type = "button";
-        b.setAttribute("aria-pressed", on ? "true" : "false");
-        b.addEventListener("click", () => { topic = key; words(); });
-        chips.append(b);
-      });
-    return chips;
-  }
-  function wordControls(shown) {
-    const bar = mk("div", "fb-controls");
-    const order = mk("select", "fb-select");
-    order.setAttribute("aria-label", "Order");
-    WORD_SORTS.forEach(([v, t]) => { const o = mk("option", "", t); o.value = v; o.selected = wordSort === v; order.append(o); });
-    order.addEventListener("change", () => { wordSort = order.value; words(); });
-    bar.append(order);
-    if (shown.length) { bar.append(copyAll("feedback", shown, shown.map((i) => i.id), (i, c) => c.get(i.id) || "(not found)\n")); }
-    return bar;
-  }
-
-  function words() {
-    const box = $("fb-words");
-    const every = (res.items || []).filter(written);
-    const list = { kept: false };
-    const pick = {
-      todo: waitsForMe,
-      questions: (i) => !i.archived && isQuestion(i),
-      feedback: (i) => !i.archived && !isQuestion(i) && (!topic || i.topic === topic),
-      answered: (i) => !i.archived && i.replies && !i.waiting,
-      archived: (i) => i.archived,
-    }[view];
-    if (!pick) { letGo("i", list); box.replaceChildren(); box.hidden = true; return 0; }
-    const unread = (i) => (i.state === "new" ? 1 : 0);
-    const by = {
-      recent: (a, b) => b.last - a.last,
-      oldest: (a, b) => a.t - b.t,
-      unread: (a, b) => unread(b) - unread(a) || b.last - a.last,
-    }[wordSort] || ((a, b) => b.last - a.last);
-    const items = every.filter(pick).filter((i) => !build || i.build === build).sort(by);
-    prune("i", items);
-    const title = { todo: "Written to you", questions: "Questions", feedback: "Feedback",
-                    answered: "Answered", archived: "Archived" }[view];
-    if (!items.length && (view !== "feedback" || !topic)) { letGo("i", list); box.replaceChildren(); box.hidden = true; return 0; }
-    const ul = mk("ul", "fb-list");
-    items.forEach((it) => {
-      const rk = "i:" + it.id;
-      const li = row(rk, it.state);
-      const btn = mk("button", "fb-head");
-      btn.type = "button";
-      const who = mk("span", "who");
-      who.append(mk("span", "what", label(it)),
-                 chip(it.from === "site" ? "blue" : "", origin(it), it.from === "site" ? "Asked on the website" : "Sent from the app"));
-      if (it.build === "source") { who.append(sourceChip()); }
-      if (it.open && !it.waiting) { who.append(chip("can", "Can reply", "Your answer lets them reply - they have not yet")); }
-      else if (it.replies && !it.waiting) { who.append(mk("span", "chip answered", "Answered")); }
-      if (it.archived) { who.append(chip("archived", "Archived")); }
-      who.append(mk("span", "when", K.since(it.last)));
-      const t = mk("span", "t");
-      t.append(who, mk("span", "pv", it.preview || "(empty)"));
-      btn.append(mk("span", "dot" + (it.state === "new" || it.waiting ? "" : " read")), t);
-      btn.title = when.format(new Date(it.t * 1000)) + (it.thread ? " · " + plural(it.thread, "reply", "replies") : "");
-      const body = bodyFor(rk, list);
-      btn.addEventListener("click", () => toggle(body, rk, it.id, it.id));
-      const line = pickLine("i", rk, li, btn, it.preview || "(empty)");
-      line.append(copyButton("Copy", "fb-copy", itemCopy(it)));
-      li.append(line);
-      ul.append(li);
-    });
-    letGo("i", list);
-    const rest = items.length ? [pickBar("i", items), ul] : [mk("p", "empty", build ? "Nothing from this build on this topic."
-      : "Nothing on this topic " + (span ? "in " + spanText() : "kept") + ".")];
-    if (view === "feedback") { rest.unshift(topicChips(items)); }
-    section(box, "i", title, items.length, wordControls(items), ...rest);
-    return 1;
-  }
-
-  // Answering: one report, or a group (everyone who reported that problem,
-  // and whoever reports it later). Only reports whose sender asked for
-  // answers in the app can be told; the rest are counted. One report's
-  // answer may let them reply, once ("Let them reply"; never a group's) -
-  // in a problem too, answered to the sender of the report shown alone.
-  function answerBox(r, key, group) {
-    const box = mk("div", "fb-answer");
-    let one = !group;                         // to one report's sender
-    const head = mk("p", "fb-answer-head");
-    const headText = () => {
-      if (one) {
-        if (!r.answerable) {
-          return r.from === "site" ? "Asked on the website, with no way to answer it there - nothing can be sent back."
-                                   : "This person did not ask for answers in the app.";
-        }
-        return group ? "Answer only the person behind the latest report - shown in their app, in their language."
-                     : "Answer - shown in their app, in their language (your own words as written).";
-      }
-      const can = group.answerable;
-      return can ? "Answer everyone with this problem - " + num.format(can) + " of " + num.format(group.count) +
-                   " asked for answers in the app, and anyone who reports it later is told too."
-                 : "Nobody who reported this asked for answers in the app - an answer still reaches whoever reports it later.";
-    };
-    head.textContent = headText();
-    box.append(head);
-    if (group) {
-      (r.replies || []).forEach((a) => {
-        box.append(mk("p", "fb-said", when.format(new Date(a.t * 1000)) + " · " + saidText(a)));
-      });
-    }
-    if (!group && !r.answerable) { return box; }
-    // Nothing picked at first: often the answer is words of one's own. A
-    // picked one picked again goes back to none; none with words sends them
-    // as they are ("note").
-    let code = "", touched = false;
-    const chips = mk("div", "fb-chips");
-    const version = mk("input", "fb-version");
-    Object.assign(version, { placeholder: "1.5.1 (empty: the next version)", autocomplete: "off", spellcheck: false });
-    version.hidden = true;
-    // Let them reply: on for "Need more details", off for the rest, until
-    // flipped by hand - then as flipped.
-    const letReply = mk("label", "fb-open");
-    const tick = mk("input");
-    tick.type = "checkbox";
-    tick.addEventListener("change", () => { touched = true; });
-    letReply.append(tick, mk("span", "", "Let them reply"),
-                    mk("span", "muted", "once, in the app - then it waits for your next answer"));
-    letReply.hidden = !one;
-    const byCode = () => { if (!touched) { tick.checked = code === "needinfo"; } };
-    REPLY.filter(([k]) => k !== "note").forEach(([k, label]) => {
-      const b = mk("button", "chip-f", label);
-      b.type = "button";
-      b.setAttribute("aria-pressed", "false");
-      b.addEventListener("click", () => {
-        code = code === k ? "" : k;
-        [].forEach.call(chips.children, (c) => {
-          const on = c === b && code === k;
-          c.classList.toggle("on", on);
-          c.setAttribute("aria-pressed", on ? "true" : "false");
-        });
-        version.hidden = code !== "fixed";
-        byCode();
-      });
-      chips.append(b);
-    });
-    byCode();
-    const words = mk("textarea", "fb-words-in");
-    Object.assign(words, { rows: 3, maxLength: 1500,
-                           placeholder: "Your own words - shown as written (after the answer picked above, if any)" });
-    const send = mk("button", "btn fb-send", one ? "Send answer" : "Send to all of them");
-    send.type = "button";
-    const said = mk("span", "muted");
-    send.addEventListener("click", () => {
-      if (!code && !words.value.trim()) { said.textContent = "Pick an answer or write something first."; return; }
-      send.disabled = true;
-      const body = { target: one ? "report" : "group", key: one ? r.id : key, code: code || "note",
-                     text: words.value, version: version.value.trim() };
-      if (one) { body.open = tick.checked; }
-      post("/admin/feedback-reply", body).then((ok) => {
-        if (!ok) { said.textContent = "Could not save it."; send.disabled = false; return; }
-        if (open) { open.fbForm = null; }        // a fresh box for the next answer
-        copies.delete(r.id);
-        reload();
-      });
-    });
-    const line = mk("div", "fb-actions");
-    line.append(said, send);
-    // A problem whose latest report asked for answers: everyone with it, or
-    // that one person - who may then reply.
-    let who = null;
-    if (group && r.answerable) {
-      who = mk("div", "fb-chips fb-who");
-      who.setAttribute("role", "group");
-      who.setAttribute("aria-label", "Who the answer goes to");
-      who.append(mk("span", "fb-who-to", "To:"));
-      const whoBtns = [];
-      [[false, "Everyone with this problem"], [true, "Only the sender of the latest report"]].forEach(([v, label]) => {
-        const b = mk("button", "chip-f" + (v === one ? " on" : ""), label);
-        b.type = "button";
-        b.setAttribute("aria-pressed", v === one ? "true" : "false");
-        whoBtns.push([v, b]);
-        b.addEventListener("click", () => {
-          one = v;
-          whoBtns.forEach(([w, c]) => {
-            const on = w === one;
-            c.classList.toggle("on", on);
-            c.setAttribute("aria-pressed", on ? "true" : "false");
-          });
-          head.textContent = headText();
-          letReply.hidden = !one;
-          send.textContent = one ? "Send answer" : "Send to all of them";
-          byCode();
-        });
-        who.append(b);
-      });
-    }
-    box.append(...[who, chips, version, letReply, words, line].filter(Boolean));
-    return box;
-  }
-
-  // A report's conversation, in order: the report, each answer, each reply
-  // to one - with their times; a reply has its own Copy.
-  function thread(r) {
-    const box = mk("div", "fb-thread");
-    const entry = (cls, label, ...extra) => {
-      const el = mk("div", "fb-entry " + cls);
-      const top = mk("div", "fb-entry-head");
-      top.append(mk("span", "fb-entry-who", label), ...extra.filter(Boolean));
-      el.append(top);
-      box.append(el);
+  // The conversation in order: the report, each answer and reply, and the
+  // admins' notes where they were written - each with its own Copy.
+  function thread(c, x, r) {
+    const box = mk("div", "ib-thread");
+    const entry = (cls, who2, t, body, text, ...extra) => {
+      const el = mk("div", "ib-entry " + cls), top = mk("div", "ib-entry-head");
+      top.append(mk("span", "ib-entry-who", who2), mk("span", "", when.format(new Date(t * 1000))), ...extra.filter(Boolean));
+      if (text) { top.append(copyButton("Copy", "fb-copy", () => text)); }
+      el.append(top, body);
       return el;
     };
-    entry("report", (r.from === "site" ? "Asked on the website" : (KIND[r.kind] || "Report")) + " · " +
-          when.format(new Date(r.t * 1000)))
-      .append(mk("pre", "fb-text" + (r.kind === "feedback" ? " words" : ""), r.text));
+    const first = r.kind === "feedback" ? mk("p", "ib-words", r.text) : mk("pre", "fb-text", r.text);
+    const parts = [[r.t, entry("theirs", c.group ? "The latest report · " + r.version + " · " + r.os : r.from === "site" ? "Asked on the website"
+      : KIND[r.kind] === "Feedback" ? "They wrote" : KIND[r.kind] + " report", r.t, first, r.text)]];
     (r.conversation || []).forEach((e) => {
-      const at = when.format(new Date(e.t * 1000));
       if (e.who === "reply") {
-        entry("reply", "They replied · " + at + " · " + e.version + " · " + e.os,
-              e.state === "new" ? stateChip("new") : null, copyButton("Copy", "fb-copy", () => e.copy))
-          .append(mk("p", "fb-reply-text", e.text));
+        parts.push([e.t, entry("theirs reply", "They replied", e.t, mk("p", "ib-words", e.text), e.text,
+          e.version !== r.version || e.os !== r.os ? mk("span", "", e.version + " · " + e.os) : null, e.state === "new" ? chip("red", "New") : null)]);
         return;
       }
-      entry("answer", (e.group ? "You answered everyone with this problem · " : "You answered · ") + at,
-            e.can ? chip("can", "Waiting for their reply", "They may reply to this answer, once") : null)
-        .append(mk("p", "fb-said", saidText(e) || "(no words)"));
+      parts.push([e.t, entry("ours", (e.by ? nameOf(e.by) : "You") + " answered" + (e.group ? " everyone with this problem" : ""), e.t,
+        mk("p", "ib-words", saidText(e) || "(no words)"), saidText(e), e.can ? chip("amber", "They can reply") : null)]);
     });
+    (r.notes || []).forEach((n) => {
+      const el = entry("note", "Note · " + nameOf(n.by), n.t, mk("p", "ib-words", n.text), n.text);
+      if (n.by === res.me) {
+        el.firstChild.append(button("Delete", "link quiet-link", () => change("/admin/feedback-note", { key: c.key, delete: n.id })));
+      }
+      parts.push([n.t, el]);
+    });
+    parts.slice(1).sort((a, b) => a[0] - b[0]).reduce((_a, p) => box.append(p[1]), box.append(parts[0][1]));
+    if (outbox && outbox.rk === c.rk) {
+      const e = entry("ours sending", "On its way", Date.now() / 1000, mk("p", "ib-words", saidText(outbox.body)), "");
+      e.firstChild.append(button("Undo", "link", undoSend));
+      box.append(e);
+    }
+    return box;
+  }
+  // Others who wrote of the same thing: one click away.
+  function alikeBox(x) {
+    const list = likeOf(x);
+    if (!list.length) { return null; }
+    const box = mk("details", "ib-alike");
+    box.append(mk("summary", "", plural(list.length, "more wrote", "more wrote") + " about the same thing"));
+    const ul = mk("ul", "");
+    list.forEach((i) => {
+      const li = mk("li"), b = button("", "ib-alike-row", () => openRow("i:" + i.id));
+      b.append(statusChip(i), mk("span", "pv", i.preview || "(empty)"), mk("span", "when", origin(i) + " · " + K.since(i.last)));
+      li.append(b);
+      ul.append(li);
+    });
+    box.append(ul);
+    return box;
+  }
+  function fill(c, r) {
+    const first = !c.r, latest = c.group && c.r && c.r.id !== r.id;
+    c.r = r;
+    if (r.copy) { copies.set(r.id, r.copy); }
+    const x = rowOf(c.rk) || r;
+    // An answer that went as the page was left: its draft is done with.
+    const d = draftOf(c.rk);
+    if (d && d.sent !== undefined && (r.known || {})[d.one ? "report" : "group"] > d.sent) { store.drop(DRAFT + c.rk); if (c.form && !busy()) { c.form = null; } }
+    const old = c.el.querySelector(".ib-scroll"), y = old ? old.scrollTop : -1;
+    const was = document.activeElement, inForm = c.form && c.form.contains(was);
+    if (!c.form || latest) { c.form = composer(c, r); }
+    const scroll = mk("div", "ib-scroll");
+    scroll.append(...[factsOf(c, x, r), alikeBox(x), thread(c, x, r)].filter(Boolean));
+    if (c.group && x.sig) { scroll.insertBefore(mk("pre", "ib-sig", x.sig), scroll.children[1] || null); }
+    c.el.replaceChildren(headOf(), scroll, c.form);
+    if (inForm && was.focus) { was.focus({ preventScroll: true }); }
+    // The newest words in view: the last thing they said, not the first.
+    if (y >= 0) { scroll.scrollTop = y; } else if (first && (r.conversation || []).length) {
+      scroll.scrollTop = scroll.scrollHeight;
+      if (narrow()) { const l = scroll.querySelector(".ib-thread > :last-child"); if (l) { l.scrollIntoView({ block: "center" }); } }
+    }
+    // Read now, it and its replies: the dot goes, the row stays.
+    const keys = (r.unread || []).concat(!c.group && r.state === "new" ? [r.id] : []);
+    if (keys.length) {
+      post("/admin/feedback-mark", { keys: keys, state: "seen" }).then((ok) => {
+        const i = rowOf("i:" + r.id);
+        if (!ok || !i) { return; }
+        i.state = r.state === "new" ? "seen" : r.state;
+        if (!busy()) { lists(); }
+        if (cur === c && !menuOpen) { c.el.replaceChild(headOf(), c.el.firstChild); }
+      }).catch(() => {});
+    }
+  }
+
+  // -- writing ---------------------------------------------------------------------------------
+  // The form at the foot: an answer to them, or a note for the admins. What
+  // is in it is a draft in this browser from the first letter.
+  function composer(c, r) {
+    const x = rowOf(c.rk) || r, can = c.group || r.answerable;
+    const f = Object.assign({ code: "", version: "", text: "", note: "", open: false, touched: false, one: !c.group, mode: "answer" },
+                            draftOf(c.rk) || {});
+    delete f.sent;
+    if (!can) { f.mode = "note"; }
+    const box = mk("div", "ib-write");
+    const keep = () => keepDraft(c.rk, f);
+    const tabs = mk("div", "ib-tabs");
+    tabs.setAttribute("role", "group");
+    tabs.setAttribute("aria-label", "What to write");
+    const answer = mk("div", "ib-form"), notes = mk("div", "ib-form note");
+    const tabBtns = [["answer", "Answer"], ["note", "Note"]].map(([m, t]) => {
+      const b = button(t, "", () => { f.mode = m; mode(); (m === "note" ? note : words).focus(); });
+      b.dataset.mode = m;
+      return b;
+    });
+    const aside = mk("span", "ib-here muted");
+    if (can) { tabs.append(...tabBtns); }
+    tabs.append(aside);
+    c.aside = aside;
+    function mode() {
+      tabBtns.forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === f.mode ? "true" : "false"));
+      answer.hidden = f.mode !== "answer";
+      notes.hidden = f.mode !== "note";
+    }
+
+    // A ready answer picked: over the words, as they will read it.
+    const ready = mk("div", "ib-ready"), said = mk("span", "ib-ready-text");
+    const ver = mk("input", "fb-version");
+    Object.assign(ver, { placeholder: "2.1.0 (empty: the next version)", autocomplete: "off", spellcheck: false, value: f.version, maxLength: 30 });
+    ver.setAttribute("aria-label", "Fixed in version");
+    ver.addEventListener("input", () => { f.version = ver.value.trim(); sayReady(); keep(); });
+    ready.append(said, button("\u00d7", "ib-x", () => setCode(""), "Take it away"));
+    const words = mk("textarea", "fb-words-in");
+    Object.assign(words, { rows: narrow() ? 2 : 3, maxLength: WORDS_MOST, value: f.text });
+    words.setAttribute("aria-label", "Your answer");
+    const grow = (t) => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 260) + "px"; };
+    const chips = mk("div", "ib-chips");
+    const codeBtns = REPLY.map(([k, t]) => {
+      const b = button(t, "chip-f", () => { setCode(f.code === k ? "" : k); words.focus(); }, "Shown in their own language: " + saidText({ code: k }));
+      b.dataset.code = k;
+      return b;
+    });
+    chips.append(...codeBtns, menuButton("Saved answers \u25be", "chip-f", "Saved answers", savedRows));
+
+    const tick = mk("input");
+    tick.type = "checkbox";
+    tick.addEventListener("change", () => { f.touched = true; f.open = tick.checked; keep(); });
+    const letReply = mk("label", "fb-open");
+    letReply.title = "Once, in the app - then it waits for your next answer";
+    letReply.append(tick, mk("span", "", "They can reply"));
+    const left = mk("span", "muted ib-left");
+    // On by itself for "Need more details" and for a question, until flipped by hand.
+    function byItself() {
+      if (!f.touched) { f.open = f.code === "needinfo" || /[?\uff1f\u061f]/.test(f.text); }
+      tick.checked = f.open;
+      const n = WORDS_MOST - words.value.length;
+      left.textContent = n < 200 ? num.format(n) + " letters left" : "";
+      go2.disabled = !f.code && !f.text.trim();
+    }
+    function sayReady() {
+      ready.hidden = !f.code;
+      ver.hidden = f.code !== "fixed";
+      said.textContent = f.code ? saidText({ code: f.code, version: f.version }) : "";
+      codeBtns.forEach((b) => { const on = b.dataset.code === f.code; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
+      words.placeholder = f.code ? "Add words of your own (if you like)" : "Write an answer - shown in their app as you write it";
+      byItself();
+    }
+    function setCode(k) { f.code = k; sayReady(); keep(); }
+    words.addEventListener("input", () => { f.text = words.value; byItself(); grow(words); keep(); });
+    words.addEventListener("focus", () => box.classList.add("on"));
+
+    function savedRows() {
+      const mine = (res.canned || []).slice().sort((a, b) => a.title.localeCompare(b.title));
+      const out = mine.map((s) => {
+        const line = mk("div", "ib-saved");
+        const b = button("", "menu-row", () => {
+          closeMenu();
+          words.value = f.text = (f.text.trim() ? f.text.replace(/\s+$/, "") + "\n\n" : "") + s.text;
+          byItself(); grow(words); keep(); words.focus();
+        });
+        b.append(mk("strong", "", s.title), mk("span", "", s.text));
+        line.append(b, button("\u00d7", "ib-x", () => {
+          if (!window.confirm("Delete the saved answer “" + s.title + "” for everyone?")) { return; }
+          closeMenu();
+          change("/admin/feedback-canned", { delete: s.id });
+        }, "Delete the saved answer"));
+        return line;
+      });
+      if (!mine.length) { out.push(mk("p", "muted ib-saved-none", "Answers you write often: write one and save it here.")); }
+      if (f.text.trim()) { out.push(mk("hr"), saveForm()); }
+      return out;
+    }
+    // What is written now, saved under a name; the same name again replaces it.
+    function saveForm() {
+      const form = mk("form", "ib-save"), name = mk("input");
+      Object.assign(name, { placeholder: "Name it, to save what you wrote", maxLength: 60, autocomplete: "off" });
+      name.setAttribute("aria-label", "Name of the saved answer");
+      const b = mk("button", "pill-btn", "Save");
+      form.append(name, b);
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (!name.value.trim()) { name.focus(); return; }
+        const same = (res.canned || []).find((s) => s.title.toLowerCase() === name.value.trim().toLowerCase());
+        closeMenu();
+        change("/admin/feedback-canned", { id: same ? same.id : "", title: name.value, text: f.text })
+          .then((ok) => { if (ok) { toast(same ? "The saved answer has the new words." : "Saved for next time."); } });
+      });
+      return form;
+    }
+
+    // Send, and what may follow it.
+    function queue(then) {
+      if (!f.code && !f.text.trim()) { words.focus(); return; }
+      const body = { target: f.one ? "report" : "group", key: f.one ? r.id : c.key, code: f.code || "note", text: f.text.trim(),
+                     version: f.code === "fixed" ? f.version : "", known: ((c.r || r).known || {})[f.one ? "report" : "group"] };
+      if (f.one) { body.open = f.open; }
+      enqueue(c, body, f, then);
+    }
+    const go2 = button("Send", "btn fb-send", () => queue(""), "Ctrl or \u2318 and Enter");
+    const more = menuButton("\u25be", "btn fb-send ib-send-more", "Send and…", () => [
+      ["Send and keep it in To do", () => queue("todo")],
+      ["Send and mark it done", () => queue("done")],
+      ["Send and mark it fixed", () => queue("fixed")],
+    ]);
+    const split = mk("div", "ib-split");
+    split.append(go2, more);
+    const line = mk("div", "ib-send");
+    line.append(letReply, left, split);
+    // A problem whose latest report asked for an answer: everyone with it,
+    // or that one person - who may then reply.
+    const to = mk("p", "ib-to muted");
+    function toWords() {
+      const n = c.group ? x.answerable || 0 : 0;
+      letReply.hidden = !f.one;
+      if (!c.group) { to.textContent = ""; to.hidden = true; return; }
+      to.textContent = f.one ? "Only they get it, and may reply." : n
+        ? num.format(n) + " of " + num.format(x.count) + " asked for an answer; whoever reports it later gets it too."
+        : "Nobody has asked for an answer yet; whoever reports it later gets it.";
+    }
+    let whoTo = null;
+    if (c.group && r.answerable) {
+      whoTo = select("Who the answer goes to", [["all", "To everyone with this problem"], ["one", "To the sender of the latest report only"]],
+        f.one ? "one" : "all", (v) => { f.one = v === "one"; toWords(); keep(); });
+    } else if (c.group) { f.one = false; }
+    answer.append(...[whoTo, to, chips, ready, ver, words, line].filter(Boolean));
+
+    const note = mk("textarea", "fb-words-in");
+    Object.assign(note, { rows: 2, maxLength: 2000, value: f.note, placeholder: "A note to yourself and the other admins - never sent to anyone" });
+    note.setAttribute("aria-label", "Note");
+    note.addEventListener("input", () => { f.note = note.value; noteBtn.disabled = !f.note.trim(); grow(note); keep(); });
+    const noteBtn = button("Save the note", "btn", () => {
+      if (!f.note.trim()) { return; }
+      noteBtn.disabled = true;
+      change("/admin/feedback-note", { key: c.key, text: f.note }).then((ok) => {
+        if (!ok) { noteBtn.disabled = false; return; }
+        f.note = note.value = "";
+        if (can) { f.mode = "answer"; mode(); }
+        grow(note);
+        keep();
+      });
+    });
+    noteBtn.disabled = !f.note.trim();
+    const nline = mk("div", "ib-send");
+    nline.append(noteBtn);
+    if (!can) {
+      notes.append(mk("p", "ib-to muted", r.from === "site" ? "Asked on the website, with no way to answer it there. Mark it done when you have read it."
+        : "This person did not ask for an answer, so nothing can be sent. Mark it done when you have read it."));
+    }
+    notes.append(note, nline);
+    [[words, () => queue("")], [note, () => noteBtn.click()]].forEach(([t, run]) => t.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
+    }));
+    box.append(...[can || several() ? tabs : null, answer, notes].filter(Boolean));
+    mode(); sayReady(); toWords();
+    setTimeout(() => { if (f.text) { grow(words); } if (f.note) { grow(note); } }, 0);
     return box;
   }
 
-  // What goes when a report or a problem is deleted, said before it goes.
-  function deleteWords(r, group) {
-    if (group) {
-      const n = group.all || group.count;
-      const outside = n - group.count;
-      return "Delete this problem for good: " + (n === 1 ? "its one report" : "all " + plural(n, "report", "reports")) +
-        (outside > 0 ? " (" + num.format(outside) + " of them outside the period shown)" : "") +
-        ", the answers to it and every reply to those? Whoever asked for answers in the app finds nothing any more." +
-        " This cannot be undone.";
+  // An answer waits HOLD ms before it goes, so it can be taken back; left
+  // the page, it goes at once. Its draft stays until the service has it.
+  let outbox = null;
+  function enqueue(c, body, f, then) {
+    flush();
+    store.set(DRAFT + c.rk, f);
+    outbox = { rk: c.rk, id: c.id, body: body, f: f, then: then, timer: setTimeout(flush, HOLD) };
+    toast("The answer is on its way.", "Undo", undoSend, HOLD);
+    c.form = null;
+    if (cur === c) {
+      if (after !== "stay") { onward(); }
+      if (cur === c && c.r) { fill(c, c.r); if (!c.form.hidden) { emptied(c); } }
     }
-    const talk = r.conversation || [];
-    const answers = talk.filter((e) => e.who === "answer" && !e.group).length;
-    const replies = talk.filter((e) => e.who === "reply").length;
-    const parts = ["the report"];
-    if (answers) { parts.push(plural(answers, "answer", "answers")); }
-    if (replies) { parts.push(plural(replies, "reply from them", "replies from them")); }
-    const list = parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0];
-    return "Delete this " + (r.kind === "feedback" ? "feedback" : (KIND[r.kind] || "report").toLowerCase() + " report") +
-      " for good: " + list + (r.answerable ? " - and its code, so their app finds nothing for it any more" : "") +
-      "? This cannot be undone.";
   }
-
-  // The buttons over an open report or problem.
-  function actions(r, key, group) {
-    const bar = mk("div", "fb-actions fb-marks");
-    // The same plain text, fenced, to paste into a conversation about a fix.
-    bar.append(copyButton("Copy for a bug fix", "btn", () => "```\n" + (r.copy || r.text || "").replace(/\n+$/, "") + "\n```\n"));
-    [["seen", "Mark seen"], ["fixed", "Mark fixed"], ["new", "Mark new"]].forEach(([state, label]) => {
-      const b = mk("button", "btn quiet", label);
-      b.type = "button";
-      b.addEventListener("click", () => post("/admin/feedback-mark", { key: key, state: state }).then((ok) => {
-        if (ok) { reload(); }
-      }));
-      bar.append(b);
-    });
-    const isArchived = group ? !!group.archived : !!r.archived;
-    const arch = mk("button", "btn quiet", isArchived ? "Unarchive" : "Archive");
-    arch.type = "button";
-    arch.title = isArchived ? "Back into the lists" : "Out of the lists and the unread count - under Archived";
-    arch.addEventListener("click", () => post("/admin/feedback-archive", { key: key, archived: !isArchived })
-      .then((ok) => { if (ok) { reload(); } }));
-    const del = mk("button", "btn quiet danger", "Delete…");
-    del.type = "button";
-    del.addEventListener("click", () => {
-      if (!window.confirm(deleteWords(r, group))) { return; }
-      del.disabled = true;
-      post("/admin/feedback-delete", { key: key, group: !!group }).then((ok) => {
-        if (!ok) { del.disabled = false; del.textContent = "Could not delete it"; return; }
-        if (open) { open.hidden = true; }
-        open = null; openKey = "";
-        copies.delete(r.id);
+  // The form while its answer waits to go: nothing to write twice.
+  function emptied(c) {
+    c.form.hidden = true;
+  }
+  function undoSend() {
+    if (!outbox) { return; }
+    const o = outbox;
+    outbox = null;
+    clearTimeout(o.timer);
+    toast("Not sent - what you wrote is still there.");
+    if (cur && cur.rk === o.rk) { cur.form = null; if (cur.r) { fill(cur, cur.r); } } else { openRow(o.rk); }
+  }
+  function flush(leaving) {
+    const o = outbox;
+    if (!o) { return; }
+    outbox = null;
+    clearTimeout(o.timer);
+    if (o.body.known !== undefined) { store.set(DRAFT + o.rk, Object.assign({}, o.f, { sent: o.body.known })); }
+    const back = (words, act, run) => {
+      const d = draftOf(o.rk);
+      if (d) { delete d.sent; store.set(DRAFT + o.rk, d); }
+      toast(words, act, run, 15000);
+      if (cur && cur.rk === o.rk) { cur.form = null; load(cur); }
+      lists();
+    };
+    send("/admin/feedback-reply", o.body, leaving === true).then((r) => {
+      if (r.status === 409) {
+        back("Somebody else answered it meanwhile. Yours is not sent, and kept as a draft.", "Open it", () => openRow(o.rk));
         show();
+        return;
+      }
+      if (!r.ok) { throw new Error("HTTP " + r.status); }
+      store.drop(DRAFT + o.rk);
+      copies.delete(o.id);
+      const key = o.rk.slice(2), group = o.rk.charAt(0) === "g";
+      const next = o.then === "todo" ? (group ? post("/admin/feedback-mark", { key: key, state: "new" }) : post("/admin/feedback-todo", { key: key }))
+        : o.then === "fixed" ? post("/admin/feedback-mark", { key: key, state: "fixed" })
+        : o.then === "done" ? (group ? post("/admin/feedback-mark", { key: key, state: "seen" }) : post("/admin/feedback-archive", { key: key, archived: true }))
+        : group && o.body.target === "group" && o.body.code !== "fixed" ? post("/admin/feedback-mark", { key: key, state: "seen" }) : Promise.resolve(true);
+      return next.then(() => {
+        toast("Sent.");
+        if (cur && cur.rk === o.rk) { cur.form = null; }
+        reload();
       });
-    });
-    bar.append(arch, del);
-    return bar;
+    }).catch(() => back("The answer could not be sent. It is kept as a draft.", "Try again", () => { outbox = Object.assign(o, { timer: 0 }); flush(); }));
+  }
+  window.addEventListener("pagehide", () => flush(true));
+
+  // Who else has it open, asked while there are several admins.
+  let hereTimer = 0, hereKey = "";
+  function here() {
+    clearTimeout(hereTimer);
+    if (!several()) { return; }
+    const c = cur, key = c && onTab() && document.visibilityState === "visible" ? c.key : "";
+    if (!key && !hereKey) { return; }
+    hereKey = key;
+    const d = c && draftOf(c.rk);
+    send("/admin/feedback-here", { key: key, writing: !!(d && (d.text || d.code)) }).then((r) => (r.ok ? r.json() : { others: [] })).then((r) => {
+      if (cur !== c || !c || !c.aside) { return; }
+      const w = r.others.filter((o) => o.writing), all = w.length ? w : r.others;
+      c.aside.textContent = all.length ? all.map((o) => nameOf(o.user)).join(", ") + (w.length ? (w.length > 1 ? " are" : " is") + " writing an answer"
+        : (all.length > 1 ? " have" : " has") + " it open too") : "";
+      c.aside.classList.toggle("warn", !!w.length);
+    }).catch(() => {});
+    if (key) { hereTimer = setTimeout(here, 15000); }
   }
 
-  // The pane beside the list with nothing open.
-  function blank() {
-    const pane = $("ib-conv");
-    if (!pane) { return; }
-    const box = mk("div", "ib-empty");
-    box.append(mk("strong", "", "Nothing open"), document.createTextNode("Pick a message to read it and answer."));
-    pane.replaceChildren(box);
-    const inbox = $("inbox");
-    if (inbox) { inbox.classList.remove("reading"); }
-  }
-  // What the one open is: its name, where it came from, its facts.
-  function headOf(r, group) {
-    const head = mk("div", "ib-head");
-    const back = mk("button", "link ib-back", "\u2039 All messages");
-    back.type = "button";
-    back.addEventListener("click", () => {
-      $("inbox").classList.remove("reading");
-      const li = [].slice.call(document.querySelectorAll("#tab-feedback .fb-row")).find((x) => x.dataset.key === openKey);
-      if (li) { li.scrollIntoView({ block: "center" }); const b = li.querySelector(".fb-head"); if (b) { b.focus(); } }
-    });
-    const words = mk("div");
-    const at = when.format(new Date((group ? group.last : r.t) * 1000));
-    if (group) {
-      words.append(mk("h2", "", (KIND[group.kind] || "Report") + " · " + plural(group.count, "report", "reports")),
-                   mk("div", "sub", "First " + when.format(new Date(group.first * 1000)) + " · the latest " + at));
-    } else {
-      const it = (res && (res.items || []).find((i) => i.id === r.id)) || r;
-      words.append(mk("h2", "", label(it) + (r.from === "site" ? " from the website" : " from the app")),
-                   mk("div", "sub", (r.from === "site" ? (r.lang ? langName(r.lang) + " · " : "") : "") + at));
-    }
-    head.append(back, words);
-    const facts = mk("div", "ib-facts");
-    if (group) {
-      facts.append(chip("red", "Versions " + group.versions.join(", ")), chip("", group.systems.join(", ")),
-                   stateChip(group.state));
-      if ((group.builds || {}).source) { facts.append(sourceChip(group.builds.source, group.count)); }
-      facts.append(chip("", plural(group.answerable || 0, "asked for answers", "asked for answers")));
-      if (group.archived) { facts.append(chip("archived", "Archived")); }
-    } else {
-      if (r.from === "site") { facts.append(chip("blue", "From the website")); }
-      else {
-        facts.append(chip("", "App " + (r.version || "?")), chip("", r.os || "?"));
-        if (r.build === "source") { facts.append(sourceChip()); }
-      }
-      const it = (res && (res.items || []).find((i) => i.id === r.id)) || {};
-      if (it.area && AREA[it.area]) { facts.append(chip("", AREA[it.area])); }
-      if (it.often && OFTEN[it.often]) { facts.append(chip("", "Happens " + OFTEN[it.often])); }
-      if (it.archived) { facts.append(chip("archived", "Archived")); }
-    }
-    return [head, facts];
-  }
-  // A report in full: its conversation, the answer box under it, and the
-  // marks, the archive, the copies at the foot; a problem: the answer to
-  // all of them over its latest report.
-  function fill(body, r, key, group, first) {
-    if (r.copy) { copies.set(r.id, r.copy); }
-    const bar = actions(r, key, group);
-    const [head, facts] = headOf(r, group);
-    if (group) {
-      // The answer being written - to everyone or to one - stays as it is
-      // when the problem is drawn again, as one report's does.
-      const kept = !first && body.fbForm && body.fbForm.fbFor === r.id ? body.fbForm : null;
-      const form = kept || answerBox(r, key, group);
-      form.fbFor = r.id;                        // a newer latest report: a fresh box
-      body.fbForm = form;
-      const latest = mk("div", "fb-entry report");
-      const top = mk("div", "fb-entry-head");
-      top.append(mk("span", "fb-entry-who", "The latest report · " + when.format(new Date(r.t * 1000)) + " · " +
-                    r.version + " · " + r.os));
-      latest.append(top, mk("pre", "fb-text", r.text));
-      const talk = mk("div", "fb-thread");
-      talk.append(latest);
-      body.replaceChildren(head, facts, talk, form, bar);
-    } else {
-      // The answer being written stays as it is when the conversation is
-      // drawn again (a reply came, a mark changed).
-      const form = (!first && body.fbForm) || answerBox(r, key, null);
-      body.fbForm = form;
-      body.replaceChildren(head, facts, thread(r), form, bar);
-    }
-    if (r.state === "new" && key === r.id) { post("/admin/feedback-mark", { key: r.id, state: "seen" }); }
-    // Its replies read now too.
-    if ((r.unread || []).length) { post("/admin/feedback-mark", { keys: r.unread, state: "seen" }); }
-  }
-  function load(body, id, key, group, first) {
-    return get("/admin/feedback-item?id=" + encodeURIComponent(id)).then((r) => {
-      if (open !== body) { return; }              // closed meanwhile
-      fill(body, r, key, group, first);
-    }).catch((e) => {
-      if (first && open === body) { body.replaceChildren(mk("p", "error", "Could not load it: " + e.message)); }
-    });
-  }
-  // A row picked: its conversation in the pane beside the list (on a
-  // narrow screen in the list's place, with the way back over it). Picked
-  // again, it stays.
-  function toggle(body, rk, id, key, group) {
-    const inbox = $("inbox"), pane = $("ib-conv");
-    inbox.classList.add("reading");
-    if (open === body && openKey === rk && !body.hidden) { return; }
-    if (open && open !== body) { open.hidden = true; }
-    open = body;
-    openKey = rk;
-    document.querySelectorAll("#tab-feedback .fb-row").forEach((li) => li.classList.toggle("sel", li.dataset.key === rk));
-    body.fbArgs = { id: id, key: key, group: !!group };
-    body.fbForm = null;
-    body.hidden = false;
-    body.replaceChildren(mk("p", "muted", "Loading…"));
-    pane.replaceChildren(body);
-    pane.scrollTop = 0;
-    if (window.matchMedia && window.matchMedia("(max-width: 1100px)").matches) {
-      const y = inbox.getBoundingClientRect().top;
-      if (y < 0) { window.scrollBy(0, y - 12); }
-    }
-    load(body, id, key, group, true);
-  }
-  // Opened from elsewhere (Home): the filter that holds it, its row, its
-  // conversation.
+  // -- the address, and opened from elsewhere -------------------------------------------------------
   let wanted = "";
   function openWanted() {
     if (!wanted || !res) { return; }
-    const rk = wanted, id = rk.slice(2), isGroup = rk.charAt(0) === "g";
-    const x = isGroup ? (res.groups || []).find((g) => g.key === id) : (res.items || []).find((i) => i.id === id);
+    const rk = wanted, x = rowOf(rk);
+    if (cur && cur.rk === rk) { wanted = ""; return; }
     if (!x) {
       if (span) { span = 0; show(); return; }       // further back than the list reaches
       wanted = "";
+      toast("That message is no longer here.");
+      K.writeHash();
       return;
     }
     wanted = "";
-    const shows = (v) => {
-      view = v;
-      if (v === "crashes") { only = x.archived ? "archived" : "all"; }
-      lists();
-      return [].slice.call(document.querySelectorAll("#tab-feedback .fb-row")).find((li) => li.dataset.key === rk);
-    };
-    const order = isGroup ? [view, "todo", "crashes", "answered", "archived"]
-                          : [view, "todo", isQuestion(x) ? "questions" : "feedback", "answered", "archived"];
-    let li = null;
-    for (const v of order) { topic = ""; li = shows(v); if (li) { break; } }
-    filtersBar();
-    if (!li) { return; }
-    li.scrollIntoView({ block: "nearest" });
-    const b = li.querySelector(".fb-head");
-    if (b) { b.click(); }
+    const v = [view, "todo", "waiting", "done", "problems"].find((p) => inView(p).some((l) => l.indexOf(x) >= 0));
+    if (v) { view = v; } else if (isGroup(x)) { view = "problems"; only = x.archived ? "archived" : "all"; }
+    clearSearch();
+    lists();
+    openRow(rk, true);
+    const li = document.querySelector("#ib-rows .fb-row.sel");
+    if (li && !narrow()) { li.scrollIntoView({ block: "nearest" }); }
   }
+  function toHash() {
+    const p = new URLSearchParams();
+    if (view !== "todo") { p.set("view", view); }
+    const rk = cur ? cur.rk : wanted;
+    if (rk) { p.set("open", rk); }
+    const s = p.toString();
+    return "inbox" + (s ? "?" + s : "");
+  }
+  function fromHash(p) {
+    const v = VIEWS.some(([k]) => k === p.get("view")) ? p.get("view") : "todo";
+    const rk = /^[ig]:[0-9a-f]{6,40}$/.test(p.get("open") || "") ? p.get("open") : "";
+    if (!rk || !cur || cur.rk !== rk) { if (cur) { close(); } }
+    wanted = rk;
+    if (v !== view) { view = v; clearSearch(); }
+    lists();
+  }
+
+  // The list and the conversation fill the window beside each other, each
+  // scrolled by itself; on a narrow screen the page scrolls.
+  function fit() {
+    const inbox = $("inbox");
+    if (!inbox || !onTab()) { return; }
+    inbox.style.setProperty("--ib-top", Math.round(inbox.getBoundingClientRect().top + window.scrollY) + "px");
+  }
+  window.addEventListener("resize", () => fit());
 
   // -- what comes in by itself ---------------------------------------------------
   // While the page is in front: asked every EVERY ms with the revision the
@@ -1152,12 +1407,15 @@
   const EVERY = 45000;
   let timer = 0, asking = false, stopped = false, badgeRev = "", waiting = null, allRes = null;
   function onTab() { const t = $("tab-feedback"); return !!t && !t.hidden; }
-  // An answer being typed or a list being chosen from on the tab: a redraw
-  // now would take it away - it waits until the field is left.
+  // Something typed, a list or a menu open, or words marked to be copied: a
+  // redraw now would take it away - it waits until that is over.
   function busy() {
+    if (!onTab()) { return false; }
+    if (menuOpen) { return true; }
+    const sel = window.getSelection ? window.getSelection() : null;
+    if (sel && !sel.isCollapsed && $("tab-feedback").contains(sel.anchorNode)) { return true; }
     const ae = document.activeElement;
-    const tab = $("tab-feedback");
-    return !!ae && !!tab && tab.contains(ae) && (/^(SELECT|TEXTAREA)$/.test(ae.tagName) ||
+    return !!ae && $("tab-feedback").contains(ae) && (/^(SELECT|TEXTAREA)$/.test(ae.tagName) ||
       (ae.tagName === "INPUT" && ae.type !== "checkbox"));
   }
   function later() {
@@ -1168,10 +1426,10 @@
     clearTimeout(timer);
     if (stopped || document.visibilityState !== "visible") { return; }
     if (asking || loading) { later(); return; }
-    const here = onTab() && !!res;
-    const days = here ? span : 0;
+    const showing = onTab() && !!res;
+    const days = showing ? span : 0;
     asking = true;
-    fetch("/admin/feedback?days=" + days + "&rev=" + encodeURIComponent((here ? res.rev : badgeRev) || ""),
+    fetch("/admin/feedback?days=" + days + "&rev=" + encodeURIComponent((showing ? res.rev : badgeRev) || ""),
           { credentials: "same-origin", cache: "no-store" })
       .then((r) => {
         if (r.status === 401) {
@@ -1184,61 +1442,56 @@
       .then((r) => {
         if (r) { reviewsSaid(r); }
         if (!r || r.same) { return; }
-        if (!here) { badgeRev = r.rev; allRes = r; count(toAnswer(r)); K.home(); return; }
-        if (!days) { allRes = r; badgeRev = r.rev; }
+        if (!showing) { badgeRev = r.rev; allRes = r; count(toAnswer(r)); K.home(); return; }
         if (onTab() && res && !loading && span === days) { update(r); }
       })
       .catch(() => { /* asked again at the next tick */ })
       .then(() => { asking = false; later(); });
   }
-  // The row at the top of the window, and where it is: the same row at the
+  // The row at the top of the list, and where it is: the same row at the
   // same place once the lists are drawn again.
+  const scroller = () => (narrow() ? null : $("ib-rows"));
   function topRow() {
-    const rows = [].slice.call(document.querySelectorAll("#tab-feedback .fb-row"));
-    const top = rows.find((li) => li.getBoundingClientRect().bottom > 0);
+    const s = scroller(), edge = s ? s.getBoundingClientRect().top : 0;
+    const top = [].slice.call(document.querySelectorAll("#ib-rows .fb-row")).find((li) => li.getBoundingClientRect().bottom > edge);
     return top ? { key: top.dataset.key, y: top.getBoundingClientRect().top } : null;
   }
   function keepPlace(a) {
     if (!a) { return; }
-    const li = [].slice.call(document.querySelectorAll("#tab-feedback .fb-row")).find((x) => x.dataset.key === a.key);
-    if (li) { window.scrollBy(0, li.getBoundingClientRect().top - a.y); }
+    const li = [].slice.call(document.querySelectorAll("#ib-rows .fb-row")).find((x) => x.dataset.key === a.key);
+    if (li) { (scroller() || window).scrollBy(0, li.getBoundingClientRect().top - a.y); }
   }
-  // The newer summary drawn in place: what is new lights up, the report
-  // open stays open (its conversation again when a reply came, the answer
-  // being typed kept), the filters and the scroll stay.
+  // The newer summary drawn in place: what is new lights up, the one open
+  // stays open (its conversation again when something came, what is being
+  // written kept), the filter and the scroll stay.
   function update(r) {
     count(toAnswer(r));
     if (busy()) { waiting = r; return; }
-    waiting = null;
     const items = new Map((res.items || []).map((i) => [i.id, i]));
     const counts = new Map((res.groups || []).map((g) => [g.key, g.count]));
     fresh = new Set();
     (r.items || []).forEach((i) => {
       const was = items.get(i.id);
-      if (!was || was.last < i.last) { fresh.add("i:" + i.id); }
+      if (!was || was.last < i.last) { fresh.add("i:" + i.id); copies.delete(i.id); }
     });
     (r.groups || []).forEach((g) => { if (!counts.has(g.key) || counts.get(g.key) < g.count) { fresh.add("g:" + g.key); } });
-    const wasOpen = openKey.charAt(0) === "i" ? items.get(openKey.slice(2)) : null;
-    (r.items || []).forEach((i) => { const was = items.get(i.id); if (was && was.last < i.last) { copies.delete(i.id); } });
+    const c = cur, was = c && JSON.stringify(rowOf(c.rk));
     const anchor = topRow();
-    res = r;
-    draw();
+    take(r);
     fresh = new Set();
     keepPlace(anchor);
-    if (open && wasOpen && open.fbArgs) {
-      const now = (res.items || []).find((i) => i.id === wasOpen.id);
-      if (now && (now.last !== wasOpen.last || now.replies !== wasOpen.replies || now.open !== wasOpen.open)) {
-        load(open, open.fbArgs.id, open.fbArgs.key, null, false);
-      }
+    if (c && cur === c && JSON.stringify(rowOf(c.rk)) !== was) {
+      if (c.group) { c.id = (rowOf(c.rk) || {}).latest || c.id; }
+      load(c);
     }
   }
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") { tick(); } else { clearTimeout(timer); }
+    if (document.visibilityState === "visible") { tick(); here(); } else { clearTimeout(timer); clearTimeout(hereTimer); flush(true); }
   });
-  // Left the field it waited for: drawn now.
-  document.addEventListener("focusout", () => setTimeout(() => {
-    if (waiting && !busy() && onTab()) { update(waiting); }
-  }, 0));
+  // What it waited for is over: drawn now.
+  function overNow() { setTimeout(() => { if (waiting && res && !busy() && onTab()) { update(waiting); } }, 0); }
+  document.addEventListener("focusout", overNow);
+  document.addEventListener("selectionchange", () => { if (waiting) { overNow(); } });
 
   // Inbox says how many wait for you, from the start.
   function count(n) {
@@ -1247,12 +1500,6 @@
     c.hidden = !n;
     c.textContent = n > 99 ? "99+" : String(n || "");
   }
-  const draw0 = draw;
-  draw = function () { draw0(); count(toAnswer(res)); };
-  // The bar over what is picked stays at the window's top: nothing is held
-  // over the page any more (the places are beside it, or under it on a
-  // phone).
-  document.documentElement.style.setProperty("--fb-top", "0px");
   setTimeout(tick, 1200);
 
   // For Home: everything kept (the Inbox's own when it reaches that far),
@@ -1273,10 +1520,16 @@
     badge: () => (res ? toAnswer(res) : 0),
     latest: latest,
     // What waits for an answer, the latest first.
-    waiting: (r) => (r.items || []).filter(waitsForMe).sort((a, b) => b.last - a.last),
+    waiting: (r) => (r.items || []).filter((i) => waitsForMe(i, r)).sort((a, b) => b.last - a.last),
     label: label,
     origin: origin,
-    open: (rk) => { wanted = rk; if (res && !loading) { openWanted(); } },
+    // One to open once the tab shows (Home), and the list with nothing open.
+    open: (rk) => { if (cur) { close(); } wanted = rk; },
+    list: () => { if (cur) { close(); } wanted = ""; clearSearch(); lists(); },
+    atList: () => !cur && !found && view === "todo",
+    home: () => go("todo"),
+    toHash: toHash,
+    fromHash: fromHash,
   };
 
   // -- Reviews -------------------------------------------------------------------
@@ -1364,7 +1617,7 @@
       b.type = "button";
       b.setAttribute("aria-pressed", v === rvState ? "true" : "false");
       b.append(mk("span", "c", num.format(c[v] || 0)));
-      b.addEventListener("click", () => { rvState = v; rvFilters(); rvList(); });
+      b.addEventListener("click", () => { if (v !== rvState) { K.step(); } rvState = v; rvFilters(); rvList(); K.writeHash(); });
       return b;
     }));
   }
@@ -1462,6 +1715,8 @@
   }
   window.AdminReviews = {
     show: rvShow,
+    toHash: () => (rvState === "waiting" ? "reviews" : "reviews?state=" + rvState),
+    fromHash: (p) => { rvState = RV_STATES.some(([v]) => v === p.get("state")) ? p.get("state") : "waiting"; },
     latest: (force) => rvLatest(force),
     mark: (id, state) => rvPost("/admin/review-mark", { id: id, state: state }),
     del: (id) => rvPost("/admin/review-delete", { id: id }),
