@@ -783,7 +783,9 @@ def test_the_television_is_given_a_head_start(player, monkeypatch):
         assert not got, "one segment is not enough to start on"
         gate.set()
         t.join(5)
-        assert got and b.hls_started and b.folder.count >= b.HLS_LEAD
+        # Three segments, or as many seconds as three are: these are longer.
+        assert got and b.hls_started and b.folder.count > 1
+        assert b.folder.count >= b.HLS_LEAD or b.folder.seconds >= b.HLS_LEAD * cb.HLS_SEGMENT
         assert b.hls_ready("main-00000.m4s") is True and b.hls_ready("main-00099.m4s") is False
         # Out of time: hand over what there is. A short lead is a stutter,
         # no playlist at all is a dead cast.
