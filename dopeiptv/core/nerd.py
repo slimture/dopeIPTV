@@ -417,10 +417,8 @@ class Nerd:
 
     # -- the player -----------------------------------------------------------
 
-    def core_options(self, picker: bool = True) -> list[tuple[str, str]]:
-        """The Nerd page's options for a new core, after the app's own.
-        *picker*: the core switches an adaptive stream's variant
-        itself (hls_cap.mpv_options)."""
+    def core_options(self) -> list[tuple[str, str]]:
+        """The Nerd page's options for a new core, after the app's own."""
         if not self.on:
             return []
         out: list[tuple[str, str]] = []
@@ -448,11 +446,7 @@ class Nerd:
             out += [("demuxer-lavf-analyzeduration", "5"), ("demuxer-lavf-probesize", "5000000")]
         elif start == "instant":
             out += [("demuxer-lavf-analyzeduration", "0.5"), ("demuxer-lavf-probesize", "500000")]
-        out += _hls.mpv_options(self.hls_cap(), picker)
-        from . import player_exec
-        own = player_exec.own_core
-        if not picker and self.hls_cap().picks and own is not None and getattr(own(), "takes_height", False):
-            out.append(("max-height", str(self.hls_cap().height)))
+        out += _hls.options_of(self.hls_cap())
         if self.strict_tls():
             out += strict_tls_mpv()
         return out
@@ -731,12 +725,10 @@ def remembered(mpv: Any) -> dict[str, Any]:
     return _before.get(id(mpv), {})
 
 
-def apply_core(mpv: Any, picker: bool = True) -> list[str]:
-    """The Nerd options for a newly made core. *picker*:
-    the core has the player's switch to an adaptive stream's variant
-    (core/hls_cap.py) - a multiview cell has none."""
+def apply_core(mpv: Any) -> list[str]:
+    """The Nerd options for a newly made core."""
     n = current()
-    pairs = n.core_options(picker)
+    pairs = n.core_options()
     _remember(mpv, [k for k, _v in pairs])
     took = apply_options(mpv, pairs)
     if took:
@@ -744,14 +736,11 @@ def apply_core(mpv: Any, picker: bool = True) -> list[str]:
     return took
 
 
-def reapply_core(mpv: Any, picker: bool = True) -> dict[str, list[str]]:
+def reapply_core(mpv: Any) -> dict[str, list[str]]:
     """Settings changed while *mpv* plays: an option no longer asked for goes
     back to what the core had, the rest are set anew - the picture ones at
-    once, the stream ones (buffer, channel start) from the next stream.
-    *picker* as for apply_core: the caller arms its switch for the new cap
-    too (EmbeddedPlayer.nerd_reapply), or a reconnect before the next start
-    would stay on the smallest variant."""
-    pairs = current().core_options(picker)
+    once, the stream ones (buffer, channel start) from the next stream."""
+    pairs = current().core_options()
     keys = [k for k, _v in pairs]
     saved = _remember(mpv, keys)
     restored: list[str] = []
@@ -996,7 +985,7 @@ def _apply_tls(mpv: Any, source: dict | None, address: str, pinned: bool, n: "Ne
     every other host it reaches (a segment, a redirect) through a tunnel
     whose TLS is its own, checked here; off for a source the person let
     play unchecked; else the core's own setting (0.37 checks nothing by
-    default, a newer mpv everything). 
+    default, a newer mpv everything).
 
     Where the certificate is to be checked, a core that does not take the
     check - tls-verify or tls-ca-file refused, or tls-verify not on after -

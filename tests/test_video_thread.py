@@ -615,7 +615,6 @@ def test_the_window_thread_surface_takes_the_place_of_one_that_could_not_draw():
     above = QLabel("above")
     lay.addWidget(above)
     old = video_thread.ThreadedVideoSurface(host)
-    old.variant_picker = True
     old.hwdec_pref = "auto-safe"
     label = QLabel("cell title", old)          # multiview's labels are children
     lay.addWidget(old, 1)
@@ -628,7 +627,7 @@ def test_the_window_thread_surface_takes_the_place_of_one_that_could_not_draw():
     assert wired == [new]
     assert lay.indexOf(new) == 1 and lay.indexOf(old) == -1
     assert label.parent() is new
-    assert new.variant_picker is True and new.hwdec_pref == "auto-safe"
+    assert new.hwdec_pref == "auto-safe"
     old.shutdown()
 
 

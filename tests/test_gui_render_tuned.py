@@ -14,7 +14,6 @@ class _FakeCore(dict):
 
 class _Owner:
     EXTRA_OPTS: dict = {}
-    variant_picker = False
     hwdec_pref = None
 
 

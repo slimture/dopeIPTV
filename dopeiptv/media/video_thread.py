@@ -211,7 +211,6 @@ def swap_for_fallback(old: QWidget, wire: Callable[[QWidget], None]) -> QWidget:
     Returns the new surface; *old* goes."""
     parent = old.parentWidget()
     new = _MpvGLWidget(parent)
-    new.variant_picker = bool(getattr(old, "variant_picker", False))
     pref = getattr(old, "hwdec_pref", None)
     if pref is not None:
         new.hwdec_pref = pref
@@ -1771,7 +1770,6 @@ class ThreadedVideoSurface(QWidget):
     fallback = pyqtSignal(str)
 
     EXTRA_OPTS: dict = {}
-    variant_picker = False
 
     _SEEK_KEYS = (Qt.Key.Key_Left, Qt.Key.Key_Right)
     _PLAYER_KEYS = (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down)

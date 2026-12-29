@@ -80,7 +80,6 @@ def prepare_gui_render() -> None:
              "swap interval 0)")
 
 
-
 def set_soft(core, name: str, value) -> bool:
     """*value* as option *name* on *core*: one it refuses is skipped and
     logged, never fatal. Whether it took."""
@@ -94,7 +93,7 @@ def set_soft(core, name: str, value) -> bool:
 
 def build_core(owner, tuned: bool = False):
     """The player's core with the app's options: what every video surface
-    plays with (owner: its hwdec_pref, EXTRA_OPTS and variant_picker)."""
+    plays with (owner: its hwdec_pref and EXTRA_OPTS)."""
     core = _libmpv.MPV()
     # What this player can read, once: a channel of a kind it cannot is
     # said so, not "unsupported format" (core/media_check.py).
@@ -110,7 +109,7 @@ def build_core(owner, tuned: bool = False):
     # player does not have is skipped, never fatal.
     try:
         from ..core import nerd
-        nerd.apply_core(core, picker=owner.variant_picker)
+        nerd.apply_core(core)
     except Exception as e:
         log.warning("nerd options not applied: %s", e)
     return core
@@ -169,11 +168,6 @@ class _MpvGLWidget(QOpenGLWidget):
     video_key_release = pyqtSignal(object)
 
     EXTRA_OPTS: dict = {}
-    # The owner switches an adaptive stream to the variant Nerd's quality
-    # cap allows once it is open (EmbeddedPlayer._watch_variants). Without
-    # that switch (a multiview cell) a picture size cap is left off the
-    # core: it would keep every HLS stream on its smallest variant.
-    variant_picker = False
 
     def __init__(self, parent: QWidget | None = None,
                  mirror_of: "_MpvGLWidget | None" = None) -> None:

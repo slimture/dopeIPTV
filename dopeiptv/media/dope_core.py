@@ -328,13 +328,8 @@ class _ForFile:
 class MPV:
     #: Another subtitle, and a second, are chosen without reading anything again.
     changes_text_freely = True
-    #: An adaptive stream's versions are its own to choose among, up to a bitrate:
-    #: there is no list for the app to choose a picture's size from.
-    lists_variants = False
     #: A picture's sound from an address of its own (a web page's, core/ytdlp.py).
     separate_sound = hasattr(dopeplayer.Player, "buffer")       # as old as that
-    #: An adaptive stream's most lines are an option of its own (core/hls_cap.py).
-    takes_height = True
     #: It connects again by itself, and is told not to ("reconnect").
     own_reconnect = True
     #: How far behind a channel it plays is one option of its own (core/live_latency.py).
@@ -1880,4 +1875,3 @@ class MpvRenderContext:
         painter, self._painter = self._painter, None
         if painter is not None:
             painter.close()
-

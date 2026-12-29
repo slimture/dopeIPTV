@@ -1165,12 +1165,7 @@ class _SettingsMixin:
         if m is None:
             return
         try:
-            # The player's own way: its variant switch follows the new cap.
-            again = getattr(player, "nerd_reapply", None)
-            if again is not None:
-                again()
-            else:
-                nerd.reapply_core(m)
+            nerd.reapply_core(m)
         except Exception as e:
             log.warning("nerd: player not updated: %s", e)
 
@@ -1544,7 +1539,6 @@ class _SettingsMixin:
             self._settings_index = None
         self._settings_closed(d)
 
-
     def _settings_nerd(self, ctx: SettingsContext, nerd_page: SettingsPage,
                        nerd_pages: dict[str, SettingsPage],
                        sources: _SettingsSources) -> Callable[[], None]:
@@ -1725,7 +1719,6 @@ class _SettingsMixin:
             cur = self.listw.currentIndex()
             if cur.isValid():
                 self._detail_show_again(cur)
-
 
     def _settings_page_built(self, shell: SettingsShell, soon: Callable[..., None],
                              pg: SettingsPage) -> None:

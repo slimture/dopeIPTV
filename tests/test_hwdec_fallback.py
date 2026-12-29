@@ -23,7 +23,6 @@ class _Core(dict):
 
 class _Owner:
     EXTRA_OPTS: dict = {"ao": "null"}
-    variant_picker = False
     hwdec_pref = None
 
 

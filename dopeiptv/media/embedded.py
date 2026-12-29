@@ -914,11 +914,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if settings is not None:            # macOS: Metal or OpenGL, before the first picture
             video_mode.choose_mac_way(settings.value(video_mode.MAC_KEY, ""))
         self.video = make_video_surface(self)
-        # This player switches adaptive streams to the variant Nerd's cap
-        # allows (_watch_variants): its core may open them on the smallest.
-        # The app's own player lists none: it chooses by bitrate alone.
-        from .players import _libmpv
-        self.video.variant_picker = getattr(getattr(_libmpv, "MPV", None), "lists_variants", True)
         # Hardware-decode preference from Settings, staged on the widget before
         # its lazy GL init builds the mpv core (env DOPEIPTV_HWDEC still wins).
         if settings is not None:
@@ -2662,13 +2657,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # decrypt_here.py).
             keys = () if web or outside or source is not None else stream_extras.keys_for(url)
             stream_extras.apply_keys(m, keys, url)
-            # Nerd: adaptive streams up to a picture size - the variant
-            # is chosen once mpv has opened the stream (core/hls_cap.py).
-            self._hls_cap = nerd.current().hls_cap()
-            if self._hls_cap.picks and getattr(self.video, "variant_picker", True):
-                self._watch_variants(m)
-            elif self._hls_cap.picks:
-                log.info("nerd: this player takes no picture size as a cap, only a bitrate")
             # Nerd: each channel's own audio delay (lip sync), as set
             # for it last - in its settings, or for anything that is no
             # channel under a key of its own; untouched while Nerd is
@@ -2881,54 +2869,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # and force the first audio track if none is active.
         for delay in (500, 1500):
             QTimer.singleShot(delay, self._ensure_audio_selected)
-
-    def nerd_reapply(self) -> dict[str, list[str]] | None:
-        """Nerd's settings changed while this player's core plays: onto the
-        core at once (nerd.reapply_core), and the quality cap's variant
-        switch armed for the new cap - a reconnect that reopens the stream
-        before the next play() would otherwise open it on the smallest
-        variant the new cap puts on the core, with no switch to leave it.
-        None without a core."""
-        from ..core import nerd
-        m = getattr(self.video, "mpv", None)
-        if m is None:
-            return None
-        picker = getattr(self.video, "variant_picker", True)
-        done = nerd.reapply_core(m, picker=picker)
-        self._hls_cap = nerd.current().hls_cap()
-        if self._hls_cap.picks and picker:
-            self._watch_variants(m)
-        return done
-
-    def _watch_variants(self, m) -> None:
-        """Nerd's quality cap: each stream core *m* opens goes to the
-        variant the cap allows. Hooked once per core, and only once a cap
-        has asked for it; it does nothing while none does."""
-        watched = getattr(self, "_variants_watched", None)
-        if watched is not None and watched() is m:
-            return
-        import weakref
-
-        from ..core import hls_cap
-        try:
-            me, core = weakref.ref(self), weakref.ref(m)
-        except TypeError:
-            return
-
-        def loaded(_evt) -> None:        # mpv's event thread
-            try:
-                player, mpv_core = me(), core()
-                cap = getattr(player, "_hls_cap", None) if player is not None else None
-                if mpv_core is not None and cap is not None and cap.picks:
-                    hls_cap.apply_pick(mpv_core, cap)
-            except Exception as e:
-                log.debug("nerd: adaptive stream variant: %s", e)
-        try:
-            m.event_callback("file-loaded")(loaded)
-        except Exception as e:
-            log.info("nerd: adaptive streams not capped by size: %s", e)
-            return
-        self._variants_watched = core
 
     def _ensure_unpaused(self, gen: int) -> None:
         """Clear a pause the user never asked for, shortly after a load.
@@ -3338,7 +3278,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             a.setChecked(not cover_on and self._vis_on_get() and cur_style == style)
             a.triggered.connect(lambda _c=False, st=style: self._vis_pick(st))
 
-
         # -- subtitles and text ----------------------------------------------
         menu.addSeparator()
         subs = submenu(menu, tr("opt_subtitles"))
@@ -3389,7 +3328,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             ttx_act = menu.addAction(tr("ttx_menu") + (f"\t{key}" if key else ""))
             ttx_act.triggered.connect(self.open_teletext)
 
-
         # -- the picture -------------------------------------------------------
         menu.addSeparator()
         aspect = submenu(menu, tr("opt_aspect_ratio"))
@@ -3437,7 +3375,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._picture_entry(menu)
         self._clip_entry(menu)
 
-
         # -- elsewhere: the window's (casting, multiview, Watch together) ------
         if extra.get("elsewhere"):
             menu.addSeparator()
@@ -3463,7 +3400,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         sleep.addSeparator()
         custom = sleep.addAction(tr("opt_sleep_custom"))
         custom.triggered.connect(self._ask_sleep_minutes)
-
 
         # -- the technical -----------------------------------------------------
         menu.addSeparator()
