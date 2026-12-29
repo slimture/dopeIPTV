@@ -590,10 +590,10 @@ def _build_network(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     c.row(tr("nerd_ip_family"), ip_box, tr("nerd_ip_family_hint"), search="IPv4 IPv6", below=ip_line)
     timeout = Stepper(lo=5, hi=180, value=n.num("nerd_net_timeout", 30) or 30, width=130)
     timeout.setEnabled(not lacks("network-timeout"))
-    c.row(tr("nerd_timeout"), timeout, tr("player_lacks" if lacks("network-timeout") else "nerd_timeout_hint"))
+    c.row(tr("nerd_timeout"), timeout, tr("player_decides" if lacks("network-timeout") else "nerd_timeout_hint"))
     recon = Stepper(lo=1, hi=60, value=n.num("nerd_reconnect_max", 5) or 5, width=130)
     recon.setEnabled(not lacks("reconnect-delay-max"))
-    c.row(tr("nerd_reconnect"), recon, tr("player_lacks" if lacks("reconnect-delay-max") else "nerd_reconnect_hint"))
+    c.row(tr("nerd_reconnect"), recon, tr("player_decides" if lacks("reconnect-delay-max") else "nerd_reconnect_hint"))
     # The player's and the recorder's certificate check for a server at
     # home too (core/nerd.py, STRICT_TLS): every internet stream's is
     # checked already (checks_certificate); off by default - a box's or a
@@ -852,8 +852,8 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
             control.setEnabled(not gone)
         return gone
 
-    def words(option: str, hint: str) -> str:
-        return tr("player_lacks" if lacks(option) else hint)
+    def words(option: str, hint: str, lacking: str = "player_lacks") -> str:
+        return tr(lacking if lacks(option) else hint)
     spdif_on = set() if lacks("audio-spdif") else set(val("nerd_spdif").split(","))
     spdif = [Chip(label, key in spdif_on) for key, label in SPDIF_LABELS]
     c.row(tr("nerd_spdif"), ChipGroups([("", spdif)]), words("audio-spdif", "nerd_spdif_hint"), stretch_control=True,
@@ -898,11 +898,11 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     c = at("player").card(tr("nerd_card_start"), section=1)
     probe = combo([("instant", "nerd_probe_instant"), ("", "nerd_probe_fast"),
                    ("thorough", "nerd_probe_thorough")], "" if lacks("demuxer-lavf-probesize") else val("nerd_probe"))
-    c.row(tr("nerd_probe"), probe, words("demuxer-lavf-probesize", "nerd_probe_hint"))
+    c.row(tr("nerd_probe"), probe, words("demuxer-lavf-probesize", "nerd_probe_hint", "player_decides"))
     locked("demuxer-lavf-probesize", probe)
     cache = combo([(str(mb), tr("nerd_cache_auto") if not mb else f"{mb} MB") for mb in CACHE_CHOICES],
                   "0" if lacks("demuxer-max-bytes") else str(n.num("nerd_demux_max_mb", 0)))
-    c.row(tr("nerd_cache"), cache, words("demuxer-max-bytes", "nerd_cache_hint"), search="demuxer-max-bytes")
+    c.row(tr("nerd_cache"), cache, words("demuxer-max-bytes", "nerd_cache_hint", "player_decides"), search="demuxer-max-bytes")
     locked("demuxer-max-bytes", cache)
     adelay = c.toggle(tr("nerd_adelay"), n.flag("nerd_adelay_per_channel", True), tr("nerd_adelay_hint"))
     # The way back to the player's own memory for rewinding live channels
