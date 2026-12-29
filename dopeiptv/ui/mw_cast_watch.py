@@ -367,7 +367,8 @@ class _CastWatchMixin:
                 self._cast_go_live(settle=True)
             return
         try:
-            at = float(self.cast.position() or 0.0)
+            # One that broke off is over on the TV, which says nothing more.
+            at = float(ctx["_tv_at"] if ctx.get("_broke") else self.cast.position() or 0.0)
         except Exception:
             at = float(ctx.get("start") or 0.0)
         self._recast_with(ctx.get("audio"), ctx.get("subs"), start=at, settle=True)

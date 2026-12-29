@@ -1105,6 +1105,7 @@ def build_casting(ctx: SettingsContext) -> None:
     def commit_casting(put, changed: set, final: bool) -> None:
         if cast_pause_box.value() != max(cast_grid[0], stored_pause()):
             put("cast_pause_gb", f"{cast_pause_box.value() / 1000:g}")
+            win._cast_room_set()                # the cast that runs too
         put("cast_keep_buffer", flag(cast_buffer_box))
         cast_rx_commit(put, changed)
     ctx.page_commits["casting"] = commit_casting

@@ -24,6 +24,8 @@ import types
 
 import pytest
 
+from dopeiptv.providers.casting import CastHub
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
@@ -50,6 +52,7 @@ _METHODS = ("_stop_cast_for_local_playback", "_end_cast", "show_cast_strip", "_c
             "_cast_plays_as_is", "_cast_is_kodi", "_cast_began",
             "_cast_hooks_end", "_cast_on_airplay", "_show_cast_label", "_cast_tracks_shown", "_cast_moving_to",
             "_cast_drop_feed", "_cast_takes_feed", "_cast_title_ended", "_cast_stopped_there",
+            "_cast_room_set", "_cast_note_playing", "_cast_broke_off",
             "_cast_feed", "_cast_written", "_cast_from_moment",
             "_cast_send_feed", "_archive_feed", "_buffer_feed",
             "_cast_buffer", "_cast_buffer_span", "_cast_can_go_back",
@@ -94,7 +97,7 @@ def _window():
     # a borrowed method as its body is.
     ns.update({name: getattr(MainWindow, name)
                for name in ("ARCHIVE_LAG", "TIMESHIFT_STEPS",
-                            "CAST_TIMELINE_MIN", "_cast_zap_gen",
+                            "CAST_TIMELINE_MIN", "CAST_SHORT_S", "CAST_LEFT_S", "_cast_zap_gen",
                             "_cast_zap_busy",
                             "CAST_BUFFER_BEHIND_S", "CAST_BUFFER_STEPS",
                             "_cast_hooked",
@@ -129,6 +132,11 @@ class _Cast:
         self.held = threading.Event()
         self.resumed = threading.Event()
         self.bridge = _Bridge()
+
+    def _managers(self):
+        return (self,)
+
+    set_room = CastHub.set_room
 
     def release(self) -> None:
         self.released.set()
@@ -503,7 +511,7 @@ def test_the_archive_url_starts_where_you_paused(monkeypatch):
 
     w = _with_strip()
     w.client = Client()
-    w.pool = None
+    w.pool, w.settings = None, _Settings()
     w._cast_device = "Alva TV"
     w._cast_ctx = {"archive": True, "sid": 9851, "title": "SVT1"}
     sent = {}
@@ -2209,7 +2217,7 @@ def test_the_tv_is_told_to_move_as_it_counts_itself(monkeypatch):
     told = []
     monkeypatch.setattr(m.active.media_controller, "seek", told.append, raising=False)
     m.position_offset = 1800.0
-    m.bridge.folder = type("F", (), {"seconds": 120.0})()
+    m.bridge.folder = type("F", (), {"seconds": 120.0, "gone": lambda self: 0.0})()
     assert m.holds() == (1800.0, 1912.0)
     m.seek(1860.0)
     assert told == [60.0] and m.position() == 1860.0
@@ -3175,3 +3183,80 @@ def test_the_cast_window_never_names_a_track_by_its_address():
     got = w._local_tracks({"stream_id": 5})
     titles = [a["title"] for a in got["audio"]]
     assert titles == ["Svenska"] and got["audio"][0]["index"] == 0, got
+
+
+# -- a title that stops before its end ----------------------------------------------
+
+def _title_on_tv(monkeypatch, kind="episode", at=1830.0, length=6000.0, broke=""):
+    from dopeiptv.ui import mw_cast_watch
+    w = _with_strip()
+    w.cast = cast = _CastAt(at, length)
+    cast.active, cast.stopped, cast.stop = object(), threading.Event(), lambda: cast.stopped.set()
+    cast.bridge = types.SimpleNamespace(cap=0, broke_off=lambda: broke)
+    cast.connected = lambda: True
+    w.resume = _Resume0()
+    w._cast_device, w._cast_paused_at = "TV", None
+    w._cast_ctx = {"kind": kind, "group": "vod", "key": "7", "item": {}, "_counted": True}
+    w._cast_marks_changed = lambda: None
+    w.sent, w.nxt, w.gave_up = [], [], []
+    w._cast_watch = types.MethodType(mw_cast_watch._CastWatchMixin._cast_watch, w)
+    w._cast_busy = lambda: False
+    w._cast_recover = lambda _watch: w.sent.append(w._cast_ctx["_tv_at"])
+    w._cast_gave_up = w.gave_up.append
+    w._trakt_stop_current = w._simkl_stop_current = lambda: None
+    w._ms_leave = lambda **_k: None
+    w._autoplay_next_episode = w._has_next_episode = lambda: True
+    w._advance_to_next_episode = lambda *a: w.nxt.append(1) or True
+    cast.state = "PLAYING/None"
+    w._show_cast_position()
+    cast._pos = 12.0                        # what the TV said last, long ago
+    return w
+
+
+def test_an_episode_whose_converter_broke_off_is_sent_again_not_followed_by_the_next(monkeypatch):
+    """The TV had played all there was and said FINISHED."""
+    w = _title_on_tv(monkeypatch, broke="no more room in memory for a private cast")
+    w.cast.state = "IDLE/FINISHED"
+    w._show_cast_position()
+    assert w.sent == [1830.0] and not w.nxt and w.resume.saved["vod:7"] == 1830
+    w.cast.bridge.broke_off = lambda: ""        # begun anew, and that send failed
+    w._show_cast_position()
+    assert len(w.sent) == 2 and not w.nxt
+    w._show_cast_position()
+    w._show_cast_position()
+    assert len(w.sent) == 2 and len(w.gave_up) == 1 and not w.nxt
+
+
+@pytest.mark.parametrize("at, broke", [(1830.0, ""), (5950.0, "the connection was lost")],
+                         ids=["the length is wrong", "in the end titles"])
+def test_an_episode_that_ended_is_followed_by_the_next(monkeypatch, at, broke):
+    w = _title_on_tv(monkeypatch, at=at, broke=broke)
+    w.cast.state = "IDLE/FINISHED"
+    w._show_cast_position()
+    assert w.nxt and not w.sent
+
+
+def test_a_film_left_on_the_tv_ends_the_cast_once_it_has_said_nothing_for_a_while(monkeypatch):
+    """Another app took over, or the TV's own remote closed this one: the
+    receiver says nothing of the film, and the card stood at Starting."""
+    import dopeiptv.ui.mw_cast as mwmod
+    now = [100.0]
+    monkeypatch.setattr(mwmod.time, "monotonic", lambda: now[0])
+
+    def goes(w, seconds):
+        w.cast.state = "UNKNOWN/None"
+        w._show_cast_position()
+        now[0] += seconds
+        w._show_cast_position()
+        return w._cast_device is None
+    w = _title_on_tv(monkeypatch, "movie")
+    assert not goes(w, 5.0) and goes(w, 1.5)
+    assert w.resume.saved["vod:7"] == 1830 and not w.nxt
+    w = _title_on_tv(monkeypatch, "movie")
+    w.cast.connected = lambda: False            # the network, not the film
+    assert not goes(w, 30.0)
+    w = _title_on_tv(monkeypatch, "movie")
+    w._cast_inflight = 1                        # its next stream on the way
+    assert not goes(w, 30.0)
+    w = _title_on_tv(monkeypatch, "live")
+    assert not goes(w, 30.0)

@@ -325,6 +325,11 @@ class Device:
 
     # -- for the threads that ask ------------------------------------------------
 
+    @property
+    def connected(self) -> bool:
+        """There, and it has said how it is since this connection began."""
+        return self._online and self._told
+
     def register_connection_listener(self, listener: Any) -> None:
         self._listeners.append(listener)
 

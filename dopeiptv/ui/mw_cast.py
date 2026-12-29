@@ -1879,6 +1879,7 @@ class _CastMixin(_CastMomentMixin):
         while it runs: the watchdog judges nothing meanwhile (mw_cast_watch),
         and a stuck cast is never sent again beside it."""
         self._cast_going(True)
+        self._cast_room_set()
         gen = self._cast_zap_gen
         ctx = getattr(self, "_cast_ctx", None)
         watch = getattr(self, "_cast_watch", None)
@@ -1922,6 +1923,52 @@ class _CastMixin(_CastMomentMixin):
             return
         (self._cast_ctx or {}).pop("_moving", None)
         self._error(tr("cast_failed", msg=msg))
+
+    #: A title that stops this far from its end - and more than a twentieth
+    #: of it - was not played out, when the converter broke off.
+    CAST_SHORT_S = 120.0
+    #: A TV that says nothing of the title for so long has left it.
+    CAST_LEFT_S = 6.0
+
+    def _cast_note_playing(self) -> None:
+        """What the TV will not say afterwards: that it played, and how far."""
+        ctx = self._cast_ctx or {}
+        if (str(getattr(self.cast, "state", "") or "").startswith("PLAYING")
+                and self._cast_arrived() and not getattr(self, "_cast_inflight", 0)):
+            ctx["_has_played"], ctx["_tv_at"] = True, float(self.cast.position() or 0.0)
+            ctx.pop("_broke", None)
+
+    def _cast_broke_off(self) -> bool:
+        """The TV played what there was of a title and says it is over, but
+        the converter had broken off - the provider's connection lost, the
+        disk or the room in memory full - far from the title's end: sent
+        again from there as a stuck cast is (mw_cast_watch), its point kept.
+        A length alone says nothing, the providers' are often wrong."""
+        ctx = self._cast_ctx or {}
+        if (not self._cast_device or ctx.get("sid") is not None
+                or ctx.get("kind") in (None, "live", "radio")
+                or not str(getattr(self.cast, "state", "") or "").startswith("IDLE/FINISHED")
+                or not self._cast_arrived()):
+            return False
+        at, length = float(ctx.get("_tv_at") or 0.0), self._cast_length()
+        if not ctx.get("_broke"):
+            asked = getattr(self.cast.bridge, "broke_off", None) if self.cast.bridged() else None
+            why = asked() if callable(asked) else ""
+            if not why or length <= 0 or length - at <= max(self.CAST_SHORT_S, length / 20):
+                return False
+            ctx["_broke"] = True
+            log.info("cast: the title stopped at %d s of %d, before its end (%s)", at, length, why)
+            self._save_cast_position(at)
+        watch = self._cast_watch()
+        if watch.failed or self._cast_busy():
+            return True
+        if watch.tries >= watch.tries_max:
+            watch.failed = True
+            self._cast_gave_up(tr("cast_note_failed"))
+            return True
+        watch.tries += 1
+        self._cast_recover(watch)
+        return True
 
     def _cast_title_ended(self) -> bool:
         """An episode the receiver played to its end: its point and its
@@ -1992,21 +2039,29 @@ class _CastMixin(_CastMomentMixin):
     def _cast_stopped_there(self) -> bool:
         """A title stopped on the TV with its own remote, before its end: a
         DLNA TV that stopped short of it (IDLE/STOPPED), a Chromecast told to
-        stop by somebody else (IDLE/CANCELLED). It ends the cast as Stop
+        stop by somebody else (IDLE/CANCELLED) or whose app was left - it
+        says nothing of the title then. It ends the cast as Stop
         here does - how far it got kept, no next episode. A channel's card
         stays: its end and a dropped stream look the same."""
         ctx = self._cast_ctx or {}
         state = str(getattr(self.cast, "state", "") or "").upper()
         if state.startswith("PLAYING"):
             ctx["_has_played"] = True
+        left = False
+        there = getattr(self.cast, "connected", None)
+        if state.startswith("UNKNOWN") and ctx.get("_has_played") and callable(there) and there() \
+                and not getattr(self, "_cast_inflight", 0):
+            left = time.monotonic() - ctx.setdefault("_left_since", time.monotonic()) >= self.CAST_LEFT_S
+        else:
+            ctx.pop("_left_since", None)
         if (not self._cast_device or ctx.get("sid") is not None
                 or ctx.get("kind") in (None, "live", "radio")
-                or not (state == "IDLE/STOPPED"
+                or not (left or state == "IDLE/STOPPED"
                         or state == "IDLE/CANCELLED" and ctx.get("_has_played"))
                 or getattr(self, "_cast_zap_busy", False)
                 or getattr(self, "_cast_inflight", 0)):
             return False
-        self._end_cast("stopped on the device itself")
+        self._end_cast("stopped on the device itself", *((ctx.get("_tv_at"),) if left else ()))
         return True
 
     def _show_cast_progress(self) -> None:
@@ -2059,7 +2114,8 @@ class _CastMixin(_CastMomentMixin):
         if not self._cast_tick.isActive():
             self._cast_tick.start()
         self._show_cast_label()
-        if self._cast_title_ended() or self._cast_stopped_there():
+        self._cast_note_playing()
+        if self._cast_broke_off() or self._cast_title_ended() or self._cast_stopped_there():
             return
         self._cast_continue_archive()
         if span is not None:
@@ -2415,16 +2471,19 @@ class _CastMixin(_CastMomentMixin):
         self._cast_paused_at = datetime.now()
         self.cast_bar_pause.set_glyph("play")
         getattr(self, "_cast_card_state", lambda: None)()
-        # However much room the user has allowed for it.
-        try:
-            gb = float(self.settings.value("cast_pause_gb", 4.5) or 4.5)
-        except (TypeError, ValueError):
-            gb = 4.5
-        self.cast.bridge.cap = int(max(0.1, gb) * 10**9)
+        self._cast_room_set()
         threading.Thread(target=self.cast.pause, daemon=True).start()
 
-    def _save_cast_position(self) -> None:
-        """Keep the point the TV reached, so it resumes there next time.
+    def _cast_room_set(self) -> None:
+        """However much room the user has allowed for a pause: said to the
+        converters as a cast is sent, paused, or the setting changed."""
+        set_room = getattr(self.cast, "set_room", None)
+        if callable(set_room):
+            set_room(self.settings.value("cast_pause_gb", 4.5))
+
+    def _save_cast_position(self, at: float | None = None) -> None:
+        """Keep the point the TV reached (*at*, where it says nothing of it
+        any more), so it resumes there next time.
 
         The receiver is the only thing that knows where the film has got to,
         and it stops knowing the moment the cast ends - so this has to happen
@@ -2436,7 +2495,7 @@ class _CastMixin(_CastMomentMixin):
             return
         if not self._cast_arrived():
             return              # where the TV is says nothing of this one yet
-        pos, dur = self.cast.position(), self._cast_length()
+        pos, dur = self.cast.position() if at is None else at, self._cast_length()
         # Under a minute in, the store treats a position as "at the start" and
         # DROPS whatever was saved before. A cast that had barely begun would
         # therefore wipe the resume point the film already had - so a position
@@ -2452,8 +2511,9 @@ class _CastMixin(_CastMomentMixin):
             store = self.resume
         store.record(group, key, pos, dur, item=ctx.get("item"))
 
-    def _end_cast(self, why: str) -> None:
-        """Stop a running cast and take the strip down.
+    def _end_cast(self, why: str, at: float | None = None) -> None:
+        """Stop a running cast and take the strip down; *at*: how far it got,
+        where the TV does not say any more.
 
         Stopping talks to the receiver over the network, so it runs off the UI
         thread: nothing here - least of all starting playback - may wait for a
@@ -2461,7 +2521,7 @@ class _CastMixin(_CastMomentMixin):
         """
         cc = getattr(self, "cast", None)
         if cc is not None and getattr(cc, "active", None) is not None:
-            self._save_cast_position()
+            self._save_cast_position(*(() if at is None else (at,)))
         if getattr(self, "_cast_device", None):
             self._cast_reports_end()
         # One still on its way ends too: it would come up over whatever is

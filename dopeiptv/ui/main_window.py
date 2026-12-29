@@ -354,6 +354,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.cast = CastHub(kodi=KodiManager(settings), settings=settings)
         # AirPlay to an Apple TV joins it on macOS (mw_airplay).
         self._init_airplay()
+        self._cast_room_set()
         # Each scheduled recording claimed by one recorder - this window or a
         # `dopeiptv --server` (core/rec_claims.py); without claims, as before.
         from ..core import rec_claims

@@ -1379,6 +1379,10 @@ class ChromecastManager:
         except Exception as e:
             log.info("cast: the receiver would not seek (%s)", e)
 
+    def connected(self) -> bool:
+        """Whether the TV is there and has said what it runs."""
+        return bool(getattr(self.active, "connected", False))
+
     def bridged(self) -> bool:
         """Whether what is playing is coming through the converter.
 

@@ -115,12 +115,17 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - A film or episode cast to a Chromecast or an Apple TV while watching privately
   plays to its end, however large it is. It could stop partway, and the next
   episode start.
+- An episode whose stream broke off while it was cast goes on from where it
+  stopped, instead of the next one starting.
 - Subtitles on a Chromecast no longer disappear partway through a film from a
   provider that sends little faster than the film plays.
 - A Chromecast that asks for the same stream twice at once no longer opens two
   connections to the provider.
 - A long cast of a channel no longer leaves old files on the disk each time the TV
   connects again, and stops before the disk is full.
+- A film closed on the TV itself, or by another app there, ends the cast in the app.
+- The room for a pause on the TV (Settings, Casting) counts from the start of a cast,
+  for an Apple TV too, and a change to it at once.
 - A film without subtitles in the language you chose shows the ones the file
   itself marks to be shown, such as those for signs and foreign speech.
 - **Stalker portals:** a portal that has moved to https or another port on the
