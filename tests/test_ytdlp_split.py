@@ -663,3 +663,30 @@ def test_the_window_lines_name_a_web_play_by_its_host(caplog, monkeypatch):
                for r in caplog.records)
     words = " ".join(r.getMessage() for r in caplog.records)
     assert not _leaked(words) and "t=42" not in words and "LW6dpj1uCK8" not in words
+
+
+def test_an_address_the_site_opens_later_is_waited_for():
+    """YouTube answered 403 for a video whose address opens some seconds
+    after it is given (#86): yt-dlp's available_at says when."""
+    import time
+    slept: list[float] = []
+
+    def ask(at, of=None):
+        slept.clear()
+        parts = [{**p, "available_at": at} for p in SPLIT["requested_formats"]]
+        answer = {**SPLIT, "requested_formats": parts} if of is None else {**of, "available_at": at}
+        info = ytdlp.resolve("/usr/bin/yt-dlp", PAGE, run=answering(json.dumps(answer)), sleep=slept.append)
+        assert "opens" not in info
+        return info
+
+    assert ask(int(time.time()) + 5)["audio"]
+    assert len(slept) == 1 and 3 < slept[0] <= 5
+    ask(int(time.time()) - 2)
+    assert not slept
+    ask(int(time.time()) + 86400)               # never longer than this
+    assert slept == [ytdlp.WAIT_MAX_S]
+    for odd in (None, "5", True, -1, 1e300, 2 ** 80, [9]):
+        ask(odd)
+        assert not slept, odd
+    ask(int(time.time()) + 5, {"url": "https://media.example/one.mp4"})
+    assert len(slept) == 1

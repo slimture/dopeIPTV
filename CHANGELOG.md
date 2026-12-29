@@ -112,6 +112,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A YouTube video whose address opens a few seconds after it was given plays: the
+  app waits for it instead of asking too early and being refused (#86).
 - A window closed in the very moment the app started left the app running
   without one. The Windows installer also asks an open dopeIPTV to close again
   where the first asking did not reach its window.

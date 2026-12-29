@@ -91,6 +91,8 @@ ADDRESS_MAX = 16 * 1024
 _TEXT_MAX = 4096
 #: Headers looked at in its answer (a format's http_headers are a handful).
 _HEADERS_LOOKED = 64
+#: How long an address that is not open yet is waited for, at most.
+WAIT_MAX_S = 30
 #: How many of yt-dlp's last warnings a page that failed leaves in the log.
 WARNINGS_KEPT = 4
 #: What yt-dlp says when it has no JavaScript runtime to solve YouTube's
@@ -467,7 +469,8 @@ def capped_run(cmd: list[str], timeout: float, cap: int = OUTPUT_MAX,
 
 
 def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
-            timeout: float = 60.0) -> dict[str, Any]:
+            timeout: float = 60.0, sleep: Callable[[float], Any] = time.sleep,
+            ) -> dict[str, Any]:
     """Ask yt-dlp for the stream behind *url* (``FORMAT``): {"url", "audio",
     "title", "live", "headers"} - "url" the picture's address (or the one
     stream with picture and sound, or sound alone), "audio" the sound's own
@@ -476,7 +479,11 @@ def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
     its mark first; while offline mode refuses *url* nothing runs - yt-dlp
     goes to the page itself. A page that fails leaves yt-dlp's last
     warnings in the log, scrubbed - never in what the person is told - and
-    says in the error's *no_runtime* that yt-dlp had no JavaScript runtime."""
+    says in the error's *no_runtime* that yt-dlp had no JavaScript runtime.
+    YouTube opens some videos' addresses a few seconds after it gave them
+    and answers 403 until then; yt-dlp says when (``available_at``, by this
+    computer's clock), and that is waited for here, *sleep*, as yt-dlp's
+    own downloads do."""
     from . import offline
     if offline.refusal(url):
         raise YtdlpError("offline", "offline mode")
@@ -500,6 +507,10 @@ def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
         # Their tokens and the person's own IP address never in a log line:
         # each named by its scheme and host alone from now on.
         note_web(url, info["url"], info["audio"])
+        wait = min(WAIT_MAX_S, info.pop("opens", 0) - time.time())
+        if wait > 0:
+            log.info("yt-dlp: the site opens the address in %.0f s - waited for", wait)
+            sleep(wait)
         return info
     except YtdlpError as e:
         warned = _warnings(said)
@@ -563,6 +574,15 @@ def _picked(info: dict) -> tuple[str, str, list[Any]]:
     return _address(info.get("url")), "", [info.get("http_headers")]
 
 
+def _opens(info: dict) -> int:
+    """When the last of the picked formats opens (``available_at``, seconds
+    since the epoch), 0 where yt-dlp says nothing of it."""
+    parts = info.get("requested_formats")
+    times = [p.get("available_at") for p in (parts if isinstance(parts, list) and parts else [info])
+             if isinstance(p, dict)]
+    return max((t for t in times if type(t) is int and 0 < t < 2 ** 40), default=0)
+
+
 def _headers_of(places: list[Any]) -> dict[str, str]:
     """The first of *places* that is a set of headers, as a header may be
     sent (core/playlist_extras.clean_header): names and values text, at most
@@ -603,8 +623,10 @@ def read_answer(text: str | bytes) -> dict[str, Any]:
     who = _text(info.get("uploader")) or _text(info.get("channel"))
     if who and title and who.casefold() not in title.casefold():
         title = f"{who} - {title}"
-    return {"url": stream, "audio": audio, "title": (title or who)[:200],
-            "live": info.get("is_live") is True, "headers": _headers_of(places)}
+    answer = {"url": stream, "audio": audio, "title": (title or who)[:200],
+              "live": info.get("is_live") is True, "headers": _headers_of(places)}
+    opens = _opens(info)
+    return {**answer, "opens": opens} if opens else answer
 
 
 # -- the managed copy ----------------------------------------------------------------
