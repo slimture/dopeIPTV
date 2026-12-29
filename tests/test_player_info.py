@@ -43,10 +43,8 @@ PICTURE = {"w": 1920, "h": 1080}
 
 
 def test_the_apps_own_player_as_a_report_says_it():
-    """dopeplayer, and no FFmpeg: the version it names is only for the
-    stream keys (media/dope_core.py)."""
-    core = Core(mpv_version="dopeplayer", ffmpeg_version="8.1")
-    assert player_info.version(core, (2, 5)) == player_info.version(core) == "dopeplayer"
+    assert player_info.version(Core(mpv_version="dopeplayer")) == "dopeplayer"
+    assert player_info.version(Core(mpv_version="dopeplayer", dope_api=3)) == "dopeplayer (library API 3)"
 
 
 @needs_player
@@ -59,15 +57,9 @@ def test_a_real_core_says_what_it_is():
 
 
 def test_a_version_is_kept_printable_and_short():
-    core = Core(mpv_version="mpv 0.37.0", ffmpeg_version="6.1.1-3ubuntu5")
-    assert player_info.version(core, (2, 2)) == "mpv 0.37.0, FFmpeg 6.1.1-3ubuntu5 (client API 2.2)"
-    assert player_info.version(core) == "mpv 0.37.0, FFmpeg 6.1.1-3ubuntu5"
-    assert player_info.version(None, (2, 5)) == "not started yet (client API 2.5)"
-    assert player_info.version(None, None) == "not started yet"
+    assert player_info.version(None) == "not started yet"
     assert player_info.version(Core(mpv_version=RuntimeError("gone"))) == "not started yet"
-    # What mpv says is kept printable and short.
-    odd = Core(mpv_version="mpv\x1b[31m 9" + "x" * 500)
-    text = player_info.version(odd)
+    text = player_info.version(Core(mpv_version="dope\x1b[31m 9" + "x" * 500))
     assert "\x1b" not in text and len(text) <= player_info.TEXT_MAX
 
 
@@ -97,14 +89,14 @@ def test_sharpen_only_while_it_is_on():
     assert player_info.sharpen(Core(sharpen=0.01)) is None
     assert player_info.sharpen(Core(sharpen=0.5)) == 0.5
     assert player_info.sharpen(Core(sharpen="1.5")) == 1.5
-    assert player_info.sharpen(Core()) is None                   # a libmpv without it
+    assert player_info.sharpen(Core()) is None
     assert player_info.sharpen(Core(sharpen=float("nan"))) is None
     assert player_info.sharpen(Core(sharpen=99.0)) is None       # no value Settings gives
     assert player_info.sharpen(None) is None
 
 
 def test_the_lines_read_the_watched_players_core_and_set_nothing():
-    core = Core(mpv_version="dopeplayer", ffmpeg_version="8.1", video_params=PICTURE,
+    core = Core(mpv_version="dopeplayer", video_params=PICTURE,
                 hwdec_current="vaapi", sharpen=0.0)
 
     class Video:
@@ -145,7 +137,7 @@ def test_stats_for_nerds_say_it(monkeypatch):
         def isActive(self):
             return True
 
-    core = Core(mpv_version="dopeplayer", ffmpeg_version="8.1", video_params=PICTURE,
+    core = Core(mpv_version="dopeplayer", video_params=PICTURE,
                 hwdec_current="vaapi-copy", sharpen=0.0, track_list=[])
 
     class Player(StatsOverlayMixin):
@@ -181,7 +173,7 @@ def test_diagnostics_and_the_report_carry_the_lines(monkeypatch):
     from dopeiptv.core import report
     pytest.importorskip("PyQt6.QtWidgets")
     from dopeiptv.ui import nerd_settings
-    core = Core(mpv_version="dopeplayer", ffmpeg_version="8.1", video_params=PICTURE,
+    core = Core(mpv_version="dopeplayer", video_params=PICTURE,
                 hwdec_current="no", sharpen=0.4)
     p = SimpleNamespace(video=SimpleNamespace(mpv=core))
     monkeypatch.setattr(player_info, "_watched", [lambda: p])

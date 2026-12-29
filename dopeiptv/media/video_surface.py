@@ -32,30 +32,6 @@ def hwdec_choice(owner) -> str:
             or hwdec.OFF)
 
 
-def make_render_context(core, proc_fn, choice: str, open_device=None, lib=None):
-    """mpv's OpenGL render context against the GL context current now, and
-    the GPU's render node it was handed (core/hwdec.RenderDevice: none
-    unless hardware decoding is chosen on Linux) - closed by the caller once
-    the context is freed. A context that will not be made with the node is
-    made without it: zero-copy is a nicety, the picture is not. *lib*: the
-    python-mpv module the caller plays with (its own, so a caller's is the
-    one used)."""
-    mpv_lib = lib if lib is not None else _libmpv
-    device = (open_device or hwdec.RenderDevice.open)(choice)
-    params = device.params()
-    try:
-        return device, mpv_lib.MpvRenderContext(
-            core, "opengl", opengl_init_params={"get_proc_address": proc_fn}, **params)
-    except Exception as e:
-        device.close()
-        if not params:
-            raise
-        log.warning("mpv render context: not with the GPU's render node (%s): "
-                    "made without it - VA-API's zero-copy is off", e)
-    return hwdec.RenderDevice(), mpv_lib.MpvRenderContext(
-        core, "opengl", opengl_init_params={"get_proc_address": proc_fn})
-
-
 def gui_render_tuned() -> bool:
     """DOPEIPTV_GUI_RENDER=tuned: the window-thread surface (_MpvGLWidget)
     without the waits it puts on the window's thread - mpv's render does not
@@ -102,7 +78,7 @@ def build_core(owner, tuned: bool = False):
     # The decoder too: a multiview cell is never told one per stream, so
     # DOPEIPTV_HWDEC reaches it here alone.
     for key, val in {"user-agent": "dopeIPTV/1.0", "keep-open": "yes",
-                     "hwdec": hwdec.mpv_value(hwdec_choice(owner), getattr(_libmpv, "MPV_VERSION", None)),
+                     "hwdec": hwdec.asked(hwdec_choice(owner)),
                      **owner.EXTRA_OPTS}.items():
         set_soft(core, key.replace("_", "-"), val)
     # The Nerd page's options last (nothing while Nerd is off); one the
@@ -445,14 +421,8 @@ class _MpvGLWidget(QOpenGLWidget):
         recreating the mpv instance - the stream and audio never stop."""
         self._proc_address_fn = _libmpv.MpvGlGetProcAddressFn(
             self._get_proc_address)
-        # VA-API's zero-copy on Linux: the GPU's render node, named by the
-        # EGL context current here (core/hwdec.py) - opened only while
-        # hardware decoding is chosen, closed with this context.
-        old = getattr(self, "_hw_device", None)
-        if old is not None:
-            old.close()
-        self._hw_device, self._ctx = make_render_context(
-            self.mpv, self._proc_address_fn, hwdec_choice(self))
+        self._ctx = _libmpv.MpvRenderContext(
+            self.mpv, opengl_init_params={"get_proc_address": self._proc_address_fn})
         # mpv fires this render-update callback from its OWN render thread.
         # On Linux/macOS emitting a Qt signal from there is fine (Qt posts a
         # queued repaint). On Windows that cross-thread signal emit access-
@@ -487,12 +457,6 @@ class _MpvGLWidget(QOpenGLWidget):
             except Exception as e:
                 log.info("VID render context free (%s): ctx.free failed: %s",
                          reason, e)
-        # The GPU's render node goes with the context that held it, never
-        # before: VA-API decodes through it until free() returned.
-        device = getattr(self, "_hw_device", None)
-        self._hw_device = None
-        if device is not None:
-            device.close()
 
     def _paint_black(self, ctx) -> None:
         """Black, through the player's own drawing: PyQt6 has no

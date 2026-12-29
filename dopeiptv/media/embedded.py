@@ -67,12 +67,6 @@ from .video_thread import make_video_surface, swap_for_fallback
 from ..ui.theme import P
 
 
-def _mpv_api() -> tuple[int, int] | None:
-    """libmpv's client API version (core/hwdec.mpv_value reads it)."""
-    from .players import _libmpv
-    return getattr(_libmpv, "MPV_VERSION", None)
-
-
 def _is_bare_arrow(modifiers) -> bool:
     """True when no real modifier is held. macOS tags arrow keys with
     KeypadModifier, which must be ignored or no arrow ever reads as 'bare'."""
@@ -2590,7 +2584,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # default is software ('no'); hardware is opt-in for those who want
         # it, and DOPEIPTV_HWDEC still wins over the setting.
         try:
-            m["hwdec"] = hwdec.mpv_value(self._hwdec_base(), _mpv_api())
+            m["hwdec"] = hwdec.asked(self._hwdec_base())
         except Exception:
             pass
 

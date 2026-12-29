@@ -24,14 +24,14 @@ URL = "http://alice:hunter2@provider.example.net:8080/live/alice/hunter2/12345.t
 def test_the_note_says_what_plays_in_technical_words():
     lines = crash_note.words(group="live", route="bridge", container="hls", video="h264",
                              width=1920, height=1080, audio="aac",
-                             asked="auto-safe,auto-copy-safe",
+                             asked="auto-safe",
                              decoding="the graphics card, directly (vaapi)",
                              picture="own thread", platform="wayland",
                              beside=["music (sound only)"])
     assert lines == [
         "Playing: a live channel, through the app's bridge",
         "Stream: container hls; video h264 1920x1080; sound aac",
-        "Hardware decoding: asked for auto-safe,auto-copy-safe; "
+        "Hardware decoding: asked for auto-safe; "
         "now the graphics card, directly (vaapi)",
         "Picture: own thread; Qt platform wayland",
         "Beside it: music (sound only)",
@@ -136,7 +136,7 @@ class _Core:
         self.video_format = "hevc"
         self.video_params = {"w": 3840, "h": 2160}
         self.audio_codec_name = "eac3"
-        self.hwdec = "auto-safe,auto-copy-safe"
+        self.hwdec = "auto-safe"
         self.hwdec_current = "vaapi"
         self.media_title = TITLE
         self._proxy = proxy

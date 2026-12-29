@@ -2,11 +2,9 @@
 (media/stats_overlay.py), Nerd > Diagnostics (ui/nerd_settings.diagnostics)
 and the error report's versions (core/report.system_lines).
 
-- ``version`` - the player: the app's own, dopeplayer, and its library's
-  API as the core says it; of a libmpv its version, its FFmpeg and the
-  client API python-mpv found;
-- ``decoder`` - what decodes the picture now, from mpv's ``hwdec-current``
-  through core/hwdec.in_use (the processor, the graphics card copying back,
+- ``version`` - the player, dopeplayer, and its library's API as the core
+  says it;
+- ``decoder`` - what decodes the picture now, from ``hwdec-current`` through core/hwdec.in_use (the processor, the graphics card copying back,
   the graphics card directly; nothing while no picture plays), in a
   report's words (``decoder_words``) or Stats for nerds' (``decoder_short``);
 - ``sharpen`` - Settings' Sharpen as the core has it, only when it is not 0:
@@ -29,7 +27,7 @@ from typing import Any
 from . import hwdec
 from .num import number
 
-#: A version as mpv says it, cut to this many characters.
+#: A word of the player's, cut to this many characters.
 TEXT_MAX = 80
 #: Sharpen's range in Settings; a value under SHARPEN_LEAST is 0.
 SHARPEN_MAX = 3.0
@@ -54,8 +52,8 @@ _watched: list[weakref.ReferenceType] = []
 
 
 def _read(core: Any, name: str) -> Any:
-    """A property of *core* read as the player reads them (python-mpv's
-    attribute: m.hwdec_current), None for one it has not or cannot say."""
+    """A property of *core* (m.hwdec_current), None for one it has not or
+    cannot say."""
     if core is None:
         return None
     try:
@@ -65,34 +63,24 @@ def _read(core: Any, name: str) -> Any:
 
 
 def _text(value: Any) -> str:
-    """A word mpv said, printable and short."""
+    """A word the player said, printable and short."""
     if value is None or isinstance(value, bool):
         return ""
     text = "".join(c for c in str(value) if c.isprintable()).strip()
     return text[:TEXT_MAX]
 
 
-def version(core: Any = None, api: Any = None) -> str:
-    """The player that runs: "dopeplayer (library API 1)"; a libmpv "mpv
-    0.37.0, FFmpeg 6.1.1 (client API 2.2)" - "not started yet" before a core said it; the client API only
-    when *api* is one ((2, 2), python-mpv's MPV_VERSION)."""
-    mpv = _text(_read(core, "mpv_version")) or "not started yet"
-    if mpv == "dopeplayer":     # no FFmpeg in it: that answer is only for the stream keys
-        own = number(_read(core, "dope_api"), None, lo=0, hi=10 ** 6)
-        return mpv if own is None else f"{mpv} (library API {int(own)})"
-    ffmpeg = _text(_read(core, "ffmpeg_version"))
-    out = f"{mpv}, FFmpeg {ffmpeg}" if ffmpeg else mpv
-    try:
-        major, minor = (int(p) for p in api)
-        out += f" (client API {major}.{minor})"
-    except (TypeError, ValueError):
-        pass
-    return out
+def version(core: Any = None) -> str:
+    """The player that runs, "dopeplayer (library API 1)" - "not started
+    yet" before a core said it."""
+    said = _text(_read(core, "mpv_version")) or "not started yet"
+    own = number(_read(core, "dope_api"), None, lo=0, hi=10 ** 6)
+    return said if own is None else f"{said} (library API {int(own)})"
 
 
 def decoder(core: Any) -> tuple[str, str]:
-    """(what decodes the picture now, mpv's name for it) - hwdec.in_use's
-    answer for *core*: a picture is playing while mpv has its parameters."""
+    """(what decodes the picture now, its name) - hwdec.in_use's answer
+    for *core*: a picture is playing while it has its parameters."""
     params = _read(core, "video_params")
     current = _read(core, "hwdec_current") if params is not None else None
     return hwdec.in_use(current, params is not None)
@@ -111,8 +99,7 @@ def decoder_short(kind: str, name: str) -> str:
 
 
 def sharpen(core: Any) -> float | None:
-    """Sharpen as *core* has it, or None while it is 0 (or this libmpv has
-    none)."""
+    """Sharpen as *core* has it, or None while it is 0."""
     value = number(_read(core, "sharpen"), None, lo=-SHARPEN_MAX, hi=SHARPEN_MAX)
     if value is None or abs(value) < SHARPEN_LEAST:
         return None
@@ -120,7 +107,7 @@ def sharpen(core: Any) -> float | None:
 
 
 def figures(core: Any) -> dict | None:
-    """The app's own player's counts (media/dope_core), None for another."""
+    """The player's counts (media/dope_core), None without a core."""
     got = _read(core, "dope_figures")
     return got if isinstance(got, dict) else None
 
@@ -171,12 +158,12 @@ def watched_core() -> Any:
         return None
 
 
-def lines(core: Any = None, api: Any = None) -> list[str]:
+def lines(core: Any = None) -> list[str]:
     """The player's lines for Diagnostics and the report, of *core* - the
     watched player's when none is given."""
     if core is None:
         core = watched_core()
-    out = [f"Player: {version(core, api)}",
+    out = [f"Player: {version(core)}",
            f"Decoding now: {decoder_words(*decoder(core))}"]
     own = figures(core)
     if own and pixels(own):

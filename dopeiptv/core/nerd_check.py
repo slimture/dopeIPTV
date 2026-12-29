@@ -303,7 +303,7 @@ def check_options(pairs: list[tuple[str, str]], make_mpv: Callable[[], Any] | No
             try:
                 m[key] = value
             except Exception as e:
-                bad.append(f"{key}={value}  →  {_mpv_reason(e)}")
+                bad.append(f"{key}={value}  →  {str(e) or type(e).__name__}")
     finally:
         try:
             m.terminate()
@@ -317,19 +317,6 @@ def check_options(pairs: list[tuple[str, str]], make_mpv: Callable[[], Any] | No
     if bad:
         return Check(FAIL, "nerd_ck_mpv_refused", {"bad": len(bad), "n": total}, "\n".join(lines))
     return Check(OK, "nerd_ck_mpv_ok", {"n": total}, "\n".join(lines))
-
-
-def _mpv_reason(e: Exception) -> str:
-    text = str(e) or type(e).__name__
-    # python-mpv: ('mpv property does not exist', -8, (<handle>, b'key', ...)).
-    m = re.search(r"\('([^']+)',\s*(-?\d+)", text)
-    if m:
-        code = int(m.group(2))
-        meaning = {-5: "unknown option", -8: "unknown option",
-                   -7: "value not accepted", -9: "value not accepted",
-                   -6: "wrong kind of value", -10: "not settable now"}.get(code, "refused")
-        return f"{meaning} (mpv: {m.group(1)}, error {code})"
-    return text
 
 
 # -- the VPN -----------------------------------------------------------------

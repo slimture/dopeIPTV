@@ -46,7 +46,6 @@ _DRMS = ((2, "Widevine"), (4, "PlayReady"), (8, "FairPlay"))
 _EVENTS = {"start-file": 6, "end-file": 7, "file-loaded": 8, "log-message": 2, "seek": 20, "playback-restart": 21}
 _TICK = 0.05
 
-MPV_VERSION = (2, 5)
 backend = None
 
 
@@ -1807,7 +1806,7 @@ _READ: dict[str, Callable[[MPV], Any]] = {
 class MpvRenderContext:
     """Draws a core's picture in the OpenGL context current when it is made."""
 
-    def __init__(self, core: MPV, _api: str = "opengl", opengl_init_params: dict | None = None, **_more: Any) -> None:
+    def __init__(self, core: MPV, opengl_init_params: dict | None = None, **_more: Any) -> None:
         get = (opengl_init_params or {})["get_proc_address"]
         self._core = core
         self._painter: dopeplayer.Painter | None = dopeplayer.Painter(lambda name: get(None, name))

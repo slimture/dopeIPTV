@@ -629,7 +629,7 @@ def test_the_render_loop_draws_through_the_mac_context(monkeypatch):
         MpvGlGetProcAddressFn = staticmethod(lambda fn: fn)
 
         @staticmethod
-        def MpvRenderContext(core, api, **kw):
+        def MpvRenderContext(core, **kw):
             log.add("rctx.made")
             return rctx
     monkeypatch.setattr(vt, "_libmpv", _Libmpv)

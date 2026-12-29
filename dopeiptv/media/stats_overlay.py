@@ -42,7 +42,7 @@ def aspect_name(value) -> str:
 
 
 def _figures(core) -> dict | None:
-    """The app's own player's counts (dope_core), None for another."""
+    """The player's counts (dope_core), None without a core."""
     from ..core import player_info
     return player_info.figures(core)
 
@@ -52,7 +52,6 @@ def on_off(value) -> str:
         return "on" if value else "off"
     text = str(value).strip().lower()
     return {"yes": "on", "true": "on", "no": "off", "false": "off"}.get(text, str(value))
-
 
 
 def _mono() -> str:
@@ -244,18 +243,7 @@ class StatsOverlayMixin:
         from ..core import player_info
         hwdec = player_info.decoder_short(*player_info.decoder(m))
         own = _figures(m)
-        dropped = prop("frame-drop-count", lambda v: str(int(v)))
-        vo_drops = prop("vo-drop-frame-count", lambda v: str(int(v)))
-        if dropped != "—" and vo_drops != "—":
-            dropped = f"{dropped} / {vo_drops} vo"
-        # Display-sync timing faults: with video-sync=display-resample a
-        # periodic present-timing correction shows up here (not as a "drop"),
-        # so these two pinpoint a render/vsync-side hitch vs a decode-side one.
-        mistimed = prop("mistimed-frame-count", lambda v: str(int(v)))
-        delayed = prop("vo-delayed-frame-count", lambda v: str(int(v)))
-
-        # The app's own player counts what it does itself.
-        counts = [("Dropped", dropped), ("Timing", f"{mistimed} mistimed / {delayed} delayed")] if own is None else [
+        counts = [] if own is None else [
             ("Frames", f"{own['shown']} shown / {own['dropped']} dropped / {own['damaged']} damaged"),
             ("Stops", f"{own['stalls']} / {own['reconnects']} reconnects")]
         stream = [
@@ -306,21 +294,16 @@ class StatsOverlayMixin:
         src = nerd.source() or {}
         own = _figures(self.video.mpv)
         shape = f"{vp('w')}×{vp('h')} · {aspect_name(vp('aspect'))}"
-        out = [
-            ("Colour", f"{vp('colormatrix')} / {vp('primaries')} / {vp('gamma')}"),
-            ("Pixels", f"{vp('pixelformat')} · {shape}"),
-        ] if own is None else [
+        out = [] if own is None else [
             ("Colour", player_info.colour(own) if vp('w') != "—" else "—"),
             ("Pixels", " · ".join(x for x in (player_info.pixels(own), shape, 'interlaced' if own['interlaced'] else 'progressive')
                                   if x) if vp('w') != "—" else "—"),
         ]
         out += [
             ("Deinterlace", self.deint_words()),
-            ("Audio out", player_info.sound(own, prop('audio-codec-name')) if own is not None else
-                f"{prop('audio-codec-name')} · {prop('audio-out-params', lambda v: (v or {}).get('format', '—'))}"),
+            ("Audio out", player_info.sound(own or {}, prop('audio-codec-name'))),
             ("Passthrough", " · ".join(x for x in (n.get('nerd_spdif'), prop('dope-untouched', lambda v: v or '')) if x and x != '—') or 'off'),
-            ("Container", prop('file-format') if own is not None else
-                f"{prop('file-format')} · demuxer {prop('current-demuxer')}"),
+            ("Container", prop('file-format')),
             ("Source", src.get('_kind') or '—'),
             ("User agent", n.user_agent(src)),
             ("Proxy", n.proxy(src) and 'on' or 'off'),
