@@ -8,6 +8,7 @@ window's own words and choices, never left waiting on this screen, and
 nothing they ask about started without an explicit answer there."""
 from __future__ import annotations
 
+import json
 import re
 import time
 
@@ -552,3 +553,31 @@ def test_the_page_asks_before_recording_and_always_before_stopping():
     assert "quickUntil = Date.now() +" in send and "askSheet(r.ask, path, body)" in send
     # Its words are the app's.
     assert {"rec", "rec_stop", "rec_this", "remind", "dont_ask", "rec_ask", "rec_stop_ask"} <= set(phone_page.WORDS)
+
+
+def test_a_later_question_is_answered_in_the_request_it_came_from():
+    """LIVE far behind can open the channel again, which may ask later
+    (a portal's address fetched first). The answer goes with that request -
+    never with the channel step before it, which would step once more."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node to run the page's script")
+    from dopeiptv.core import phone_page
+    text = phone_page.render({}, {}, {}, "en", False)[0]
+    text = text.decode("utf-8") if isinstance(text, bytes) else text
+    code = re.search(r"const ASKING = .*?\];", text, re.S)[0] + re.search(r"async function send\(.*?\n}", text, re.S)[0]
+    prog = """let lastAsking = null, quickUntil = 0;
+Object.defineProperty(globalThis, "navigator", {value: {}, configurable: true});
+const api = async () => ({ok: true}), soon = () => 0, askSheet = () => 0, toast = () => 0;
+""" + code + """
+(async () => {
+  const said = [];
+  for (const [p, b] of [["api/next"], ["api/seek", {by: -10}], ["api/seek", {live: true}]]) {
+    await send(p, b); said.push([lastAsking.path, lastAsking.body]);
+  }
+  console.log(JSON.stringify(said));
+})();"""
+    out = subprocess.run([node, "-e", prog], capture_output=True, text=True, timeout=60, check=False)
+    assert json.loads(out.stdout or "[]") == [["api/next", {}], ["api/next", {}], ["api/seek", {"live": True}]], out.stderr

@@ -2231,7 +2231,8 @@ const ASKING = ["api/play", "api/play_ref", "api/next", "api/previous", "api/tog
 async function send(path, body) {
   if (navigator.vibrate) navigator.vibrate(8);
   quickUntil = Date.now() + 10000;
-  if (ASKING.includes(path)) lastAsking = {path, body: body || {}, at: Date.now()};
+  // LIVE far behind opens the channel again, and its question can come later too.
+  if (ASKING.includes(path) || (path === "api/seek" && body && body.live)) lastAsking = {path, body: body || {}, at: Date.now()};
   try {
     const r = await api(path, body || {});
     soon();
