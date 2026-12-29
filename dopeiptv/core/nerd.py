@@ -874,6 +874,16 @@ def _alias_for(mpv: Any, source: dict | None, target: str, pinned: bool, px: str
             pass
 
 
+def names_agent(source: dict | None, url: str) -> bool:
+    """Whether the person or the playlist chose the user agent apply_stream
+    sends to *url*: none of the app's own to replace (core/agent_fallback.py)."""
+    from . import stream_extras
+    if current().own_user_agent(source):
+        return True
+    extras = stream_extras.of(url, use=True) if source is not None and url else None
+    return extras is not None and bool(extras.user_agent)
+
+
 def opened_for(mpv: Any, address: str) -> str:
     """What *mpv* is to open for *address*: the alias apply_stream made for
     it - a host whose certificate the source pins -, else *address*."""

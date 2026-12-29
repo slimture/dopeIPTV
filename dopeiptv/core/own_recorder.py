@@ -25,6 +25,8 @@ STARVED_S = 30.0
 _TICK = 0.2
 
 
+#: DOPE_REASON_BLOCKED: the server lets nobody in, or not this app (a 403).
+BLOCKED = 3
 #: DOPE_REASON_DENIED: an address of a protocol that is not opened.
 DENIED = 14
 #: What the player reads besides http(s) and a file ("").
@@ -79,7 +81,9 @@ class OwnRecorder:
     DOPE_REASON. A DVB tuner's channel is written to ``stdin`` by the app.
     *path* may be a function given the MPEG-TS a piece at a time, from the
     player's thread: it reads no faster than that takes it, and ends where
-    that says False."""
+    that says False. *agent*: the app's own user agent for it, else
+    core/agent_fallback.py's; a server that turns dopeIPTV's away is asked
+    once more as VLC, once the first connection is closed."""
 
     pid = 0
     stdin: Inlet | None = None
@@ -94,29 +98,51 @@ class OwnRecorder:
         self.missing = 0                        # pieces of an HLS film its server did not have
         self._until = time.monotonic() + seconds if seconds else None
         self._stop, self._ended = threading.Event(), threading.Event()
+        self._to = (lambda _name, data: path(data or b"")) if callable(path) else path
+        self._url, self._source, self._keys = url, source, keys
+        #: The user agent sent where the app chose it - never one the person
+        #: or the playlist named, which is never replaced.
+        self._sent = ""
+        self._let_in = False
+        self._open(agent)
+        threading.Thread(target=self._watch, daemon=True, name="own-recorder").start()
+
+    def _open(self, agent: str = "") -> None:
+        """A core of its own that reads the address into the file."""
+        assert player_exec.own_core is not None
+        url, source = self._url, self._source
         self._core = core = player_exec.own_core()(vo="null", ao="null")
-        to = (lambda _name, data: path(data or b"")) if callable(path) else path
         try:
             target = url
             from .dvb_tuner import is_tuner
             if is_tuner(url):
                 self.stdin = Inlet()
-                core.record_read(self.stdin.read, to)
+                core.record_read(self.stdin.read, self._to)
             elif "://" in url:
-                from . import commands, nerd, rtsp, stream_extras
-                if agent:
-                    core["user-agent"] = agent
+                from . import agent_fallback, commands, nerd, rtsp, stream_extras
+                core["user-agent"] = agent = agent or agent_fallback.agent(url)
                 nerd.apply_stream(core, source, False, url=url)
-                stream_extras.apply_keys(core, keys, url)
+                self._sent = "" if nerd.names_agent(source, url) else agent
+                stream_extras.apply_keys(core, self._keys, url)
                 for name, value in rtsp.mpv_options(source, url).items():
                     core[name] = value
                 target = commands.opened_as(nerd.opened_for(core, url))
             if self.stdin is None:
-                core.record_open(target, to)
+                core.record_open(target, self._to)
         except BaseException:
             core.terminate()
             raise
-        threading.Thread(target=self._watch, daemon=True, name="own-recorder").start()
+
+    def _as_vlc(self) -> bool:
+        """Turned away with nothing read: whether it is asked again now, as
+        VLC (core/agent_fallback.py) - the connection before it closed first."""
+        from . import agent_fallback
+        if self.reason != BLOCKED or self.bytes or not self._sent \
+                or not agent_fallback.refused(self._url, self._sent):
+            return False
+        self._core.terminate()
+        self._open(agent_fallback.agent(self._url))
+        return True
 
     def _watch(self) -> None:
         begun, code = time.monotonic(), 1
@@ -128,6 +154,9 @@ class OwnRecorder:
                         self.stdin.close()
                     self._core.record_open("", "")          # comes back within a second or so
                 state = self._look()
+                if state == 4 and not stopping and self._as_vlc():
+                    begun = time.monotonic()
+                    continue
                 if state in (3, 4):
                     code = 0 if state == 3 else 1
                     break
@@ -150,6 +179,10 @@ class OwnRecorder:
         self.bytes, self.seconds, self.omitted = max(0, now.bytes), now.seconds, now.omitted
         self.missing = int(getattr(now, "missing", 0))
         self.error, self.reason = self._core.record_error(), int(getattr(now, "reason", 0))
+        if self.bytes and self._sent and not self._let_in:
+            from . import agent_fallback
+            self._let_in = True
+            agent_fallback.answered(self._url, self._sent)
         return now.state
 
     def poll(self) -> int | None:

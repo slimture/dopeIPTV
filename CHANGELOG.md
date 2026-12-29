@@ -288,6 +288,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   and the script's log says the key is taken. Neither worked until a restart.
 - Phone remote: a question that comes a moment after you press *Live* is answered for
   that press. It could step to another channel instead.
+- A provider that turns dopeIPTV's user agent away and lets VLC's in can be recorded
+  and downloaded from again: the recorder asks once more as VLC, as the player does.
 
 ### Removed
 
