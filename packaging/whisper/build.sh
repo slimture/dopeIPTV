@@ -6,7 +6,7 @@
 #
 # The source is the tree packaging/build-inputs.json names - whisper.cpp's
 # tag, checked against the commit it must be (tools/build_inputs.py
-# verify-git), as mpv's is. Built for the processor alone: no CUDA, no
+# verify-git). Built for the processor alone: no CUDA, no
 # Vulkan, nothing that reaches the network (no libcurl, no server), no SDL,
 # no tests. Never for the build host's own processor (GGML_NATIVE=OFF): on
 # Linux and on Windows x64 every instruction set ggml has a variant for is

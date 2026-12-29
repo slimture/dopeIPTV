@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Fetch a binary the release build needs - only the exact bytes the repo names.
 
-    python tools/build_inputs.py fetch libmpv-windows-x86_64 libmpv/mpv-2.dll
-    python tools/build_inputs.py clone vulkan-loader vulkan-loader
-    python tools/build_inputs.py verify-git vulkan-loader vulkan-loader
+    python tools/build_inputs.py fetch appimagetool-x86_64 appimagetool
+    python tools/build_inputs.py clone whisper-cpp whisper-cpp
+    python tools/build_inputs.py verify-git whisper-cpp whisper-cpp
     python tools/build_inputs.py show
 
-Everything release.yml downloads by URL and then runs or ships - the libmpv
-build for Windows, the AppImage runtime and appimagetool, micromamba - is
+Everything release.yml downloads by URL and then runs or ships - the
+AppImage runtime and appimagetool, Rust, Go - is
 listed in packaging/build-inputs.json with its SHA-256. ``fetch`` downloads
 it and stops unless the bytes are the ones listed, so a changed upstream
 file, a taken-over account or a tampered download cannot reach a package.
@@ -20,8 +20,7 @@ that yields the listed bytes is used:
 - a release of dopeIPTV's own that shipped the same bytes - those stay for
   good, so a pin does not rot when upstream moves on. A released AppImage
   starts with the runtime (``take: appimage-runtime``; appimagetool writes
-  16 bytes of digest into it, zeroed again here), and a released Windows
-  zip holds the DLL (``take: zip:<member>``).
+  16 bytes of digest into it, zeroed again here).
 
 ``verify-git`` checks that a source tree cloned by tag is the commit the
 repo names for that tag (a tag can be moved; a commit cannot). ``clone``
@@ -43,7 +42,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PINS = os.path.join(ROOT, "packaging", "build-inputs.json")
@@ -128,26 +126,6 @@ def _take(kind: str, got: str, work: str) -> str:
         with open(out, "wb") as fh:
             fh.write(data)
         return out
-    how, _, member = kind.partition(":")
-    if how == "zip" and member:
-        try:
-            with zipfile.ZipFile(got) as z, z.open(member) as src, open(out, "wb") as dst:
-                shutil.copyfileobj(src, dst)
-        except (KeyError, zipfile.BadZipFile, OSError) as e:
-            raise Refused(f"{member} could not be read from the zip: {e}") from e
-        return out
-    if how == "7z" and member:
-        folder = os.path.join(work, "x")
-        try:
-            proc = subprocess.run(["7z", "x", "-y", f"-o{folder}", got, member],
-                                  stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                  errors="replace", check=False)
-        except OSError as e:
-            raise Refused(f"7z could not be started: {e}") from e
-        path = os.path.join(folder, *member.split("/"))
-        if proc.returncode != 0 or not os.path.isfile(path):
-            raise Refused(f"{member} could not be read from the archive (7z {proc.returncode})")
-        return path
     raise Refused(f"unknown way to take a file: {kind!r}")
 
 
