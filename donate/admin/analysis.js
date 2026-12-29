@@ -700,7 +700,10 @@
     $("an-bar").replaceChildren(mk("p", "muted", "Loading…"));
     fetch("/admin/rows?days=" + days, { credentials: "same-origin", cache: "no-store" })
       .then((r) => { if (!r.ok) { throw new Error("the service answered " + r.status); } return r.json(); })
-      .then((res) => { all = rowsOf(res); loadedFor = days; span = { first: res.first, last: res.last }; draw(); })
+      .then((res) => {
+        if (K.days() !== days) { return; }           // another period chosen meanwhile: its own answer draws
+        all = rowsOf(res); loadedFor = days; span = { first: res.first, last: res.last }; draw();
+      })
       .catch((e) => $("an-bar").replaceChildren(mk("p", "error", "Could not load the visits: " + e.message + ".")));
   }
   // The address: "?by=os&split=&m=dlrate&f=country=SE,dl=Linux&robots=1".

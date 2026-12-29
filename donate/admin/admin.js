@@ -143,12 +143,22 @@
   function status(text) { $("status").textContent = text || ""; }
 
   // -- loading -------------------------------------------------------------------
+  // Analysis reads visits one by one, and those are kept KEPT days and no
+  // longer (stats_collect.py: VISITS_DAYS_MAX): there it offers no more than
+  // that, and what is chosen for Statistics stays chosen there.
+  const KEPT = 30;
+  const reach = () => (tab === "analysis" && (!days || days > KEPT) ? KEPT : days);
+  function markRange() {
+    document.querySelectorAll(".range button").forEach((b) => {
+      const n = Number(b.dataset.days);
+      b.hidden = tab === "analysis" && (!n || n > KEPT);
+      b.setAttribute("aria-checked", n === reach() ? "true" : "false");
+    });
+  }
   function setRange(n) {
     days = n;
     try { localStorage.setItem("admin-days", String(n)); } catch (e) { /* fine */ }
-    document.querySelectorAll(".range button").forEach((b) => {
-      b.setAttribute("aria-checked", Number(b.dataset.days) === n ? "true" : "false");
-    });
+    markRange();
     load();
     if (tab === "analysis" && window.AdminAnalysis) { window.AdminAnalysis.show(); }
   }
@@ -168,6 +178,7 @@
     fetch("/admin/data?days=" + days, { credentials: "same-origin", cache: "no-store" })
       .then((r) => { if (!r.ok) { throw new Error("the service answered " + r.status); } return r.json(); })
       .then((d) => {
+        if (d.days !== undefined && d.days !== days) { return; }     // another period chosen meanwhile
         asking = null;
         data = d; status(""); render(); markSeen();
         if (d.dl) { dlCounts = d.dl; drawDl(); }
@@ -2086,6 +2097,7 @@
     document.title = title + " · dopeIPTV admin";
     $("subtabs").hidden = !inStats;
     document.querySelector(".range").hidden = WITH_RANGE.indexOf(name) < 0;
+    markRange();
     $("ib-filters").hidden = name !== "feedback";
     $("rv-filters").hidden = name !== "reviews";
     document.querySelector(".foot").hidden = !inStats && name !== "tips";
@@ -2410,8 +2422,8 @@
     helpName: helpName, writeHash: writeHash, step: navStep, back: back, from: from, listCard: listCard, rankList: rankList,
     showFiltered: (by, value, label) => { navStep(); showFiltered(by, value, label); },
     showGroup: (label, keys) => { navStep(); showGroup(label, keys); },
-    days: () => days,
-    spanText: () => (days ? (days === 365 ? "the last 12 months" : "the last " + days + " days") : "everything kept"),
+    days: reach,
+    spanText: () => { const n = reach(); return n ? (n === 365 ? "the last 12 months" : "the last " + n + " days") : "everything kept"; },
     since: since, stars: stars, explain: explain, home: () => { if (tab === "home") { home(); } },
   };
   setRange(days);
