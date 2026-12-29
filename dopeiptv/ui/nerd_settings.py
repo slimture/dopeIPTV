@@ -859,8 +859,8 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     c.row(tr("nerd_spdif"), ChipGroups([("", spdif)]), words("audio-spdif", "nerd_spdif_hint"), stretch_control=True,
           search="passthrough S/PDIF HDMI receiver AC3 DTS TrueHD")
     sync = combo([("", "nerd_sync_audio"), ("display-resample", "nerd_sync_resample"),
-                  ("display-vdrop", "nerd_sync_vdrop")], "" if lacks("video-sync") else val("nerd_video_sync"))
-    c.row(tr("nerd_sync"), sync, words("video-sync", "nerd_sync_hint"), search="video-sync display-resample")
+                  ("display-vdrop", "nerd_sync_vdrop")], val("nerd_video_sync"))
+    c.row(tr("nerd_sync"), sync, tr("nerd_sync_hint"), search="video-sync display-resample")
 
     def picture_pairs() -> list[tuple[str, str]]:
         out = []
@@ -877,7 +877,6 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     pic_line = check(picture_job, tr("nerd_ck_title_mpv"))
     interp = ToggleSwitch(n.flag("nerd_interpolation") and not lacks("interpolation"))
     locked("audio-spdif", *spdif)
-    locked("video-sync", sync)
     locked("interpolation", interp)
     interp.setAccessibleName(tr("nerd_interpolation"))
     c.row(tr("nerd_interpolation"), interp, words("interpolation", "nerd_interpolation_hint"), below=pic_line)
@@ -944,7 +943,7 @@ def _build_player(ctx: _Ctx) -> Callable[[], dict[str, str]]:
     def values() -> dict[str, str]:
         out: dict[str, str] = {}
 
-        held = {"nerd_spdif": "audio-spdif", "nerd_video_sync": "video-sync", "nerd_interpolation": "interpolation",
+        held = {"nerd_spdif": "audio-spdif", "nerd_interpolation": "interpolation",
                 "nerd_probe": "demuxer-lavf-probesize", "nerd_demux_max_mb": "demuxer-max-bytes"}
 
         def put(key: str, value: Any) -> None:

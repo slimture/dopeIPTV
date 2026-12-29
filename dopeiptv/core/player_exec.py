@@ -22,7 +22,7 @@ own_core: Callable[[], Any] | None = None
 def own_records() -> bool:
     """Whether the app's own player is here and can record."""
     try:
-        return bool(own_core is not None and own_core().records)
+        return own_core is not None and bool(own_core())
     except Exception:
         return False
 

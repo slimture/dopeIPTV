@@ -312,7 +312,7 @@ def test_a_guess_without_a_length_is_the_live_channel_and_not_kept():
 
     from dopeiptv.ui.main_window import MainWindow
     tried = []
-    core = type("Core", (), {"unsure_of_archives": True, "seekable": False})()
+    core = type("Core", (), {"seekable": False})()
     for guess, want in ((False, []), (True, [1])):
         h = NS(_catchup_verify_token=1, _playing_catchup=True, _last_playback={"item": {"stream_id": 1}},
                client=NS(archive_is_guess=lambda sid, url, guess=guess: guess),

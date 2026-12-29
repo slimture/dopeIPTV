@@ -176,7 +176,6 @@ def given_cores(monkeypatch) -> list:
     made: list = []
 
     class Core(dict):
-        records = True
         opened: tuple = ()
 
         def __init__(self, **options) -> None:

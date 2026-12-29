@@ -24,7 +24,7 @@ app = QApplication.instance() or QApplication([])
 
 #: The player as can_start asks of it: one that draws the window's widgets
 #: over the picture itself.
-_DRAWS = SimpleNamespace(MPV=SimpleNamespace(_do_overlay_add=None))
+_DRAWS = SimpleNamespace()
 
 
 class _Settings:
@@ -132,11 +132,6 @@ def test_a_platform_without_threaded_gl_falls_back_and_says_why():
 def test_can_start_says_why_not(monkeypatch):
     monkeypatch.setattr(video_thread, "_libmpv", None)
     assert video_thread.can_start() == "libmpv not loaded"
-
-
-def test_a_player_that_draws_no_widgets_over_the_picture_stays_on_the_window_thread(monkeypatch):
-    monkeypatch.setattr(video_thread, "_libmpv", SimpleNamespace(MPV=SimpleNamespace()))
-    assert "widgets over the picture" in video_thread.can_start()
 
 
 def test_after_a_failure_every_surface_uses_the_window_thread(monkeypatch):

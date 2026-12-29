@@ -139,8 +139,6 @@ def embedded_playback_reason(localized: bool = False) -> str | None:
         return say("play_err_gl")
     if _libmpv is None:
         return say("play_err_libmpv", error=_libmpv_error)
-    if not hasattr(_libmpv, "MpvRenderContext"):
-        return say("play_err_libmpv", error="nothing to draw with")
     return None
 
 

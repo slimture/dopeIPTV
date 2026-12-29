@@ -67,7 +67,7 @@ def set_soft(core, name: str, value) -> bool:
         return False
 
 
-def build_core(owner, tuned: bool = False):
+def build_core(owner):
     """The player's core with the app's options: what every video surface
     plays with (owner: its hwdec_pref and EXTRA_OPTS)."""
     core = _libmpv.MPV()
@@ -409,7 +409,7 @@ class _MpvGLWidget(QOpenGLWidget):
                       self._gl_init_error)
 
     def _build_mpv_render(self) -> None:
-        self.mpv = build_core(self, tuned=self._tuned)
+        self.mpv = build_core(self)
         log.info("mpv created, creating render context...")
         self._create_render_context()
         _register_error_callback(self.mpv, self)

@@ -237,8 +237,7 @@ def build_audio(ctx: SettingsContext) -> None:
     sub_box = win._combo(
         [("off", tr("option_sub_off")), ("auto", tr("option_sub_auto")),
          ("lang", tr("option_sub_lang")),
-         *([] if lacks("sub-forced-only") and win.settings.value("sub_mode", "auto") != "forced"
-           else [("forced", tr("option_sub_forced"))])],
+         ("forced", tr("option_sub_forced"))],
         win.settings.value("sub_mode", "auto"))
     slang_box = win._combo(LANGS, win.settings.value("sub_lang", ""))
     slang2_box = win._combo(LANGS, win.settings.value("sub_lang2", ""))
@@ -316,17 +315,15 @@ def build_audio(ctx: SettingsContext) -> None:
     # A slider, not four presets: with settings applied as they
     # change, the picture sharpens under it while it is dragged.
     sharpen_box = ValueSlider(
-        0.0, 3.0, 0.0 if lacks("sharpen") else stored_sharpen(), scale=10,
+        0.0, 3.0, stored_sharpen(), scale=10,
         text=lambda v: tr("option_off") if v == 0
         else QLocale().toString(v, "f", 1))
     sharpen_box.setAccessibleName(tr("setting_sharpen"))
-    sharpen_box.setEnabled(not lacks("sharpen"))
     tonemap_box = win._combo(
         [("auto", tr("option_tonemap_auto")), ("hable", "Hable"),
          ("mobius", "Mobius"), ("reinhard", "Reinhard"),
          ("bt.2390", "BT.2390"), ("clip", tr("option_tonemap_clip"))],
-        "auto" if lacks("tone-mapping") else win.settings.value("video_tonemapping", "auto"))
-    tonemap_box.setEnabled(not lacks("tone-mapping"))
+        win.settings.value("video_tonemapping", "auto"))
     hwdec_box = win._combo(
         [("no", tr("option_hwdec_off")),
          ("auto-copy-safe", tr("option_hwdec_safe")),

@@ -70,31 +70,23 @@ _DEFAULTS: dict[str, Any] = {
     "ao": [], "audio-device": "auto", "hwdec": "no", "tls-verify": False, "tls-ca-file": "", "http-proxy": "",
     "user-agent": "", "referrer": "", "http-header-fields": [], "demuxer-lavf-o": {}, "force-media-title": "",
     "slang": [], "alang": [], "audio-delay": 0.0, "sub-delay": 0.0, "deinterlace": "no", "sharpen": 0.0,
-    "af": [], "vf": [], "equalizer": "", "night-mode": "no", "replaygain": "no", "volume-boost": 1.0, "sub-files": [], "script-opts": {}, "cache": "auto", "glsl-shaders": [], "stream-record": "",
+    "equalizer": "", "night-mode": "no", "replaygain": "no", "volume-boost": 1.0, "sub-files": [], "stream-record": "",
     "follow-schemes": "", "max-behind": "", "max-height": "", "hls-bitrate": "", "reconnect": "yes", "audio-spdif": "", "tone-mapping": "auto", "target-peak": "auto", "sub-forced-events-only": False,
     "video-sync": "audio", "display-fps-override": 0.0, "visualizer": "no", "visualizer-color": "",
 }
 #: What dopeplayer does not do, each with the values that ask for nothing.
 #: Any other value is refused, as mpv refuses what it does not have.
 _NOT_YET: dict[str, tuple] = {
-    "vid": ("auto", "no", False), "af": ("", []), "vf": ("", []), "lavfi-complex": ("",),
-    "replaygain": ("no", False, "track", "album"),
-    "glsl-shaders": ("", []), "interpolation": ("no", False),
-    "audio-files": ("", []),
+    "vid": ("auto", "no", False), "replaygain": ("no", False, "track", "album"),
     # Followed, but only these of what mpv knows.
     "tone-mapping": ("auto", "", "bt.2390", "clip", "mobius", "reinhard", "hable"),
     "video-sync": ("", "audio", "display-resample", "display-vdrop"),
     "rtsp-transport": ("tcp", "udp"),   # TCP, or UDP where the server has no TCP; or UDP
 }
-#: Taken without a word: what the player sees to by itself, and what only
-#: mpv needs told. Everything else it has never heard of is refused.
+#: Taken without a word. Everything else it has never heard of is refused.
 _TAKEN = frozenset((
-    "cache-secs", "cache-on-disk", "cache-pause-wait", "network-timeout", "vo", "terminal", "idle", "ytdl",
-    "image-display-duration", "subs-fallback", "teletext-page", "video-latency-hacks", "index",
-    "ab-loop-a", "ab-loop-b", "http-header-fields-append", "keepaspect", "video-aspect-override",
-    "stream-lavf-o", "hls-bitrate", "sub-vsfilter-bidi-compat", "demuxer-lavf-format", "demuxer-lavf-hacks",
-    "demuxer-max-bytes", "demuxer-readahead-secs", "demuxer-max-back-bytes", "demuxer-lavf-analyzeduration",
-    "demuxer-lavf-probesize", "demuxer-donate-buffer", "demuxer-seekable-cache"))
+    "vo", "terminal", "idle", "index", "ab-loop-a", "ab-loop-b", "http-header-fields-append", "keepaspect",
+    "video-aspect-override", "stream-lavf-o", "hls-bitrate", "demuxer-lavf-format", "demuxer-max-back-bytes"))
 #: Those of them that do something. The rest are a no to who asks what the
 #: player takes (Nerd's checks, on a core that never plays).
 _FOLLOWED = frozenset(("ab-loop-a", "ab-loop-b", "http-header-fields-append", "keepaspect", "video-aspect-override",
@@ -207,7 +199,7 @@ def _known(name: str, value: Any, asked: bool = False) -> None:
     elif name == "equalizer":
         known, what = not value or len(bands := _words(value)) == 10 and all(abs(_number(b, math.nan)) <= 12 for b in bands), name
     elif name == "audio-files-append":
-        known, what = MPV.separate_sound and str(value).startswith(("http://", "https://")), name
+        known, what = str(value).startswith(("http://", "https://")), name
     elif plain is None:
         known = name in _DEFAULTS or name in _TIMING or name in _LOOK or name in _TAKEN or name in _READ
         what = name
@@ -325,21 +317,7 @@ class _ForFile:
 
 
 class MPV:
-    #: Another subtitle, and a second, are chosen without reading anything again.
-    changes_text_freely = True
-    #: A picture's sound from an address of its own (a web page's, core/ytdlp.py).
-    separate_sound = hasattr(dopeplayer.Player, "buffer")       # as old as that
-    #: It connects again by itself, and is told not to ("reconnect").
-    own_reconnect = True
-    #: How far behind a channel it plays is one option of its own (core/live_latency.py).
-    own_distance = True
-    #: Not seekable says only that a stream has no length, not that it is live.
-    unsure_of_archives = True
     lacks = _LACKS
-    #: A list that only names another address is followed as far as it is told (core/net_bridge.follow_schemes).
-    follows_lists = True
-    #: It can record without playing (core/own_recorder.py).
-    records = hasattr(dopeplayer.Player, "recording")
 
     def __init__(self, **options: Any) -> None:
         self._options: dict[str, Any] = {}
@@ -629,11 +607,6 @@ class MPV:
             if self._overlays.pop(oid, None) and self._player is not None:
                 self._player.overlay(oid)
 
-    # The player's picture is drawn on a thread of its own only by a player
-    # that draws the window's widgets over it (video_thread.can_start).
-    if hasattr(dopeplayer.Player, "overlay"):
-        _do_overlay_add, _do_overlay_remove = _overlay_add, _overlay_remove
-
     def _do_playlist_clear(self) -> None:
         entry = self._entry
         self._todo.put(lambda: self._then(entry, None, {}))
@@ -782,7 +755,7 @@ class MPV:
         if name == "sub-files":
             self._options[name] = [] if how == "clr" else [*self._wish(name), value]
             return
-        if how in ("append", "add") and name != "script-opts":
+        if how in ("append", "add"):
             _once(f"{name} is not in the player yet")
             raise RuntimeError(f"{name} is not in dopeplayer yet")
 
@@ -1059,7 +1032,7 @@ class MPV:
             url = channel
         # What began in private stays out, also when private viewing ends before it does.
         self._learning = url if (channel == url or url.startswith(("http://", "https://"))) and not privacy.withheld() else ""
-        if self._player is None or not hasattr(dopeplayer.Player, "memory"):
+        if self._player is None:
             self._learning = ""
             return
         known = _memory.recall(url) if self._learning else ""
@@ -1798,7 +1771,6 @@ _READ: dict[str, Callable[[MPV], Any]] = {
     "playlist-path": lambda s: None,
     "deinterlace-active": lambda s: s._deinterlaces() and (bool(s._media.interlaced) or s._wish("deinterlace") != "auto"),
     "mpv-version": lambda s: "dopeplayer",
-    "ffmpeg-version": lambda s: "8.1",           # no FFmpeg, but it takes a key for each track as 8.1 does
     "audio-device-list": lambda s: _outputs(),
     "audio-codec-name": lambda s: next((t["codec"] for t in s._track_list() if t["type"] == "audio" and t["selected"]), None),
     "dope-soundless": lambda s: s._soundless is not None and time.monotonic() - s._soundless > SOUNDLESS_S,

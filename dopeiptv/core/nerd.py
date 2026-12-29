@@ -48,10 +48,9 @@ UA_PRESETS: dict[str, str] = {
 # Passthrough formats mpv's audio-spdif knows.
 SPDIF_CODECS = ("ac3", "eac3", "dts", "dts-hd", "truehd")
 
-#: mpv's option for the screen's refresh rate it is told, newest name first
-#: (an older libmpv's override-display-fps): what Display sync and motion
-#: interpolation time frames to (Nerd.display_fps_wanted, ui/mw_display_fps.py).
-DISPLAY_FPS = ("display-fps-override", "override-display-fps")
+#: The option the player is told the screen's refresh rate in: what Display
+#: sync times frames to (Nerd.display_fps_wanted, ui/mw_display_fps.py).
+DISPLAY_FPS = "display-fps-override"
 
 # Interfaces a VPN shows up as, where none is named.
 VPN_PATTERNS = re.compile(r"^(wg|tun|tap|ppp|ipsec|tailscale|nordlynx|proton|mullvad|utun|zt)",
@@ -654,14 +653,10 @@ def apply_ip_family(mode: str) -> None:
 # -- applying to an mpv core (the player and the tests use these) -------------
 
 def apply_options(mpv: Any, pairs: list[tuple[str, str]]) -> list[str]:
-    """Set each option on *mpv*, skipping (and logging) one this libmpv
-    rejects. Returns the keys that took. Never libmpv's curl reader back on:
-    it goes past the bridge (media/players.without_curl)."""
+    """Set each option on *mpv*, skipping (and logging) one the player
+    refuses. Returns the keys that took."""
     took: list[str] = []
     for key, value in pairs:
-        if key.replace("_", "-") == "curl-enabled":
-            log.info("nerd: player option %s left out: streams are read through the bridge", key)
-            continue
         try:
             mpv[key] = value
             took.append(key)
@@ -765,9 +760,8 @@ def apply_stream(mpv: Any, source: dict | None, was_applied: bool, url: str = ""
             except Exception as e:
                 log.debug("nerd: %s not set: %s", key, e)
     _apply_proxy(mpv, px, n.on or was_applied)
-    if getattr(mpv, "follows_lists", False):
-        from . import net_bridge
-        mpv["follow-schemes"] = net_bridge.follow_schemes(source, opened or url, px)
+    from . import net_bridge
+    mpv["follow-schemes"] = net_bridge.follow_schemes(source, opened or url, px)
     # The certificate, for everyone, whether Nerd is on or not.
     _apply_tls(mpv, source, opened or url, pinned, n)
     return n.on or theirs

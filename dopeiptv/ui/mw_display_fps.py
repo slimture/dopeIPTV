@@ -73,11 +73,9 @@ def _disconnect(signal_of, slot) -> None:
 
 
 class _DisplayFpsMixin:
-    #: The core display-fps-override was set on (weakly), the rate and the
-    #: option name that took.
+    #: The core the rate was set on (weakly), and the rate.
     _dfps_core: weakref.ReferenceType | None = None
     _dfps_rate = UNSET
-    _dfps_name = ""
     #: The window and the screen it follows while it is wanted.
     _dfps_window: Any = None
     _dfps_screen: Any = None
@@ -164,37 +162,28 @@ class _DisplayFpsMixin:
                     log.debug("display fps: the screen not followed (%s)", e)
 
     def _dfps_set(self, core: Any, rate: float) -> None:
-        """*rate* as *core*'s display-fps-override - by its older name on a
-        libmpv that refuses the newer one; once per core and rate."""
+        """*rate* told to *core*, once per core and rate."""
         held = self._dfps_core() if self._dfps_core is not None else None
         if held is core and self._dfps_rate == rate:
             return
-        names = (self._dfps_name,) if held is core and self._dfps_name else nerd.DISPLAY_FPS
-        for name in names:
-            try:
-                core[name] = rate
-            except Exception as e:
-                log.debug("display fps: the player refused %s (%s)", name, e)
-                continue
-            try:
-                self._dfps_core = weakref.ref(core)
-            except TypeError:
-                self._dfps_core = None
-            self._dfps_rate, self._dfps_name = rate, name
-            log.info("display fps: the player told the screen's %.3f Hz (Nerd's display sync)", rate)
+        try:
+            core[nerd.DISPLAY_FPS] = rate
+        except Exception as e:
+            log.debug("display fps: the player refused %s (%s)", rate, e)
             return
+        self._dfps_core, self._dfps_rate = weakref.ref(core), rate
+        log.info("display fps: the player told the screen's %.3f Hz (Nerd's display sync)", rate)
 
     def _dfps_put_back(self) -> None:
         """Neither on: the override off again (mpv's own) on the core it
         was set on, while that was set on, while that is still the player's."""
         ref, self._dfps_core = self._dfps_core, None
-        name, self._dfps_name = self._dfps_name, ""
         self._dfps_rate = UNSET
         core = ref() if ref is not None else None
-        if core is None or not name or core is not self._dfps_core_now():
+        if core is None or core is not self._dfps_core_now():
             return
         try:
-            core[name] = UNSET
+            core[nerd.DISPLAY_FPS] = UNSET
             log.info("display fps: back to the player's own (Nerd's display sync off)")
         except Exception as e:
             log.debug("display fps: not put back (%s)", e)

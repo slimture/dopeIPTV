@@ -17,10 +17,10 @@ class _Owner:
     hwdec_pref = None
 
 
-def _build(monkeypatch, owner, **how) -> dict:
+def _build(monkeypatch, owner) -> dict:
     monkeypatch.delenv("DOPEIPTV_HWDEC", raising=False)
     monkeypatch.setattr(vs, "_libmpv", SimpleNamespace(MPV=_FakeCore))
-    return vs.build_core(owner, **how)
+    return vs.build_core(owner)
 
 
 def test_tuned_is_off_unless_asked(monkeypatch):
@@ -32,10 +32,9 @@ def test_tuned_is_off_unless_asked(monkeypatch):
     assert vs.gui_render_tuned() is False
 
 
-def test_the_core_has_the_same_options_with_it_and_without(monkeypatch):
-    core = _build(monkeypatch, _Owner(), tuned=False)
+def test_the_core_has_the_apps_options(monkeypatch):
+    core = _build(monkeypatch, _Owner())
     assert core["keep-open"] == "yes" and core["hwdec"] == "no"
-    assert core == _build(monkeypatch, _Owner(), tuned=True)
 
 
 def test_a_surfaces_own_options_go_last(monkeypatch):

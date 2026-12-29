@@ -47,7 +47,7 @@ from .popout_mirror import PopoutMirrorMixin
 from .rewind_bar import RewindBarMixin, live_button
 from .seek_slider import VolumeSlider, _SeekSlider, _format_time
 from .origin_pill import OriginPillMixin
-from .players import begin_load, lacks
+from .players import begin_load
 from .skip_intro import SkipIntroMixin
 from .sleep_timer import SleepTimerMixin
 from .snapshot import SnapshotMixin
@@ -2182,7 +2182,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self._play_tracks(m, live)
             self._play_sound(m)
             self._play_load(m, url, title, start, source, web, loading_art,
-                            live=live, clock_start=clock_start, buffer_key=buffer_key)
+                            live=live, clock_start=clock_start)
             return True
         except CertificateUnchecked as e:
             # The stream's certificate is to be checked and this core will
@@ -2545,7 +2545,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def _play_load(self, m, url: str, title: str, start: float, source: str | None,
                    web: bool, loading_art, *, live: bool = False,
-                   clock_start: bool = False, buffer_key: str | None = None) -> None:
+                   clock_start: bool = False) -> None:
         """Where it starts, what watches it (stream information, sound
         alone, the loading indicator), the load itself - a web page's and
         an RTSP stream's with their own options - and unpaused again."""
@@ -3139,11 +3139,11 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                                 self._set_video_opt(deinterlace.KEY, v))
         _sub(video, tr("setting_sharpen"), "video_sharpen", "0.0",
              ((tr("option_off"), "0.0"), (tr("option_low"), "0.5"),
-              (tr("option_medium"), "1.0"), (tr("option_high"), "2.0"))).setEnabled(not lacks("sharpen"))
+              (tr("option_medium"), "1.0"), (tr("option_high"), "2.0")))
         _sub(video, tr("setting_tonemapping"), "video_tonemapping", "auto",
              ((tr("option_tonemap_auto"), "auto"), ("Hable", "hable"),
               ("Mobius", "mobius"), ("Reinhard", "reinhard"),
-              ("BT.2390", "bt.2390"), (tr("option_tonemap_clip"), "clip"))).setEnabled(not lacks("tone-mapping"))
+              ("BT.2390", "bt.2390"), (tr("option_tonemap_clip"), "clip")))
         # A picture of what plays, saved (never for sound alone), and the
         # last 30 seconds of a live channel from its rewind buffer.
         self._picture_entry(menu)

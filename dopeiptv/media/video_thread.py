@@ -139,8 +139,6 @@ def can_start() -> str:
     it can try)."""
     if _libmpv is None:
         return "libmpv not loaded"
-    if not hasattr(_libmpv.MPV, "_do_overlay_add"):
-        return "dopeplayer does not draw the window's widgets over the picture yet"
     name = QGuiApplication.platformName()
     if name in _NO_THREAD_PLATFORMS:
         return f"the {name} platform"
@@ -1887,11 +1885,7 @@ class ThreadedVideoSurface(QWidget):
         t0 = time.monotonic()
         mac = _kind() == NSGL
         try:
-            # macOS: mpv's render does not wait for the frame's display time
-            # there (media/video_macos.py), so mpv hands each frame over at
-            # that time instead of 50 ms early - DOPEIPTV_GUI_RENDER=tuned's
-            # timing.
-            self.mpv = build_core(self, tuned=True) if mac else build_core(self)
+            self.mpv = build_core(self)
         except Exception as e:
             self.mpv = None
             self._give_up(f"mpv: {type(e).__name__}: {e}")

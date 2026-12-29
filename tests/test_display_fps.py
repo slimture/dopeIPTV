@@ -13,7 +13,7 @@ import pytest
 from dopeiptv.core import nerd
 from dopeiptv.ui import mw_display_fps as dfps
 
-NAME, OLD = nerd.DISPLAY_FPS
+NAME = nerd.DISPLAY_FPS
 
 
 class Signal:
@@ -152,19 +152,9 @@ def test_turned_off_it_is_put_back_and_nothing_followed(settings):
     assert core.sets == [(NAME, 59.94), (NAME, 0.0)]       # put back once, then nothing
 
 
-def test_an_older_libmpv_takes_its_older_name(settings):
+def test_a_core_that_refuses_it_is_no_error(settings):
     settings["nerd_video_sync"] = "display-resample"
     w, _screen = _window(core=Core(refuses={NAME}))
-    core = w.player.video.mpv
-    assert core.sets == [(OLD, 59.94)]
-    settings["nerd_video_sync"] = ""
-    w._dfps_sync()
-    assert core.sets == [(OLD, 59.94), (OLD, 0.0)]
-
-
-def test_a_core_that_has_neither_is_no_error(settings):
-    settings["nerd_video_sync"] = "display-resample"
-    w, _screen = _window(core=Core(refuses={NAME, OLD}))
     w.player.first_frame.emit(0.0)
     settings["nerd_video_sync"] = ""
     w._dfps_sync()

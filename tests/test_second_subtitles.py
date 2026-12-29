@@ -21,14 +21,12 @@ def app():
 
 
 class Core(dict):
-    file_format = "mkv"
-    demuxer_via_network = False
     secondary_sub_visibility = True
     refuse = False
 
     def __init__(self, path):
         super().__init__({"sub-visibility": True})
-        self.path = self.stream_open_filename = path
+        self.path = path
         self.sid = 2
         self.file_local = {"secondary-sid": False}
         self.tracks = [{"type": "sub", "codec": "subrip", "lang": "swe", "id": 1},
@@ -140,26 +138,26 @@ def test_no_second_menu_for_styled_image_or_unknown_tracks(player, codec):
     assert not player.menu()
 
 
-def test_no_second_menu_for_network_live_or_missing_support(player):
+def test_a_film_from_the_network_has_one_too(player):
+    player.current_url = player.video.mpv.path = "https://example.org/film.mkv"
+    player.menu()[1].trigger()
+    assert player.video.mpv.secondary_sid == 1
+
+
+def test_no_second_menu_for_live_hidden_or_too_few_tracks(player):
     m = player.video.mpv
-    player.current_url = m.path = m.stream_open_filename = "https://example.org/film.mkv"
+    m.path = None
     assert not player.menu()
-    player.current_url = m.path = m.stream_open_filename = str(__file__)
-    m.demuxer_via_network = True
+    m.path = player.current_url
+    m.secondary_sub_visibility = False
     assert not player.menu()
-    m.demuxer_via_network = False
-    m.file_format = "hls"
-    assert not player.menu()
-    m.file_format = "mkv"
+    m.secondary_sub_visibility = True
     player._ttx_live = True
     assert not player.menu()
     player._ttx_live = False
     m.tracks[0].update(external=True, **{"external-filename": "https://example.org/track.srt"})
     assert not player.menu()
     m.tracks.pop()
-    assert not player.menu()
-    player.video.mpv = Core(player.current_url)
-    player.video.mpv.file_local = {}
     assert not player.menu()
 
 
@@ -174,7 +172,7 @@ def test_stale_menu_does_not_change_the_next_play_or_a_changed_track(player):
     action.trigger()
     assert not m.secondary_sid
     action = player.menu()[1]
-    m.stream_open_filename = "https://example.org/film.mkv"
+    m.path = None                    # it has ended meanwhile
     action.trigger()
     assert m.file_local == {"secondary-sid": False}
 

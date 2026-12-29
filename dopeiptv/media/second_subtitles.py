@@ -35,22 +35,9 @@ def _choices(player, tracks: list[dict]) -> tuple[int | None, list[dict]] | None
     if (len(tracks) < 2 or not player.current_url or player._seek_mode != "vod" or player._ttx_live):
         return None
     from ..core.whisper import looks_local
-    path = player.current_url
     m = player.video.mpv
-    # The app's own player changes text without asking the server again.
-    free = getattr(m, "changes_text_freely", False) is True
-    if not free and ("://" in path or not looks_local(path)):
-        return None
     try:
-        if free:
-            if m.path is None or not m.secondary_sub_visibility:
-                return None
-        elif (m.path != path or m.stream_open_filename != path
-                or m.demuxer_via_network is not False
-                or m.file_format.split(",")[0] not in (
-                    "mkv", "matroska", "webm", "mov", "mp4", "avi", "mpeg", "mpegts")
-                or m.file_local["secondary-sid"] is None or m.secondary_sid is None
-                or not m.secondary_sub_visibility):
+        if m.path is None or not m.secondary_sub_visibility:
             return None
         shown = m["sub-visibility"]
         sid = m.sid
@@ -70,9 +57,6 @@ def _choices(player, tracks: list[dict]) -> tuple[int | None, list[dict]] | None
 
 def _set(player, tid: int | None) -> bool:
     m = player.video.mpv
-    if (tid is not None and "://" in player.current_url
-            and getattr(m, "changes_text_freely", False) is not True):
-        return False
     try:
         m.file_local["secondary-sid"] = tid or "no"
         # mpv can silently refuse a selection, e.g. an undecodable track.
