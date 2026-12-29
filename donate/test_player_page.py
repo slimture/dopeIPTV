@@ -6,7 +6,8 @@ page_player_tech, site/player.json, site/player/, public/player.js.
 - the numbers are the same on both, a bar is as long as its number says and
   every chart says where its numbers come from;
 - no inline style (the site's CSP), and player.js fetches and keeps nothing;
-- they promise nothing the Apple app does not do and name no other player.
+- they promise nothing the Apple app does not do, and name another player only
+  where it was measured.
 """
 import json
 import os
@@ -127,11 +128,22 @@ def test_the_script_fetches_and_keeps_nothing():
 
 
 def test_they_promise_nothing_the_apple_app_does_not_do():
-    said = _read("player.json")
+    said = _read("player.json") + _read("player", "en.html") + _read("player", "sv.html")
+    assert not re.search(r"chromecast", said, re.I)
+
+
+def test_other_players_are_named_only_where_they_were_measured():
+    d = _data()
+    beside = {k: d["tech"]["charts"].pop(k) for k in list(d["tech"]["charts"]) if k.startswith("beside_")}
+    assert not re.search(r"\bmpv\b|\bvlc\b", json.dumps(d), re.I)
     for lang in ("en", "sv"):
-        words = _read("player", f"{lang}.html")
-        said += words
-    assert not re.search(r"chromecast|\bmpv\b|\bvlc\b", said, re.I)
+        before, own = _read("player", f"{lang}.html").split('<h2 id="beside">')
+        own, limits = own.split('<h2 id="limits">')
+        assert not re.search(r"\bmpv\b|\bvlc\b", re.sub(r'<li><a href="#beside">.*', "", before), re.I)
+        assert set(CHART.findall(own)) == set(beside) and "Sveriges Television AB" in own and "mpv" in limits
+        for c in beside.values():
+            assert "0.42.0" in c[lang]["how"] and "3.0.24" in c[lang]["how"] and "standard" in c[lang]["how"]
+            assert [r[lang][0] for r in c["rows"]] == ["dopeplayer", "mpv", "VLC"]
 
 
 def test_the_formats_are_ticks_and_dashes():

@@ -7,6 +7,7 @@
 <li><a href="#network">The network</a></li>
 <li><a href="#tests">How it is tested</a></li>
 <li><a href="#ffmpeg">Against FFmpeg</a></li>
+<li><a href="#beside">Beside mpv and VLC</a></li>
 <li><a href="#limits">What the numbers do not say</a></li>
 </ol>
 </nav>
@@ -69,9 +70,17 @@
 <p>It says nothing about playing, batteries or graphics cards.</p>
 <p>The films are made from clips of SVT Open Content, Sveriges Television AB, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>. We cut them together, encoded them again and added a bar code and a tone.</p>
 
+<h2 id="beside">Beside mpv and VLC</h2>
+<p>We played the same films and channels in dopeplayer, mpv and VLC, on the same computer. Here are four of the measurements. The processor decoded and drew the picture for all three, so they are about computers without a graphics card.</p>
+<!--pl:chart beside_uhd-->
+<!--pl:chart beside_cores-->
+<!--pl:chart beside_start-->
+<!--pl:chart beside_away-->
+<p>dopeplayer ran in a small test program, not in the app, so the first picture there is not the app's own start. The films are made of the same clips as above, from Sveriges Television AB, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>.</p>
+
 <h2 id="limits">What the numbers do not say</h2>
 <ul>
 <li>They come from our own test streams and our own machines. Your channels, your network and your device may give others.</li>
 <li>Simulators and computers play some formats a real device does not, so a passed test there is no promise for every device.</li>
-<li>The comparison with FFmpeg is of decoding alone. How the player does beside other players in ordinary playing is not measured.</li>
+<li>The comparison with FFmpeg is about decoding alone. The one with mpv and VLC is from one computer without a graphics card; other settings and another computer can give other numbers.</li>
 </ul>
