@@ -69,6 +69,7 @@ class CoversScreen(WindowChanges):
     _cover_told: tuple = ()             # the screen's signals, while it covers one
     _level: int | None = None           # what it was on, above the others
     _frame: int | None = None           # its title bar and edges, while they are away
+    _shadow: bool | None = None         # whether it had one, while it is away
 
     def cover_screen(self, screen) -> bool:
         """The whole of *screen*, before the window is shown or as it is.
@@ -82,6 +83,7 @@ class CoversScreen(WindowChanges):
                 if self._frame is None:
                     return False
             self._covers = True
+            self._shadow = mac.window_shadow(view, False)
             mac.screen_to_itself(True)
             self.setGeometry(screen.geometry())
         if self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint:
@@ -129,10 +131,12 @@ class CoversScreen(WindowChanges):
             with window_change():
                 if self._frame is not None:
                     mac.frame_back(int(self.winId()), self._frame)
+                if self._shadow:
+                    mac.window_shadow(int(self.winId()), True)
                 self.setGeometry(geometry)
             if self._level is not None:
                 mac.set_window_level(int(self.winId()), self._level)
-        self._level = self._frame = None
+        self._level = self._frame = self._shadow = None
         mac.screen_to_itself(False)
 
     def isFullScreen(self) -> bool:         # noqa: N802 - Qt's

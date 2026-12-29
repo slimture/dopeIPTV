@@ -378,6 +378,25 @@ def frame_back(view: int, mask: int, bridge: Any = None) -> None:
     _framed(view, mask, bridge)
 
 
+def window_shadow(view: int, on: bool, bridge: Any = None) -> bool | None:
+    """The shadow of the window of the NSView *view*: whether it had one, None
+    where that could not be asked. With it macOS draws a thin light line along
+    a dark window's edges, which over the whole screen is a frame round the
+    picture."""
+    try:
+        if bridge is None:
+            import objc
+            bridge = objc
+        window = bridge.objc_object(c_void_p=view).window()
+        had = bool(window.hasShadow())
+        window.setHasShadow_(on)
+        return had
+    except Exception as e:
+        from .log import log
+        log.info("macOS: the window's shadow as it was: %s", e)
+        return None
+
+
 def set_window_level(view: int, level: int = 0, kit: Any = None, bridge: Any = None) -> int | None:
     """The window of the NSView *view* on *level* (0: an ordinary window's):
     what it was on, None where that could not be asked."""

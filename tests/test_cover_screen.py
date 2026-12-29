@@ -58,6 +58,15 @@ setattr(mac, "screen_to_itself", asked.append)
 setattr(mac, "notch_height", lambda name: notch[0])
 setattr(mac, "frame_away", lambda view: asked.append("frame away") or frames[0])
 setattr(mac, "frame_back", lambda view, mask: asked.append(mask))
+shadow = [True]
+
+
+def window_shadow(view, on):
+    shadow.append(on)
+    return shadow[-2]
+
+
+setattr(mac, "window_shadow", window_shadow)
 own = []
 setattr(w, "showFullScreen", lambda: own.append(1))
 
@@ -83,7 +92,7 @@ for leave in (toggle, w._on_escape):
     toggle()
     assert w._popout_win is None and p.video is surface and p.window() is w, "another window"
     assert w._player_fs and w.isFullScreen() and like(w.geometry(), whole) and not own
-    assert asked == ["frame away", True]
+    assert asked == ["frame away", True] and shadow[-1] is False, "a line round the picture"
     assert p.mapTo(w, QPoint(0, 0)) == QPoint(0, 32), p.mapTo(w, QPoint(0, 0))
     assert p.height() == whole.height() - 32 and p.width() == whole.width()
     assert not w._side.isVisible() and p.fs_controls.isVisible()
@@ -92,7 +101,7 @@ for leave in (toggle, w._on_escape):
     assert like(w.geometry(), whole)
     leave(); spin()
     assert not w._player_fs and not w.isFullScreen() and like(w.geometry(), at)
-    assert asked[2:] == [15, False], asked
+    assert asked[2:] == [15, False] and shadow[-1] is True, asked
     assert w.contentsMargins().top() == 0 and w._side.isVisible() and not own
 
 # TV mode from there: macOS's own full screen, of a window with its frame back.
@@ -164,3 +173,13 @@ def test_the_title_bar_goes_and_comes_back_with_title_keys_and_focus():
     mac.frame_back(7, was, bridge)
     assert now == [15, 14, 15] and said == ["dopeIPTV", "view", "key"] * 2
     assert mac.frame_away(7, SimpleNamespace()) is None
+
+
+def test_the_windows_shadow_is_taken_away_and_what_it_was_is_told():
+    from dopeiptv.core import platform_macos as mac
+    has = [True]
+    window = SimpleNamespace(hasShadow=lambda: has[-1], setHasShadow_=has.append)
+    bridge = SimpleNamespace(objc_object=lambda c_void_p: SimpleNamespace(window=lambda: window))
+    assert mac.window_shadow(7, False, bridge) is True and has[-1] is False
+    assert mac.window_shadow(7, True, bridge) is False and has[-1] is True
+    assert mac.window_shadow(7, False, SimpleNamespace()) is None
