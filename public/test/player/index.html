@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
+<title>dopeIPTV: dopeplayer, our own player</title>
+<meta name="description" content="dopeplayer keeps the picture going on one connection.">
+<meta name="theme-color" content="#151517">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico?v=2" sizes="32x32">
+<link rel="icon" href="/favicon.png?v=2" sizes="512x512" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<link rel="stylesheet" href="/style.css?v=34ae6d69e2">
+<link rel="stylesheet" href="/test/test.css?v=8ce7c7ee5b">
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="/test/"><svg class="logo" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><rect width="100" height="100" rx="22"/><path d="M38 28v44l36-22z"/></svg><b>dopeIPTV</b></a>
+    <nav class="links">
+      <a class="navlink" href="/test/#features">Features</a>
+      <a class="navlink" href="/apple/">iPhone &amp; Apple TV</a>
+      <a class="navlink" href="/android/">Android</a>
+      <a class="navlink navhelp" href="/help/"><svg class="help-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17.2h.01"/></svg>Help</a>
+      <details class="langpick" id="langPick" name="hdrmenu">
+        <summary aria-label="Language" title="English">
+          <span class="langpick-cur"><span class="langpick-globe">🌐</span><span class="langpick-name">EN</span></span>
+          <span class="langpick-caret" aria-hidden="true">▾</span>
+        </summary>
+        <div class="langpick-menu" role="menu">
+          <a role="menuitem" class="langpick-item is-current" href="/test/player/" aria-current="true">English</a>
+          <a role="menuitem" class="langpick-item" href="/test/sv/player/">Svenska</a>
+          
+        </div>
+      </details>
+      <!-- The narrow-window menu. `name` makes the two disclosures an
+           exclusive pair in browsers that support it, so opening one shuts
+           the other with no script at all. -->
+      <details class="navmenu" id="navMenu" name="hdrmenu">
+        <summary aria-label="Menu">
+          <span class="navmenu-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+        </summary>
+        <div class="navmenu-panel" role="menu">
+          <a role="menuitem" class="navmenu-item" href="/test/#features"><span class="mi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg></span><span class="mi-t">Features</span></a>
+          <a role="menuitem" class="navmenu-item menu-desk" href="/test/#download"><span class="mi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg></span><span class="mi-t">Download</span></a>
+          <a role="menuitem" class="navmenu-item menu-phone" href="/test/#download" data-send-link data-copied="Link copied"><span class="mi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M20.5 3.5 10 14M20.5 3.5l-6.6 17-3.9-6.5-6.5-3.9z"/></svg></span><span class="mi-t">Send the link to your computer</span></a>
+          <a role="menuitem" class="navmenu-item" href="/help/"><span class="mi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17.2h.01"/></svg></span><span class="mi-t">Help</span></a>
+          <a role="menuitem" class="navmenu-item" href="/apple/"><span class="mi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="2.5" y="4.5" width="13" height="10" rx="1.8"/><path d="M5.5 18.5h7"/><rect x="16.5" y="8.5" width="5" height="11" rx="1.4"/></svg></span><span class="mi-t">iPhone, iPad &amp; Apple TV</span></a>
+          <a role="menuitem" class="navmenu-item" href="/android/"><span class="mi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M10.8 18.6h2.4"/></svg></span><span class="mi-t">Android</span></a>
+          <a role="menuitem" class="navmenu-item" href="/server/"><span class="mi-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M3.5 10.5 12 4l8.5 6.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19z"/><rect x="8" y="11" width="8" height="5.5" rx="1.2"/><path d="M10.5 19h3"/></svg></span><span class="mi-t">Home server</span></a>
+          <div class="navmenu-foot"><a href="/about/#contact" data-feedback>Feedback</a><span aria-hidden="true">·</span><a href="/privacy/">Privacy</a><span aria-hidden="true">·</span><a href="/transparency/">Audit us</a><span aria-hidden="true">·</span><a href="/terms/">Terms</a></div>
+        </div>
+      </details>
+      <a class="btn primary" href="/test/#download"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>Download</a>
+    </nav>
+  </div>
+</header>
+<div id="feedback-i18n" hidden data-title="Send feedback" data-intro="An idea, something that does not work, something you like - it goes to the people who make dopeIPTV." data-topic="What is it about?" data-bug="Something does not work" data-idea="An idea" data-like="Something I like" data-question="A question" data-where="Where?" data-app="The app" data-site="This website" data-ph="What would you like to tell us?" data-send="Send" data-sent="Thank you - it was sent." data-failed="It could not be sent right now - try again in a while." data-wait="Feedback was just sent - wait a minute before the next." data-privacy="Nothing that identifies you is sent: no name, no e-mail. Addresses and e-mail addresses in the text are taken out." data-close="Close" data-answer="I&#039;d like an answer" data-answernote="A random code stays in this browser - no e-mail, no account. The answer shows on the help page." data-sentanswer="Thank you - it was sent. The answer will show on the help page, in this browser." data-toanswers="See your questions"></div>
+
+<main id="top" class="pv" lang="en" dir="ltr" data-dev="pc">
+  <!-- The player: what a person gets from it first, then how fast it is, how it
+       does beside FFmpeg and what it plays (render.jq page_player; its words
+       and numbers site/player.json). -->
+  <section class="pv-hero">
+    <div class="wrap">
+      <h1><span class="pv-grad" lang="en" translate="no">dopeplayer</span></h1>
+      <p class="pv-tag">Our own player.</p>
+      <p class="pv-lede">It works in the background.</p>
+      <ol class="bg">
+        <li><span>It fetches the channel.</span></li>
+        <li><span>It unpacks picture and sound.</span></li>
+        <li><span>It keeps them in step.</span></li>
+        <li><span>It reads ahead.</span></li>
+        <li><span>You just watch.</span></li>
+      </ol>
+      <h2 class="bg-h">What you notice.</h2>
+      <ul class="pv-why">
+        <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12c2.5-5 5-5 7.5 0s5 5 7.5 0"/></svg><h3>Keeps going</h3><p>It reads a few seconds ahead, so a short break need not show.</p></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="13" rx="2.4"/><path d="M10 8.8v5.4l4.5-2.7zM9 21h6"/></svg><h3>Plays everything that matters</h3><p>TV channels, films and your own files.</p></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7"/></svg><h3>One connection is enough</h3><p>Pause and go back in a broadcast without your account needing another.</p></li>
+      </ul>
+      <p class="pv-more"><a href="/test/player/tech/#network">How it works</a></p>
+    </div>
+  </section>
+
+  <section class="pv-sec pv-alt" id="pv-fast">
+    <div class="wrap">
+      <h2>Fast, with room to spare.</h2>
+      <p class="pv-lede">A TV channel sends 50 pictures a second. dopeplayer can handle far more.</p>
+      <div class="own-fast">
+        <p class="own-big"><b class="pv-grad">38×</b><span>as fast as a TV channel needs</span></p>
+        <p class="own-unit">Pictures a second</p>
+        <ul class="own-rows">
+          <li><span>What a TV channel needs</span><b>50</b><svg class="own-bar is-need" aria-hidden="true" focusable="false"><rect width="2.64%" height="100%" rx="9"/></svg></li>
+          <li><span>dopeplayer in Full HD</span><b>1,895</b><svg class="own-bar" aria-hidden="true" focusable="false"><rect width="100%" height="100%" rx="9"/></svg></li>
+          <li><span>dopeplayer in 4K</span><b>508</b><svg class="own-bar" aria-hidden="true" focusable="false"><rect width="26.82%" height="100%" rx="9"/></svg></li>
+        </ul>
+      </div>
+      <p class="pv-fine">H.264 on our test computer, without help from the graphics card.</p>
+    </div>
+  </section>
+
+  <section class="pv-sec">
+    <div class="wrap pv-bento">
+      <div class="pv-tile pv-wide"><b class="pv-num">50</b><span>of 50 pictures shown, every second</span><span class="pv-fps" aria-hidden="true"><i></i></span></div>
+      <div class="pv-tile"><b class="pv-num">0</b><span>pictures dropped</span></div>
+      <div class="pv-tile"><b class="pv-num">0.1 s</b><span>to the first picture, from a file</span></div>
+    </div>
+  </section>
+
+  <section class="pv-sec pv-alt" id="pv-cmp" data-on="pc" data-view="all">
+    <div class="wrap">
+      <h2>On a par with FFmpeg.</h2>
+      <p class="pv-lede">FFmpeg is the engine in many players. This is how dopeplayer does beside it, in pictures a second.</p>
+      <div class="pv-cpick">
+        <div class="pv-seg" role="group" aria-label="Computer"><button type="button" data-set="on" data-to="pc" aria-pressed="true">PC with Linux</button><button type="button" data-set="on" data-to="mac" aria-pressed="false">Mac</button></div>
+        <div class="pv-seg" role="group" aria-label="Cores"><span class="pv-k" aria-hidden="true">Cores</span><button type="button" data-set="view" data-to="1" aria-pressed="false">1</button><button type="button" data-set="view" data-to="2" aria-pressed="false">2</button><button type="button" data-set="view" data-to="all" aria-pressed="true">All</button><button type="button" data-set="view" data-to="4k" aria-pressed="false">4K, all</button></div>
+      </div>
+      <div class="pv-cmp">
+        <div class="pv-cg" data-on="pc" data-view="all"><h3>PC with Linux · Cores: All</h3><ul>
+          <li><p class="pv-ch"><b>H.264</b><span class="pv-diff is-up">15% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="100%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>1,895</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="87.09%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>1,650</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>H.264 1080i</b><span class="pv-diff is-up">18% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="60.77%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>1,151</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="51.39%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>974</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC</b><span class="pv-diff is-same">On a par</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="45.07%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>854</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="47.64%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>903</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC 10 bit</b><span class="pv-diff is-same">On a par</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="42.88%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>812</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="42.78%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>811</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>VP9</b><span class="pv-diff is-up">36% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="68.02%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>1,289</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="50.12%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>950</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>AV1</b><span class="pv-diff is-same">On a par</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="51.06%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>967</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="54.66%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>1,036</b><span class="sr-only"> pictures/s</span></span></span></li>
+        </ul></div>
+        <div class="pv-cg" data-on="pc" data-view="1"><h3>PC with Linux · Cores: 1</h3><ul>
+          <li><p class="pv-ch"><b>H.264</b><span class="pv-diff is-same">On a par</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="36.66%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>319</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="34.34%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>299</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>H.264 1080i</b><span class="pv-diff is-same">On a par</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="23.5%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>205</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="22.37%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>195</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC</b><span class="pv-diff is-up">26% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="32.81%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>286</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="26.05%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>227</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC 10 bit</b><span class="pv-diff is-up">36% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="30.4%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>265</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="22.43%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>195</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>VP9</b><span class="pv-diff is-same">On a par</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="42.1%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>366</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="40.78%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>355</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>AV1</b><span class="pv-diff is-down">FFmpeg is faster here</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="36.33%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>316</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="48.59%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>423</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>MPEG-2 1080i</b><span class="pv-diff is-up">26% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="100%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>870</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="79.23%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>689</b><span class="sr-only"> pictures/s</span></span></span></li>
+        </ul></div>
+        <div class="pv-cg" data-on="pc" data-view="2"><h3>PC with Linux · Cores: 2</h3><ul>
+          <li><p class="pv-ch"><b>H.264</b><span class="pv-diff is-up">16% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="37.23%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>565</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="32.05%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>487</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>H.264 1080i</b><span class="pv-diff is-up">18% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="24.61%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>374</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="20.85%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>317</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC</b><span class="pv-diff is-up">14% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="27.79%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>422</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="24.41%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>371</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC 10 bit</b><span class="pv-diff is-up">18% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="25.76%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>391</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="21.79%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>331</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>VP9</b><span class="pv-diff is-up">39% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="44.23%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>672</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="31.84%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>484</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>AV1</b><span class="pv-diff is-same">On a par</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="37.14%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>564</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="40.59%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>617</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>MPEG-2 1080i</b><span class="pv-diff is-up">89% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="100%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>1,519</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="52.91%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>804</b><span class="sr-only"> pictures/s</span></span></span></li>
+        </ul></div>
+        <div class="pv-cg" data-on="pc" data-view="4k"><h3>PC with Linux · Cores: 4K, all</h3><ul>
+          <li><p class="pv-ch"><b>H.264</b><span class="pv-diff is-up">10% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="100%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>508</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="90.73%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>461</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC 10 bit</b><span class="pv-diff is-same">On a par</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="47.77%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>243</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="48.87%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>248</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>VP9 10 bit</b><span class="pv-diff is-up">30% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="70.48%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>358</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="54.42%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>277</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>AV1 10 bit</b><span class="pv-diff is-up">12% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="46.43%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>236</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="41.57%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>211</b><span class="sr-only"> pictures/s</span></span></span></li>
+        </ul></div>
+        <div class="pv-cg" data-on="mac" data-view="all"><h3>Mac · Cores: All</h3><ul>
+          <li><p class="pv-ch"><b>H.264</b><span class="pv-diff is-up">30% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="71.23%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>1,587</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="54.77%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>1,220</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>H.264 1080i</b><span class="pv-diff is-up">36% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="42.84%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>955</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="31.57%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>704</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC</b><span class="pv-diff is-up">10% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="46.5%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>1,036</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="42.34%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>943</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC 10 bit</b><span class="pv-diff is-up">75% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="42.16%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>940</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="24.03%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>536</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>VP9</b><span class="pv-diff is-up">63% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="60.8%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>1,355</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="37.39%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>833</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>AV1</b><span class="pv-diff is-same">On a par</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="42.97%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>958</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="40.5%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>902</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>MPEG-2 1080i</b><span class="pv-diff is-up">26% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="100%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>2,228</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="79.07%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>1,762</b><span class="sr-only"> pictures/s</span></span></span></li>
+        </ul></div>
+        <div class="pv-cg" data-on="mac" data-view="1"><h3>Mac · Cores: 1</h3><ul>
+          <li><p class="pv-ch"><b>H.264</b><span class="pv-diff is-up">19% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="39.46%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>307</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="33.22%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>259</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>H.264 1080i</b><span class="pv-diff is-up">20% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="25.35%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>197</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="21.14%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>165</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC</b><span class="pv-diff is-same">On a par</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="38.6%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>300</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="35.33%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>275</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC 10 bit</b><span class="pv-diff is-up">132% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="31.8%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>248</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="13.7%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>107</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>VP9</b><span class="pv-diff is-down">FFmpeg is faster here</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="35.56%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>277</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="41.54%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>323</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>AV1</b><span class="pv-diff is-down">FFmpeg is faster here</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="36.55%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>284</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="46.61%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>363</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>MPEG-2 1080i</b><span class="pv-diff is-up">36% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="100%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>778</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="73.32%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>571</b><span class="sr-only"> pictures/s</span></span></span></li>
+        </ul></div>
+        <div class="pv-cg" data-on="mac" data-view="2"><h3>Mac · Cores: 2</h3><ul>
+          <li><p class="pv-ch"><b>HEVC</b><span class="pv-diff is-up">14% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="37.7%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>494</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="33.02%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>433</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC 10 bit</b><span class="pv-diff is-up">108% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="31.56%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>414</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="15.15%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>199</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>VP9</b><span class="pv-diff is-up">20% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="40.47%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>531</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="33.6%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>441</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>AV1</b><span class="pv-diff is-same">On a par</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="39.69%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>521</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="43%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>564</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>MPEG-2 1080i</b><span class="pv-diff is-up">73% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="100%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>1,312</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="57.71%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>757</b><span class="sr-only"> pictures/s</span></span></span></li>
+        </ul></div>
+        <div class="pv-cg" data-on="mac" data-view="4k"><h3>Mac · Cores: 4K, all</h3><ul>
+          <li><p class="pv-ch"><b>H.264</b><span class="pv-diff is-up">22% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="100%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>413</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="81.9%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>338</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>HEVC 10 bit</b><span class="pv-diff is-up">107% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="69.74%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>288</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="33.75%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>139</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>VP9 10 bit</b><span class="pv-diff is-up">13% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="67.82%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>280</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="60.16%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>248</b><span class="sr-only"> pictures/s</span></span></span></li>
+          <li><p class="pv-ch"><b>AV1 10 bit</b><span class="pv-diff is-up">27% faster</span></p><span class="pv-cr"><span class="pv-cn">dopeplayer</span><svg class="pv-cb" aria-hidden="true" focusable="false"><rect width="63.05%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>260</b><span class="sr-only"> pictures/s</span></span></span><span class="pv-cr"><span class="pv-cn">FFmpeg</span><svg class="pv-cb is-ff" aria-hidden="true" focusable="false"><rect width="49.79%" height="16" y="2" rx="4"/></svg><span class="pv-cv"><b>206</b><span class="sr-only"> pictures/s</span></span></span></li>
+        </ul></div>
+      </div>
+      <p class="pv-more"><a href="/test/player/tech/#ffmpeg">How we measured, with processor time</a></p>
+      <p class="pv-fine">Decoding alone, in software, one film per format on two computers. It holds for H.264, HEVC and VP9; in AV1 on few cores FFmpeg is faster. Other films and computers may give other numbers.</p>
+    </div>
+  </section>
+
+  <section class="pv-sec" id="pv-plays" data-for="pc">
+    <div class="wrap">
+      <h2>The formats.</h2>
+      <div class="pv-seg" role="group" aria-label="Show for"><button type="button" data-for="pc" aria-pressed="true">Linux, Mac, Windows</button><button type="button" data-for="ap" aria-pressed="false">iPhone, iPad, Apple TV</button></div>
+      <div class="pk">
+<div class="pk-card"><div class="pk-top"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="12" rx="2.4"/><path d="M9 20.5h6"/></svg><b data-pc="11" data-ap="8" aria-hidden="true">11</b></div><h3>Picture</h3><p>From ordinary channels to 4K in HDR.</p><ul><li>H.264</li><li>HEVC</li><li>HDR10</li><li>HLG</li><li class="part-ap">AV1<span class="sr-only"> (only in part on iPhone, iPad and Apple TV)</span></li><li class="not-ap">VP9<span class="sr-only"> (not on iPhone, iPad and Apple TV)</span></li><li class="not-ap">VP8<span class="sr-only"> (not on iPhone, iPad and Apple TV)</span></li><li>MPEG-2</li><li>MPEG-4</li><li>VC-1</li><li>WMV</li></ul></div>
+<div class="pk-card"><div class="pk-top"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3"/></svg><b data-pc="11" data-ap="9" aria-hidden="true">11</b></div><h3>Sound</h3><p>Stereo, surround and music.</p><ul><li>AAC</li><li>AC-3</li><li>E-AC-3</li><li>DTS</li><li>TrueHD</li><li>MP3</li><li>Opus</li><li>FLAC</li><li class="not-ap">Vorbis<span class="sr-only"> (not on iPhone, iPad and Apple TV)</span></li><li>ALAC</li><li class="not-ap">WMA<span class="sr-only"> (not on iPhone, iPad and Apple TV)</span></li></ul></div>
+<div class="pk-card"><div class="pk-top"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2l2 2.4H18a2.5 2.5 0 0 1 2.5 2.5v6.6A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z"/></svg><b data-pc="7" data-ap="6" aria-hidden="true">7</b></div><h3>Files and streams</h3><p>Live channels, films and your own files.</p><ul><li>MPEG-TS</li><li>HLS</li><li class="not-ap">DASH<span class="sr-only"> (not on iPhone, iPad and Apple TV)</span></li><li>MP4</li><li>MKV</li><li>AVI</li><li>FLV</li></ul></div>
+<div class="pk-card"><div class="pk-top"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2.4"/><path d="M7 15h5M15 15h2M7 11.5h2M12 11.5h5"/></svg><b data-pc="8" data-ap="7" aria-hidden="true">8</b></div><h3>Subtitles</h3><p>From teletext to films on disc.</p><ul><li>Teletext</li><li>DVB</li><li>PGS</li><li>VobSub</li><li>SRT</li><li>ASS</li><li>WebVTT</li><li class="part-ap">CEA-608<span class="sr-only"> (only in part on iPhone, iPad and Apple TV)</span></li></ul></div>
+</div>
+      <p class="pv-fine pk-fine">Crossed out: does not play there. Dashed: plays in part.</p>
+      <p class="pv-more"><a href="/test/player/tech/#plays">Everything dopeplayer plays</a></p>
+    </div>
+  </section>
+
+  <section class="pv-sec pv-alt" id="pv-how">
+    <div class="wrap">
+      <h2>How dopeplayer works.</h2>
+      <div class="pv-seg" role="group" aria-label="Device"><button type="button" data-dev="pc" aria-pressed="true">Linux, Mac, Windows</button><button type="button" data-dev="apple" aria-pressed="false">iPhone, iPad, Apple TV</button></div>
+      <ol class="pv-steps">
+        <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7h6M3 12h10M3 17h6M15 8l4 4-4 4"/></svg><b>Read</b><span class="for-pc">Our own reader, written in Rust</span><span class="for-apple">Our own engine, one connection</span></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg><b>Decode</b><span class="for-pc">The graphics card, or our own decoders</span><span class="for-apple">The device&#039;s own chip, or software</span></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M10.5 8.8v4.4l3.6-2.2z"/></svg><b>Show</b><span class="for-pc">A thread that does nothing else</span><span class="for-apple">Apple&#039;s player, with AirPlay and HDR</span></li>
+      </ol>
+      <p class="pv-more"><a href="/test/player/tech/">Inside dopeplayer</a></p>
+    </div>
+  </section>
+
+  <section class="pv-sec" id="pv-tests">
+    <div class="wrap">
+      <h2>About 12,800 tests.</h2>
+      <p class="pv-lede">Each dot is a hundred. Tap a colour.</p>
+      <div class="pv-field" aria-hidden="true"><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i></div>
+      <div class="pv-legend"><button type="button" data-g="1" aria-pressed="false"><i></i><span>The computer app</span><b>9,100</b></button><button type="button" data-g="2" aria-pressed="false"><i></i><span>dopeplayer on the computer</span><b>1,800</b></button><button type="button" data-g="3" aria-pressed="false"><i></i><span>The Apple apps</span><b>1,900</b></button></div>
+      <p class="pv-more"><a href="/test/player/tech/#tests">How we test dopeplayer</a></p>
+      <details class="pv-about"><summary>About the numbers</summary>
+        <ul>
+          <li>50 pictures a second, none dropped: three rounds of 10 seconds each in the mini player, the pop-out and full screen, 28 December 2026. The test version of 2.1.0 on Linux, AMD Ryzen 9 5900X, NVIDIA RTX 4070 SUPER, a synthetic H.264 file in 1920 by 1080. The first picture came after 0.09 to 0.17 s; up to two pictures were skipped as it began.</li>
+          <li>Tests: test functions counted in the source code, 28 December 2026, rounded.</li>
+          <li>The numbers come from our own test streams and machines. Your channels, network and device may give others. The comparison with FFmpeg is of decoding alone, not of playing.</li>
+        </ul>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-top">
+      <div class="foot-brand">
+        <a class="foot-mark" href="/test/"><svg class="logo" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><rect width="100" height="100" rx="22"/><path d="M38 28v44l36-22z"/></svg><b>dopeIPTV</b></a>
+        <p class="foot-tag">A player for your own playlists.</p>
+        <p class="foot-ver">v2.0.4</p>
+      </div>
+      <nav class="foot-cols">
+      <details class="foot-col" open>
+        <summary><h2 class="foot-h">The app</h2></summary>
+        <ul>
+          <li><a href="/test/#features">Features</a></li>
+          <li><a href="/test/#download">Download</a></li>
+          <li><a href="/help/">Help</a></li>
+          <li><a href="/server/">Home server</a></li>
+          <li><a href="/apple/">iPhone, iPad &amp; Apple TV</a></li>
+          <li><a href="/android/">Android</a></li>
+          <li><a href="https://github.com/slimture/dopeIPTV/releases">Releases</a></li>
+          <li><a href="https://github.com/slimture/dopeIPTV">GitHub</a></li>
+        </ul>
+      </details>
+      <details class="foot-col" open>
+        <summary><h2 class="foot-h">Contact</h2></summary>
+        <ul>
+          <li><a href="/about/#contact" data-feedback>Feedback</a></li>
+          <li><a href="/about/">About &amp; contact</a></li>
+        </ul>
+      </details>
+      <details class="foot-col" open>
+        <summary><h2 class="foot-h">Legal</h2></summary>
+        <ul>
+          <li><a href="/privacy/">Privacy</a></li>
+          <li><a href="/transparency/">Audit us</a></li>
+          <li><a href="/terms/">Terms</a></li>
+          <li><a href="/payments/">Payment terms</a></li>
+        </ul>
+      </details>
+      </nav>
+    </div>
+    <div class="foot-base">
+      <p class="foot-company">© 2026 <a href="https://solecraft.se/" rel="noopener">Solecraft AB</a> · Company reg. no. <bdi>559601-3176</bdi> · Örebro, Sweden · <a href="mailto:info@solecraft.se">info@solecraft.se</a></p>
+      <p class="foot-note">No channels or content included.</p>
+    </div>
+  </div>
+</footer>
+<script src="/nav.js?v=1a37fd9592" defer></script>
+<script src="/test/player.js?v=98f7357a3f" defer></script>
+<div class="tst"><nav aria-label="Test"><a href="/test/">Front page</a><a href="/test/player/" aria-current="page">dopeplayer</a><a href="/test/player/tech/">Inside</a><a href="/test/sv/player/" lang="sv" hreflang="sv">Svenska</a></nav></div>
+</body>
+</html>

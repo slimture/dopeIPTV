@@ -1,4 +1,7 @@
-/* The Apple app's pages: whether their visitor keeps to them.
+/* The Apple app's pages and the Android app's: whether their visitor keeps
+ * to them. What follows says it of the Apple app; the Android app's page and
+ * its privacy policy (/android/, /android/privacy/) are the same, with
+ * Google Play (and the app itself, android-app://) in place of Apple's sites.
  *
  * The app opens its privacy policy and the FFmpeg source page in Safari
  * (no page sends them; App Review and the App Store's links neither), and
@@ -19,22 +22,31 @@
 (function () {
   "use strict";
   var MARK = "app=1";
+  var android = /^\/android(?:\/|$)/.test(new URL(location.href).pathname);
+  var part = android ? /^\/android(?:\/|$)/ : /^\/apple(?:\/|$)/;
   var kept = /[?&]app=1(?:&|$)/.test(location.search);
   if (!kept) {
-    var from = "";
-    try { from = new URL(document.referrer).hostname.toLowerCase(); } catch (e) { from = ""; }
-    kept = !from || from === "apple.com" || /\.apple\.com$/.test(from);
+    var from = "", app = false;
+    try {
+      var sent = new URL(document.referrer);
+      from = sent.hostname.toLowerCase();
+      app = sent.protocol === "android-app:";
+    } catch (e) { from = ""; }
+    kept = !from || (android
+      // Google's search has an app too: a search, as on the web.
+      ? from === "play.google.com" || (app && from !== "com.google.android.googlequicksearchbox")
+      : from === "apple.com" || /\.apple\.com$/.test(from));
   }
   var root = document.documentElement;
   if (!kept) { root.className += (root.className ? " " : "") + "ap-full"; }
 
-  function apple(a) {
+  function own(a) {
     var raw = a.getAttribute("href") || "";
     // The page's own places (#top) stay where they are.
     if (!raw || raw.charAt(0) === "#" || a.target === "_blank") { return false; }
     try {
       var u = new URL(a.href, location.href);
-      return u.origin === location.origin && /^\/apple(?:\/|$)/.test(u.pathname);
+      return u.origin === location.origin && part.test(u.pathname);
     } catch (e) { return false; }
   }
   document.addEventListener("DOMContentLoaded", function () {
@@ -44,7 +56,7 @@
       var site = a.getAttribute("data-site-href");
       if (!kept) {
         if (site) { a.setAttribute("href", site); }
-      } else if (apple(a) && !/[?&]app=1(?:&|$)/.test(a.search)) {
+      } else if (own(a) && !/[?&]app=1(?:&|$)/.test(a.search)) {
         var u = new URL(a.href, location.href);
         u.search = u.search ? u.search + "&" + MARK : "?" + MARK;
         a.setAttribute("href", u.pathname + u.search + u.hash);

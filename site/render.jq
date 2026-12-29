@@ -359,12 +359,18 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     # whole site's instead: both are in the page, the Apple part's marked
     # .ap-mine and the site's .ap-site, and public/apple-way.js says before
     # the page is drawn which shows (style.css). Without it, the Apple part.
+    # The Android app's page the same way: the app and its privacy policy
+    # (public/android/privacy/, which the app opens and Google Play names).
     | ($current | IN("apple", "apple-support", "apple-privacy", "apple-source")) as $apple
-    | (if $home or $current == "apple" then "#top" elif $apple then "/apple/" else "/" end) as $brand
+    | ($current == "android") as $android
+    | ($apple or $android) as $part
+    | (if $home or $current == "apple" or $android then "#top" elif $apple then "/apple/" else "/" end) as $brand
     | (if $current == "apple-source" then "apple" else $current end) as $current
     | [["/apple/", "iPhone & Apple TV", "apple"],
        ["/apple/support/", t("nav_help"), "apple-support"],
        ["/apple/privacy/", t("foot_privacy"), "apple-privacy"]] as $applelinks
+    | [["/android/", t("android_short"), "android"],
+       ["/android/privacy/", t("foot_privacy"), "android-privacy"]] as $androidlinks
     | [[$base + "#features", t("nav_features"), "features"],
        [$base + "#download", t("nav_download"), ""],
        ["/server/", t("chip_server"), "server"],
@@ -393,8 +399,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
         + (if $help then "<svg class=\"help-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17.2h.01\"/></svg>" else "" end)
         + "\($label | h)</a>\n";
     ([$sitelinks[] | select(.[2] | IN("features", "apple", "android", "help"))] as $barsite
-     | if $apple then
-         [$applelinks[] | navlink(" ap-mine"; cur(.[2]))] + [$barsite[] | navlink(" ap-site"; scur(.[2]))]
+     | if $part then
+         [(if $apple then $applelinks else $androidlinks end)[] | navlink(" ap-mine"; cur(.[2]))] + [$barsite[] | navlink(" ap-site"; scur(.[2]))]
        else [$barsite[] | navlink(""; cur(.[2]))] end
      | add) as $navlinks
     # The menu's rows: an icon in a tinted square and the words (no chevron:
@@ -415,13 +421,16 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      android: apple_icon("phone")} as $ICON
     | def mcur($key): if cur($key) then " is-current" else "" end;
     def macur($key): if cur($key) then " aria-current=\"page\"" else "" end;
-    def scls($key): if $apple then (if $key == "apple" then " is-current" else "" end) + " ap-site" else mcur($key) end;
+    def scls($key): (if scur($key) then " is-current" else "" end) + (if $part then " ap-site" else "" end);
     def sacur($key): if scur($key) then " aria-current=\"page\"" else "" end;
-    def sx: if $apple then " ap-site" else "" end;
+    def sx: if $part then " ap-site" else "" end;
     ((if $apple then
        mrow(mcur("apple") + " ap-mine"; "/apple/"; t("apple_short"); $ICON.apple; macur("apple"))
        + mrow(mcur("apple-support") + " ap-mine"; "/apple/support/"; t("nav_help"); $ICON.help; macur("apple-support"))
        + mrow(mcur("apple-privacy") + " ap-mine"; "/apple/privacy/"; t("foot_privacy"); $ICON.privacy; macur("apple-privacy"))
+     elif $android then
+       mrow(mcur("android") + " ap-mine"; "/android/"; t("android_short"); $ICON.android; macur("android"))
+       + mrow(" ap-mine"; "/android/privacy/"; t("foot_privacy"); $ICON.privacy; "")
      else "" end)
      + mrow(scls("features"); $base + "#features"; t("nav_features"); $ICON.features; sacur("features"))
      + mrow(" menu-desk" + sx; $base + "#download"; t("nav_download"); $ICON.download; "")
@@ -464,7 +473,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
        | ($ASKS or ($apple and $SUPPORT_ON)) as $asks
        | expand({brand_href: $brand, nav_base: $base};
                 {navlinks: ($navlinks + (if $asks then $navsupport + $navheart else "" end)),
-                 brand_site: (if $apple then " data-site-href=\"/\"" else "" end),
+                 brand_site: (if $part then " data-site-href=\"/\"" else "" end),
                  langpick: $langpick,
                  # The computer app's download: never in the Apple part.
                  navbtn: (
@@ -496,7 +505,14 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
         + (if $APPLE_STORE == "" then [] else [[$APPLE_STORE, "App Store", " rel=\"noopener\""]] end); " ap-mine")
     + foot_group(t("foot_h_legal");
         [["/apple/privacy/", t("foot_privacy")], ["/apple/source/", t("apple_ffmpeg_link")]]; " ap-mine");
-  # The site's own, everywhere else - and on an Apple page for who came
+  # The Android app's: the app, its page on Google Play once there is one,
+  # and its privacy policy.
+  def android_foot_cols:
+    foot_group(t("foot_h_app");
+        [["/android/", t("android_short")]]
+        + (if $PLAY_STORE == "" then [] else [[$PLAY_STORE, "Google Play", " rel=\"noopener\""]] end); " ap-mine")
+    + foot_group(t("foot_h_legal"); [["/android/privacy/", t("foot_privacy")]]; " ap-mine");
+  # The site's own, everywhere else - and on an app's page for who came
   # from the rest of the site (nav's $apple): *cls* " ap-site" there.
   def site_foot_cols($cls; $asks):
     foot_group(t("foot_h_app");
@@ -515,13 +531,14 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     + "  <div class=\"wrap\">\n"
     + "    <div class=\"foot-top\">\n"
     + "      <div class=\"foot-brand\">\n"
-    + "        <a class=\"foot-mark\" href=\"\(if $APPLE_PAGE then "/apple/\" data-site-href=\"/" else "/" end)\"><svg class=\"logo\" viewBox=\"0 0 100 100\" aria-hidden=\"true\" focusable=\"false\"><rect width=\"100\" height=\"100\" rx=\"22\"/><path d=\"M38 28v44l36-22z\"/></svg><b>dopeIPTV</b></a>\n"
+    + "        <a class=\"foot-mark\" href=\"\(if $APPLE_PAGE then "/apple/\" data-site-href=\"/" elif $page == "android" then "/android/\" data-site-href=\"/" else "/" end)\"><svg class=\"logo\" viewBox=\"0 0 100 100\" aria-hidden=\"true\" focusable=\"false\"><rect width=\"100\" height=\"100\" rx=\"22\"/><path d=\"M38 28v44l36-22z\"/></svg><b>dopeIPTV</b></a>\n"
     + "        <p class=\"foot-tag\">\(t("foot_tagline") | h)</p>\n"
     + (($R.version // "" | tostring) as $v
-       | if ($v | truthy) then "        <p class=\"foot-ver\(if $APPLE_PAGE then " ap-site" else "" end)\">v\($v | h)</p>\n" else "" end)
+       | if ($v | truthy) then "        <p class=\"foot-ver\(if $APPLE_PAGE or $page == "android" then " ap-site" else "" end)\">v\($v | h)</p>\n" else "" end)
     + "      </div>\n"
     + "      <nav class=\"foot-cols\">\n"
-    + (if $APPLE_PAGE then apple_foot_cols + site_foot_cols(" ap-site"; $SUPPORT_ON) else site_foot_cols(""; $ASKS) end)
+    + (if $APPLE_PAGE then apple_foot_cols + site_foot_cols(" ap-site"; $SUPPORT_ON)
+       elif $page == "android" then android_foot_cols + site_foot_cols(" ap-site"; $ASKS) else site_foot_cols(""; $ASKS) end)
     + "      </nav>\n"
     + "    </div>\n"
     + "    <div class=\"foot-base\">\n"
@@ -542,9 +559,9 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
      featjs: ($asset_urls["/features.js"] // "/features.js" | h),
      # Without a hash (an older sync-releases.sh) still the file, not "null".
      eventsjs: ($asset_urls["/events.js"] // "/events.js" | h),
-     # The Apple pages decide, before they are drawn, whose header and
+     # The Apple app's and the Android app's pages decide, before they are drawn, whose header and
      # footer show (public/apple-way.js; nav's $apple).
-     apple_way: (if $APPLE_PAGE then "<script src=\"\($asset_urls["/apple-way.js"] // "/apple-way.js" | h)\"></script>\n" else "" end),
+     apple_way: (if $APPLE_PAGE or $page == "android" then "<script src=\"\($asset_urls["/apple-way.js"] // "/apple-way.js" | h)\"></script>\n" else "" end),
      year: $year, footer: site_footer};
 
 # -- index.php ----------------------------------------------------------------

@@ -29,9 +29,10 @@ website/
 │   ├── screenshots/        the app's pictures, <lang>/<name>.webp (from the app's tools/site_screenshots.py):
 │   │                       hero-1 (the first view), hero-3 (the home server), feat-<key> (the other views,
 │   │                       the three tiles and /features/)
-│   ├── android/test/       the Android app's hidden test page (en, and sv/): linked from nowhere, noindex. open.txt holds
-│   │                       the test's last day, asked for by the test app at start and every hour: without the line or
-│   │                       the file every test app closes. The two .apk files are put there by hand (git-ignored)
+│   ├── test/               the player's pages to try before they are live (en, and sv/): linked from nowhere, noindex
+│   ├── android/privacy/    the Android app's privacy page (en), the address Google Play and the app open
+│   ├── android/test/       open.txt alone: the test build's last day, asked for by the test apps already installed at
+│   │                       start and every hour: without the line or the file every one of them closes
 │   ├── android/shots/      the Android app's pictures (site/android.json), as apple/shots/ has the Apple app's
 │   └── apple/source/       FFmpeg's source for the Apple app, as the LGPL asks: per release <version>/ with the
 │                           source from ffmpeg.org, its signature, the build script and the licence (/apple/source/)
@@ -288,7 +289,9 @@ content (`foot_nocontent`).
   `ap-full` on `<html>` unless no page sent them, Apple's own sites did or
   the address says `?app=1`, which the Apple part's links then carry. It
   stores and sends nothing; without it, the Apple part
-  (`donate/test_apple_nav.py`).
+  (`donate/test_apple_nav.py`). The Android app's page and its privacy
+  policy, which the app and Google Play open, are kept the same way
+  (`donate/test_android_nav.py`).
 - What the privacy policy says is what the code does: the statistics
   (`donate/stats_collect.py`), the reports (`donate/feedback.py`), the
   waiting list (`donate/waitlist.py`), sync,

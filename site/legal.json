@@ -99,18 +99,18 @@
             }
         },
         "apple-privacy": {
-            "updated": "2026-12-21",
+            "updated": "2026-12-28",
             "sv": {
                 "title": "Integritetspolicy för dopeIPTV på iPhone, iPad och Apple TV",
                 "desc": "Hur dopeIPTV på iPhone, iPad och Apple TV hanterar dina uppgifter: din leverantör, din hemserver, iCloud och Apples tjänster, AirPlay, support och hur du tar bort dina uppgifter.",
                 "lede": "Solecraft AB utvecklar dopeIPTV. Du väljer vilken tv-tjänst eller hemserver du ansluter till. Du behöver inget konto hos oss. Appen har ingen reklam, inga analysverktyg och ingen spårning. Om du ber om hjälp eller föreslår en funktion får vi meddelandet och de uppgifter som beskrivs under Support.",
-                "updated": "Senast ändrad 21 december 2026"
+                "updated": "Senast ändrad 28 december 2026"
             },
             "en": {
                 "title": "Privacy policy for dopeIPTV on iPhone, iPad and Apple TV",
                 "desc": "How dopeIPTV on iPhone, iPad and Apple TV handles your data: your provider, your home server, iCloud and Apple services, AirPlay, support and how to remove your data.",
                 "lede": "Solecraft AB makes dopeIPTV. You choose the TV service or home server you connect to. You do not need an account with us. The app has no ads, analytics SDKs or tracking. If you ask for help or suggest a feature, we receive the message and the information described under Support.",
-                "updated": "Last changed 21 December 2026"
+                "updated": "Last changed 28 December 2026"
             }
         }
     }

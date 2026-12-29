@@ -107,3 +107,14 @@ def test_the_waiting_lists_line_names_apple_in_every_language():
     for code in codes:
         fine = json.load(open(_f("lang", f"{code}.json"), encoding="utf-8"))["wl_fine"]
         assert "Apple" in fine, code
+
+
+def test_it_says_how_long_sync_keeps_what_the_service_keeps():
+    import sync
+    import sync_pair
+    assert sync_pair.TTL == 600
+    for lang, head, words in (("en", "sync", "at most ten minutes"), ("sv", "synk", "högst tio minuter")):
+        text = open(_f("legal", lang, "apple-privacy.html"), encoding="utf-8").read()
+        part = text.split(f'<h2 id="{head}">')[1].split("<h2")[0]
+        assert words in part
+        assert re.findall(r"(\d+) (?:days|dagar)", part) == [str(sync.KEEP_DAYS), str(sync.UNREAD_DAYS)]
