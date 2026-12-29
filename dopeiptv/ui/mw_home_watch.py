@@ -943,7 +943,11 @@ class _HomeWatchMixin:
                 return
             if not current() or self._hs_screen_busy:
                 return
-            if not self._hsw_confirm_transfer(p, plan, value, current):
+            def there() -> None:
+                if not self._hs_switch_playback(plan, go):
+                    failed(None)
+
+            if not self._hsw_confirm_transfer(p, plan, value, current, there):
                 return
 
             def transfer() -> str:
@@ -968,8 +972,11 @@ class _HomeWatchMixin:
 
         self._hsw_gate_job(self._hsw_after_ends(work), result, failed)
 
-    def _hsw_confirm_transfer(self, p: Any, plan: _Plan, value: Any, current: Callable[[], bool]) -> bool:
-        """Only an explicit choice may take the window's slot for viewing here."""
+    def _hsw_confirm_transfer(self, p: Any, plan: _Plan, value: Any, current: Callable[[], bool],
+                              there: Callable[[], None]) -> bool:
+        """Only an explicit choice may take the window's slot for viewing here.
+        "Play on the server computer" gives up "only here": *there* lets go
+        of what this play held, and the window is changed to it and followed."""
         if (not current() or not p.may("control") or self._hs_screen_busy
                 or not value or not value.version or value.private
                 or (value.media_source or value.source) != plan.source
@@ -978,8 +985,13 @@ class _HomeWatchMixin:
         title = " · ".join(filter(None, (value.name, value.programme if value.media else "")))
         choice = self._choice_dialog(
             tr("hsw_full_title"), tr("hs_vod_switch", channel=title, target=plan.title),
-            [(tr("common_cancel"), "normal"), (tr("hs_vod_start"), "primary")], stay=current)
-        return choice == 1 and current() and self._hs_activity_allowed(p) and not self._hs_screen_busy
+            [(tr("common_cancel"), "normal"), (tr("hs_play_on_server"), "normal"),
+             (tr("hs_vod_start"), "primary")], stay=current)
+        if choice == 1 and current():
+            plan.only_here = False
+            there()
+            return False
+        return choice == 2 and current() and self._hs_activity_allowed(p) and not self._hs_screen_busy
 
     def _hsw_after_go(self, plan: _Plan) -> None:
         """The path ran again for *plan*: what was made ready for it and not
@@ -1265,8 +1277,15 @@ class _HomeWatchMixin:
                 if not host:
                     failed(err)
                     return
-                if not self._hsw_confirm_transfer(paired, plan, host, current):
+                def there() -> None:
                     over()
+                    self._hsw_wait_hide(stamp)
+                    if not self._hs_switch_playback(plan, go):
+                        failed(err)
+
+                if not self._hsw_confirm_transfer(paired, plan, host, current, there):
+                    if plan.only_here:          # else its turn went with there()
+                        over()
                     return
 
                 def transfer() -> Any:

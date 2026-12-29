@@ -1309,12 +1309,29 @@ The host is the window's `playing` or `media` field. Other entries in
 
 **A client that keeps the picture to itself** (the Apple apps): an ordinary
 Play is played on the device, through a session of its own, and leaves the
-server's window alone - `POST /api/v1/host/play` only for an explicit Play on
-the server computer. It opens the session at once, with no question first.
+server's window alone. It opens the session at once, with no question first.
 Where the window has the account's only connection the server says so
 (`409 host_playing`), and the client asks its person once: watch along (join,
-`follow: "host"`) or stop it on the computer (`POST
-/api/v1/host/stop?if_version=N`, `control` alone), then the channel picked.
+`follow: "host"`), and with `control` also **Play on the server** - the
+window changed to what was picked (`POST
+/api/v1/host/play?if_version=N`) and followed - or stop it on the computer
+(`POST /api/v1/host/stop?if_version=N`), then the channel picked here.
+
+Such a client has a setting at the home server, off from the start, for a
+device with `control`: what is picked on this device plays on the server
+too. With it on, an ordinary Play is the numbered rules above - an idle
+window started with `?if_idle=1`, an active one changed, no question, the
+window followed, a refusal as in rule 4. The desktop has no such setting: a
+computer with `control` that watches through the server plays that way
+always, and its question after **Watch only here** has the same third
+answer. Both hold however a channel is picked: a list, the guide, a search,
+its number.
+
+What is started is what an open window plays: minimised or behind other
+windows it takes the command. dopeIPTV has no tray: closing its window ends
+it, or leaves `dopeiptv --server` or the standby server, which have no
+player - `window: false`, and `409 no_window` for a play.
+
 The stop is never remembered: somebody who starts the window again is asked
 about again. A later change goes by the source and the content the window
 plays, never by its `version` alone, which grows with `shared` and `paused`

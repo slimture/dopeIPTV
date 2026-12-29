@@ -1008,7 +1008,7 @@ assert w._hsw_cur is live and not stopped and player.current_url==URL[1]
 assert not any(c[0]=="end" for c in calls)
 assert "C1" in said["choice"][0]["body"] and "Film" in said["choice"][0]["body"]
 reset()
-answer[0]=1
+answer[0]=2
 play_title()
 assert not busy[0] and len(plays)==1 and relay.owns(player.current_url)
 assert ["end",live.sid] in calls and w._hsw_cur is None
@@ -1040,7 +1040,7 @@ assert not plays and not launched and not said["choice"] and busy[0]
 assert w._hsw_viewer_direct("copy") and not w._hsw_external(FILM_URL,"Film","movie",9001,FILM)
 reset()
 paired = controller
-answer[0] = 1
+answer[0] = 2
 hosts = iter([host, replace(host, version=2)])
 sl.host_channel = lambda p: next(hosts)
 play_title()
@@ -1426,8 +1426,17 @@ def play(p,source,stream,answers,**kw):
 sl.play_on_host=play
 answer[0]=0
 only_here()
-assert said["choice"][0]["options"]==[tr("common_cancel"),tr("hs_vod_start")]
+assert said["choice"][0]["options"]==[tr("common_cancel"),tr("hs_play_on_server"),tr("hs_vod_start")]
 assert host==movie and not plays and not launched
+reset()
+# The third answer: the window changes to it and this computer follows.
+answer[0]=1
+only_here()
+assert [c[0] for c in calls].count("change")==1 and "stop" not in [c[0] for c in calls],state()
+assert host==live and len(said["choice"])==1 and not launched,state()
+assert w._hsw_cur.follow=="host" and len(plays)==1,state()
+w._hsw_cur=None
+host=movie
 reset()
 def independent(*a,**kw):
     if host:
@@ -1435,7 +1444,7 @@ def independent(*a,**kw):
     calls.append(["here"])
     return opened(2)
 sw.open_session=independent
-answer[0]=1
+answer[0]=2
 only_here()
 assert host is None and len(plays)==1 and not w._hsw_cur.follow,state()
 assert [c[0] for c in calls]==["session","stop","here"],state()
