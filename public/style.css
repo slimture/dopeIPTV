@@ -191,12 +191,6 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .lede { color: var(--muted); font-size: clamp(1.06rem, 2.2vw, 1.3rem); margin: 22px auto 0; max-width: 40em; line-height: 1.5; text-wrap: balance; }
 .cta-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 32px; align-items: center; justify-content: center; }
-.platnote { font-size: 13px; color: var(--faint); margin-top: 18px; }
-.platnote b { color: var(--muted); font-weight: 600; }
-.platnote .oses { white-space: nowrap; display: none; }
-.os-known .platnote .oses { display: inline; }
-.platnote::first-letter { text-transform: uppercase; }
-.platnote b.is-mine { color: var(--text); }
 
 /* The front page, December 2026: the headline beside the app, which its
    tabs show a view at a time; what dopeIPTV is not, in one line; the home
@@ -214,7 +208,6 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 .hero .lede { margin: 22px 0 0; max-width: 32em; text-wrap: pretty; }
 .hero .cta-row { justify-content: flex-start; margin-top: 30px; gap: 14px 26px; }
 .hero .cta-row .btn.primary { padding: 13px 24px; font-size: 16px; font-weight: 600; }
-.hero .platnote { margin: 18px 0 0; }
 .textlink { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; }
 .textlink.quiet { color: var(--text); }
 .textlink:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -254,14 +247,6 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
 .hv-in-live:focus-visible ~ .views-tabs .hv-tab-live, .hv-in-guide:focus-visible ~ .views-tabs .hv-tab-guide,
 .hv-in-mv:focus-visible ~ .views-tabs .hv-tab-mv, .hv-in-films:focus-visible ~ .views-tabs .hv-tab-films,
 .hv-in-music:focus-visible ~ .views-tabs .hv-tab-music { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* What it is not, in one line under the hero, a hairline over it. */
-.hero .trust { list-style: none; display: flex; flex-wrap: wrap; justify-content: space-around; gap: 14px 32px;
-  margin: 64px auto 0; padding-top: 28px; padding-bottom: 0;
-  background: linear-gradient(var(--line), var(--line)) top center / calc(100% - 48px) 1px no-repeat; }
-.trust li { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font-size: 16px; }
-.trust .ic { width: 20px; height: 20px; flex: none; color: var(--accent); fill: none; stroke: currentColor;
-  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* The home server: its heading centred, the app on a computer with the
    iPhone app in front of its corner, then what it does in four columns. */
@@ -443,9 +428,6 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   .split-lede { margin-inline: auto; }
 }
 @media (max-width: 640px) {
-  .hero .trust { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-items: start;
-    margin-top: 44px; padding-top: 22px; gap: 14px 18px; }
-  .trust li { font-size: 15px; }
   .hero + .srv { padding-top: 80px; }
   .srv-stage { margin-top: 36px; }
   #server .srv-list { grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 44px; }
@@ -468,7 +450,6 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   .front .apsec .apsec-grid { gap: 36px; }
   .front #server .srv-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; margin-top: 36px; }
   .front #server .srv-list li { justify-items: center; text-align: center; gap: 10px; }
-  .front #server .srv-list p { display: none; }
   .front #server .srv-more { margin-top: 32px; }
 }
 .tl-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--line-2); }
@@ -539,7 +520,18 @@ h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.03em; line-height:
 .srv .srv-list .ic { width: 28px; height: 28px; margin-top: 1px; color: var(--accent); fill: none; stroke: currentColor;
   stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .srv .srv-list h3 { margin: 0; font-family: var(--display); font-size: 1.06rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; }
-.srv .srv-list p { margin: 4px 0 0; color: var(--muted); font-size: 15.5px; line-height: 1.5; }
+/* Each says what it is for by itself; the whole of it leads to its answer in
+   the help. */
+.srv .srv-list li { position: relative; }
+.srv .srv-list h3 { font-size: 1.2rem; }
+.srv .srv-list h3 a { color: inherit; text-decoration: none; }
+.srv .srv-list h3 a::after { content: ""; position: absolute; inset: -10px; border-radius: 14px; }
+.srv .srv-list h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.srv .srv-list h3 .arr { width: 17px; height: 17px; margin-inline-start: 6px; vertical-align: -2px; fill: none;
+  stroke: var(--srv-accent, var(--accent)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+[dir="rtl"] .srv .srv-list h3 .arr { transform: scaleX(-1); }
+.srv .srv-list h3 a:focus-visible { outline: none; }
+.srv .srv-list h3 a:focus-visible::after { outline: 2px solid var(--srv-accent, var(--accent)); }
 .srv .srv-more { margin: 30px 0 0; font-weight: 600; }
 .feat .srv-more { margin: 12px 0 0; font-weight: 600; }
 :is(.srv, .feat) .srv-more a { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
@@ -2194,10 +2186,10 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
 /* ---- living details ---------------------------------------------------- */
 @media (prefers-reduced-motion: no-preference) and (min-width: 721px) {
   /* the hero arrives in steps (computers only: on a phone it is simply there) */
-  .hero h1, .hero .lede, .hero .cta-row, .hero .platnote, .hero .views {
+  .hero h1, .hero .lede, .hero .cta-row, .hero .views {
     animation: hero-in .6s ease-out both; }
   .hero h1 { animation-delay: .08s; } .hero .lede { animation-delay: .16s; }
-  .hero .cta-row { animation-delay: .24s; } .hero .platnote { animation-delay: .3s; }
+  .hero .cta-row { animation-delay: .24s; }
   .hero .views { animation-delay: .2s; }
   @keyframes hero-in { from { opacity: 0; transform: translateY(8px); } }
   /* the download cards lift a little under the pointer */
@@ -2235,10 +2227,10 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
    button glow and a few hearts light up in place - nothing moves. */
 @media (prefers-reduced-motion: reduce) {
   @media (min-width: 721px) {
-    .hero h1, .hero .lede, .hero .cta-row, .hero .platnote, .hero .views {
+    .hero h1, .hero .lede, .hero .cta-row, .hero .views {
       animation: calm-fade .7s ease-out both; }
     .hero h1 { animation-delay: .08s; } .hero .lede { animation-delay: .16s; }
-    .hero .cta-row { animation-delay: .24s; } .hero .platnote, .hero .views { animation-delay: .3s; }
+    .hero .cta-row { animation-delay: .24s; } .hero .views { animation-delay: .3s; }
   }
   .supband .supband-btn::after { transform: scale(1.08, 1.45); }
   .supband.is-live .supband-big { animation: calm-heart 3s ease-in-out 3; }

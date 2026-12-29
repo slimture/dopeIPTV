@@ -373,7 +373,7 @@ def test_the_apple_pages_ask_for_nothing(release, tmp_path):
 #: How each language writes "beta", as its texts about the Apple app do.
 BETA = re.compile("beta|bêta|bèta|بيتا|بتا|تجريبي|بیٹا|בטא|बीटा|ベータ|베타|бета|бете|беті|เบต้า|测试版", re.I)
 #: The texts that say the app is in beta, and what stands there in the store.
-BETA_KEYS = ["apple_news_go", "srv_a_p", "sp_app_p", "apple_desc", "help_server_apple_a", "help_more_away_a",
+BETA_KEYS = ["apple_news_go", "sp_app_p", "apple_desc", "help_server_apple_a", "help_more_away_a",
              "help_more_server_a", "help_more_appletv_a"]
 #: The Android app's, until that one is on Google Play (android.json).
 ANDROID_BETA_KEYS = ["android_desc", "android_intro", "android_sec_p", "android_go"]

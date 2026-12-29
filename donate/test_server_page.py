@@ -112,7 +112,7 @@ def _names(text, names):
 def test_it_names_no_other_iptv_player():
     for code in _codes():
         w = _words(code)
-        words = [w[k] for k in _keys()] + [w["srv_b_p"], w["meta_keywords"]]
+        words = [w[k] for k in _keys()] + [w["srv_b_h"], w["meta_keywords"]]
         for text in words:
             assert not _names(text, OTHERS), (code, text)
 
