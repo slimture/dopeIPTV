@@ -909,7 +909,12 @@ div.item { cursor: default; }
 .ib-rows { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--line); overscroll-behavior: contain; }
 .ib-rows h3 { margin: 0; padding: 14px 16px 6px; font-size: 13px; font-weight: 650; color: var(--text-2); }
 .ib-rows h3 .c { margin-inline-start: 6px; color: var(--muted); font-weight: 600; }
-.ib-found { margin: 0; padding: 10px 16px 4px; color: var(--muted); font-size: 13px; }
+.ib-title h2:focus { outline: none; }
+.ib-meanwhile { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; padding: 9px 12px; border-radius: 10px; font-size: 13.5px;
+  color: var(--text); background: color-mix(in srgb, var(--s3) 15%, transparent); }
+.ib-meanwhile[hidden] { display: none; }
+.ib-meanwhile span { flex: 1 1 220px; }
+.ib-found { display: flex; justify-content: space-between; gap: 10px; margin: 0; padding: 10px 16px 4px; color: var(--muted); font-size: 13px; }
 .ib-empty { margin: auto; padding: 48px 16px; text-align: center; color: var(--muted); font-size: 14px; }
 .ib-empty strong { display: block; color: var(--text); font-size: 16px; margin-bottom: 4px; }
 
@@ -1032,7 +1037,9 @@ div.item { cursor: default; }
 .ib-saved-none { margin: 0 !important; padding: 8px 12px; }
 .ib-save { display: flex; gap: 6px; padding: 6px; }
 .ib-save input { font: inherit; font-size: 14px; flex: 1; min-width: 0; color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); border: 0; border-radius: 9px; padding: 7px 10px; }
-.toast { position: fixed; z-index: 30; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 16px;
+.toasts { position: fixed; z-index: 30; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.toast[hidden] { display: none; }
+.toast { display: flex; align-items: center; gap: 16px;
   max-width: calc(100vw - 24px); padding: 11px 18px; border-radius: 14px; background: var(--text); color: var(--page); font-size: 14px; font-weight: 550;
   box-shadow: 0 10px 30px rgba(0, 0, 0, .28); }
 .toast .link { color: inherit; font-size: 14px; font-weight: 750; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
@@ -1076,12 +1083,15 @@ div.item { cursor: default; }
   .ib-list, .ib-conv { overflow: visible; }
   .ib-rows { overflow: visible; }
   .inbox:not(.reading) .ib-conv { display: none; }
+  .ib-list { overflow: clip; }
   .inbox.reading .ib-list { display: none; }
   .ib-scroll { overflow: visible; }
   .ib-back { display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; margin: -4px 0 -4px -8px; font: inherit; border: 0;
     border-radius: 50%; background: none; color: var(--accent); cursor: pointer; }
   .ib-back span { font-size: 32px; line-height: 1; margin-top: -6px; }
   .ib-head { position: sticky; top: 0; z-index: 5; background: var(--surface); border-radius: 16px 16px 0 0; }
+  .ib-bar { position: sticky; top: 0; z-index: 5; }
+  .ib-order .fb-select { min-height: 40px; }
   .ib-write { position: sticky; bottom: 0; z-index: 4; border-radius: 0 0 16px 16px; }
   /* The message open has the screen to itself. */
   .app:has(#tab-feedback:not([hidden]) .inbox.reading) .page-head, .app:has(#tab-feedback:not([hidden]) .inbox.reading) #fb-numbers { display: none; }
@@ -1107,8 +1117,8 @@ div.item { cursor: default; }
   .menu, .menu.up, .menu.from-start { position: fixed; inset: auto 10px calc(10px + env(safe-area-inset-bottom, 0px)); width: auto; max-width: none;
     max-height: 70vh; z-index: 25; }
   .menu-row { padding-block: 12px; }
-  .toast { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); width: max-content; }
-  .app:has(#tab-feedback:not([hidden]) .inbox.reading) ~ .toast { bottom: auto; top: calc(64px + env(safe-area-inset-top, 0px)); }
+  .toasts { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); width: max-content; }
+  .app:has(#tab-feedback:not([hidden]) .inbox.reading) ~ .toasts { bottom: auto; top: calc(64px + env(safe-area-inset-top, 0px)); }
 }
 @media (max-width: 900px) {
   .grid2, .reviews { grid-template-columns: minmax(0, 1fr); }

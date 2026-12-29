@@ -2098,6 +2098,15 @@ class Handler(BaseHTTPRequestHandler):
                                         by=user, known=known if type(known) is int else None)
             except feedback.Changed:
                 return self._send(409, {"ok": False, "error": "answered"})
+            except feedback.Gone:
+                return self._send(410, {"ok": False, "error": "gone"})
+            # What the admin chose to follow it: done here, so it happens
+            # though the page was left as the answer went.
+            then, on = data.get("then"), str(data.get("on") or "")
+            if ok and then in ("todo", "done", "fixed", "read"):
+                kept = feedback.after_reply(CONF.get("STATS_DIR", os.path.join(admin.SITE, "stats")),
+                                            on, data.get("group") is True, then)
+                return self._send(200, {"ok": True, "then": kept})
             return self._send(200 if ok else 400, {"ok": ok})
         if path in ("/admin/feedback-todo", "/admin/feedback-assign", "/admin/feedback-note",
                     "/admin/feedback-canned", "/admin/feedback-find", "/admin/feedback-here"):

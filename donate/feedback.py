@@ -473,6 +473,11 @@ def _desk(stats_dir: str, write: bool = False) -> dict:
     except (OSError, ValueError) as e:
         if write and isinstance(e, OSError) and not isinstance(e, FileNotFoundError):
             raise
+        if write and isinstance(e, ValueError):
+            # Damaged: put aside, never written over - the notes may be saved by hand.
+            os.replace(_desk_path(stats_dir), _desk_path(stats_dir) + ".bad")
+            print("[feedback] the admins' notes could not be read: kept as feedback-desk.json.bad",
+                  file=sys.stderr, flush=True)
         data = {}
     if not isinstance(data, dict):
         data = {}
@@ -540,6 +545,9 @@ def _remove(stats_dir: str, goes, groups: tuple[str, ...] = ()) -> int:
                 arch.pop(key, None)
             state["archived"] = arch
             _write_json(state_path, state)
+        # A problem with no report left: nobody has it in hand any more.
+        left = {_sig_key(str(r["sig"])) for _line, r, g in parsed if r and not g and r.get("sig")}
+        marks |= {_sig_key(str(r["sig"])) for _line, r, g in parsed if g and r and r.get("sig")} - left
         desk = _desk(stats_dir, write=True)
         if marks & set(desk["case"]):
             for key in marks:
@@ -763,9 +771,24 @@ def archive(stats_dir: str, key, on: bool) -> bool:
     return True
 
 
+def _there(stats_dir: str, keys: list[str]) -> list[str]:
+    """Those of *keys* that are still a report or a problem with one."""
+    rows = [r for r in _rows(stats_dir) if isinstance(r, dict) and not r.get("thread_of")]
+    known = {str(r.get("id")) for r in rows} | {_sig_key(str(r["sig"])) for r in rows if r.get("sig")}
+    return [k for k in keys if k in known]
+
+
 def _no_todo(stats_dir: str, keys: list[str], who: str = "") -> None:
     """Under _LOCK: *keys* no longer put back to be answered; *who*, when
-    nobody has them in hand, has."""
+    nobody has them in hand, has. What called it is done already, so a desk
+    that cannot be written is said in the log and stops nothing."""
+    try:
+        _off_todo(stats_dir, keys, who)
+    except OSError as e:
+        print(f"[feedback] the desk could not be written: {type(e).__name__}", file=sys.stderr, flush=True)
+
+
+def _off_todo(stats_dir: str, keys: list[str], who: str) -> None:
     desk = _desk(stats_dir, write=True)
     was = json.dumps(desk["case"], sort_keys=True)
     for k in keys:
@@ -782,7 +805,8 @@ def todo(stats_dir: str, key) -> bool:
     """A report or a problem (or several) back to what is to do: out of the
     archive, and kept there until answered or done."""
     keys = _keys(key)
-    if keys is None or not archive(stats_dir, keys, False):
+    keys = _there(stats_dir, keys or [])
+    if not keys or not archive(stats_dir, keys, False):
         return False
     with _LOCK:
         desk = _desk(stats_dir, write=True)
@@ -801,7 +825,8 @@ CANNED_TITLE, CANNED_TEXT, CANNED_MOST = 60, 1500, 60
 def assign(stats_dir: str, key, who: str) -> bool:
     """*who* has the reports or problems *key* in hand; "" for nobody."""
     keys = _keys(key)
-    if keys is None or (who and not _WHO.match(who)):
+    keys = _there(stats_dir, keys or [])
+    if not keys or (who and not _WHO.match(who)):
         return False
     with _LOCK:
         desk = _desk(stats_dir, write=True)
@@ -818,7 +843,7 @@ def _words(text, most: int) -> str:
 def note(stats_dir: str, key: str, text: str, by: str) -> bool:
     """A note on a report or a problem, for the other admins alone."""
     text = _words(text, NOTE_TEXT)
-    if not _ID.match(key or "") or not text or not _WHO.match(by or ""):
+    if not _ID.match(key or "") or not text or not _WHO.match(by or "") or not _there(stats_dir, [key]):
         return False
     with _LOCK:
         desk = _desk(stats_dir, write=True)
@@ -973,6 +998,10 @@ class Changed(Exception):
     """Somebody else answered since the page was read."""
 
 
+class Gone(Exception):
+    """The report or the problem was deleted since the page was read."""
+
+
 def add_reply(stats_dir: str, target: str, key: str, code: str, text: str = "", version: str = "",
               let_reply: bool | None = None, by: str = "", known: int | None = None) -> bool:
     """An answer to one report (*target* "report", its id) or to a group
@@ -981,7 +1010,8 @@ def add_reply(stats_dir: str, target: str, key: str, code: str, text: str = "", 
     *let_reply*: whether the person may reply to it - one report's answer
     only, never a group's; None: as its code has it ("needinfo" does).
     *by*: the admin who wrote it, for the admin page alone. *known*: how
-    many answers to it the page had - Changed when there are others now."""
+    many answers to it the page had - Changed when there are others now, and
+    Gone when what it answers is no longer kept."""
     if target not in ("report", "group") or code not in REPLY_CODES or not _ID.match(key or ""):
         return False
     text = _SURROGATE.sub("\ufffd", (text or "").strip()[:1500])
@@ -999,6 +1029,8 @@ def add_reply(stats_dir: str, target: str, key: str, code: str, text: str = "", 
         entry["by"] = by
     with _LOCK:
         data = _replies(stats_dir, write=True)
+        if known is not None and not _there(stats_dir, [key]):
+            raise Gone
         if known is not None and len(data[target].get(key) or []) != known:
             raise Changed
         data[target].setdefault(key, []).append(entry)
@@ -1007,6 +1039,20 @@ def add_reply(stats_dir: str, target: str, key: str, code: str, text: str = "", 
     if code == "fixed" and target == "group":
         mark(stats_dir, key, "fixed")
     return True
+
+
+def after_reply(stats_dir: str, key: str, group: bool, then: str) -> bool:
+    """What follows an answer on the report, or the problem (*group*), it was
+    written under: *then* "todo", "done", "fixed" - or "read", a problem
+    answered. False when it could not be kept; the answer went all the same."""
+    try:
+        if then == "fixed":
+            return mark(stats_dir, key, "fixed")
+        if group:
+            return mark(stats_dir, key, "new" if then == "todo" else "seen")
+        return todo(stats_dir, key) if then == "todo" else archive(stats_dir, key, True)
+    except OSError:
+        return False
 
 
 def _answers(row: dict, data: dict) -> list[dict]:
@@ -1290,7 +1336,7 @@ def summary(stats_dir: str, days: int) -> dict:
                       "build": _build(r), "sig": r.get("sig") or "", "preview": _preview(r),
                       "state": "new" if unread else _item_state(state, r),
                       "answerable": bool(r.get("reply")), "replies": len(answered["report"].get(r["id"], [])),
-                      "thread": len(fl), "last": last, "archived": _is_archived(arch, r),
+                      "thread": len(fl), "last": last, "said": _line(fl[-1].get("text") or "") if fl else "", "archived": _is_archived(arch, r),
                       "open": bool(_open_to(answers, fl)),
                       # They replied to the latest answer: the admin's turn.
                       "waiting": bool(fl and latest and fl[-1].get("to") == latest),
@@ -1338,7 +1384,11 @@ def _preview(row: dict) -> str:
         first = text.split("\n\n", 1)[0]
     else:
         first = row.get("sig") or text
-    return re.sub(r"\s+", " ", first)[:160]
+    return _line(first)
+
+
+def _line(text) -> str:
+    return re.sub(r"\s+", " ", str(text))[:160]
 
 
 #: What the app's short lists mean, for the plain text (feedback.js shows the same).

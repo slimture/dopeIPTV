@@ -204,6 +204,64 @@ def test_the_routes_are_the_signed_in_admins_alone():
         srv.server_close()
 
 
+def test_what_is_deleted_takes_no_answer_note_or_owner():
+    d = _fresh()
+    rid = _report(d)
+    feedback.delete(d, rid)
+    for key in (rid, "0123456789abcdef"):
+        for target in ("report", "group"):
+            try:
+                feedback.add_reply(d, target, key, "note", "Hello", by="anna", known=0)
+                raise AssertionError("answered what is not there")
+            except feedback.Gone:
+                pass
+        assert not feedback.note(d, key, "x", "anna") and not feedback.assign(d, key, "anna") and not feedback.todo(d, key)
+    assert not os.path.exists(os.path.join(d, "feedback-replies.json")) or \
+        not json.load(open(os.path.join(d, "feedback-replies.json"), encoding="utf-8"))["report"]
+    # A problem's last report gone: nothing of it is in anybody's hand.
+    rid, key = _error(d)
+    assert feedback.assign(d, key, "anna")
+    feedback.delete(d, rid)
+    assert key not in feedback._desk(d)["case"]
+
+
+def test_an_answer_stands_though_the_desk_cannot_be_written():
+    d = _fresh()
+    rid = _report(d)
+
+    def full(*_a):
+        raise OSError(28, "full")
+    was, feedback._off_todo = feedback._off_todo, full
+    try:
+        assert feedback.add_reply(d, "report", rid, "note", "Hello", by="anna", known=0)
+        assert feedback.archive(d, rid, True) and _one(d, rid)["replies"] == 1
+    finally:
+        feedback._off_todo = was
+
+
+def test_a_damaged_desk_is_put_aside_never_written_over():
+    d = _fresh()
+    rid = _report(d)
+    path = os.path.join(d, "feedback-desk.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write('{"case": {"half')
+    assert _one(d, rid)["who"] == "" and not os.path.exists(path + ".bad")     # read: left as it is
+    assert feedback.assign(d, rid, "anna")
+    with open(path + ".bad", encoding="utf-8") as fh:
+        assert fh.read() == '{"case": {"half'
+
+
+def test_what_follows_an_answer_is_done_with_it():
+    d = _fresh()
+    rid = _report(d)
+    assert feedback.after_reply(d, rid, False, "done") and _one(d, rid)["archived"]
+    assert feedback.after_reply(d, rid, False, "todo") and (_one(d, rid)["archived"], _one(d, rid)["todo"]) == (False, True)
+    assert feedback.after_reply(d, rid, False, "fixed") and _one(d, rid)["state"] == "fixed"
+    _rid, key = _error(d)
+    for then, state in (("read", "seen"), ("todo", "new"), ("done", "seen"), ("fixed", "fixed")):
+        assert feedback.after_reply(d, key, True, then) and feedback.summary(d, 0)["groups"][0]["state"] == state
+
+
 def test_two_with_the_same_message_open_see_each_other_for_a_while():
     srv, _stats, donate = _service()
     srv.server_close()

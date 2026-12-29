@@ -96,7 +96,7 @@ def test_what_is_written_is_what_they_read_kept_until_sent_and_can_be_taken_back
     js = _read("feedback.js")
     # No ready-made answer beside the words: the field alone is sent.
     assert 'code: "note", text: f.text.trim()' in js and "Known problem, being worked on" not in js
-    assert "function undoSend()" in js and "function keepDraft(" in js and '"pagehide"' in js
+    assert "function undoSend(o)" in js and "function keepDraft(" in js and '"pagehide"' in js
     assert "r.status === 409" in js and "known:" in js
     # The search is posted: its words are in no server log.
     assert 'send("/admin/feedback-find"' in js
