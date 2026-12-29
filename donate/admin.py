@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import math
 import os
 import re
 import sys
@@ -40,7 +41,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.dirname(HERE)                  # /usr/local/www/iptv: stats/, downloads.json
@@ -255,24 +256,48 @@ def _week(day: str) -> str:
     return (d - timedelta(days=d.weekday())).isoformat()
 
 
+def _part_of_month(whole: int, weeks: dict, have: set, want: set, count) -> int:
+    """How many different ones came on some days of a month of which only
+    numbers are left: *whole* different in all, *weeks* {monday: different}
+    and *count(day)* each day's. A whole week asked for alone is that
+    week's own number. Else it is worked out: the more of the month, the
+    fewer new faces a day brings, along the curve that gives a single day
+    its own number and the month its own (n different after a share x of the
+    comings: whole * x ** a) - never fewer than the fullest week or day in
+    it, never more than those summed, nor than the month."""
+    inside = want & have
+    comings = {d: max(0, count(d)) for d in have}
+    every, got = sum(comings.values()), sum(comings[d] for d in inside)
+    active = sum(1 for n in comings.values() if n)
+    if not whole or not got:
+        return 0
+    if have <= want:
+        return whole
+    least, most, covered = 0, 0, set()
+    for w, n in weeks.items():
+        wdays = {d for d in have if _week(d) == w}
+        if wdays and wdays <= inside:
+            least, most, covered = max(least, int(n or 0)), most + int(n or 0), covered | wdays
+    if covered == inside and most == least:
+        return least
+    rest = [comings[d] for d in inside - covered]
+    least, most = max([least, *rest]), min(whole, most + sum(rest))
+    bend = 1.0
+    if active > 1 and every > whole:
+        bend = min(1.0, max(0.0, math.log(whole * active / every) / math.log(active)))
+    return max(least, min(most, round(whole * (got / every) ** bend)))
+
+
 def _frozen_part(f: dict, days: list, per_day: dict):
     """Different visitors on *days* of a month whose hashes are gone, from
     its counts (stats_collect.freeze_months): the month's when the days hold
-    all of it, else its whole weeks' and the rest's per day (visitors over a
-    few days of a week are the days' summed). None as _union says."""
+    all of it, else worked out (_part_of_month). None as _union says."""
     want = set(days)
     have = set(f.get("days") or [])
     if any((per_day.get(d) or {}).get("visitors") and d not in have for d in want):
         return None
-    if have <= want:
-        return int(f.get("unique") or 0)
-    n, covered = 0, set()
-    for w, count in (f.get("weeks") or {}).items():
-        wdays = {d for d in have if _week(d) == w}
-        if wdays and wdays <= want:
-            n += int(count or 0)
-            covered |= wdays
-    return n + sum((per_day.get(d) or {}).get("visitors", 0) for d in want - covered)
+    return _part_of_month(int(f.get("unique") or 0), f.get("weeks") or {}, have, want,
+                          lambda d: (per_day.get(d) or {}).get("visitors", 0))
 
 
 def _sketches() -> dict:
@@ -359,8 +384,7 @@ def _judged(sketches, days: list, per_day: dict, frozen: dict | None = None) -> 
     """Over these days: the different visitors who showed they were people,
     those judged likely robots (and nothing else), and from which day visits
     were judged - a day counted before that was not. A month whose sketches
-    are gone counts with its numbers when the days hold all of it, else as
-    not judged."""
+    are gone counts with its numbers, or the days' part of them."""
     fields = sketches if isinstance(sketches, _Fields) else _Fields(sketches)
     frozen = frozen or {}
     want = set(days)
@@ -369,10 +393,13 @@ def _judged(sketches, days: list, per_day: dict, frozen: dict | None = None) -> 
     n_robots = max(0, fields.count(judged, "u") - fields.count(judged, "n"))
     for f in frozen.values():
         fj = set(f.get("judged") or [])
-        if fj and fj <= want:
-            judged += sorted(fj)
-            n_people += int(f.get("people") or 0)
-            n_robots += int(f.get("robots") or 0)
+        if fj and fj & want:
+            judged += sorted(fj & want)
+            # Part of the month: the same part of them as of its visitors.
+            whole = int(f.get("unique") or 0)
+            part = 1.0 if fj <= want else (_frozen_part(f, sorted(fj & want), per_day) or 0) / whole if whole else 0.0
+            n_people += round(int(f.get("people") or 0) * part)
+            n_robots += round(int(f.get("robots") or 0) * part)
     judged_set = set(judged)
     left_out = [(per_day.get(d) or {}).get("robots") or {} for d in days]
     return {"people": n_people, "robots": n_robots,
@@ -385,8 +412,8 @@ def _judged(sketches, days: list, per_day: dict, frozen: dict | None = None) -> 
 def _apps_union(fields, days: list, per_day: dict, frozen: dict, system: str = "") -> int:
     """Different apps that asked for the newest version on these days (all,
     or one *system*'s) - per month from the days' sketches ("a", "a:<system>"),
-    a month whose sketches are gone from its numbers when the days hold all
-    of it, else its days' counts summed. Months are summed: an app is its
+    a month whose sketches are gone from its numbers, or what the days'
+    part of them comes to (_part_of_month). Months are summed: an app is its
     month's own mark, as a visitor is."""
     kind = "a:" + system if system else "a"
     by_month: dict = {}
@@ -396,8 +423,12 @@ def _apps_union(fields, days: list, per_day: dict, frozen: dict, system: str = "
     for m, ds in by_month.items():
         f = frozen.get(m) or {}
         have = set(f.get("app_days") or [])
-        if have and have <= set(ds):
-            total += int((f.get("app_systems") or {}).get(system, 0) if system else f.get("apps") or 0)
+        if have:
+            def asked(d: str) -> int:
+                row = per_day.get(d) or {}
+                return int((row.get("app_os") or {}).get(system, 0) if system else row.get("apps", 0))
+            whole = int((f.get("app_systems") or {}).get(system, 0) if system else f.get("apps") or 0)
+            total += _part_of_month(whole, {} if system else f.get("app_weeks") or {}, have, set(ds), asked)
             continue
         known = [d for d in ds if d in fields and kind in (fields.sketches.get(d) or {})]
         total += fields.count(known, kind) if known else 0
@@ -503,7 +534,8 @@ def installs(per_day: dict, range_days: list, stats: dict, today: str) -> dict:
     }
 
 
-def apps(fields, per_day: dict, frozen: dict, range_days: list, bucket_days: dict, stats: dict) -> dict:
+def apps(fields, per_day: dict, frozen: dict, range_days: list, bucket_days: dict, stats: dict,
+         parts: set | frozenset = frozenset()) -> dict:
     """The apps in use over the days asked (stats_collect.py _app_check): the
     different apps, in all and per system, per day, week or month as the
     series' buckets; the new ones; app-days by version, channel, processor
@@ -511,7 +543,7 @@ def apps(fields, per_day: dict, frozen: dict, range_days: list, bucket_days: dic
     new apps with how many were still in use 7 and 30 days later."""
     series = {}
     for key_b, ds in bucket_days.items():
-        series[key_b] = {"apps": _apps_union(fields, ds, per_day, frozen),
+        series[key_b] = {"part": key_b in parts, "apps": _apps_union(fields, ds, per_day, frozen),
                          "new": sum((per_day.get(d) or {}).get("apps_new", 0) for d in ds)}
     lists: dict = {k: {} for k in ("app_os", "app_versions", "app_channels", "app_cpu", "app_countries",
                                    "apps_new_os", "apps_new_countries")}
@@ -623,6 +655,17 @@ def _updates(row: dict) -> int:
     return sum((row.get("updates") or {}).values())
 
 
+def _summed(per_day: dict, days: list) -> dict:
+    out = dict.fromkeys((*SUMMED, "downloads", "updates"), 0)
+    for d in days:
+        row = per_day.get(d) or {}
+        for k in SUMMED:
+            out[k] += _timed(row) if k == "timed" else row.get(k, 0)
+        out["downloads"] += sum((row.get("downloads") or {}).values())
+        out["updates"] += _updates(row)
+    return out
+
+
 def data(days: int, stats_dir: str, downloads_json: str, key: str, api_version: str = "") -> dict:
     """The numbers for the last *days* days (0: all of them): totals and
     the same span before it, a series per day - per week for a year, per
@@ -670,21 +713,25 @@ def data(days: int, stats_dir: str, downloads_json: str, key: str, api_version: 
             u = _union(fields, ds, per_day, frozen)
             if u is not None:
                 buckets[key_b]["visitors"] = u
-    series = [dict(date=k, **v) for k, v in sorted(buckets.items())]
+    def part(key_b: str) -> bool:
+        """A point that does not hold all of its day, week or month."""
+        d = date.fromisoformat(key_b)
+        full = 1 if step == "day" else 7 if step == "week" else (_bucket(d + timedelta(days=32), "month") - d).days
+        return today.isoformat() in bucket_days[key_b] or len(bucket_days[key_b]) < full
+    series = [dict(date=k, part=part(k), **v) for k, v in sorted(buckets.items())]
     totals["unique"] = _union(fields, range_days, per_day, frozen)
 
-    before = None
-    if days:
-        before = dict.fromkeys(SUMMED, 0)
-        before["downloads"] = before["updates"] = 0
-        prev_days = [(first - timedelta(days=i)).isoformat() for i in range(1, days + 1)]
-        for iso in prev_days:
-            row = per_day.get(iso) or {}
-            for k in SUMMED:
-                before[k] += _timed(row) if k == "timed" else row.get(k, 0)
-            before["downloads"] += sum((row.get("downloads") or {}).values())
-            before["updates"] += _updates(row)
-        before["unique"] = _union(fields, prev_days, per_day, frozen)
+    judged = _judged(fields, range_days, per_day, frozen)
+    if totals["unique"] is not None:            # two estimates, never one past the other
+        judged["people"] = min(judged["people"], totals["unique"])
+
+    # The comparison: this period's whole days (today is not over) against as
+    # many just before it - and only where all of those were counted, or the
+    # change would be the counting's own beginning.
+    whole = before = None
+    prev_days = [(first - timedelta(days=i)).isoformat() for i in range(1, days)]
+    if prev_days and per_day and min(per_day) <= prev_days[-1]:
+        whole, before = (_summed(per_day, ds) for ds in (range_days[:-1], prev_days))
 
     don = donations(key, api_version)
     since = datetime.combine(first, datetime.min.time()).astimezone().timestamp()
@@ -725,8 +772,9 @@ def data(days: int, stats_dir: str, downloads_json: str, key: str, api_version: 
             ref_pages[v["ref_page"]] = ref_pages.get(v["ref_page"], 0) + 1
     sums["ref_pages"] = ref_pages
     return {
-        "apps": apps(fields, per_day, frozen, range_days, bucket_days, stats),
-        "installs": installs(per_day, range_days, stats, today.isoformat()),
+        "apps": apps(fields, per_day, frozen, range_days, bucket_days, stats,
+                     {x["date"] for x in series if x["part"]}),
+        "installs": installs(per_day, range_days, stats, datetime.now(timezone.utc).date().isoformat()),
         "tips": tips(per_day, range_days, kept_visits),
         "by_channel": by_channel(stats_dir, first.isoformat(), today.isoformat()),
         "days": days,
@@ -737,7 +785,8 @@ def data(days: int, stats_dir: str, downloads_json: str, key: str, api_version: 
         "trouble": _trouble(),
         "today": {k: (per_day.get(today.isoformat()) or {}).get(k, 0) for k in ("views", "visitors")},
         "totals": totals,
-        "judged": _judged(fields, range_days, per_day, frozen),
+        "judged": judged,
+        "whole": whole,
         "before": before,
         "series": series,
         "top": {k: _top(v) for k, v in sums.items()},

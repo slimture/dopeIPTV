@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 
 FIELDS = ("day", "start", "hour", "wd", "id", "country", "channel", "site", "source", "os", "osv",
           "browser", "bv", "device", "screen", "lang", "blang", "pages", "paths", "time",
-          "dl", "files", "donate", "ret", "kind", "acts")
+          "dl", "dls", "files", "donate", "ret", "kind", "acts")
 
 
 def _days(stats_dir: str, first: str) -> list:
@@ -37,6 +37,32 @@ def _visits(stats_dir: str, day: str) -> list:
         return got if isinstance(got, list) else []
     except (OSError, ValueError):
         return []
+
+
+FILES_MAX = 40              # a visit's files named; how many there were is beside them
+
+
+def _whole(visits: list) -> list:
+    """A day's visits with what was downloaded on the visit that saw a page.
+    A file fetched after the visit's half hour is kept as a visit of its own
+    without a page (stats_collect.py): here it goes to the same visitor's
+    latest visit before it, so a share of the visits is of visits that saw
+    the site, as on the overview. A robot's stays by itself."""
+    out: list = []
+    latest: dict = {}
+    for v in sorted((v for v in visits if isinstance(v, dict)), key=lambda v: v.get("start") or 0):
+        if v.get("pages"):
+            v = dict(v)
+            if v.get("kind") != "robot":
+                latest[v.get("id")] = v
+            out.append(v)
+        elif v.get("downloads"):
+            on = latest.get(v.get("id")) if v.get("kind") != "robot" else None
+            if on is None:
+                out.append(v)
+            else:
+                on["downloads"] = [*(on.get("downloads") or []), *v["downloads"]]
+    return out
 
 
 def row(v: dict, day: str) -> list:
@@ -63,7 +89,7 @@ def row(v: dict, day: str) -> list:
             lang if re.fullmatch(r"[a-z]{2,3}", lang) else "en",
             blang if re.fullmatch(r"[a-z]{2,3}", blang) else "",
             len(v.get("pages") or []), paths, v.get("time") or 0,
-            sorted({platform_of(d[1]) for d in downloads}), [d[1] for d in downloads][:5],
+            sorted({platform_of(d[1]) for d in downloads}), len(downloads), [d[1] for d in downloads][:FILES_MAX],
             int("donate" in events), v.get("returning") or 0,
             v.get("kind") or "unknown", [a[1:] for a in v.get("acts") or []]]
 
@@ -74,7 +100,7 @@ def rows(stats_dir: str, days: int) -> dict:
     first = (today - timedelta(days=days - 1)).isoformat() if days > 0 else ""
     out = []
     for day in _days(stats_dir, first):
-        out += [row(v, day) for v in _visits(stats_dir, day) if v.get("pages") or v.get("downloads")]
+        out += [row(v, day) for v in _whole(_visits(stats_dir, day))]
     return {"fields": list(FIELDS), "rows": out, "first": first, "last": today.isoformat()}
 
 

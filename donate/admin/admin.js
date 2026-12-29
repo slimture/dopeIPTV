@@ -130,16 +130,17 @@
   // One point of the series: a day, a week (from its Monday) or a month.
   function per() { return data.step === "week" ? "week" : data.step === "month" ? "month" : "day"; }
   function tickLabel(iso) { return per() === "month" ? monthFmt.format(day(iso)) : dayFmt.format(day(iso)); }
-  // A week or month still under way is drawn dashed and pale, and says so.
-  function partial(i) { return per() !== "day" && i === data.series.length - 1; }
+  // A day, week or month still under way, or one the period begins in the
+  // middle of (admin.py: "part"), is drawn dashed and pale, and says so.
+  function partial(i) { return !!(data.series[i] || {}).part; }
   function pointLabel(iso, i) {
-    const soFar = i !== undefined && partial(i) ? " (so far)" : "";
+    const soFar = i === undefined || !partial(i) ? "" : i === data.series.length - 1 ? " (so far)" : " (part of it)";
     if (per() === "month") { return longMonth.format(day(iso)) + soFar; }
     if (per() === "week") { return "Week of " + dateFmt.format(day(iso)) + soFar; }
-    return longDay.format(day(iso));
+    return longDay.format(day(iso)) + soFar;
   }
   function periodText() {
-    return days === 365 ? "the 12 months before" : "the " + days + " days before";
+    return days === 365 ? "the 12 months before" : "the " + (days - 1) + " days before";
   }
   function status(text) { $("status").textContent = text || ""; }
 
@@ -193,6 +194,7 @@
     if (before === undefined) { return ""; }
     if (!before) { return now ? "new" : ""; }
     const p = Math.round((now - before) / before * 100);
+    if (!p) { return "as many"; }
     return (p > 0 ? "▲ " : p < 0 ? "▼ " : "") + Math.abs(p) + "%";
   }
   // *also*: a line under the note that shows with the comparison too.
@@ -256,29 +258,34 @@
     const T = data.totals, B = data.before || {}, S = data.series, A = data.apps;
     const unique = T.unique !== null && T.unique !== undefined;
     const people = unique ? T.unique : T.visitors;
-    const peopleBefore = unique ? B.unique : B.visitors;
+    // Whole days against as many whole days before them, today left out;
+    // nothing to say where the days before were not all counted. People by
+    // the visitors a day had: that is counted the same way in every period.
+    const N = data.whole || {};
     const when = days === 0 ? "Since counting began" : days === 365 ? "The last 12 months" : "The last " + days + " days";
     const box = $("summary");
     const head = mk("div", "sum-head");
     const line = mk("p", "sentence");
     const strong = (t) => mk("strong", "", t);
-    line.append(strong(num.format(people)), document.createTextNode(people === 1 ? " person found dopeIPTV and " : " people found dopeIPTV and "),
-                strong(num.format(T.downloads)), document.createTextNode(" downloaded it."));
+    line.append(strong(num.format(people)), document.createTextNode(!unique ? (people === 1 ? " visitor-day on the site, and " : " visitor-days on the site, and ")
+                  : people === 1 ? " person found dopeIPTV and " : " people found dopeIPTV and "),
+                strong(num.format(T.downloads)), document.createTextNode(unique ? " downloaded it." : " downloads."));
     head.append(mk("div", "when", when), line);
     const judged = judgedLine();
     if (judged) { head.append(mk("div", "judged", judged)); }
     head.append(mk("div", "today", "Today so far: " + num.format(data.today.visitors) + " visitors · " +
                    num.format(data.today.views) + " page views"));
-    const vs = days ? "vs " + periodText() : "";
+    const vs = data.before ? "a day, vs " + periodText() : "";
+    const whole = (S) => S.filter((d) => !d.part);
     const stats = mk("div", "bigs");
     stats.append(
-      bigStat(unique ? "People" : "Visits", num.format(people), days ? change(people, peopleBefore) : null,
-              spark(S.map((d) => d.visitors), "s1"), "", vs),
-      bigStat("Downloads", num.format(T.downloads), days ? change(T.downloads, B.downloads) : null,
-              spark(S.map((d) => d.downloads), "s3"), "", num.format(data.downloads_all_time) + " all time"));
+      bigStat(unique ? "People" : "Visits", num.format(people), change(N.visitors, B.visitors),
+              spark(whole(S).map((d) => d.visitors), "s1"), "", vs),
+      bigStat("Downloads", num.format(T.downloads), change(N.downloads, B.downloads),
+              spark(whole(S).map((d) => d.downloads), "s3"), "", num.format(data.downloads_all_time) + " all time"));
     // The app in use: different copies that asked in the period.
     if (A) {
-      stats.append(bigStat("Apps in use", num.format(A.total || 0), null, spark((A.series || []).map((d) => d.apps), "s1"), "",
+      stats.append(bigStat("Apps in use", num.format(A.total || 0), null, spark(whole(A.series || []).map((d) => d.apps), "s1"), "",
                            num.format(A.new || 0) + ((A.new || 0) === 1 ? " new copy" : " new copies")));
     }
     box.replaceChildren(head, stats);
@@ -312,7 +319,7 @@
   }
 
   function tiles() {
-    const T = data.totals, B = data.before || {};
+    const T = data.totals, B = data.before || {}, N = data.whole || {};
     // Different people over the whole span where the hashes reach (400
     // days); visits are a person on a day, summed.
     const unique = T.unique !== null && T.unique !== undefined;
@@ -327,14 +334,14 @@
     // The secondary numbers, under the summary's three.
     $("kpis").replaceChildren(
       tile("Visits", num.format(T.visits || T.visitors), num.format(T.returning || 0) + " by returning visitors",
-           delta(T.visits || T.visitors, B.visits || B.visitors)),
+           delta(N.visits, B.visits)),
       tile("Page views", num.format(T.views), "from " + num.format(T.requests || 0) + " page requests, robots included",
-           delta(T.views, B.views)),
+           delta(N.views, B.views)),
       tile("Time per visit", timed ? duration(avg) : "–",
            timed ? bounce + "% left within 10 s" + (untimed ? " · " + num.format(untimed) + " without a time" : "") : "", "", true),
       // The app updating itself through dopeiptv.org: people who keep it,
       // never counted among the downloads above.
-      tile("Updates from the app", num.format(T.updates || 0), "", delta(T.updates || 0, B.updates), false, updatesNote())
+      tile("Updates from the app", num.format(T.updates || 0), "", delta(N.updates, B.updates), false, updatesNote())
     );
     void visitorsNote;
   }
@@ -424,15 +431,19 @@
     const n = S.length;
     const x = (i) => f.m.l + (n === 1 ? 0 : (f.W - f.m.l - f.m.r) * i / (n - 1));
     xTicks(f, n, x);
-    const done = partial(n - 1) && n > 1 ? n - 1 : n;
+    const done = partial(n - 1) && n > 1 ? n - 1 : n, from = partial(0) && done > 2 ? 1 : 0;
     const path = (key, from, to) => S.slice(from, to).map((d, j) =>
       (j ? "L" : "M") + x(from + j).toFixed(1) + " " + f.y(d[key]).toFixed(1)).join("");
     if (done > 1) {
-      svg("path", { d: path("visitors", 0, done) + `L${x(done - 1).toFixed(1)} ${f.y(0)}L${x(0).toFixed(1)} ${f.y(0)}Z`,
+      svg("path", { d: path("visitors", from, done) + `L${x(done - 1).toFixed(1)} ${f.y(0)}L${x(from).toFixed(1)} ${f.y(0)}Z`,
                     class: "area a1" }, f.s);
     }
-    svg("path", { d: path("views", 0, done), class: "line l2" }, f.s);
-    svg("path", { d: path("visitors", 0, done), class: "line l1" }, f.s);
+    svg("path", { d: path("views", from, done), class: "line l2" }, f.s);
+    svg("path", { d: path("visitors", from, done), class: "line l1" }, f.s);
+    if (from) {
+      svg("path", { d: path("views", 0, 2), class: "line l2 dash" }, f.s);
+      svg("path", { d: path("visitors", 0, 2), class: "line l1 dash" }, f.s);
+    }
     if (done < n) {
       svg("path", { d: path("views", n - 2, n), class: "line l2 dash" }, f.s);
       svg("path", { d: path("visitors", n - 2, n), class: "line l1 dash" }, f.s);
@@ -534,22 +545,27 @@
   }
   // A card's longer words behind a "?" in its head: the numbers stay in
   // sight, what they count a click away.
+  // What was opened stays open when new numbers draw the cards again.
   let helpN = 0;
+  const opened = new Set();
+  function staysOpen(key, open) { if (open) { opened.add(key); } else { opened.delete(key); } }
   function explain(card, text) {
     let head = card.querySelector(".card-head");
     if (!head) { head = mk("div", "card-head"); card.prepend(head); }
     const p = typeof text === "string" ? mk("p", "explain", text) : text;
     p.classList.add("explain");
     p.id = p.id || "help-" + (++helpN);
-    p.hidden = true;
+    const named = card.querySelector("h2, h3"), key = "?" + (named ? named.textContent : "");
+    p.hidden = !opened.has(key);
     const b = mk("button", "help-btn", "?");
     b.type = "button";
     b.title = "What this counts";
     b.setAttribute("aria-label", "What this counts");
     b.setAttribute("aria-controls", p.id);
-    b.setAttribute("aria-expanded", "false");
+    b.setAttribute("aria-expanded", p.hidden ? "false" : "true");
     b.addEventListener("click", () => {
       p.hidden = !p.hidden;
+      staysOpen(key, !p.hidden);
       b.setAttribute("aria-expanded", p.hidden ? "false" : "true");
     });
     head.append(b);
@@ -618,16 +634,17 @@
     if (rows.length <= SHOWN) { return ul; }
     const box = mk("div"), more = mk("button", "link more");
     more.type = "button";
-    let open = false;
+    const key = "+" + title;
+    let open = opened.has(key);
     const label = () => { more.textContent = open ? "Show the top " + SHOWN : "Show all " + num.format(rows.length); };
-    more.addEventListener("click", () => {
-      open = !open;
+    const draw = () => {
       ul.querySelectorAll("li").forEach((li, i) => {
         if (i >= SHOWN && li.dataset.k !== "other") { li.hidden = !open; }
       });
       label();
-    });
-    label();
+    };
+    more.addEventListener("click", () => { open = !open; staysOpen(key, open); draw(); });
+    draw();
     box.append(ul, more);
     return box;
   }
@@ -800,7 +817,11 @@
         cohorts.map((c) => [[mon(c.month), ""], [num.format(c.started), "num"]].concat(after.map((n) => {
           const got = c.kept[String(n)];
           if (got === undefined) { return ["–", "num", "Not yet " + n + (n === 1 ? " month" : " months") + " on"]; }
-          return [num.format(got) + " · " + pct(got, c.started), "num", num.format(got) + " of " + num.format(c.started) + " still in use"];
+          // The month it is counted in is not over.
+          const at = new Date(c.month + "-15T12:00:00"), today = new Date();
+          at.setMonth(at.getMonth() + n);
+          const soFar = at.getFullYear() === today.getFullYear() && at.getMonth() === today.getMonth() ? " so far" : "";
+          return [num.format(got) + " · " + pct(got, c.started) + soFar, "num", num.format(got) + " of " + num.format(c.started) + " still in use" + soFar];
         })))));
     }
     explain(kept, "A copy belongs to the month it was first started, and counts as in use a month " +
@@ -923,7 +944,6 @@
     // The exact pages that linked here, before the tagged links: each one's
     // arrow opens the page itself.
     if ((L.ref_pages || []).length) {
-      // Counted per day only: a visit kept never says which page brought it.
       const pages = rankList(L.ref_pages, (k) => k === "other" ? "Other pages" : k, null, "Page that linked");
       pages.querySelectorAll("li").forEach((li) => {
         const k = li.dataset.k;
@@ -931,7 +951,7 @@
       });
       const tagged = sites.querySelector("h3.subhead");
       sites.insertBefore(pages, tagged);
-      sites.insertBefore(mk("h3", "subhead", "Exact pages"), pages);
+      sites.insertBefore(mk("h3", "subhead", "Exact pages" + (!days || days > (data.visits_days || KEPT) ? " \u00b7 the last " + (data.visits_days || KEPT) + " days" : "")), pages);
     }
     explain(sites, "The exact page shows when the site that linked sends it - many send only their " +
       "address (Google, Facebook and X always do). Tagged links carry ?ref=name, e.g. dopeiptv.org/?ref=github: " +
@@ -1598,6 +1618,8 @@
             v.set = kind || undefined;
             v.kind = kind || v.kind;
             v.why = kind ? "admin" : v.why;
+            delete v.f;                          // the log tools' reading of it (logtools.js facts)
+            if (window.AdminAnalysis) { window.AdminAnalysis.stale(); }
             box.replaceChildren(mk("span", "muted", kind ? "Saved: counted as " + (kind === "robot" ? "a robot" : "a person") +
               " from now on." : "Saved: the rules judge it again."));
             row.classList.toggle("robot", kind === "robot");
@@ -1869,6 +1891,9 @@
   }
   // Someone is choosing something (a list open, a field being typed in) or
   // reading a chart's tooltip: a redraw now would pull it away.
+  // A value out of the address, which anyone can have typed: as it stands
+  // where it is not what an address holds.
+  function decoded(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
   function busyHere() {
     const ae = document.activeElement;
     return (ae && /^(SELECT|INPUT|TEXTAREA)$/.test(ae.tagName)) || !$("tip").hidden;
@@ -1878,7 +1903,7 @@
     fetch("/admin/data?days=" + days, { credentials: "same-origin", cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!d || d.days !== data.days) { return; }
+        if (!d || d.days !== days) { return; }          // another period chosen meanwhile
         data = d; overviewStale = false;
         if (tab === "overview" && !busyHere()) { render(); markSeen(); } else { overviewStale = true; }
         if (d.dl) { dlCounts = d.dl; drawDl(); }
@@ -1965,7 +1990,7 @@
     drawDl();
     const f = logFilter;
     ["day-prev", "day-pick", "day-next", "spans"].forEach((id) => { $(id).hidden = !!f; });
-    $("filter-clear").hidden = !f || depth() > 0;
+    $("filter-clear").hidden = !f;
     $("filter-clear").textContent = f && f.back === "analysis" ? "\u2039 Back to the analysis" : "\u2039 Back";
     $("analyse-this").hidden = !(f && f.by && FIND_DIMS[f.by] && window.AdminAnalysis);
     document.querySelectorAll("#spans button").forEach((b) => b.setAttribute("aria-checked", b.dataset.span === logSpan ? "true" : "false"));
@@ -1995,10 +2020,10 @@
     ut.textContent = upsHidden ? "Show updates" : "Hide updates";
     ut.setAttribute("aria-pressed", upsHidden ? "false" : "true");
     const tog = $("robots-toggle");
-    tog.hidden = !robots;
+    tog.hidden = !robots || !!(f && f.robots);
     tog.textContent = showRobots ? "Hide robots" : "Show robots";
     tog.setAttribute("aria-pressed", showRobots ? "true" : "false");
-    const list = showRobots ? logList : logList.filter((v) => v.kind !== "robot");
+    const list = showRobots || (f && f.robots) ? logList : logList.filter((v) => v.kind !== "robot");
     const none = f ? "No visits kept for this." : "No visits this " + logSpan + ".";
     const many = !!f || logSpan !== "day";
     const row = (v) => (isUpdate(v) ? updateRow(v, many) : visitRow(v, many));
@@ -2018,7 +2043,7 @@
     logFilter = { by: by, value: value, label: label };
     logVisitor = "";
     logList = [];
-    if (window.LogTools) { window.LogTools.reset(); }
+    if (window.LogTools) { window.LogTools.clear(); }
     setTab("visitors", true);
     $("visitor-head").hidden = true;
     $("visit-list").replaceChildren(mk("p", "muted", "Loading…"));
@@ -2032,11 +2057,11 @@
   }
   // A group of the Analysis tab, one by one: the visits its rows name
   // ([day, start, id]), the newest first; analysis.py caps them.
-  function showGroup(label, keys) {
-    logFilter = { label: label, back: "analysis", keys: keys };
+  function showGroup(label, keys, withRobots) {
+    logFilter = { label: label, back: "analysis", keys: keys, robots: !!withRobots };
     logVisitor = "";
     logList = [];
-    if (window.LogTools) { window.LogTools.reset(); }
+    if (window.LogTools) { window.LogTools.clear(); }
     setTab("visitors", true);
     $("visitor-head").hidden = true;
     $("visit-list").replaceChildren(mk("p", "muted", "Loading…"));
@@ -2194,7 +2219,7 @@
       const p = new URLSearchParams();
       const f = logFilter;
       if (logVisitor) { p.set("visitor", logVisitor); }
-      else if (f && f.keys) { p.set("group", "1"); extra = { keys: f.keys, label: f.label }; }
+      else if (f && f.keys) { p.set("group", "1"); extra = { keys: f.keys, label: f.label, robots: f.robots }; }
       else if (f && f.by) { p.set("by", f.by); p.set("value", f.value); p.set("label", f.label); }
       else { p.set("span", logSpan); if (logDay && !logNow) { p.set("day", logDay); } }
       const t = !logVisitor && window.LogTools ? window.LogTools.toHash() : "";
@@ -2238,13 +2263,14 @@
     const p = new URLSearchParams(h.indexOf("?") >= 0 ? h.slice(h.indexOf("?") + 1) : "");
     const st = history.state || {};
     if (name === "visitors") {
-      if (window.LogTools) { window.LogTools.fromHash(p.get("f") || ""); }
+      const narrowed = () => { if (window.LogTools) { window.LogTools.fromHash(p.get("f") || ""); } };
+      narrowed();
       if (p.get("visitor")) { return showVisitor(p.get("visitor")); }
       if (p.get("group")) {
-        if (Array.isArray(st.keys)) { return showGroup(st.label || "Visits", st.keys); }
+        if (Array.isArray(st.keys)) { showGroup(st.label || "Visits", st.keys, st.robots); return narrowed(); }
         if (window.AdminAnalysis) { return setTab("analysis"); }
       }
-      if (p.get("by") && p.get("value")) { return showFiltered(p.get("by"), p.get("value"), p.get("label") || p.get("value")); }
+      if (p.get("by") && p.get("value")) { showFiltered(p.get("by"), p.get("value"), p.get("label") || p.get("value")); return narrowed(); }
       if (["day", "week", "month", "year"].indexOf(p.get("span")) >= 0) { logSpan = p.get("span"); }
       if (/^\d{4}-\d\d-\d\d$/.test(p.get("day") || "")) { logDay = p.get("day"); }
       return setTab("visitors");
@@ -2422,7 +2448,8 @@
     showTip: showTip, hideTip: hideTip, tipRow: tipRow, PAGE_NAMES: PAGE_NAMES, langNames: langNames,
     helpName: helpName, writeHash: writeHash, step: navStep, back: back, from: from, listCard: listCard, rankList: rankList,
     showFiltered: (by, value, label) => { navStep(); showFiltered(by, value, label); },
-    showGroup: (label, keys) => { navStep(); showGroup(label, keys); },
+    showGroup: (label, keys, withRobots) => { navStep(); showGroup(label, keys, withRobots); },
+    busy: busyHere, decoded: decoded,
     days: reach,
     spanText: () => { const n = reach(); return n ? (n === 365 ? "the last 12 months" : "the last " + n + " days") : "everything kept"; },
     since: since, stars: stars, explain: explain, home: () => { if (tab === "home") { home(); } },
