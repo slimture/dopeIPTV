@@ -834,7 +834,7 @@
     "wla_leave_p": "Ovime se tvoja adresa uklanja s liste čekanja za testiranje dopeIPTV-a na Androidu.",
     "wla_closed_h": "Aplikacija je sada na Google Playu",
     "android_does_guide": "Vodič u mreži, program svakog kanala sat po sat",
-    "android_does_home": "Može se upariti s dopeIPTV-ovim kućnim poslužiteljem na tvom računalu – u fazi testiranja",
+    "android_does_home": "Može se upariti s dopeIPTV-ovim kućnim poslužiteljem na tvom računalu[beta] – u fazi testiranja[/beta]",
     "android_does_favs": "Favoriti, vlastiti popisi i nastavak gledanja, spremljeni na tvom uređaju",
     "android_need_more": "Android 8.0 ili noviji: telefon, tablet ili televizor s Android TV-om ili Google TV-om.",
     "android_sec_h": "dopeIPTV za Android.",

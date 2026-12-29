@@ -834,7 +834,7 @@
     "wla_leave_p": "Ваш адрес будет удалён из листа ожидания на тест dopeIPTV для Android.",
     "wla_closed_h": "Приложение уже в Google Play",
     "android_does_guide": "Телегид в виде сетки: передачи каждого канала по часам",
-    "android_does_home": "Можно связать с домашним сервером dopeIPTV на вашем компьютере — сейчас тестируется",
+    "android_does_home": "Можно связать с домашним сервером dopeIPTV на вашем компьютере[beta] — сейчас тестируется[/beta]",
     "android_does_favs": "Избранное, собственные списки и «Продолжить просмотр» — хранятся на вашем устройстве",
     "android_need_more": "Android 8.0 или новее: телефон, планшет или телевизор с Android TV или Google TV.",
     "android_sec_h": "dopeIPTV для Android.",

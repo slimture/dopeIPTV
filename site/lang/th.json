@@ -834,7 +834,7 @@
     "wla_leave_p": "การดำเนินการนี้จะลบอีเมลของคุณออกจากรายชื่อรอทดสอบ dopeIPTV บน Android",
     "wla_closed_h": "แอปอยู่ใน Google Play แล้ว",
     "android_does_guide": "ผังรายการแบบตาราง แสดงรายการของทุกช่องเป็นรายชั่วโมง",
-    "android_does_home": "จับคู่กับเซิร์ฟเวอร์ที่บ้านของ dopeIPTV บนคอมพิวเตอร์ของคุณได้ – กำลังทดสอบอยู่",
+    "android_does_home": "จับคู่กับเซิร์ฟเวอร์ที่บ้านของ dopeIPTV บนคอมพิวเตอร์ของคุณได้[beta] – กำลังทดสอบอยู่[/beta]",
     "android_does_favs": "รายการโปรด รายการที่คุณสร้างเอง และดูต่อ เก็บไว้ในอุปกรณ์ของคุณ",
     "android_need_more": "Android 8.0 ขึ้นไป: โทรศัพท์ แท็บเล็ต หรือทีวีที่มี Android TV หรือ Google TV",
     "android_sec_h": "dopeIPTV สำหรับ Android",

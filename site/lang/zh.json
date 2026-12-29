@@ -834,7 +834,7 @@
     "wla_leave_p": "这会将你的地址从 Android 版 dopeIPTV 的测试等候名单中删除。",
     "wla_closed_h": "应用现已上架 Google Play",
     "android_does_guide": "网格节目指南，按小时列出每个频道的节目",
-    "android_does_home": "可与你电脑上的 dopeIPTV 家庭服务器配对——正在测试中",
+    "android_does_home": "可与你电脑上的 dopeIPTV 家庭服务器配对[beta]——正在测试中[/beta]",
     "android_does_favs": "收藏、你自己的列表和继续观看，都保存在你的设备上",
     "android_need_more": "Android 8.0 或更高版本：手机、平板，或搭载 Android TV 或 Google TV 的电视。",
     "android_sec_h": "适用于 Android 的 dopeIPTV。",

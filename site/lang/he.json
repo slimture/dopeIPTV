@@ -834,7 +834,7 @@
     "wla_leave_p": "פעולה זו מסירה את הכתובת שלך מרשימת ההמתנה לבדיקת dopeIPTV ב-Android.",
     "wla_closed_h": "האפליקציה כבר ב-Google Play",
     "android_does_guide": "לוח שידורים בתצוגת רשת, עם התוכניות של כל ערוץ שעה אחר שעה",
-    "android_does_home": "אפשר לבצע צימוד עם השרת הביתי של dopeIPTV במחשב שלך – בשלבי בדיקה",
+    "android_does_home": "אפשר לבצע צימוד עם השרת הביתי של dopeIPTV במחשב שלך[beta] – בשלבי בדיקה[/beta]",
     "android_does_favs": "מועדפים, רשימות משלך והמשך צפייה, שמורים במכשיר שלך",
     "android_need_more": "Android 8.0 ואילך: טלפון, טאבלט או טלוויזיה עם Android TV או Google TV.",
     "android_sec_h": "dopeIPTV ל-Android.",

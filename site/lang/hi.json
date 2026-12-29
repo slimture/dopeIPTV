@@ -834,7 +834,7 @@
     "wla_leave_p": "इससे Android पर dopeIPTV की टेस्टिंग की वेटिंग लिस्ट से आपका पता हट जाएगा।",
     "wla_closed_h": "ऐप अब Google Play पर है",
     "android_does_guide": "ग्रिड वाली गाइड, हर चैनल के कार्यक्रम घंटे-दर-घंटे",
-    "android_does_home": "आपके कंप्यूटर पर dopeIPTV के होम सर्वर से जोड़ा जा सकता है – अभी टेस्ट हो रहा है",
+    "android_does_home": "आपके कंप्यूटर पर dopeIPTV के होम सर्वर से जोड़ा जा सकता है[beta] – अभी टेस्ट हो रहा है[/beta]",
     "android_does_favs": "पसंदीदा, आपकी अपनी लिस्टें और देखना जारी रखें, आपके डिवाइस पर सहेजे हुए",
     "android_need_more": "Android 8.0 या उसके बाद का वर्शन: फ़ोन, टैबलेट, या Android TV या Google TV वाला टीवी।",
     "android_sec_h": "Android के लिए dopeIPTV।",
