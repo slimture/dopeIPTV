@@ -196,7 +196,7 @@ def test_the_apps_own_player_takes_every_value_the_settings_ask_for():
         for mode in channel_prefs.ASPECTS:
             props += channel_prefs.aspect_props(mode)
         from dopeiptv.core import deinterlace as di
-        props += [("deinterlace", di.mpv_value(channel_prefs.deinterlace({"deint": d}, di.OFF)))
+        props += [("deinterlace", di.player_value(channel_prefs.deinterlace({"deint": d}, di.OFF)))
                   for d in channel_prefs.DEINT]
         props.append(("audio-delay", channel_prefs.delay(-2.5)))
         for key, value in props:

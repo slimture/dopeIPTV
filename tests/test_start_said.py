@@ -331,8 +331,6 @@ def test_one_level_for_every_ear_of_the_core(player):
     assert ss.core_level(p) == "no"
     p._kw_loud = True
     assert ss.core_level(p) == "error"
-    p._kw_loud, p._deint_loud = False, True
-    assert ss.core_level(p) == "error"
     p._said_loud = True
     assert ss.core_level(p) == "warn"
     # A core that takes no ear: nothing listened to, nothing raised.

@@ -12,9 +12,8 @@ log never had (#78). One left for another stream or Stop within
 private start says only how many messages there were.
 
 The core's log level is one for its every ear (``core_level``): this one's
-"warn" while it listens, else "error" while a ClearKey stream
-(media/key_watch.py) or the deinterlacing (EmbeddedPlayer._deint_ear)
-listens, else "no". One callback per core, for start-file,
+"warn" while it listens, else "error" while a ClearKey stream is listened
+to (media/key_watch.py), else "no". One callback per core, for start-file,
 playback-restart, end-file and its messages, on mpv's event thread, keeps
 no core: by its weakref, as every other ear of the player.
 """
@@ -45,7 +44,7 @@ def core_level(player) -> str:
     ear of it."""
     if getattr(player, "_said_loud", False):
         return player_said.LISTEN_LEVEL
-    if getattr(player, "_kw_loud", False) or getattr(player, "_deint_loud", False):
+    if getattr(player, "_kw_loud", False):
         return "error"
     return "no"
 
