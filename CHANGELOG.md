@@ -112,6 +112,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- Subtitles on a Chromecast no longer disappear partway through a film from a
+  provider that sends little faster than the film plays.
 - A film without subtitles in the language you chose shows the ones the file
   itself marks to be shown, such as those for signs and foreign speech.
 - **Stalker portals:** a portal that has moved to https or another port on the

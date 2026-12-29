@@ -236,7 +236,7 @@ def _manager(chosen=SWE):
     m.position = lambda: 0.0
     m.active = types.SimpleNamespace(media_controller=mc)
     texts = _texts(chosen)
-    m.bridge = types.SimpleNamespace(texts=texts, picture=None, subs=chosen, slot_url=lambda n: f"http://x/s{n}.vtt")
+    m.bridge = types.SimpleNamespace(texts=texts, picture=None, subs=chosen, source="http://p/film.mkv", slot_url=lambda n: f"http://x/s{n}.vtt")
     return m, mc, texts
 
 
@@ -277,6 +277,49 @@ def test_a_tv_that_does_not_take_them_gets_them_another_way(asked):
     texts.asked = set(asked)
     m._keep_texts(mc, "TV", texts)
     assert m._not_beside == {"TV"} and m.lost_subtitle() and not m.lost_subtitle()
+
+
+def test_a_film_whose_text_took_every_slot_goes_on_another_way():
+    """Its last slot told all it knew, and there is more to say: the subtitle
+    comes back with the film sent again - and the next film as ever."""
+    m, mc, texts = _manager()
+    texts.slot, texts.known = side.SLOTS, 60.0
+    texts.document(side.SLOTS)
+    assert not texts.spent(59.0)                    # nothing newer to show
+    texts.known = 70.0
+    assert not texts.spent(40.0) and texts.spent(58.0) and not texts.due(58.0)
+    m.position = lambda: 58.0
+    m._keep_texts(mc, "TV", texts)
+    assert m._not_beside == {("TV", "http://p/film.mkv")} and m.lost_subtitle()
+    texts.choose(None)
+    assert not texts.spent(58.0)
+
+
+def _slots_used(lead, hours=2.0, step=0.4):
+    """A film whose provider keeps *lead* seconds ahead, a line of 2.5 s in
+    every segment of 4: (slots, the minute the last was turned on or None),
+    and that no line was due that the slot shown did not know."""
+    t = side.Texts(SWE)
+    t.listed(MASTER)
+    at, made, out = 0.0, 0, None
+    while at < hours * 3600 and out is None:
+        while (made + 1) * 4 <= at + lead:
+            t.take(f"text1-{made:05d}.vtt", _vtt((made * 4 + 0.5, made * 4 + 3, f"r{made}")))
+            made += 1
+            t.known = made * 4.0
+        if t.due(at):
+            t.document(t.turned())
+        assert t.covered > at + 1.5, "turned on too late to be read"
+        if t.slot >= side.SLOTS:
+            out = at / 60
+        at += step
+    return t.slot, out
+
+
+@pytest.mark.parametrize("lead, least", [(15, 30), (20, 45), (30, 65), (40, 85), (60, None), (120, None), (600, None)])
+def test_the_slots_last_the_film_where_the_provider_is_ahead(lead, least):
+    slots, out = _slots_used(lead)
+    assert (out is None) if least is None else out is None or out >= least, (slots, out)
 
 
 # -- which one a cast begins with -----------------------------------------------------------

@@ -465,7 +465,7 @@ class ChromecastManager:
         self._no_playlist: set[str] = set()
         #: Receivers that did not take the subtitles beside a plain MP4
         #: (cast_beside.py): the playlist, or the subtitle drawn in.
-        self._not_beside: set[str] = set()
+        self._not_beside: set[str | tuple[str, str]] = set()
         self._lost_subtitle = False
         #: The app's words' key for why the last conversion did not work.
         self._why = ""
@@ -983,7 +983,8 @@ class ChromecastManager:
         newer = _decodes_newer(self.active) and device_name not in self._no_newer
         surround = newer and _takes_surround(self.active) and device_name not in self._no_surround
         self.preparing = True
-        beside = feed is None and device_name not in self._not_beside and callable(getattr(mc, "show_tracks", None))
+        beside = (feed is None and not self._not_beside.intersection((device_name, (device_name, url)))
+                  and callable(getattr(mc, "show_tracks", None)))
         self._lost_subtitle = False
         try:
             bridged = self.bridge.start(
@@ -1049,7 +1050,7 @@ class ChromecastManager:
     def _keep_texts(self, mc, name: str, texts: cast_beside.Texts) -> None:
         """Turn the subtitles beside a film on, one slot after the other
         (cast_beside.Texts), for as long as that film is the cast."""
-        turned = time.monotonic()
+        turned, film = time.monotonic(), self.bridge.source
         while self.bridge.texts is texts:
             threading.Event().wait(0.3)
             playing = self.state.startswith("PLAYING")
@@ -1062,7 +1063,15 @@ class ChromecastManager:
                 self._not_beside.add(name)
                 self._lost_subtitle = texts.chosen is not None
                 return
-            if not playing or not texts.due(self.position() - self.position_offset):
+            at = self.position() - self.position_offset
+            if playing and texts.spent(at):
+                # The provider sends so little ahead that every part was
+                # short: this film goes on another way, the next one as ever.
+                log.info("cast %s: all %d parts of the subtitles were used - another way", name, texts.slot)
+                self._not_beside.add((name, film or ""))
+                self._lost_subtitle = True
+                return
+            if not playing or not texts.due(at):
                 continue
             slot, turned = texts.turned(), time.monotonic()
             try:

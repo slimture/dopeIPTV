@@ -33,6 +33,9 @@ SLOTS = 180
 FRAGMENT_S = 0.5
 #: Segments left behind what the TV has read, for one that asks once more.
 BEHIND = 6
+#: Seconds of text the TV has left when the next slot is turned on at the
+#: latest: it reads that one before a line of it is due.
+LATE_S = 3.0
 #: The text of one track, at most (a film's is a tenth of this).
 TEXT_MAX = 4_000_000
 
@@ -269,7 +272,8 @@ class Texts:
 
     def due(self, at: float) -> bool:
         """Whether the next slot is to be turned on, the TV being *at*
-        seconds into what it was handed."""
+        seconds into what it was handed: late, with a quarter of what the
+        converter is ahead by left, so that the slots last the film."""
         with self._lock:
             if self.slot >= SLOTS or self.chosen is None:
                 return False
@@ -278,9 +282,16 @@ class Texts:
             if self.slot not in self.asked or self.known < self.covered + 1.0:
                 return False            # not read yet, or nothing newer to read
             left = self.covered - at
-            if left > max(20.0, min(90.0, (self.known - at) / 2)):
+            if left > max(LATE_S + 1.0, min(90.0, (self.known - at) / 4)):
                 return False
-            return left < 3.0 or not self._said_at(at - 0.2, at + 1.2)
+            return left < LATE_S or not self._said_at(at - 0.2, at + 1.2)
+
+    def spent(self, at: float) -> bool:
+        """Whether there is newer text to show at *at* and no slot left."""
+        with self._lock:
+            if self.slot < SLOTS or self.chosen is None:
+                return False
+            return self.stale or self.known >= self.covered + 1.0 and self.covered - at < LATE_S
 
     def turned(self) -> int:
         """The next slot, about to be turned on."""
