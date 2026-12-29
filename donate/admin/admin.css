@@ -54,7 +54,7 @@ h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
 .nav .n, .phone-more a .n { margin-inline-start: auto; min-width: 22px; padding: 0 7px; border-radius: 999px;
   background: var(--badge); color: var(--on-badge); font-size: 12px; font-weight: 700; text-align: center;
   line-height: 20px; font-variant-numeric: tabular-nums; }
-.phone-more a .n + .go { margin-inline-start: 0; }
+.phone-more a .n:not([hidden]) + .go { margin-inline-start: 0; }
 /* A phone's More: its count is what waits on the places in it. */
 .nav-more { display: none; }
 .nav .group { margin: 14px 10px 4px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em;
@@ -1003,6 +1003,7 @@ div.item { cursor: default; }
 .ib-send { display: flex; align-items: center; gap: 10px; }
 .ib-send .ib-left { margin: 0; }
 .ib-canned { white-space: nowrap; }
+.ib-send .fb-open { flex-wrap: nowrap; white-space: nowrap; }
 .ib-send .menu:not(.from-start) { inset-inline-end: 0; }
 .ib-send > .ib-split, .ib-send > .btn { margin-inline-start: auto; }
 .ib-split { display: flex; gap: 1px; }
@@ -1098,6 +1099,9 @@ div.item { cursor: default; }
   .ib-write .fb-words-in, .ib-search, .ib-save input { font-size: 16px; }
   .ib-entry { max-width: 92%; }
   .ib-search { padding-block: 9px; }
+  .ib-send { gap: 8px; }
+  .ib-send .btn { padding-inline: 14px; }
+  .ib-send .ib-canned { padding-inline: 11px; }
   .ib-tools .pill-btn, .ib-bar .pill-btn, .ib-acts .pill-btn { padding-block: 9px; }
   /* A menu as a sheet at the foot, under the thumb. */
   .menu, .menu.up, .menu.from-start { position: fixed; inset: auto 10px calc(10px + env(safe-area-inset-bottom, 0px)); width: auto; max-width: none;
