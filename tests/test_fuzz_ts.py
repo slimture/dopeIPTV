@@ -53,7 +53,6 @@ def test_fuzz_teletext_stream():
         for chunk in _chunks(random.Random(n), data):
             for _pid, pes in demux.feed(chunk):
                 dec.feed_pes(pes)
-        ttx.read_streams(data)
         shown = []
         for number in dec.numbers()[:20]:
             for sub in dec.subpages(number)[:3]:
@@ -193,16 +192,15 @@ def test_fuzz_dvb_text_and_scramble():
     fz.fuzz("ts-scramble", target, lambda rng: fz.mutate_ts(rng, rng.choice(GEN)), seeds=GEN)
 
 
-TRACKS = [{"id": 3, "type": "sub", "codec": "dvb_teletext", "lang": "swe,fin", "src-id": 0x500},
-          {"id": 4, "type": "sub", "codec": "dvb_subtitle", "lang": "swe", "src-id": 0x501,
+TRACKS = [{"id": 3, "type": "sub", "codec": "dvb_teletext", "lang": "swe", "teletext-page": "199"},
+          {"id": 4, "type": "sub", "codec": "dvb_subtitle", "lang": "swe",
            "hearing-impaired": True},
           {"id": 1, "type": "video", "codec": "h264"}]
 
 
 def test_fuzz_subtitle_menu():
-    """mpv's track list (and a stored choice) of any shape through the
-    subtitle menu: its entries, the language's page, what mpv is told."""
-    streams = ttx.read_streams(TTX[0]) or {}
+    """A track list (and a stored choice) of any shape through the
+    subtitle menu: its entries and the language's page."""
 
     class Kept:
         def __init__(self, raw: object) -> None:
@@ -219,18 +217,13 @@ def test_fuzz_subtitle_menu():
     def make(rng: random.Random) -> tuple:
         tracks = fz.json_value(rng, TRACKS)
         kept = fz.to_json(fz.mutate_json(rng, stored)) if rng.random() < 0.8 else rng.choice(fz.ODD_TEXT)
-        return tracks, kept, rng.choice(("mpv 0.38.0", "mpv v0.35.1-dirty", "", "mpv 99999999999999999999.1",
-                                         fz.decoded(rng.choice(fz.ODD_TEXT))))
+        return tracks, kept
 
     def target(arg: tuple) -> object:
-        tracks, kept, version_text = arg
+        tracks, kept = arg
         tracks = [t for t in tracks if isinstance(t, dict)] if isinstance(tracks, list) else []
-        opts = subs.all_choices(tracks, streams)
-        version = subs.mpv_version(version_text)
-        for c in opts:
-            subs.mpv_page(c, version)
+        opts = subs.choices(tracks)
         got = subs.pick(opts, ["sv", "fin", "", fz.ODD_TEXT[5]])
-        subs.default_page(["sv", "de"], version)
         store = subs.PageStore(Kept(kept))
         for key in ("src:1", "src:2", "nope", ""):
             store.find(key, opts)
@@ -239,7 +232,7 @@ def test_fuzz_subtitle_menu():
             store.put("src:3", opts[0])
             store.forget("src:1")
         return got
-    fz.fuzz("subtitle-menu", target, make, seeds=[(TRACKS, json.dumps(stored), "mpv 0.38.0")])
+    fz.fuzz("subtitle-menu", target, make, seeds=[(TRACKS, json.dumps(stored))])
 
 
 def test_streams_take_linear_time():

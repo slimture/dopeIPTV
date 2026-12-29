@@ -117,13 +117,20 @@ def test_subtitle_data_units_and_other_data_identifiers():
     assert ttx.Decoder().feed_pes(other) == 0
 
 
+def streams_of(data: bytes) -> dict[int, ttx.Stream] | None:
+    """The PMT's streams in *data* (a piece of a TS), None when no PMT."""
+    demux = ttx.TsDemux(pids=set())
+    demux.feed(data)
+    return demux.streams if demux.pmt_seen else None
+
+
 def test_dvb_subtitle_descriptor_and_streams_read_from_a_piece_of_ts():
     sub = g.subtitling_descriptor([("fin", 0x10, 1, 1), ("fin", 0x20, 2, 2)])
     data = g.stream([[g.filler(1)]], extra=[(0x06, 0x600, sub)])
-    streams = ttx.read_streams(data)
+    streams = streams_of(data)
     assert streams is not None and streams[0x600].kind == "dvbsub"
     assert [(e.lang, e.kind) for e in streams[0x600].subtitling] == [("fin", 0x10), ("fin", 0x20)]
-    assert ttx.read_streams(b"\x47" + b"\x1f\xff\x10" + b"\xff" * 184) is None
+    assert streams_of(b"\x47" + b"\x1f\xff\x10" + b"\xff" * 184) is None
 
 
 # -- character sets ---------------------------------------------------------------------
@@ -295,12 +302,10 @@ def test_the_feed_reads_the_buffer_and_follows_it_live(tmp_path):
     assert not feed.running and feed.last_seq is not None
 
 
-def test_a_channel_without_teletext_is_said_so_and_the_pmt_is_read_from_the_store(tmp_path):
+def test_a_channel_without_teletext_is_said_so(tmp_path):
     store = _store(tmp_path)
     sub = g.subtitling_descriptor([("swe", 0x10, 1, 1)])
     store.append(g.stream([[g.filler(1)]], pid=0x600, descriptor=sub))
-    streams = ttx.streams_from_store(store)
-    assert streams is not None and streams[0x600].kind == "dvbsub"
     feed = ttx.StoreFeed(store, ttx.Decoder())
     feed.start()
     try:
@@ -312,4 +317,3 @@ def test_a_channel_without_teletext_is_said_so_and_the_pmt_is_read_from_the_stor
         feed.stop()
         feed.join(3)
         store.close()
-    assert ttx.streams_from_store(_store(tmp_path / "empty")) is None

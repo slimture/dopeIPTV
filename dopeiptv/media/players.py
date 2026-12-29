@@ -148,11 +148,6 @@ def embedded_playback_supported() -> bool:
     return embedded_playback_reason() is None
 
 
-def teletext_decoder() -> bool | None:
-    """The player decodes teletext itself."""
-    return True
-
-
 def launch_window(url: str, title: str | None = None, parent: object = None, *,
                   live: bool = False, outside: bool = False, web: bool = False, sound: str = "",
                   headers: dict[str, str] | None = None, kind: str = "", key: Any = None,

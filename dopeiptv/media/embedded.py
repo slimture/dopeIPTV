@@ -653,8 +653,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     _info_loaded = pyqtSignal(str)
     _info_reconfig = pyqtSignal()
-    # (a thread) the PMT's teletext pages of stream number n: teletext_subs.
-    _ttx_streams_ready = pyqtSignal(int, object)
     # (mpv's event thread) what the loading indicator follows, and its value:
     # media/loading_overlay.py.
     _ld_event = pyqtSignal(str, object)
@@ -850,8 +848,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._chan_key: str | None = None
         self._chan_own: dict = {}
         self._chan_store = None
-        # Teletext and DVB subtitle tracks (media/teletext_subs.py).
-        self._ttx_streams_ready.connect(self._ttx_streams_got)
         # Sound with no picture (media/audio_only.py).
         self._ao_init()
         # The next song handed to mpv before this one ends (media/gapless.py).
@@ -1987,7 +1983,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                                live, set_opt)
             if channel_prefs.own_subtitles(own):
                 self._own_subtitles(own, live, set_opt)
-            self._ttx_before_load(set_opt)
         elif channel_prefs.own_subtitles(own):
             pass            # the channel's own choice stays while it plays
         elif sub_mode == "off":
@@ -3266,7 +3261,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         subs = submenu(menu, tr("opt_subtitles"))
         sub_tracks = self.fill_sub_tracks(subs)
         if m and sub_tracks:
-            self._ttx_menu_tail(subs)
             from . import second_subtitles
             second_subtitles.add_menu(self, subs, sub_tracks)
         if m and self.current_url:

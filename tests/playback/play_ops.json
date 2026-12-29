@@ -1411,11 +1411,6 @@
    ],
    [
     "set",
-    "teletext-page",
-    888
-   ],
-   [
-    "set",
     "sub-scale",
     1.0
    ],
@@ -1599,11 +1594,6 @@
    ],
    [
     "set",
-    "teletext-page",
-    888
-   ],
-   [
-    "set",
     "sub-scale",
     1.0
    ],
@@ -1784,11 +1774,6 @@
     "set",
     "sub-forced-events-only",
     false
-   ],
-   [
-    "set",
-    "teletext-page",
-    888
    ],
    [
     "set",

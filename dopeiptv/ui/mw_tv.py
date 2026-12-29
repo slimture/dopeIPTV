@@ -1401,10 +1401,11 @@ class _TvMixin:
     @staticmethod
     def _tv_track_name(t: dict) -> str:
         from ..core import teletext_subs
-        if teletext_subs.track_kind(t):
+        choice = teletext_subs.choice(t)
+        if choice is not None:
             # Teletext and DVB subtitles by language, as the player's menu.
             from ..media.teletext_subs import choice_label
-            return choice_label(teletext_subs.choices(t)[0])
+            return choice_label(choice)
         from ..media.tracks import shown_title
         label = " ".join(x for x in (t.get("lang") or "", shown_title(t)) if x).strip()
         return label or tr("player_track_n", n=t.get("id"))
@@ -1648,7 +1649,6 @@ class _TvMixin:
             timer.timeout.connect(self._gamescope_wake)
             self._pause_wake = timer
         timer.start()
-
 
     def _gamescope_wake(self) -> None:
         """The paused picture drawn again - its last frame, by the surface that

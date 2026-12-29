@@ -84,18 +84,11 @@ def _show_track(player, m, sel: dict | None, pick: dict | None) -> None:
 
 
 def _set_forced_only(m, on: bool) -> None:
-    """Show only the forced subtitle events, or everything. mpv 0.37 renamed
-    sub-forced-only to sub-forced-events-only, and the libmpv in use may be
-    either side of that (Homebrew's and the macOS, Windows and Flatpak
-    builds are newer, the AppImage's older): the new name, else the old.
-    Setting the old name on a new mpv raised - and a subtitle that had
-    loaded fine was then reported as unusable."""
-    for name in ("sub-forced-events-only", "sub-forced-only"):
-        try:
-            m[name] = on
-            return
-        except Exception:
-            continue
+    """Show only the forced subtitle events, or everything."""
+    try:
+        m["sub-forced-events-only"] = on
+    except Exception:
+        pass
 
 
 _SUB_FIX_MAX_BYTES = 20 * 1024 * 1024
@@ -513,9 +506,7 @@ class TracksMixin:
         off.setChecked(not (shown and any(t.get("selected") for t in sub_tracks)))
         off.triggered.connect(lambda _c=False: self._pick_track("sid", "no"))
         for t in sub_tracks:
-            if self._ttx_is_track(t):
-                # Teletext and DVB subtitles: language and page.
-                self._ttx_add_entries(menu, t, shown)
+            if self._ttx_add_entry(menu, t, shown):
                 continue
             act = menu.addAction(self.track_label(t, own_titles))
             act.setCheckable(True)

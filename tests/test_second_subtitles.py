@@ -57,7 +57,7 @@ class Player(TracksMixin):
         self.track_selected = Mock()
         self.set_overlay_info = Mock()
         self._ttx_forget = Mock()
-        self._ttx_is_track = lambda t: False
+        self._ttx_add_entry = lambda menu, t, shown: False
 
     def _set_mpv(self, prop, value):
         m = self.video.mpv

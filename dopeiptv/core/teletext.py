@@ -768,41 +768,6 @@ def pes_packets(pes: bytes) -> Iterator[bytes]:
         i += 2 + ulen
 
 
-def read_streams(data: bytes) -> dict[int, Stream] | None:
-    """The PMT's streams in *data* (a piece of a TS), None when no PMT."""
-    demux = TsDemux(pids=set())
-    demux.feed(data)
-    return demux.streams if demux.pmt_seen else None
-
-
-def streams_from_store(store: "SegmentSource", back: float = 4.0,
-                       limit: int = 8 << 20) -> dict[int, Stream] | None:
-    """The PMT's streams from the newest seconds of a rewind buffer (a PMT
-    comes several times a second); None when there is none in them."""
-    newest = store.newest()
-    if newest is None:
-        return None
-    seg = store.segment_at(newest.t1 - back) or newest
-    demux = TsDemux(pids=set())
-    read = 0
-    chunks = store.read_from(seg.seq, stop=_always)
-    try:
-        for chunk in chunks:
-            demux.feed(chunk)
-            read += len(chunk)
-            if demux.pmt_seen or read >= limit:
-                break
-    finally:
-        close = getattr(chunks, "close", None)
-        if callable(close):
-            close()              # lets go of the segment it holds open
-    return demux.streams if demux.pmt_seen else None
-
-
-def _always() -> bool:
-    return True
-
-
 # -- the rewind buffer as the source --------------------------------------------------
 
 class SegmentSource(Protocol):

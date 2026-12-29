@@ -2,9 +2,8 @@
 subpages, colour links, index, hold, reveal, its keys kept from the
 window's single-key shortcuts - and its word when the rewind buffer is
 off; the player's subtitle menu naming teletext and DVB tracks by language
-and page, picking a page, keeping it for the channel, the preferred
-language choosing one, and a libmpv without libzvbi said so, never an
-error."""
+and page, picking a page, keeping it for the channel, and the preferred
+language choosing one."""
 from __future__ import annotations
 
 import os
@@ -183,17 +182,16 @@ def test_a_page_not_received_yet_and_the_buffer_off(app):
 # -- the player's side, on a stand-in for EmbeddedPlayer ---------------------------------
 
 class FakeMpv(dict):
-    def __init__(self, tracks, version="mpv 0.37.0"):
-        super().__init__({"teletext-page": 100, "sub-visibility": True})
+    def __init__(self, tracks):
+        super().__init__({"sub-visibility": True})
         self.tracks = tracks
         self.sid = next((t["id"] for t in tracks if t.get("type") == "sub"
                          and t.get("selected")), False)
-        self.mpv_version = version
         self.sets: list[tuple] = []
 
     @property
     def track_list(self):
-        """As mpv has it: the subtitle track selected is the one sid names."""
+        """The subtitle track selected is the one sid names."""
         return [dict(t, selected=t.get("id") == self.sid) if t.get("type") == "sub" else t
                 for t in self.tracks]
 
@@ -206,7 +204,6 @@ class FakeMpv(dict):
 
 class Player(mts.TeletextSubsMixin, QWidget):
     track_selected = pyqtSignal(str, object)
-    _ttx_streams_ready = pyqtSignal(int, object)
 
     def __init__(self, mpv, settings, live=True):
         super().__init__()
@@ -216,164 +213,82 @@ class Player(mts.TeletextSubsMixin, QWidget):
         self._chan_own = {}
         self.current_url = "http://tv.invalid/7.ts"
         self._dvr = None
-        self.overlay: list[str] = []
-        self._ttx_streams_ready.connect(self._ttx_streams_got)
         self._ttx_reset(live)
 
     def _set_mpv(self, prop, value):
         self.video.mpv[prop] = value
 
-    def set_overlay_info(self, text):
-        self.overlay.append(text)
-
 
 TRACKS = [{"id": 1, "type": "video", "selected": True},
-          {"id": 1, "type": "sub", "codec": "dvb_teletext", "lang": "swe,swe,fin",
-           "src-id": 0x102},
-          {"id": 2, "type": "sub", "codec": "dvb_subtitle", "lang": "fin", "src-id": 0x103},
-          {"id": 3, "type": "sub", "codec": "subrip", "lang": "eng"}]
-PMT = {0x102: ttx.Stream(0x102, 6, "teletext", teletext=[
-    ttx.TeletextEntry("swe", ttx.TYPE_INITIAL, 0x100),
-    ttx.TeletextEntry("swe", ttx.TYPE_SUBTITLE, 0x199),
-    ttx.TeletextEntry("fin", ttx.TYPE_SUBTITLE, 0x333)])}
+          {"id": 1, "type": "sub", "codec": "dvb_teletext", "lang": "swe", "teletext-page": "199"},
+          {"id": 2, "type": "sub", "codec": "dvb_teletext", "lang": "fin", "teletext-page": "333"},
+          {"id": 3, "type": "sub", "codec": "dvb_subtitle", "lang": "fin"},
+          {"id": 4, "type": "sub", "codec": "subrip", "lang": "eng"}]
 
 
-@pytest.fixture
-def libzvbi(monkeypatch):
-    """The decoder there (True), missing (False) or not known (None)."""
-    state = {"value": True}
-    from dopeiptv.media import players
-    monkeypatch.setattr(players, "teletext_decoder", lambda: state["value"])
-    monkeypatch.setattr(mts, "_broken", [False])
-    return state
-
-
-def _entries(p: Player) -> list[tuple[str, bool, bool]]:
+def _entries(p: Player) -> list[tuple[str, bool]]:
     menu = QMenu()
     for t in p.video.mpv.track_list:
-        if t.get("type") == "sub" and p._ttx_is_track(t):
-            p._ttx_add_entries(menu, t, shown=True)
-    p._ttx_menu_tail(menu)
-    return [(a.text(), a.isEnabled(), a.isChecked()) for a in menu.actions()]
+        if t.get("type") == "sub":
+            p._ttx_add_entry(menu, t, shown=True)
+    return [(a.text(), a.isChecked()) for a in menu.actions()]
 
 
-def test_menu_labels_by_language_and_page(app, settings, libzvbi):
+def test_menu_labels_by_language_and_page(app, settings):
     m = FakeMpv(TRACKS)
     p = Player(m, settings)
     p._ttx_poll(m)
-    names = [e[0] for e in _entries(p)]
-    # The PMT not known yet: each language, no page; DVB as itself.
-    assert names[:3] == [tr("sub_ttx", lang=tr("lang_swe")), tr("sub_ttx", lang=tr("lang_fin")),
-                         tr("sub_dvb", lang=tr("lang_fin"))]
-    assert names[-1] == tr("sub_ttx_page_pick")
-    p._ttx_streams_got(p._ttx_token, PMT)
-    names = [e[0] for e in _entries(p)]
-    assert "Swedish - teletext 199" in [mts.choice_label(c) for c in ts.choices(TRACKS[1], PMT)]
-    assert names[:3] == [tr("sub_ttx_page", lang=tr("lang_swe"), page="199"),
-                         tr("sub_ttx_page", lang=tr("lang_fin"), page="333"),
-                         tr("sub_dvb", lang=tr("lang_fin"))]
+    # A page the channel does not name cannot be shown: none is asked for.
+    assert [e[0] for e in _entries(p)] == [
+        tr("sub_ttx_page", lang=tr("lang_swe"), page="199"),
+        tr("sub_ttx_page", lang=tr("lang_fin"), page="333"), tr("sub_dvb", lang=tr("lang_fin"))]
+    assert mts.choice_label(ts.choice(TRACKS[1])) == "Swedish - teletext 199"
+    assert mts.choice_label(ts.Choice(1, ts.TELETEXT, "fin")) == tr("sub_ttx", lang=tr("lang_fin"))
     hoh = ts.Choice(1, ts.TELETEXT, "ger", 0x150, True)
     assert mts.choice_label(hoh) == f"{tr('sub_ttx_page', lang=tr('lang_ger'), page='150')} ({tr('sub_hoh')})"
     assert mts.language_label("") == tr("sub_lang_unknown")
     assert mts.language_label("sv") == tr("lang_swe")
 
 
-def test_a_page_picked_plays_and_is_kept_for_the_channel(app, settings, libzvbi):
+def test_a_page_picked_plays_and_is_kept_for_the_channel(app, settings):
     m = FakeMpv(TRACKS)
     p = Player(m, settings)
     p._ttx_poll(m)
-    p._ttx_streams_got(p._ttx_token, PMT)
-    fin = ts.choices(TRACKS[1], PMT)[1]
     picked = []
     p.track_selected.connect(lambda prop, tid: picked.append((prop, tid)))
-    p._ttx_pick(fin)
-    assert m["teletext-page"] == 333 and m.sid == 1 and m["sub-visibility"] is True
-    # The page is set before the track: it changes while the track plays.
-    keys = [k for k, _v in m.sets]
-    assert keys.index("teletext-page") < keys.index("sid")
-    assert picked == [("sid", 1)]
-    assert ts.PageStore(settings).get("src:7") == (0x333, "", 0x102)
-    for text, _enabled, checked in _entries(p):
+    p._ttx_pick(ts.choice(TRACKS[2]))
+    assert m.sid == 2 and m["sub-visibility"] is True
+    assert picked == [("sid", 2)]
+    assert ts.PageStore(settings).get("src:7") == (0x333, "")
+    for text, checked in _entries(p):
         assert checked == (text == tr("sub_ttx_page", lang=tr("lang_fin"), page="333"))
-    # The channel again: its page, before the PMT is read.
+    # The channel again: its page.
     m2 = FakeMpv(TRACKS)
     p2 = Player(m2, settings)
     p2._ttx_poll(m2)
-    assert m2["teletext-page"] == 333 and m2.sid == 1
+    assert m2.sid == 2
     # Subtitles off by hand: the page goes.
     p2._ttx_forget()
     assert ts.PageStore(settings).get("src:7") is None
 
 
-def test_the_preferred_language_picks_its_teletext_page(app, settings, libzvbi):
+def test_the_preferred_language_picks_its_teletext_page(app, settings):
     settings.setValue("sub_mode", "lang")
     settings.setValue("sub_lang", "fin")
     m = FakeMpv(TRACKS)
     p = Player(m, settings)
     p._ttx_poll(m)
-    assert m.sid == 1 and m["teletext-page"] == 333       # by custom, mpv 0.37
-    m["teletext-page"] = 0
-    p._ttx_streams_got(p._ttx_token, PMT)
-    assert m["teletext-page"] == 333                       # the PMT's page
+    assert m.sid == 2
     assert ts.PageStore(settings).get("src:7") is None     # chosen, not kept
     # Not on a stream that is no live channel, and not over a DVB track in it.
     m2 = FakeMpv(TRACKS)
     Player(m2, settings, live=False)._ttx_poll(m2)
     assert m2.sid is False
     tracks = [dict(t) for t in TRACKS]
-    tracks[2]["selected"] = True
+    tracks[3]["selected"] = True
     m3 = FakeMpv(tracks)
     Player(m3, settings)._ttx_poll(m3)
-    assert m3.sid == 2 and "teletext-page" not in dict(m3.sets)
-    # mpv 0.38 and later: any subtitle page until the PMT says which.
-    m4 = FakeMpv(TRACKS, version="mpv 0.39.0")
-    Player(m4, settings)._ttx_poll(m4)
-    assert m4["teletext-page"] == 0 and m4.sid == 1
-
-
-def test_before_a_stream_opens_the_page_is_never_the_index(app, settings, libzvbi):
-    settings.setValue("sub_mode", "lang")
-    settings.setValue("sub_lang", "swe")
-    m = FakeMpv([])
-    p = Player(m, settings)
-    sets = {}
-    p._ttx_before_load(sets.__setitem__)
-    assert sets == {"teletext-page": 199}
-    p._ttx_version = (0, 38)
-    p._ttx_before_load(sets.__setitem__)
-    assert sets == {"teletext-page": 0}
-
-
-def test_without_libzvbi_teletext_is_unavailable_never_an_error(app, settings, libzvbi):
-    libzvbi["value"] = False
-    settings.setValue("sub_mode", "lang")
-    settings.setValue("sub_lang", "swe")
-    m = FakeMpv(TRACKS)
-    p = Player(m, settings)
-    p._ttx_poll(m)
-    assert m.sid is False                                  # nothing chosen
-    p._ttx_streams_got(p._ttx_token, PMT)
-    entries = _entries(p)
-    ttx_rows = [e for e in entries if tr("sub_ttx_unavailable") in e[0]]
-    assert len(ttx_rows) == 2 and not any(e[1] for e in ttx_rows)
-    assert entries[-1] == (tr("sub_ttx_no_libzvbi_short"), False, False)
-    dvb = [e for e in entries if e[0] == tr("sub_dvb", lang=tr("lang_fin"))]
-    assert dvb and dvb[0][1]                                # DVB still offered
-    assert mts.unavailable_reason() == tr("sub_ttx_no_libzvbi")
-
-
-def test_a_track_mpv_lets_go_of_says_libzvbi_is_missing_once(app, settings, libzvbi):
-    libzvbi["value"] = None                                 # cannot tell beforehand
-    m = FakeMpv(TRACKS)
-    p = Player(m, settings)
-    p._ttx_poll(m)
-    p._ttx_pick(ts.choices(TRACKS[1])[0])
-    assert m.sid == 1
-    m.sid = False                                           # mpv dropped it
-    p._ttx_check()
-    assert p.overlay == [tr("sub_ttx_no_libzvbi_short")]
-    assert mts.unavailable_reason() and p._ttx_current is None
-    assert all(not e[1] for e in _entries(p) if tr("sub_ttx_unavailable") in e[0])
+    assert m3.sid == 3 and not m3.sets
 
 
 # -- the real player's menu ----------------------------------------------------------------
@@ -388,8 +303,6 @@ tmp = tempfile.mkdtemp()
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tmp)
 s = QSettings(os.path.join(tmp, "s.ini"), QSettings.Format.IniFormat)
 from dopeiptv.i18n import tr
-from dopeiptv.media import players, teletext_subs
-players.teletext_decoder = lambda: True
 from dopeiptv.media.embedded import EmbeddedPlayer
 p = EmbeddedPlayer(settings=s)
 
@@ -397,13 +310,13 @@ p = EmbeddedPlayer(settings=s)
 class FakeMpv(dict):
     pause = False
     sid = False
-    mpv_version = "mpv 0.37.0"
     track_list = [{"type": "video", "id": 1, "selected": True},
-                  {"type": "sub", "id": 1, "codec": "dvb_teletext", "lang": "swe,fin",
-                   "src-id": 258},
-                  {"type": "sub", "id": 2, "codec": "dvb_subtitle", "lang": "dan",
-                   "src-id": 259},
-                  {"type": "sub", "id": 3, "lang": "eng", "title": "SDH"}]
+                  {"type": "sub", "id": 1, "codec": "dvb_teletext", "lang": "swe",
+                   "teletext-page": "199"},
+                  {"type": "sub", "id": 2, "codec": "dvb_teletext", "lang": "fin",
+                   "teletext-page": "333"},
+                  {"type": "sub", "id": 3, "codec": "dvb_subtitle", "lang": "dan"},
+                  {"type": "sub", "id": 4, "lang": "eng", "title": "SDH"}]
 
     def command(self, *args):
         pass
@@ -420,23 +333,23 @@ opened = []
 p.open_teletext = lambda: opened.append(1)
 p.teletext_key = lambda: "T"
 assert p.play("http://x/live/1.ts", "SVT1", local_buffer=True)
-assert m["teletext-page"] != 100
 p._poll_position()
 mm = QMenu()
 p.populate_options_menu(mm)
 subs = [a for a in mm.actions() if a.text() == tr("opt_subtitles")][0].menu()
 names = [a.text() for a in subs.actions() if a.text()]
-assert tr("sub_ttx", lang=tr("lang_swe")) in names, names
-assert tr("sub_ttx", lang=tr("lang_fin")) in names, names
+assert tr("sub_ttx_page", lang=tr("lang_swe"), page="199") in names, names
+fin = tr("sub_ttx_page", lang=tr("lang_fin"), page="333")
+assert fin in names, names
 assert tr("sub_dvb", lang=tr("lang_dan")) in names, names
-assert "eng SDH" in names and tr("sub_ttx_page_pick") in names, names
+assert "eng SDH" in names, names
 ttx = [a for a in mm.actions() if a.text().startswith(tr("ttx_menu"))]
 assert ttx and ttx[0].text() == tr("ttx_menu") + "\tT"
 ttx[0].trigger()
 assert opened == [1]
-# Picked: its page set and the track chosen, kept for no channel (none armed).
-[a for a in subs.actions() if a.text() == tr("sub_ttx", lang=tr("lang_fin"))][0].trigger()
-assert m["teletext-page"] == 333 and m["sid"] == 1
+# Picked: its track chosen, kept for no channel (none armed).
+[a for a in subs.actions() if a.text() == fin][0].trigger()
+assert m["sid"] == 2
 print("OK")
 """
 

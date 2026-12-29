@@ -191,20 +191,13 @@ def test_a_teletext_page_of_a_private_playback_is_not_kept():
         _ttx_forget = TeletextSubsMixin._ttx_forget
         _chan_key = "pl1:7"
         _ttx_current = None
-        _ttx_auto = None
         video = SimpleNamespace(mpv=SimpleNamespace(sid=4))
-
-        def _ttx_set_page(self, choice):
-            pass
 
         def _set_mpv(self, name, value):
             pass
 
         def _ttx_page_store(self):
             return Store()
-
-        def _ttx_check(self):
-            pass
     from PyQt6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
     choice = tsubs.Choice(track=4, kind=tsubs.TELETEXT, lang="swe", page=0x199)

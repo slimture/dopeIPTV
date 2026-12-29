@@ -60,7 +60,7 @@ def _player(picks):
     p = Player()
     p.video = SimpleNamespace(mpv=_Mpv([dict(t) for t in TRACKS]))
     p._pick_track = lambda prop, tid: picks.append((prop, tid))
-    p._ttx_is_track = lambda t: False
+    p._ttx_add_entry = lambda menu, t, shown: False
     p.current_url = "http://x/movie/1.mkv"
     return p
 

@@ -328,7 +328,6 @@ def test_json_nested_past_pythons_limit_in_what_is_kept():
     deep = "[" * 100_000
     assert teletext_subs.PageStore(types.SimpleNamespace(value=lambda k, d=None: deep)).get("x") is None
     assert series_view.remembered(deep, "s") is None
-    assert teletext_subs._pid({"src-id": float("-inf")}) is None
 
 
 def test_a_synced_copy_whose_layout_is_no_number():
