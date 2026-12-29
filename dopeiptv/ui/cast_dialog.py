@@ -142,7 +142,7 @@ class CastDialog(QDialog):
         self._gen = -1
         self.url = url
         self.stream_title = title
-        # What mpv says the channel is, when it happens to be playing here.
+        # What the player says the channel is, when it happens to be playing here.
         # Only ever used to explain a refusal - never to refuse in advance:
         # AC-3 plays fine on an Ultra or a Google TV.
         self.codecs = codecs or []
@@ -156,7 +156,7 @@ class CastDialog(QDialog):
         self.start = start
         self.duration = 0.0
         # A channel, as against a thing with an end. Said outright by whoever
-        # opened the dialog, because it cannot be read off the stream: mpv
+        # opened the dialog, because it cannot be read off the stream: the player
         # answers with the seekable window for a live playlist, and a look
         # measures an archive .ts down to the second. Either number turned a
         # broadcast into a "title" on the television - a name and a bar drawn
@@ -490,7 +490,7 @@ class CastDialog(QDialog):
             self.subs_box.addItem(self._track_label(t), t)
         # Open on the track the app is playing - but only when that is not
         # the one the stream plays by default anyway. Choosing a track means
-        # converting, and a film with seven audio tracks where mpv landed on
+        # converting, and a film with seven audio tracks where the player landed on
         # the default one would otherwise be converted for no reason at all,
         # by a choice nobody made.
         chosen = (audio[self.audio_index]

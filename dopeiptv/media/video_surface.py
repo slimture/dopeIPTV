@@ -438,7 +438,7 @@ class _MpvGLWidget(QOpenGLWidget):
 
     def _free_render_context(self, reason: str = "aboutToBeDestroyed") -> None:
         """Free just the render context - called when its GL context is about
-        to be destroyed (reparent, close), and from shutdown. Never touches the
+        to be destroyed (reparent, close), and from shutdown. Never touches
         the player's instance, so playback/audio continue; paintGL paints black while
         _ctx is None, and the next initializeGL rebuilds it."""
         ctx = self._ctx

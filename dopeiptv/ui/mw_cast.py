@@ -806,7 +806,7 @@ class _CastMixin(_CastMomentMixin):
         A look means opening the stream a second time, and these
         accounts are sold with one connection: the probe's session was still
         counted when the cast went for the same stream, and the panel answered
-        the converter with a 4XX. mpv is playing the very thing being cast and
+        the converter with a 4XX. The player is playing the very thing being cast and
         has the whole track list in memory - free, instant, and correct.
 
         Only when it IS the same thing: this returns nothing for any other row
@@ -821,12 +821,12 @@ class _CastMixin(_CastMomentMixin):
         from ..providers import cast_player
         out = cast_player.empty()
         try:
-            # How long the film is. mpv knows, and without it the cast strip
+            # How long the film is. The player knows, and without it the cast strip
             # has nothing to measure a position against - so a film handed
             # over from the player, which is the ordinary way of casting one,
             # arrived at the TV with no way to move within it.
             #
-            # A broadcast has no length, whatever mpv answers: for a live HLS
+            # A broadcast has no length, whatever the player answers: for a live HLS
             # stream that number is the seekable window, a minute or so of
             # buffer, and putting a position bar on THAT turns the strip into
             # a buffer gauge for a channel whose way back is the archive.
@@ -840,7 +840,7 @@ class _CastMixin(_CastMomentMixin):
                     if not out["height"]:
                         # The track list fills demux-h in when the demuxer
                         # gets round to it, and on a live stream that can be
-                        # after the cast has already been asked for. mpv's own
+                        # after the cast has already been asked for. The player's own
                         # properties know as soon as the first frame is
                         # decoded, which is always sooner.
                         out["height"] = int(getattr(m, "height", 0) or 0)
@@ -896,7 +896,7 @@ class _CastMixin(_CastMomentMixin):
         A Chromecast refuses a stream it cannot decode without ever saying
         which part it choked on, and an HLS media playlist carries no codec
         information at all - the segments are just paths. The one place the
-        answer exists is mpv, which may be decoding the very same stream right
+        answer exists is the player, which may be decoding the very same stream right
         now, so ask it before handing the channel to a TV. HEVC video or AC-3
         audio on an older receiver is a refusal no address can fix.
         """
@@ -1785,9 +1785,8 @@ class _CastMixin(_CastMomentMixin):
         from where the TV has got to, which is the difference between
         changing the subtitles and starting the film over.
 
-        Every subtitle in the stream is offered. There used to be a libass
-        question here, because a text subtitle had to be drawn into the
-        picture; it now travels beside it as WebVTT.
+        Every subtitle in the stream is offered: a text subtitle travels
+        beside the picture as WebVTT.
         """
         ctx = self._cast_ctx or {}
         tracks = ctx.get("tracks") or {}

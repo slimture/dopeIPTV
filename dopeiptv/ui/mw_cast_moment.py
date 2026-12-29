@@ -302,7 +302,7 @@ class _CastMomentMixin:
         """The archive and the rewind buffer, for what is playing on the TV.
 
         The player's own timeshift menu, pointed at the receiver instead of at
-        mpv: go back to live, start the programme that is on from its
+        the player: go back to live, start the programme that is on from its
         beginning, browse what has been, or simply wind back a while. The
         archive does not care who is watching it, and the buffer is read
         here and fed to the TV.

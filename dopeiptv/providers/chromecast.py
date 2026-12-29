@@ -851,7 +851,7 @@ class ChromecastManager:
         # worked is what left nothing for the converter.
         log.info("cast: %s refused that address", device_name)
         # Both addresses refused. Now - and only now - work out what is
-        # actually inside the stream. What mpv reports is worth more than our
+        # actually inside the stream. What the player reports is worth more than our
         # own parsing: it is decoding the very same channel, and its answer
         # costs nothing. Reading the transport stream is the fallback for when
         # the channel is not playing locally.
