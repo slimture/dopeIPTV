@@ -143,3 +143,23 @@ def test_a_cut_connection_is_routine_and_a_real_fault_is_still_offered(monkeypat
         sys.excepthook, sys.unraisablehook, threading.excepthook = saved
         if not was:
             faulthandler.disable()
+
+
+def test_a_window_closed_while_the_app_starts_ends_the_app():
+    """Closed before Qt's loop ran, the quit was forgotten: the app stayed
+    without a window (one start in 48, asked to close at once)."""
+    from types import SimpleNamespace
+
+    from dopeiptv import app as app_mod
+    ran: list[int] = []
+    app = SimpleNamespace(exec=lambda: ran.append(1) or 7)
+    assert app_mod._run_until_closed(app, SimpleNamespace(_quit_asked=True)) == 0
+    assert not ran
+    assert app_mod._run_until_closed(app, SimpleNamespace()) == 7
+    # The window says so before it asks Qt, and main runs the loop through it.
+    folder = os.path.dirname(app_mod.__file__)
+    with open(os.path.join(folder, "ui", "main_window.py"), encoding="utf-8") as fh:
+        close = fh.read().split("def closeEvent", 1)[1]
+    assert close.index("self._quit_asked = True") < close.index("QApplication.instance().quit()")
+    with open(app_mod.__file__, encoding="utf-8") as fh:
+        assert "rc = _run_until_closed(app, w)" in fh.read()

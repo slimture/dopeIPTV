@@ -159,6 +159,16 @@ from .ui.app_icon import (  # noqa: F401
 )
 
 
+def _run_until_closed(app, window) -> int:
+    """The event loop, until the window has closed. A window closed while
+    the start still handled events (main's processEvents) has asked Qt to
+    quit already, and Qt forgets a quit asked before its loop runs: the app
+    stayed, without a window, until it was ended by hand."""
+    if getattr(window, "_quit_asked", False):
+        return 0
+    return app.exec()
+
+
 def _close_on_interrupt(window) -> bool:
     """Ctrl+C in the terminal the app was started from closes the window
     as its close button does - the player, recordings and settings let go
@@ -973,7 +983,7 @@ def main() -> int:
 
         QTimer.singleShot(500, _check_auth)
 
-    rc = app.exec()
+    rc = _run_until_closed(app, w)
     # After the event loop returns, MainWindow.closeEvent has already torn down
     # the player, recording, casting and flushed all persistence. Letting the Python
     # interpreter then garbage-collect the Qt object tree (the picture's

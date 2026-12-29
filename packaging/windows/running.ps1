@@ -12,8 +12,11 @@
 #   DOPEIPTV_MODE  count  - how many run;
 #                  gentle - each one with a window asked to close, as its own
 #                           close button does (its settings kept, a recording
-#                           ended properly), up to 30 s; then what is left
-#                           without a window (a parser) ended;
+#                           ended properly), up to 30 s - asked again only
+#                           where the first asking reached no window of its
+#                           own: refused, or a window the start showed for a
+#                           moment; then what is left without a window
+#                           (a parser) ended;
 #                  now    - every one ended at once (an update: the app has
 #                           closed itself already, a silent install).
 # It writes how many still run.
@@ -34,17 +37,27 @@ function Windowed($ids) {
         $p -and $p.MainWindowHandle -ne [IntPtr]::Zero })
 }
 
+# Each window is asked once: one that stays open to ask about a recording has
+# been answered by the person, and is never asked behind their back.
+$asked = @{}
+function AskToClose($ids) {
+    foreach ($id in $ids) {
+        $p = Get-Process -Id $id
+        if (-not $p -or $p.MainWindowHandle -eq [IntPtr]::Zero) { continue }
+        $window = "$id/$($p.MainWindowHandle)"
+        if (-not $asked[$window] -and $p.CloseMainWindow()) { $asked[$window] = $true }
+    }
+}
+
 if ($dir -eq '\') { Write-Output 0; exit 0 }
 $ids = Running
 if ($mode -eq 'gentle') {
     $had = Windowed $ids
-    foreach ($id in $had) {
-        $p = Get-Process -Id $id
-        if ($p) { [void]$p.CloseMainWindow() }
-    }
+    AskToClose $had
     $end = (Get-Date).AddSeconds(30)
     while ((Get-Date) -lt $end -and (Windowed $had).Count -gt 0) {
         Start-Sleep -Milliseconds 250
+        AskToClose $had
     }
     # One that let go of its window is finishing its close: a moment for it.
     foreach ($id in $had) {

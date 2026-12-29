@@ -5048,4 +5048,5 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # and released the player, so the hard exit is safe there too.
         if active_workers or sys.platform == "darwin":
             os._exit(0)
+        self._quit_asked = True         # app._run_until_closed: before the loop runs
         QApplication.instance().quit()

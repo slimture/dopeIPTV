@@ -1996,6 +1996,8 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP "dopeIPTV-installed"
           $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\dopeIPTV"
           $lnk = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\dopeIPTV.lnk"
+          $env:DOPEIPTV_LOG = "debug"
+          $env:DOPEIPTV_LOG_FILE = Join-Path $env:RUNNER_TEMP "smoke-app.log"
           # WaitForExit, not -Wait: -Wait also waits for what the installer
           # starts, and /relaunch starts the app, which never exits here.
           $p = Start-Process -FilePath $setup -ArgumentList "/S", "/D=$dir" -PassThru
@@ -2036,11 +2038,19 @@ jobs:
           # installer starts) - the app closes itself, its settings kept.
           $env:DOPEIPTV_DIR = $dir
           $env:DOPEIPTV_MODE = "gentle"
+          $asked = Get-Date
           $env:DOPEIPTV_PS = (Resolve-Path "packaging\windows\running.ps1").Path
           $ps32 = "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe"
           if (-not (Test-Path $ps32)) { $ps32 = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" }
           $left = (& $ps32 -NoProfile -NonInteractive -Command 'iex (Get-Content -Raw -LiteralPath $env:DOPEIPTV_PS)' | Out-String).Trim()
-          if ($left -ne "0") { Write-Error "asked to close, the app still runs ($left left)"; exit 1 }
+          if ($left -ne "0") {
+            # What it was doing: a fresh profile's log, nothing of anybody's.
+            Write-Output "asked $([int]((Get-Date) - $asked).TotalSeconds) s ago:"
+            Get-Process -Name dopeiptv -ErrorAction SilentlyContinue |
+              Format-List Id, StartTime, Responding, MainWindowHandle, MainWindowTitle, CPU | Out-String | Write-Output
+            Get-Content -LiteralPath $env:DOPEIPTV_LOG_FILE -Tail 60 -ErrorAction SilentlyContinue
+            Write-Error "asked to close, the app still runs ($left left)"; exit 1
+          }
           Remove-Item Env:\DOPEIPTV_DIR, Env:\DOPEIPTV_MODE, Env:\DOPEIPTV_PS
           Start-Sleep -Seconds 2
           # The app's own update from 1.4.5 on: started at once by the app

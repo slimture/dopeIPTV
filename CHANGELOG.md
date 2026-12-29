@@ -112,6 +112,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Fixed
 
+- A window closed in the very moment the app started left the app running
+  without one. The Windows installer also asks an open dopeIPTV to close again
+  where the first asking did not reach its window.
 - A film or episode cast to a Chromecast or an Apple TV while watching privately
   plays to its end, however large it is. It could stop partway, and the next
   episode start.

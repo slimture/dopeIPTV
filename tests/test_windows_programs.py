@@ -108,6 +108,10 @@ def test_the_installer_finds_a_running_copy_and_never_skips_a_file():
     assert ".Path" not in text.replace("ExecutablePath", "")
     for mode in ("'gentle'", "'now'"):
         assert mode in text
+    # Each window is asked once - one that stayed open to ask the person is
+    # not asked behind their back -, again only where the asking failed.
+    assert text.count("CloseMainWindow()") == 1 and text.count("AskToClose $had") == 2
+    assert "-not $asked[$window] -and $p.CloseMainWindow()" in text
     # Every language the installer speaks says both, in its own words.
     langs = ["ENGLISH"] + [m.upper() for m in re.findall(r'!insertmacro LANG "(\w+)"', nsi)]
     assert len(langs) > 20
