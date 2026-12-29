@@ -751,13 +751,19 @@ class AirPlayReceiver(QObject):
         the playlist is a piece or two behind what is made."""
         if not self.bridged():
             return 0.0, self.position() + 5
-        return self._offset, max(self._offset + self.bridge.written() - HOLDS_EDGE_S, self.position() + 5)
+        return self._first(), max(self._offset + self.bridge.written() - HOLDS_EDGE_S, self.position() + 5)
+
+    def _first(self) -> float:
+        """Where in the title what is made begins: where the cast began -
+        later in a private film, whose beginning goes as its room fills."""
+        made = self.bridge.made
+        return self._offset + (made.gone() if made is not None else 0.0)
 
     def seek(self, to: float) -> None:
         """*to* seconds into the title. A converted film starts where the
         cast began (_offset): before that, the bridge starts over there."""
         to = max(0.0, float(to))
-        if self.bridged() and to < self._offset:
+        if self.bridged() and to < self._first():
             try:
                 self._prepare(dict(self._req, start=to,
                                    generation=self._generation))
@@ -966,6 +972,10 @@ class AirPlayReceiver(QObject):
                 self._gui("take_out", gone)
                 gone.wait(OPEN_WAIT_S)
             gen = req["generation"]
+            if self._generation != gen:         # stopped while it was looked into
+                if feed is not None:
+                    feed.close()
+                raise LocalizedError("cast_stopped")
             self.preparing = True
             try:
                 tries = 2 if (req.get("settle") or req.get("quick")) and feed is None else 1
@@ -1003,7 +1013,7 @@ class AirPlayReceiver(QObject):
             log.info("airplay: the bridge has its first segments (%.0f s)", self.bridge.written())
             log.debug("airplay: the playlist says %s", self.bridge.shape())
         self._beside = subs is not None and p.burn is None and not p.direct
-        self._open_blocking(target, offset, seek_to)
+        self._open_blocking(target, offset, seek_to, req["generation"])
         # Only once the player has it: until then the strip asks about the
         # stream still playing.
         self._req = dict(req, codecs=codecs, settle=False, again=False, freed=False, quick=False, subs=subs)
@@ -1116,11 +1126,23 @@ class AirPlayReceiver(QObject):
         self._remember(address, codecs, found.get("tracks"))
         return codecs, found
 
-    def _open_blocking(self, target: str, offset: float, seek_to: float) -> None:
+    def _open_blocking(self, target: str, offset: float, seek_to: float, gen: int) -> None:
+        """*target* in the player, on the GUI thread - unless the cast was
+        stopped, or another begun, since *gen*: looked at here and there."""
         box: dict[str, Any] = {}
         done = threading.Event()
-        self._gui("open", (target, offset, seek_to, box, done))
-        if not done.wait(OPEN_WAIT_S):
+        if self._generation == gen:
+            self._gui("open", (target, offset, seek_to, gen, box, done))
+        else:
+            box["stopped"] = True
+            done.set()
+        opened = done.wait(OPEN_WAIT_S)
+        if "stopped" in box:
+            log.info("airplay: the cast was stopped while its stream was made ready")
+            if target.startswith(self.bridge.url or "-"):
+                self.bridge.stop()
+            raise LocalizedError("cast_stopped")
+        if not opened:
             raise LocalizedError("airplay_failed", msg="no answer")
         if "error" in box:
             raise LocalizedError("airplay_failed", msg=box["error"])
@@ -1142,8 +1164,11 @@ class AirPlayReceiver(QObject):
     def _carry_out(self, name: str, arg: Any) -> None:
         try:
             if name == "open":
-                target, offset, seek_to, box, done = arg
+                target, offset, seek_to, gen, box, done = arg
                 try:
+                    if self._generation != gen:
+                        box["stopped"] = True
+                        return
                     self._open(target, offset, seek_to)
                 except Exception as e:
                     box["error"] = f"{type(e).__name__}: {e}"

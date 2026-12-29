@@ -1851,3 +1851,40 @@ def test_a_cast_from_the_rewind_buffer_gives_the_apple_tv_the_bridge(
         rx.stop()
     assert feed.closed
     _pump(qapp)
+
+
+@pytest.mark.parametrize("when", ["looked into", "opened"])
+def test_a_cast_stopped_while_it_was_made_ready_opens_nothing(qapp, macos, monkeypatch, when):
+    """Stop while the stream was looked into: Apple's list of TVs came up
+    after it, and the player held the provider's one connection."""
+    am, _ = macos
+    asked, go, said = threading.Event(), threading.Event(), []
+
+    def probe(*_a, **_k):
+        asked.set()
+        go.wait(5)
+        return {"video": "h264", "audio": ["aac"], "duration": 60.0, "tracks": {}}
+    monkeypatch.setattr(am.ab, "probe", probe)
+    rx = am.AirPlayReceiver()
+    rx.context = lambda: {"kind": "movie"}
+
+    def cast():
+        try:
+            rx.cast(am.NAME, "http://p/movie/u/pw/7.mp4", "Film", [])
+        except Exception as e:      # noqa: BLE001
+            said.append(getattr(e, "key", repr(e)))
+    t = threading.Thread(target=cast)
+    t.start()
+    assert asked.wait(5)
+    if when == "looked into":
+        rx.stop()
+        go.set()
+    else:
+        go.set()                    # "open" waits for this thread as Stop comes
+        time.sleep(0.5)
+        rx.stop()
+    end = time.monotonic() + 5
+    while t.is_alive() and time.monotonic() < end:
+        _pump(qapp)
+    _pump(qapp)
+    assert said == ["cast_stopped"] and rx._player is None and rx.active is None and not _Player.made

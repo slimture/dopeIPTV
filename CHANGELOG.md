@@ -119,6 +119,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   stopped, instead of the next one starting.
 - Subtitles on a Chromecast no longer disappear partway through a film from a
   provider that sends little faster than the film plays.
+- Stop while a cast to an Apple TV is being made ready no longer opens Apple's list
+  of TVs afterwards.
 - A Chromecast that asks for the same stream twice at once no longer opens two
   connections to the provider.
 - A long cast of a channel no longer leaves old files on the disk each time the TV
