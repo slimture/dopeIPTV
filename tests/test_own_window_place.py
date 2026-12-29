@@ -131,6 +131,85 @@ def test_a_segment_held_under_two_names_takes_its_space_once(tmp_path, other):
     assert held_by_others(tmp_path) == (0, 0)
 
 
+def test_a_recording_goes_on_when_its_channel_moves_to_a_window(tmp_path):
+    """Over the one connection there is, which the window reads too; one that
+    cannot go on without the player ends as before."""
+    pytest.importorskip("PyQt6.QtWidgets")
+    from dopeiptv.core.recording import RecordingManager
+    from dopeiptv.media.dvr_player import DvrPlayerMixin
+    from dopeiptv.ui.mw_recording import _RecordingMixin
+    from dopeiptv.ui.window_takeover import TakeOver
+    opened = []
+
+    class Counted(Ingest):
+        def __init__(self, url, store):
+            super().__init__(url, store)
+            opened.append(self)
+            for _ in range(6):
+                store.append(PKT * 4)
+
+    class Rec:
+        may_keep = staticmethod(RecordingManager.may_keep)
+        keep_inplayer = RecordingManager.keep_inplayer
+        keep_in_background = RecordingManager.keep_in_background
+        jobs_changed = SimpleNamespace(emit=lambda: None)
+
+        def finish_all_inplayer(self, _reason=""):
+            for j in self.jobs:
+                if j["inplayer"] and j["status"] == "recording":
+                    j["status"] = "done"
+                    if j["recorder"] is not None:
+                        j["recorder"].stop()
+
+    class Player(DvrPlayerMixin):
+        _dvr_open_wall = _dvr_open_seq = None
+        current_url, video = "http://tv.invalid/1.ts", SimpleNamespace(mpv=None)
+        speed = staticmethod(lambda: 1.0)
+        position_or_start = staticmethod(lambda: 0.0)
+
+        def dvr_place(self):
+            return None
+
+    class Window(_RecordingMixin):
+        _playing_catchup, _last_playback = False, {}
+
+        def _show_toast(self, text, *_a):
+            said.append(text)
+
+    said, sent = [], []
+    pool = _pool(tmp_path)
+    pool._factory = Counted
+    p = Player()
+    p._dvr_pool, p._dvr = pool, pool.open("http://tv.invalid/1.ts", "live:1")
+    session = p._dvr
+    w = Window()
+    w.player, w.rec = p, Rec()
+    p.stop_btn = SimpleNamespace(click=lambda: (w._rec_let_go(), p._end_dvr(stopped=True)))
+    recorder = session.record(tmp_path / "news.ts")
+    job = {"id": "a", "title": "News", "inplayer": True, "status": "recording", "stop": None, "recorder": recorder}
+    other = {"id": "b", "title": "Old way", "inplayer": True, "status": "recording", "stop": None, "recorder": None}
+    w.rec.jobs = [job, other]
+    move = SimpleNamespace(_w=w, _kind="live", _key="1", _url=p.current_url, _session=None, _who="",
+                           _proc=SimpleNamespace(pid=os.getpid()), _gone=SimpleNamespace(set=lambda: None),
+                           _tracks=lambda _m: {}, _send=lambda go, _until: sent.append(go))
+    move._buffer = lambda go: TakeOver._buffer(move, go)
+    try:
+        TakeOver._let_go(move)
+        assert job["status"] == "recording" and job["background"] and not job["inplayer"]
+        assert recorder.alive and not recorder.stopping and session.recording
+        assert other["status"] == "done" and len(said) == 1 and "News" in said[0]
+        # The window reads the app's buffer: nobody asks the provider again.
+        assert sent[0]["feed"].startswith("http://127.0.0.1:")
+        assert session.streaming and len(opened) == 1 and opened[0].alive
+        # And on when the window closes; let go once the recording is done too.
+        pool.let_go(session, move._who)
+        assert session.streaming and recorder.alive
+        recorder.stop(5.0)
+        assert not session.streaming and len(opened) == 1
+    finally:
+        pool.close_all(wait=3.0)
+
+
 # -- where it got to --------------------------------------------------------------------
 
 @pytest.fixture

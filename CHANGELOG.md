@@ -266,6 +266,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   one was scrolled.
 - A film in its own window whose connection drops is tried again for up to 15
   minutes, as in the app, not just once. Play goes on where it stopped.
+- Moving a channel you are recording to its own window no longer ends the recording:
+  it goes on in the background, over the same one connection.
 
 ### Removed
 

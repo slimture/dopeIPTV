@@ -116,6 +116,10 @@ class TakeOver(QObject):
             self._gone.set()
         self._stopped = True
         log.info("own window: takes over what plays here")
+        if self._who:
+            # The buffer goes on for the window over its one connection: what
+            # is recorded from it goes on too, "until stopped" as well.
+            w._rec_goes_on(w.rec.keep_inplayer())
         w._rec_let_go()
         p.stop_btn.click()
         self._send(go, time.monotonic() + CLOSE_S)
