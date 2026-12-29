@@ -170,14 +170,14 @@ Written down so nobody has to ask:
 - **Recording & Timeshift** — record on a timer/schedule (single-connection friendly) or a whole series by its title or a word (or a reminder for each airing instead), and watch catch-up archives from the EPG; recordings can be saved as MP4 (enable **Keep teletext and subtitles** to keep recordings with those tracks in TS), and reminders and recordings to come export to your calendar. A priority decides which recording wins, a series rule can keep only the latest, wake timers can wake a sleeping computer on Windows or Linux with the right permissions (keep the app or server running, and keep the computer awake on macOS, Flatpak and Snap), comskip (where installed) finds the adverts, **File → Close and keep recording (standby)** closes the window and records on in the background (not in the Flatpak), and **Power off when recordings are done** turns the computer off after the last one
 - **Downloads and offline** — download a film or an episode to watch without the network (**Downloaded** in the sidebar), one at a time and at a calm pace so your connection is left alone; when the network goes, offline mode shows what you have downloaded and your own files
 - **Subtitles and teletext** — find subtitles on OpenSubtitles for the film or episode you are watching, remembered for next time, or load a file; a channel's DVB subtitles and teletext subtitle pages in the subtitle menu by language; and a teletext viewer (`T`) with the colour keys, subpages, hold and reveal, read from dopeIPTV's own rewind buffer
-- **Cast to a Chromecast, a smart TV or Kodi** — Samsung, LG, Sony and other DLNA/UPnP TVs and Kodi show up beside the Chromecasts, and on macOS an Apple TV through AirPlay; a card in the video's place shows what plays and on which TV, with pause, seek and volume (on an Apple TV a channel plays live, and its own remote sets the volume), a TV stuck buffering is sent the stream again by itself, a channel picked while casting goes to the same TV, and a device on another part of the network can be added by its address. The other way round too: phones and computers at home can cast to dopeIPTV (**Settings → Casting → Cast to this computer**)
+- **Cast to a Chromecast, a smart TV or Kodi** — Samsung, LG, Sony and other DLNA/UPnP TVs and Kodi show up beside the Chromecasts, and on macOS an Apple TV through AirPlay; a card in the video's place shows what plays and on which TV, with pause, seek and volume (on an Apple TV a channel plays live, up to about 20 seconds behind so that an uneven stream is not seen, and its own remote sets the volume), a TV stuck buffering is sent the stream again by itself, a channel picked while casting goes to the same TV, and a device on another part of the network can be added by its address. The other way round too: phones and computers at home can cast to dopeIPTV (**Settings → Casting → Cast to this computer**)
 - **Enigma2 from the app** — the box's signal, a screenshot of its TV, its remote control and its recordings; its channel lists edited from the computer, with a backup first; its AutoTimer rules beside the app's series rules; and it asks first when a stream would cut off a recording or what the box's TV shows
 - **System media controls** — the keyboard's media keys and the system's own controls pause, play and skip, and show what is playing: GNOME/KDE media controls, headphone buttons and KDE Connect on Linux (MPRIS), Control Center, the lock screen and AirPods on macOS (Now Playing), the media box by the volume and the lock screen on Windows
 - **Trakt and Simkl** scrobbling, **Discord status** if you want it, **multiple playlists** (drag to reorder, export/import, or drop an M3U file or link on the window), parental control, content manager and editable channel lists
 - **Night mode, statistics and private viewing** — night mode (`N`) brings loud adverts, bangs and scenes down towards speech, never louder; **Your statistics** shows what you watch, counted on this computer only; private viewing keeps nothing until the app closes
 - **Sync and backup** — favorites and settings, and if you like playlists and watch history, the same on all your computers, encrypted on your computer with a code only your computers know; or everything in one backup file
 - **Themes** — 27 themes picked from previews — dark and light, and some with a colour of their own (sea, forest, wine, neon, an amber terminal, coffee, sand, sky) — 10 accent colours or any colour you like, follow the desktop's light/dark mode, corner style and interface size — all applied live, but for the interface size, which takes effect at the next start
-- **Nerd** — off until you turn it on, for those who like to tinker: Test connection, backup addresses, own DNS over HTTPS, a trusted certificate per source, low latency for live, stream analysis (a simple TR 101 290), failover to another source, stream health, picons, udpxy, the home server's finer settings, films and series as `.strm` files for Jellyfin, Emby and Kodi, a remote API, webhooks and MQTT for Home Assistant
+- **Nerd** — off until you turn it on, for those who like to tinker: Test connection, backup addresses, own DNS over HTTPS, a trusted certificate per source, low latency for live, player settings written as text and small scripts of your own ([how](docs/SCRIPTS.md); old mpv options can be translated there), stream analysis (a simple TR 101 290), failover to another source, stream health, picons, udpxy, the home server's finer settings, films and series as `.strm` files for Jellyfin, Emby and Kodi, a remote API, webhooks and MQTT for Home Assistant
 - **Updates itself** — the AppImage, the installed Windows app and the Mac app download, verify and swap in a new release from the update banner; official builds carry a signed list of their own files, so a changed copy is told apart; **Settings → General → Update channel → Test builds** offers the next version's test builds early
 
 See [FEATURES.md](docs/FEATURES.md) for the full feature list.
@@ -265,7 +265,8 @@ Compose and updates: [docs/DOCKER.md](docs/DOCKER.md).
 > **Note — "Open in its own window"** (right-click) needs nothing installed:
 > it is dopeIPTV's own player in a window and a process of its own, and it
 > plays on when the app is closed. What you are watching goes on there from
-> the same place, with everything you can rewind to.
+> the same place, with everything you can rewind to, and you change channel or
+> episode in the window itself.
 
 ### Install from source with pipx
 
@@ -378,13 +379,14 @@ hand costs nothing either.
 | Pause / stop / volume | The player bar buttons + the volume slider & mute |
 | Seek (movies/series/catch-up) | Hover the video for the scrubber, turn the mouse wheel over the picture (up = forward), or click the video and use ← / → (tap = one seek step, 10 s unless Settings → Playback says otherwise; hold = continuous) |
 | Resume where you left off | Prompted automatically when you replay a movie/episode |
-| Audio track / subtitles / aspect / buffer | The **⋯** button in the player bar, also in fullscreen - or right-click the video |
+| Audio track / subtitles / aspect | The **⋯** button in the player bar, also in fullscreen - or right-click the video |
+| Two subtitle languages at once | Choose the first subtitle, then **⋯** → Subtitles → Show a second language (a film, an episode or your own video with two or more text subtitles) |
 | Stats for nerds | **⋯** → Stats for nerds (live overlay on the video), or `I` |
 | Fullscreen | Double-click the video, or press `F` — `Esc` to leave |
 | Pop the player out to its own window | The **⧉** button in the player bar (keep it on a second screen while you browse — click it again, or close the window, to dock it back). It's a clean title-bar-less video window by default — drag the video to move it. Right-click for **Always on top**, **Show title bar** or **Auto-hide controls**; double-click for fullscreen, `Esc` to leave it. |
 | Zap to next/previous channel | Ctrl+Right / Ctrl+Left |
 | Rename / hide a channel | Right-click it |
-| Open in its own window | Right-click → Open in its own window |
+| Keep the picture when the app is closed | Right-click → Open in its own window |
 | Record a channel | Right-click → Record (or the ● REC button in the player) |
 | Stop a recording | Click the red ● REC indicator under the list |
 | Change theme / accent color | Settings → Appearance → Colors and text |
@@ -475,14 +477,38 @@ keys stay the app's).
 | `Enter` in the filter field | Jump to the next matching programme without starting playback. Press again to cycle through matches. |
 | `Enter` in the grid | Play the selected programme |
 | `Ctrl`+`=` / `Ctrl`+`-` / `Ctrl`+`0` | Zoom in / out / back (or `Ctrl` and the mouse wheel) |
+| `Menu` | The selected programme's menu |
 | `Esc` | Close the guide's window, or go back from the Guide page |
+
+**In a window of its own** (Open in its own window)
+
+| Key | Action |
+|---|---|
+| `Space` / `F` / `M` / `I` / `[` / `]` / `Ctrl`+`←` / `Ctrl`+`→` | As in the app, with the keys you chose there |
+| `←` / `→` | Seek back / forward |
+| `↑` / `↓` | Volume up / down |
+| `Esc` | Leave fullscreen |
+
+**In TV mode, with a keyboard** (a remote's own keys do the same)
+
+| Key | Action |
+|---|---|
+| Arrows, `Enter` | Move, open |
+| `Esc` or `Backspace` | Back |
+| `F1` / `F2` / `F3` / `F4` | The red, green, yellow and blue keys: favorite or download, guide, search, options |
+| `H` / `G` / `/` / `C` | Home, guide, search, options |
+| `Space` or `P` / `X` | Play and pause / stop |
+| `PgUp` / `PgDn` | Next / previous channel |
+| `+` / `-` / `M` | Volume up / down / mute |
+| `T` / `A` | Next subtitle / next sound track, over the picture |
+| `I` / `L` | What is on / the last channel, over the picture |
 
 </details>
 
 <details>
 <summary><b>Troubleshooting</b></summary>
 
-- **Hardware decoding** — it is off by default: **Settings → Picture & sound → Hardware decoding**, where **On - safe** lets the graphics card decode and copies each picture back, and **On - direct** (zero-copy: the picture drawn from the card's own memory - the least work) goes the safe way where it cannot. On Linux it goes through Vulkan Video and needs a driver that has it, on Windows through Direct3D 11, or Vulkan Video where that is missing (H.264, HEVC, VP9 and AV1, whichever the card and driver take; tried on an NVIDIA card on Linux, not yet on AMD, Intel or Windows, where every picture is copied back); on a Mac through VideoToolbox (H.264 and HEVC). The processor takes over by itself whenever the card cannot. Under the choice the app says what decodes the picture now, and where the processor cannot keep up with a video it suggests hardware decoding once.
+- **Hardware decoding** — it is off by default: **Settings → Picture & sound → Hardware decoding**, where **On - safe** lets the graphics card decode and copies each picture back, and **On - direct** (zero-copy: the picture drawn from the card's own memory - the least work) goes the safe way where it cannot. On Linux it goes through Vulkan Video, or VA-API where the driver lacks that, on Windows through Direct3D 11, or Vulkan Video where that is missing (H.264, HEVC, VP9 and AV1, whichever the card and driver take), on a Mac through VideoToolbox (H.264 and HEVC). On - direct is tried on NVIDIA with Linux and on a Mac, not yet on AMD, Intel or Windows. The processor takes over by itself whenever the card cannot. Under the choice the app says what decodes the picture now, and where the processor cannot keep up with a video it suggests hardware decoding once.
 - **Nothing plays from a checkout** — build the player first: `cargo build --release --lib --no-default-features` in `player/` (see [Running from source](#install-from-source-with-pipx)). The packages and `pipx install .` have it already.
 - **A stream or a file does not play** — the app says why. It cannot decode Windows Media Audio Voice, AC-4, VVC (H.266), MPEG-H or AVS2/AVS3.
 - **Live stream won't start** — try switching **Live stream format** to `m3u8` under **Settings → Playback**.

@@ -47,7 +47,8 @@ packages until 2.0.4. They are in none of them now.
 
 - **TMDB** — Metadata and artwork are fetched from The Movie Database. This
   product uses the TMDB API but is **not endorsed or certified by TMDB**.
-  You must supply your own API key, and use is subject to the
+  Official builds come with an API key; a copy run from source needs your own.
+  Use is subject to the
   [TMDB Terms of Use](https://www.themoviedb.org/terms-of-use).
 - **IPTV playlists / EPG** — dopeIPTV does not include, host, or distribute
   any media, playlists, or channel data. Users supply their own provider

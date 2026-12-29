@@ -234,5 +234,6 @@ Useful context for researchers; the threat model says what protects each.
 - Streams are read and decoded by the app's **own player** (`player/`, Rust
   with no crates); a hole in how it reads or decodes one is ours to fix:
   report it to us. Hardware decoding, off by default, hands the video to the
-  graphics card's driver (Vulkan) or to macOS (VideoToolbox), and https is
+  graphics card's driver (Vulkan or VA-API on Linux, Direct3D 11 or Vulkan on
+  Windows) or to macOS (VideoToolbox), and https is
   the system's own TLS (OpenSSL, Schannel, Network.framework).
