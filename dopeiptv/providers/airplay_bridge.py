@@ -561,6 +561,8 @@ class AirPlayBridge:
         self.url: str = ""
         self.plan: Plan | None = None
         self.error = ""
+        #: Why the last run, done as it was, is not the whole stream; "" when it is.
+        self.cut = ""
         #: The picture's codec, when it turned out to be one that cannot be copied.
         self.unfit = ""
         #: Why the last run ended before its time (a DOPE_REASON), 0 for none.
@@ -617,7 +619,7 @@ class AirPlayBridge:
     def broke_off(self) -> str:
         """Why what is served stops before the stream's own end; "" when it
         does not."""
-        return self.error
+        return self.error or self.cut
 
     @property
     def hls(self) -> bool:
@@ -734,7 +736,7 @@ class AirPlayBridge:
                  subs: dict[str, Any] | None) -> None:
         way, rolling, run = self._way, p.live and (feed is None or feed.live), self._run
         # The chosen sound alone is taken, by its number in the stream.
-        self._first_at = 0.0
+        self._first_at, self.cut = 0.0, ""
         self.made = _Folder(self.folder or "", None, subs, from_start=not rolling,
                             cap=0 if rolling else self.cap, room=self._private_cap if self.private else 0)
         self.before = 0.0 if p.live or feed is not None or start < BEFORE_LEAST_S else start
@@ -784,7 +786,9 @@ class AirPlayBridge:
         """Why a run ended before its time, in the player's words - *again*
         kept when all it takes is a picture made H.264 (it is given what
         the picture is)."""
-        if code and self._run == run and self._anew is None:
+        if self._run == run and not code:
+            self.cut = cast_player.cut_short(code, reason)
+        elif self._run == run and self._anew is None:
             log.info("airplay bridge: the player: %s", error or "it stopped")
             unfit = cast_player.unfit_picture(error)
             self.unfit, self.reason = unfit, reason

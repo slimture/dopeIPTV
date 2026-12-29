@@ -32,7 +32,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from ..core import net_bridge
+from ..core import net_bridge, own_convert
 from ..core.log import log
 from . import cast_picture
 
@@ -305,6 +305,14 @@ def _end_all() -> None:
     end = time.monotonic() + 2.0
     for run in runs:
         run._ended.wait(max(0.0, end - time.monotonic()))
+
+
+def cut_short(code: int, reason: int) -> str:
+    """Why a run that says it is done (*code* 0) is not the whole stream, ""
+    when it is: the player leaves out what the server no longer has and ends
+    as if all were made, its DOPE_REASON alone telling. A track the format
+    had no place for (10) is no such thing."""
+    return "not all of it was on its server" if not code and reason not in (0, own_convert.FORMAT) else ""
 
 
 _REFUSED = re.compile(r"^(\w+) kan inte sparas i ")

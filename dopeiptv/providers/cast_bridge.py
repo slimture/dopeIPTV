@@ -1626,7 +1626,10 @@ class CastBridge:
         """Why a run ended by itself, before its time: in the player's words,
         which name no address. Thrown away, it would leave exactly the kind
         of silent failure this whole feature exists to end."""
-        if not code or self.fatal or self._anew or self.generation != gen:
+        if self.fatal or self._anew or self.generation != gen:
+            return
+        if not code:
+            self.broken = cast_player.cut_short(code, reason)
             return
         self.broken = error or "the converter stopped"
         if not error:

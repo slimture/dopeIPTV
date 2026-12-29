@@ -116,7 +116,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   plays to its end, however large it is. It could stop partway, and the next
   episode start.
 - An episode whose stream broke off while it was cast goes on from where it
-  stopped, instead of the next one starting.
+  stopped, instead of the next one starting - also when its server no longer had
+  the rest of it.
 - Subtitles on a Chromecast no longer disappear partway through a film from a
   provider that sends little faster than the film plays.
 - Stop while a cast to an Apple TV is being made ready no longer opens Apple's list

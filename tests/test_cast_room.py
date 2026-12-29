@@ -15,7 +15,7 @@ from dopeiptv.providers import airplay_bridge as ab
 from dopeiptv.providers import cast_bridge as cb
 from dopeiptv.providers import cast_player, casting
 from dopeiptv.providers.cast_bridge import CastBridge, _Spool, folder_bytes
-from tests.stand_in_player import MOOV, mp4, stand_in
+from tests.stand_in_player import MOOV, hls, mp4, stand_in
 from tests.test_cast_beside import INIT, MASTER, SWE, _samples, _segment
 
 player = pytest.fixture(stand_in)
@@ -290,3 +290,34 @@ def test_a_run_that_broke_off_says_so_and_one_that_ended_does_not(player):
             assert bool(b.broke_off()) is broke
         finally:
             b.stop()
+
+
+def _done(reason):
+    """An HLS film that ends as if all of it were made."""
+    def make(run):
+        hls(3)(run)
+        run.reason = reason
+    return make
+
+
+@pytest.mark.parametrize("reason, cut", [(4, True), (10, False), (0, False)],
+                         ids=["pieces were gone", "a track had no place", "whole"])
+def test_a_run_that_is_done_without_all_of_the_stream_says_so(player, monkeypatch, tmp_path, reason, cut):
+    """The player leaves out what the server no longer has and says it is
+    done: the next episode would begin in the middle of this one."""
+    player.make = [_done(reason)]
+    b = CastBridge()
+    b.SETTLE = 0.0
+    try:
+        b.start("http://p/movie/u/pw/5.mkv")
+        assert b.spawn().wait(5) == 0
+        assert bool(b.broke_off()) is cut and not b.fatal
+    finally:
+        b.stop()
+    apple = ab.AirPlayBridge()
+    try:
+        apple.start(ab.plan("http://p/movie/u/pw/5.mkv", "http://p/movie/u/pw/5.mkv", ["h264", "aac"], False, 0, True))
+        assert apple.wait_ready(5) and apple._proc.wait(5) == 0
+        assert bool(apple.broke_off()) is cut and not apple.error
+    finally:
+        apple.stop()
