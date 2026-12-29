@@ -83,6 +83,7 @@
 <li><a href="#network">Nätverket</a></li>
 <li><a href="#tests">Så testas den</a></li>
 <li><a href="#ffmpeg">Mot FFmpeg</a></li>
+<li><a href="#beside">Bredvid mpv och VLC</a></li>
 <li><a href="#limits">Vad siffrorna inte säger</a></li>
 </ol>
 </nav>
@@ -284,11 +285,51 @@
 <p>Mätningen säger inget om uppspelning, batteri eller grafikkort.</p>
 <p>Filmerna är gjorda av klipp ur SVT Open Content, Sveriges Television AB, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>. Vi har klippt ihop dem, kodat om dem och lagt till en streckkod och en ton.</p>
 
+<h2 id="beside">Bredvid mpv och VLC</h2>
+<p>Vi spelade samma filmer och kanaler i dopeplayer, mpv och VLC, på samma dator. Här är fyra av mätningarna. Processorn avkodade och ritade bilden åt alla tre, så de gäller datorer utan grafikkort.</p>
+<figure class="pl-fig">
+<figcaption><b>4K på två processorkärnor</b> <span>Nya bilder per sekund, av 50. HEVC, 10 bitar.</span></figcaption>
+<ul class="pl-rows">
+<li><span class="pl-name">dopeplayer</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="97%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">48,5</span></li>
+<li><span class="pl-name">mpv</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="43%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">21,5</span></li>
+<li><span class="pl-name">VLC</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="59.4%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">29,7</span></li>
+</ul>
+<details class="pl-how"><summary>Om siffrorna</summary><p>Median av tre varv den 29 december 2026: Ryzen 9 5900X, Linux, utan grafikkort. mpv 0.42.0 och VLC 3.0.24 med sina standardinställningar.</p></details>
+</figure>
+<figure class="pl-fig">
+<figcaption><b>Arbete för en HD-kanal</b> <span>Processorkärnor som används medan den spelas. Lägre är bättre. H.264, 1080p50.</span></figcaption>
+<ul class="pl-rows">
+<li><span class="pl-name">dopeplayer</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="45.66666666666667%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">1,37</span></li>
+<li><span class="pl-name">mpv</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="83%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">2,49</span></li>
+<li><span class="pl-name">VLC</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="78.33333333333333%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">2,35</span></li>
+</ul>
+<details class="pl-how"><summary>Om siffrorna</summary><p>Median av tre varv den 29 december 2026: Ryzen 9 5900X, Linux, utan grafikkort. mpv 0.42.0 och VLC 3.0.24 med sina standardinställningar.</p></details>
+</figure>
+<figure class="pl-fig">
+<figcaption><b>Första bilden</b> <span>Sekunder från att spelaren startas till bilden. Lägre är bättre. HLS.</span></figcaption>
+<ul class="pl-rows">
+<li><span class="pl-name">dopeplayer</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="20%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">0,10</span></li>
+<li><span class="pl-name">mpv</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="78%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">0,39</span></li>
+<li><span class="pl-name">VLC</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="46%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">0,23</span></li>
+</ul>
+<details class="pl-how"><summary>Om siffrorna</summary><p>Median av tre varv den 29 december 2026: Ryzen 9 5900X, Linux, utan grafikkort. mpv 0.42.0 och VLC 3.0.24 med sina standardinställningar.</p></details>
+</figure>
+<figure class="pl-fig">
+<figcaption><b>Servern är borta i fem sekunder</b> <span>Sekunder som bilden står still under de 22 sekunderna från dess. Lägre är bättre. HLS.</span></figcaption>
+<ul class="pl-rows">
+<li><span class="pl-name">dopeplayer</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/></svg><span class="pl-val">0,0</span></li>
+<li><span class="pl-name">mpv</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="91.2%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">13,7</span></li>
+<li><span class="pl-name">VLC</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="24.2%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">3,6</span></li>
+</ul>
+<details class="pl-how"><summary>Om siffrorna</summary><p>Median av tre varv, för mpv två, den 29 december 2026: Ryzen 9 5900X, Linux, utan grafikkort. mpv 0.42.0 och VLC 3.0.24 med sina standardinställningar.</p></details>
+</figure>
+<p>dopeplayer kördes i ett litet provprogram, inte i appen, så första bilden är inte appens egen starttid. Filmerna är gjorda av samma klipp som ovan, från Sveriges Television AB, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>.</p>
+
 <h2 id="limits">Vad siffrorna inte säger</h2>
 <ul>
 <li>De kommer från våra egna testströmmar och våra egna maskiner. Dina kanaler, ditt nät och din enhet kan ge andra.</li>
 <li>Simulatorer och datorer spelar en del format som en riktig enhet inte gör, så ett godkänt test där är inget löfte för varje enhet.</li>
-<li>Jämförelsen med FFmpeg gäller bara avkodning. Hur spelaren står sig mot andra spelare i vanlig uppspelning är inte mätt.</li>
+<li>Jämförelsen med FFmpeg gäller bara avkodning. Den med mpv och VLC är från en enda dator utan grafikkort; andra inställningar och en annan dator kan ge andra siffror.</li>
 </ul>
       </article>
     </div>

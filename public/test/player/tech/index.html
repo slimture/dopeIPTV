@@ -83,6 +83,7 @@
 <li><a href="#network">The network</a></li>
 <li><a href="#tests">How it is tested</a></li>
 <li><a href="#ffmpeg">Against FFmpeg</a></li>
+<li><a href="#beside">Beside mpv and VLC</a></li>
 <li><a href="#limits">What the numbers do not say</a></li>
 </ol>
 </nav>
@@ -284,11 +285,51 @@
 <p>It says nothing about playing, batteries or graphics cards.</p>
 <p>The films are made from clips of SVT Open Content, Sveriges Television AB, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>. We cut them together, encoded them again and added a bar code and a tone.</p>
 
+<h2 id="beside">Beside mpv and VLC</h2>
+<p>We played the same films and channels in dopeplayer, mpv and VLC, on the same computer. Here are four of the measurements. The processor decoded and drew the picture for all three, so they are about computers without a graphics card.</p>
+<figure class="pl-fig">
+<figcaption><b>4K on two processor cores</b> <span>New pictures a second, of 50. HEVC, 10-bit.</span></figcaption>
+<ul class="pl-rows">
+<li><span class="pl-name">dopeplayer</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="97%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">48.5</span></li>
+<li><span class="pl-name">mpv</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="43%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">21.5</span></li>
+<li><span class="pl-name">VLC</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="59.4%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">29.7</span></li>
+</ul>
+<details class="pl-how"><summary>About these numbers</summary><p>Median of three runs on 29 December 2026: Ryzen 9 5900X, Linux, no graphics card used. mpv 0.42.0 and VLC 3.0.24 with their standard settings.</p></details>
+</figure>
+<figure class="pl-fig">
+<figcaption><b>Work for an HD channel</b> <span>Processor cores in use while it plays. Lower is better. H.264, 1080p50.</span></figcaption>
+<ul class="pl-rows">
+<li><span class="pl-name">dopeplayer</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="45.66666666666667%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">1.37</span></li>
+<li><span class="pl-name">mpv</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="83%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">2.49</span></li>
+<li><span class="pl-name">VLC</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="78.33333333333333%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">2.35</span></li>
+</ul>
+<details class="pl-how"><summary>About these numbers</summary><p>Median of three runs on 29 December 2026: Ryzen 9 5900X, Linux, no graphics card used. mpv 0.42.0 and VLC 3.0.24 with their standard settings.</p></details>
+</figure>
+<figure class="pl-fig">
+<figcaption><b>The first picture</b> <span>Seconds from starting the player to the picture. Lower is better. HLS.</span></figcaption>
+<ul class="pl-rows">
+<li><span class="pl-name">dopeplayer</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="20%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">0.10</span></li>
+<li><span class="pl-name">mpv</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="78%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">0.39</span></li>
+<li><span class="pl-name">VLC</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="46%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">0.23</span></li>
+</ul>
+<details class="pl-how"><summary>About these numbers</summary><p>Median of three runs on 29 December 2026: Ryzen 9 5900X, Linux, no graphics card used. mpv 0.42.0 and VLC 3.0.24 with their standard settings.</p></details>
+</figure>
+<figure class="pl-fig">
+<figcaption><b>The server is away for five seconds</b> <span>Seconds the picture stands still in the 22 seconds from then. Lower is better. HLS.</span></figcaption>
+<ul class="pl-rows">
+<li><span class="pl-name">dopeplayer</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/></svg><span class="pl-val">0.0</span></li>
+<li><span class="pl-name">mpv</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="91.2%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">13.7</span></li>
+<li><span class="pl-name">VLC</span><svg class="pl-mark" aria-hidden="true" focusable="false"><line class="pl-base" x1="0.5" x2="0.5" y1="0" y2="100%"/><rect x="0" y="4" width="24.2%" height="16" rx="4"/><rect x="0" y="4" width="1%" height="16"/></svg><span class="pl-val">3.6</span></li>
+</ul>
+<details class="pl-how"><summary>About these numbers</summary><p>Median of three runs, of two for mpv, on 29 December 2026: Ryzen 9 5900X, Linux, no graphics card used. mpv 0.42.0 and VLC 3.0.24 with their standard settings.</p></details>
+</figure>
+<p>dopeplayer ran in a small test program, not in the app, so the first picture there is not the app's own start. The films are made of the same clips as above, from Sveriges Television AB, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>.</p>
+
 <h2 id="limits">What the numbers do not say</h2>
 <ul>
 <li>They come from our own test streams and our own machines. Your channels, your network and your device may give others.</li>
 <li>Simulators and computers play some formats a real device does not, so a passed test there is no promise for every device.</li>
-<li>The comparison with FFmpeg is of decoding alone. How the player does beside other players in ordinary playing is not measured.</li>
+<li>The comparison with FFmpeg is about decoding alone. The one with mpv and VLC is from one computer without a graphics card; other settings and another computer can give other numbers.</li>
 </ul>
       </article>
     </div>
