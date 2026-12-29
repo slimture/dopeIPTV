@@ -184,7 +184,7 @@ class Conversion:
     the one sound to take, by its number in the stream. *let_go*:
     makes a *source* that is waiting for bytes answer, called as it stops.
     *at_end*: told how it went (0 when all of it was made, the player's
-    words and its DOPE_REASON) by a run that ended by itself, before
+    words, its DOPE_REASON and ``missing``) by a run that ended by itself, before
     ``poll`` says so. ``missing``: pieces of an HLS film its server did not
     have, which were left out. *live*: a broadcast (cast_picture.ask).
     *most*: no HLS piece is longer, cut between key frames where it must."""
@@ -195,7 +195,7 @@ class Conversion:
                  window: int = 0, start: float = 0.0, language: str = "", agent: str = "",
                  way: net_bridge.Handoff | None = None, picture: cast_picture.Picture | None = None,
                  track: int | None = None, let_go: Callable[[], None] | None = None,
-                 at_end: Callable[[int, str, int], None] | None = None, live: bool | None = None,
+                 at_end: Callable[[int, str, int, int], None] | None = None, live: bool | None = None,
                  most: float = 0.0) -> None:
         module = _module()
         if module is None:
@@ -265,7 +265,7 @@ class Conversion:
             if self.missing:
                 log.info("cast: %d piece(s) of the stream were not on its server and were left out", self.missing)
             if self._at_end is not None and not asked:
-                self._at_end(code, self.error, self.reason)
+                self._at_end(code, self.error, self.reason, self.missing)
             self.returncode = code
             self._ended.set()
 
@@ -307,12 +307,13 @@ def _end_all() -> None:
         run._ended.wait(max(0.0, end - time.monotonic()))
 
 
-def cut_short(code: int, reason: int) -> str:
+def cut_short(code: int, reason: int, missing: int) -> str:
     """Why a run that says it is done (*code* 0) is not the whole stream, ""
     when it is: the player leaves out what the server no longer has and ends
-    as if all were made, its DOPE_REASON alone telling. A track the format
-    had no place for (10) is no such thing."""
-    return "not all of it was on its server" if not code and reason not in (0, own_convert.FORMAT) else ""
+    as if all were made, its DOPE_REASON and the pieces *missing* telling. A
+    track the format had no place for (10) is no such thing, but hides one."""
+    return "not all of it was on its server" if not code and (
+        missing or reason not in (0, own_convert.FORMAT)) else ""
 
 
 _REFUSED = re.compile(r"^(\w+) kan inte sparas i ")

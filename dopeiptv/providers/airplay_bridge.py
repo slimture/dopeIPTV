@@ -756,8 +756,8 @@ class AirPlayBridge:
         def again(codec: str) -> None:
             self._convert(replace(p, video="h264", codec=codec), start, agent, feed, headers, audio, subs)
 
-        def ended(code: int, error: str, reason: int) -> None:
-            self._ended(code, error, reason, run, again)
+        def ended(code: int, error: str, reason: int, missing: int) -> None:
+            self._ended(code, error, reason, missing, run, again)
 
         # A jump in a film: short pieces, for the TV to begin at once.
         short = feed is not None or p.live or self.before > 0
@@ -782,12 +782,13 @@ class AirPlayBridge:
             start=start if feed is None and body is None else 0.0,
             agent=agent, way=way, picture=p.picture, track=track, let_go=let_go, at_end=ended)
 
-    def _ended(self, code: int, error: str, reason: int, run: int, again: Callable[[str], None]) -> None:
+    def _ended(self, code: int, error: str, reason: int, missing: int, run: int,
+               again: Callable[[str], None]) -> None:
         """Why a run ended before its time, in the player's words - *again*
         kept when all it takes is a picture made H.264 (it is given what
         the picture is)."""
         if self._run == run and not code:
-            self.cut = cast_player.cut_short(code, reason)
+            self.cut = cast_player.cut_short(code, reason, missing)
         elif self._run == run and self._anew is None:
             log.info("airplay bridge: the player: %s", error or "it stopped")
             unfit = cast_player.unfit_picture(error)

@@ -119,7 +119,7 @@ class StandIn:
             def __init__(self):
                 self.options, self.state, self.error, self.reason = {}, 0, None, 0
                 self.seconds, self.source, self.start = 0.0, None, 0.0
-                self.stopped, self.closed = threading.Event(), False
+                self.stopped, self.closed, self.missing = threading.Event(), False, 0
                 self.thread = None
 
             def set(self, name, value):
@@ -162,7 +162,7 @@ class StandIn:
             @property
             def recording(self):
                 return SimpleNamespace(state=self.state, seconds=self.seconds, joined=0, bytes=0, reconnects=0,
-                                       started=-1.0, missing=0, dropped=0, reason=self.reason)
+                                       started=-1.0, missing=self.missing, dropped=0, reason=self.reason)
 
             @property
             def record_error(self):

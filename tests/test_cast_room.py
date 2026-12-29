@@ -292,20 +292,20 @@ def test_a_run_that_broke_off_says_so_and_one_that_ended_does_not(player):
             b.stop()
 
 
-def _done(reason):
+def _done(reason, missing):
     """An HLS film that ends as if all of it were made."""
     def make(run):
         hls(3)(run)
-        run.reason = reason
+        run.reason, run.missing = reason, missing
     return make
 
 
-@pytest.mark.parametrize("reason, cut", [(4, True), (10, False), (0, False)],
-                         ids=["pieces were gone", "a track had no place", "whole"])
-def test_a_run_that_is_done_without_all_of_the_stream_says_so(player, monkeypatch, tmp_path, reason, cut):
+@pytest.mark.parametrize("reason, missing, cut", [(4, 15, True), (10, 15, True), (10, 0, False), (0, 0, False)],
+                         ids=["pieces were gone", "and a track had no place", "a track had no place", "whole"])
+def test_a_run_that_is_done_without_all_of_the_stream_says_so(player, monkeypatch, tmp_path, reason, missing, cut):
     """The player leaves out what the server no longer has and says it is
     done: the next episode would begin in the middle of this one."""
-    player.make = [_done(reason)]
+    player.make = [_done(reason, missing)]
     b = CastBridge()
     b.SETTLE = 0.0
     try:

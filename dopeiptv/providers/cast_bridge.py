@@ -1564,7 +1564,7 @@ class CastBridge:
                 window=HLS_WINDOW if endless else 0, live=endless,
                 start=self.start_at if feed is None and body is None else 0.0,
                 agent=_UA, way=way, picture=self.picture, track=track, let_go=let_go,
-                at_end=lambda code, error, reason: self._ended(code, error, reason, gen))
+                at_end=lambda code, error, reason, missing: self._ended(code, error, reason, missing, gen))
         except Exception as e:      # noqa: BLE001 - said; the receiver gets nothing
             log.info("cast bridge: could not start the converter (%s)", e)
             if feed is not None:
@@ -1622,14 +1622,14 @@ class CastBridge:
         self.unfit = codec
         self.fatal = f"the picture is {codec}, which this receiver does not decode"
 
-    def _ended(self, code: int, error: str, reason: int, gen: int) -> None:
+    def _ended(self, code: int, error: str, reason: int, missing: int, gen: int) -> None:
         """Why a run ended by itself, before its time: in the player's words,
         which name no address. Thrown away, it would leave exactly the kind
         of silent failure this whole feature exists to end."""
         if self.fatal or self._anew or self.generation != gen:
             return
         if not code:
-            self.broken = cast_player.cut_short(code, reason)
+            self.broken = cast_player.cut_short(code, reason, missing)
             return
         self.broken = error or "the converter stopped"
         if not error:
