@@ -4,8 +4,7 @@
 Such an address opens from Open address… (the app menu), --play, a
 dopeiptv://play link or the remote API - never while offline mode is on
 (``_play_web`` asks first, as the player's door says it). It plays in the
-embedded player: mpv's ytdl hook runs yt-dlp where the libmpv has one, else
-the window asks yt-dlp for the stream and plays that - a picture and a sound
+embedded player: the window asks yt-dlp for the stream and plays that - a picture and a sound
 yt-dlp picked apart, as YouTube mostly offers them now, the sound as a track
 of that file alone, with the headers yt-dlp says their server wants (both
 kept for the picture's address while it is what plays: ``_web_pick``, armed
@@ -63,10 +62,8 @@ def _resolve_page(path: str, url: str):
     or the YtdlpError it raised handed back whole - a worker's failure is
     only its words, and whether yt-dlp said it lacks a JavaScript runtime
     would be lost with the rest."""
-    from ..media.players import _libmpv
-    apart = getattr(getattr(_libmpv, "MPV", None), "separate_sound", True)
     try:
-        return ytdlp.resolve(path, url) if apart else ytdlp.resolve(path, url, wanted=ytdlp.FORMAT_WHOLE)
+        return ytdlp.resolve(path, url)
     except ytdlp.YtdlpError as e:
         return e
 
@@ -182,8 +179,7 @@ class _WebStreamsMixin:
     def _play_web(self, url: str, title: str | None = None, item: dict | None = None,
                   *, external: bool = False) -> None:
         """A web page (YouTube, Twitch, ...) played through yt-dlp. Offline
-        mode: refused before anything - yt-dlp and mpv's hook each go to the
-        page themselves. A kids profile plays no web page, asked here first
+        mode: refused before anything - yt-dlp goes to the page itself. A kids profile plays no web page, asked here first
         (mw_profiles._kids_may_play): a window of its own and yt-dlp's offer
         come before the playback path's own door."""
         if offline.refusal(url):
@@ -202,20 +198,11 @@ class _WebStreamsMixin:
             return
         note_web(url)          # a log line names a web page by its host alone
         log.info("web stream: %s with %s", url_for_log(url), ytdlp.describe(found))
-        pl = self.player
         invalidate = getattr(self, "_invalidate_play_jobs", None)
         if invalidate is not None:
             invalidate()
         else:
             self._web_gen += 1
-        if pl is not None and not external and pl.has_ytdl_hook():
-            pl.set_ytdl_path(ytdlp.hook_path(found))
-            self._start_playback(ytdlp.mpv_address(url), name, item.get("stream_icon"),
-                                 url, "web", record=False, item=item)
-            self._web_started(found, url, offer=not item.get("_trailer"))
-            return
-        # No hook in this player: yt-dlp is asked here - and for a window of
-        # its own, which is handed what it found.
         self._show_busy(tr("web_opening"))
         run_async(self.pool, partial(_resolve_page, found.path, url),
                   partial(self._web_resolved, self._web_gen, url, name, item, found,
@@ -223,9 +210,8 @@ class _WebStreamsMixin:
                   partial(self._web_resolve_failed, self._web_gen))
 
     def _web_try_address(self, url: str) -> bool:
-        """The person's own address did not load as a stream, and the player
-        has no hook of its own: tried once as a web page (the player's
-        ``ytdl_ask``). False with no yt-dlp here or none allowed - then what
+        """The person's own address did not load as a stream: tried once as
+        a web page (the player's ``ytdl_ask``). False with no yt-dlp here or none allowed - then what
         went wrong with the stream is said, and no download offered."""
         item = self._web_item(url)
         if self._ytdlp_found() is None or not self._kids_may_play("web", item):

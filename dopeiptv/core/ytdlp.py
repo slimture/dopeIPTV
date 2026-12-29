@@ -1,6 +1,5 @@
 """yt-dlp: what lets the player open YouTube Live, Twitch and sites like
-them. mpv's ytdl hook runs it for such an address; where the libmpv has no
-hook (the Flatpak's is built without Lua) the app runs it itself and hands
+them. The app runs it for such an address and hands
 the player the stream it names (``resolve``) - a picture and its sound
 apart, as YouTube mostly offers them now, the sound as a track of that file
 alone - its answer read as from outside (``read_answer``), its warnings
@@ -18,8 +17,7 @@ Where it comes from:
   follows it (looked at once a day, nothing asked of the network unless the
   named release changed). A copy the app did not put there itself is not
   run, nor one whose bytes no longer hash to the SHA-256 it was put there
-  with - looked at right before every run, mpv's own runs through the
-  hook's wrapper too. YouTube changes often: where the named release is too old, the
+  with - looked at right before every run. YouTube changes often: where the named release is too old, the
   system's yt-dlp (kept up to date by its package manager) is the way.
 
 It is never in the app's own packages. The managed copy can be turned off
@@ -36,7 +34,6 @@ import itertools
 import os
 import platform
 import re
-import shlex
 import shutil
 import stat
 import subprocess
@@ -53,7 +50,7 @@ from .. import VERSION
 from ._lazy_requests import requests
 from . import safe_json, stream_address, ytdlp_pin
 from .log import for_people, log, note_web, redact_url
-from .xdg import BUNDLE_VARS, system_env
+from .xdg import system_env
 
 RELEASES = "https://github.com/yt-dlp/yt-dlp/releases"
 SUMS = "SHA2-256SUMS"
@@ -70,7 +67,6 @@ _TAG_FILE = "release.txt"
 #: is none of the app's (an older app's, unpinned) and is not run.
 _MARK_FILE = "pinned.txt"
 _TAG_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}")
-_WRAPPER = "yt-dlp-run"
 #: The format the app asks for when it resolves an address itself (a libmpv
 #: without the ytdl hook), quality first: picture and sound in one stream
 #: from 720p up to 1080p - a live stream's HLS is, at those sizes -, else
@@ -80,8 +76,7 @@ _WRAPPER = "yt-dlp-run"
 #: both up to 1080p, else any picture with any sound, else the best there
 #: is (yt-dlp's "best": one stream, its codecs told or not). The player
 #: plays a sound apart as an external track of that picture's file alone
-#: (media/embedded.web_file_options), as mpv's own hook merges what yt-dlp
-#: picks for it. A part of a pair is never DASH's fragments: their address
+#: (media/embedded.web_file_options). A part of a pair is never DASH's fragments: their address
 #: is the manifest's, no stream of that part alone.
 _WHOLE = "[protocol!=http_dash_segments]"
 FORMAT = ("best[vcodec!=none][acodec!=none][height>=720][height<=1080]"
@@ -89,9 +84,6 @@ FORMAT = ("best[vcodec!=none][acodec!=none][height>=720][height<=1080]"
           "/best[vcodec!=none][acodec!=none][height<=1080]"
           f"/bestvideo{_WHOLE}+bestaudio{_WHOLE}"
           "/best")
-#: For a player that takes no sound from an address of its own: the best
-#: stream with both, small as it may be - never a picture without its sound.
-FORMAT_WHOLE = "best[vcodec!=none][acodec!=none][height<=1080]/best[vcodec!=none][acodec!=none]/best"
 #: The longest stream address taken from yt-dlp's answer: a googlevideo
 #: address is a few kilobytes; past this it is not one.
 ADDRESS_MAX = 16 * 1024
@@ -183,12 +175,6 @@ def display_name(url: str) -> str:
         path = "?" + u.query
     text = host + path
     return text if len(text) <= 80 else text[:79] + "…"
-
-
-def mpv_address(url: str) -> str:
-    """The address as mpv's ytdl hook takes it straight away (instead of
-    trying the web page as a stream first)."""
-    return url if url.startswith("ytdl://") else "ytdl://" + url
 
 
 # -- where it is ---------------------------------------------------------------------
@@ -481,8 +467,8 @@ def capped_run(cmd: list[str], timeout: float, cap: int = OUTPUT_MAX,
 
 
 def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
-            timeout: float = 60.0, wanted: str = FORMAT) -> dict[str, Any]:
-    """Ask yt-dlp for the stream behind *url* (*wanted*: ``FORMAT``): {"url", "audio",
+            timeout: float = 60.0) -> dict[str, Any]:
+    """Ask yt-dlp for the stream behind *url* (``FORMAT``): {"url", "audio",
     "title", "live", "headers"} - "url" the picture's address (or the one
     stream with picture and sound, or sound alone), "audio" the sound's own
     address where yt-dlp picked the two apart, else "" (``read_answer``).
@@ -496,7 +482,7 @@ def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
         raise YtdlpError("offline", "offline mode")
     if not _may_run(path):
         raise YtdlpError("checksum", "the app's copy changed since it was checked")
-    cmd = [path, "-J", "--no-playlist", "-f", wanted, "--", url]
+    cmd = [path, "-J", "--no-playlist", "-f", FORMAT, "--", url]
     try:
         done = run(cmd, timeout=timeout, **_run_kwargs())
     except subprocess.TimeoutExpired as e:
@@ -619,114 +605,6 @@ def read_answer(text: str | bytes) -> dict[str, Any]:
         title = f"{who} - {title}"
     return {"url": stream, "audio": audio, "title": (title or who)[:200],
             "live": info.get("is_live") is True, "headers": _headers_of(places)}
-
-
-#: What a wrapper may hash the app's copy with, the first this system has:
-#: each prints the SHA-256 of what it reads first on its line.
-_HASHERS = (("sha256sum",), ("shasum", "-a", "256"), ("openssl", "dgst", "-sha256", "-r"))
-_HASHER: dict[str, list[str] | None] = {}
-
-
-def _hasher(env: dict[str, str]) -> list[str] | None:
-    """A program of this system's that prints the SHA-256 of what it reads
-    - tried once on nothing, its answer checked, before it is trusted; None
-    where there is none (kept per PATH for the run)."""
-    where = env.get("PATH") or os.defpath
-    if where in _HASHER:
-        return _HASHER[where]
-    found: list[str] | None = None
-    empty = hashlib.sha256(b"").hexdigest()
-    for cmd in _HASHERS:
-        exe = shutil.which(cmd[0], path=where)
-        if not exe:
-            continue
-        try:
-            done = subprocess.run([exe, *cmd[1:]], input=b"", capture_output=True,
-                                  timeout=10, env=env)
-        except (OSError, subprocess.SubprocessError, ValueError):
-            continue
-        said = done.stdout.decode("ascii", "replace").split()
-        if done.returncode == 0 and said and said[0].lower() == empty:
-            found = [exe, *cmd[1:]]
-            break
-    if found is None:
-        log.info("yt-dlp: nothing here hashes the app's copy before the player runs it - "
-                 "it is hashed before each page the app opens")
-    _HASHER[where] = found
-    return found
-
-
-def wrapper_text(real: str, env: dict[str, str] | None,
-                 check: tuple[list[str], str] | None = None) -> str:
-    """A shell script that runs *real*: with the system's library paths, not
-    the app bundle's (a frozen build's LD_LIBRARY_PATH and the like, which
-    mpv's ytdl hook would otherwise pass on) where *env* is given - what to
-    give them, a variable missing from it unset; and with *check* (a
-    hashing program, the SHA-256 the app's copy has) only once its bytes
-    hash to it: mpv runs it whenever it likes, so the hash is taken before
-    every one of those runs too."""
-    lines = ["#!/bin/sh",
-             "# Written by dopeIPTV: yt-dlp without the app bundle's library paths."]
-    for var in BUNDLE_VARS if env is not None else ():
-        if env is not None and var in env:
-            lines.append(f"{var}={shlex.quote(env[var])}; export {var}")
-        else:
-            lines.append(f"unset {var}")
-    if check is not None:
-        hasher, sha = check
-        lines += ["# The app's own copy runs only while its bytes are those it checked.",
-                  f"got=$({shlex.join(hasher)} < {shlex.quote(real)}) || got=",
-                  'case "$got" in',
-                  f"  {sha.lower()}*) ;;",
-                  '  *) echo "ERROR: dopeIPTV: the app\'s copy of yt-dlp no longer matches its'
-                  ' checksum - not run" >&2; exit 1 ;;',
-                  "esac"]
-    lines.append(f'exec {shlex.quote(real)} "$@"')
-    return "\n".join(lines) + "\n"
-
-
-def _hook_check(found: Found, env: dict[str, str]) -> tuple[list[str], str] | None:
-    """For the app's own copy on Linux and macOS: the hashing program and
-    the SHA-256 its mark keeps, for the wrapper to look at before each of
-    mpv's runs; None for the system's, or where the system has no program
-    to hash with (then it is hashed before each page the app opens)."""
-    if not found.managed or sys.platform == "win32":
-        return None
-    mark = _marked(Path(found.path).parent)
-    if mark is None:
-        return None
-    hasher = _hasher(env)
-    return (hasher, mark[1]) if hasher is not None else None
-
-
-def hook_path(found: Found, base: str | Path | None = None,
-              frozen: bool | None = None) -> str:
-    """What mpv's ytdl hook should run: yt-dlp itself, or - on Linux and
-    macOS, in a frozen build or for the app's own copy - a small script
-    that clears the bundle's library paths first, and runs the app's copy
-    only while it still hashes to its mark."""
-    if frozen is None:
-        frozen = bool(getattr(sys, "frozen", False))
-    if sys.platform == "win32":
-        return found.path
-    env = system_env()
-    check = _hook_check(found, env)
-    if not frozen and check is None:
-        return found.path
-    folder = managed_dir(base)
-    target = folder / _WRAPPER
-    text = wrapper_text(found.path, env if frozen else None, check)
-    try:
-        if not (target.is_file() and target.read_text(encoding="utf-8") == text):
-            folder.mkdir(parents=True, exist_ok=True)
-            tmp = folder / (_WRAPPER + ".new")
-            tmp.write_text(text, encoding="utf-8")
-            os.chmod(tmp, 0o700)            # this user's to run, no one else's
-            os.replace(tmp, target)
-    except OSError as e:
-        log.info("yt-dlp: no wrapper script (%s) - using it directly", e)
-        return found.path
-    return str(target)
 
 
 # -- the managed copy ----------------------------------------------------------------

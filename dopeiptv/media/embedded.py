@@ -441,9 +441,8 @@ WEB_FILE_OPTIONS = {"demuxer-lavf-o": "", "demuxer-lavf-analyzeduration": "0",
 #: providers/demo.py): for that file alone - the next stream plays as ever.
 LOOP_FILE_OPTIONS = {"loop-file": "inf"}
 
-#: What of the headers yt-dlp names for a page's stream goes with it, as
-#: mpv's own ytdl hook takes them (its set_http_headers): who asks, and
-#: where it came from. A cookie never: yt-dlp keeps those out of its
+#: What of the headers yt-dlp names for a page's stream goes with it: who
+#: asks, and where it came from. A cookie never: yt-dlp keeps those out of its
 #: http_headers, and the app gives it none.
 WEB_HEADERS = ("user-agent", "referer", "x-forwarded-for")
 
@@ -2155,36 +2154,6 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             QApplication.instance().processEvents()
         return self.video.mpv
 
-    def has_ytdl_hook(self) -> bool:
-        """Whether this libmpv runs yt-dlp by itself for a web page - its
-        ytdl hook, a Lua script: a build without Lua (the Flatpak's) has
-        none, and the window then asks yt-dlp itself (core/ytdlp.resolve)."""
-        if getattr(self, "_ytdl_hook", False):
-            return True
-        m = self._core()
-        if m is None:
-            return False
-        try:
-            m.command("script-message-to", "ytdl_hook", "dopeiptv-probe")
-        except Exception:
-            return False
-        self._ytdl_hook = True
-        return True
-
-    def set_ytdl_path(self, path: str) -> None:
-        """The yt-dlp the hook runs (the app's own copy, or the system's).
-        mpv looks for it again when this changes, so a copy downloaded
-        while the app runs is used by the next page opened."""
-        m = self.video.mpv
-        if m is None or not path or getattr(self, "_ytdl_path", None) == path:
-            return
-        try:
-            m.command("change-list", "script-opts", "append",
-                      f"ytdl_hook-ytdl_path={path}")
-            self._ytdl_path = path
-        except Exception as e:
-            log.debug("ytdl_path not set: %s", e)
-
     def icy_title(self) -> str:
         """What an internet radio station says is on now (its ICY title),
         or ""."""
@@ -2204,8 +2173,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
     def ytdl_next(self) -> None:
         """Arm the next play() as the person's own address (an address
         opened by hand): should that stream not load, it is tried once more
-        as a web page through yt-dlp - mpv's ytdl hook (ytdl://<address>),
-        or where the player has none the window's own way (``ytdl_ask``,
+        as a web page through yt-dlp by the window (``ytdl_ask``,
         mw_webstreams._web_try_address) - never a source's. One-shot,
         consumed by play()."""
         self._ytdl_armed = True
@@ -2218,27 +2186,14 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if not url or m is None or getattr(self, "_ao_loaded", False):
             return False
         try:
-            from ..core import offline, ytdlp
+            from ..core import offline
             if offline.refusal(url):
                 return False
-            if not self.has_ytdl_hook():
-                # No hook in this player: the window asks yt-dlp itself.
-                ask = getattr(self, "ytdl_ask", None)
-                return bool(callable(ask) and ask(url))
-            page = ytdlp.mpv_address(url)
-            _expect(m, page, True, True)
-            try:
-                self._arm_stream_info(m, page)
-                self._ao_arm(m, page)
-            except Exception as e:
-                log.debug("play: the page's watches not armed: %s", e)
-            begin_load(self.video)
-            self._own_file_options = load_with_options(m, page, WEB_FILE_OPTIONS)
+            ask = getattr(self, "ytdl_ask", None)
+            return bool(callable(ask) and ask(url))
         except Exception as e:
             log.debug("play: not tried through yt-dlp: %s", e)
             return False
-        log.info("play: an address opened by hand did not load - tried once more through yt-dlp")
-        return True
 
     def loop_next(self) -> None:
         """Arm the next play() as a file played over and over - a channel

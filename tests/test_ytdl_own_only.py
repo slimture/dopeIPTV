@@ -1,4 +1,4 @@
-"""yt-dlp is for the person's own web page alone: libmpv's default ran it on
+"""yt-dlp is for the person's own web page alone: a player once ran it on
 any http(s) address that failed to load - a provider's channel that answers
 with no stream had yt-dlp fetch the address itself, past the bridge, the
 guard and Nerd's route, with the person's own yt-dlp settings (an outside
@@ -122,52 +122,40 @@ class Core(dict):
 
 p = EmbeddedPlayer()
 p.video.mpv = core = Core()
-p.has_ytdl_hook = lambda: True
 p._dvr_start = lambda url, key=None: None
 errors = []
 p.playback_error.connect(errors.append)
 out = {}
 url = "http://192.0.2.5/watch/something"
-# The person's own address that does not load: once through yt-dlp.
-p.ytdl_next()
-p.play(url, "x", own_buffer=False, outside=True)
-p._on_playback_error("unrecognized file format")
-out["own"] = {"last": core.loads[-1], "errors": list(errors), "current": p.current_url}
-p._on_playback_error("loading failed")
-out["own_again"] = {"errors": list(errors), "ytdl": core.loads.count("ytdl://" + url)}
-errors.clear(); core.loads.clear()
-# The same with a player that has no hook: the window is asked, once.
+# The person's own address that does not load: the window is asked, once.
 asked = []
-p.has_ytdl_hook = lambda: False
 for takes in (True, False):
     p.ytdl_ask = lambda u: asked.append(u) or takes
     p.ytdl_next()
     p.play(url, "x", own_buffer=False, outside=True)
     p._on_playback_error("unrecognized file format")
-    out["asked_" + str(takes)] = {"errors": list(errors), "asked": list(asked),
-                                  "ytdl": core.loads.count("ytdl://" + url)}
+    out["asked_" + str(takes)] = {"errors": list(errors), "asked": list(asked)}
     errors.clear(); asked.clear(); core.loads.clear()
 p.play("http://192.0.2.1/live/u/p/1.ts", "One")
 p._on_playback_error("loading failed")
-out["asked_source"] = {"errors": list(errors), "asked": list(asked), "ytdl": 0}
-p.has_ytdl_hook = lambda: True
+out["asked_source"] = {"errors": list(errors), "asked": list(asked)}
 errors.clear(); core.loads.clear()
 # A source's channel: not armed.
 p.play("http://192.0.2.1/live/u/p/1.ts", "One")
 p._on_playback_error("loading failed")
-out["source"] = {"errors": list(errors), "loads": list(core.loads)}
+out["source"] = {"errors": list(errors), "asked": list(asked)}
 errors.clear(); core.loads.clear()
 # Armed, but the stream loaded and failed later.
 p.ytdl_next()
 p.play("http://192.0.2.5/x.ts", "x", own_buffer=False, outside=True)
 p._ao_loaded = True
 p._on_playback_error("connection lost")
-out["loaded"] = {"errors": list(errors), "loads": list(core.loads)}
+out["loaded"] = {"errors": list(errors), "asked": list(asked)}
 errors.clear(); core.loads.clear()
 # One-shot: the next play is not armed.
 p.play("http://192.0.2.5/x.ts", "x", own_buffer=False, outside=True)
 p._on_playback_error("loading failed")
-out["next"] = {"errors": list(errors), "loads": list(core.loads)}
+out["next"] = {"errors": list(errors), "asked": list(asked)}
 p.video.mpv = None
 print("RESULT" + json.dumps(out), flush=True)
 os._exit(0)
@@ -189,20 +177,12 @@ def player_said():
     return json.loads(line[6:])
 
 
-def test_an_address_opened_by_hand_that_does_not_load_goes_once_through_yt_dlp(player_said):
+def test_an_address_opened_by_hand_that_does_not_load_has_the_window_ask_once(player_said):
     url = "http://192.0.2.5/watch/something"
-    own = player_said["own"]
-    assert own["last"] == "ytdl://" + url and own["errors"] == [] and own["current"] == url
-    again = player_said["own_again"]
-    assert again["errors"] == ["loading failed"] and again["ytdl"] == 1   # once: then said
-
-
-def test_a_player_without_the_hook_has_the_window_ask(player_said):
-    url = "http://192.0.2.5/watch/something"
-    assert player_said["asked_True"] == {"errors": [], "asked": [url], "ytdl": 0}
+    assert player_said["asked_True"] == {"errors": [], "asked": [url]}
     # Nobody to ask (no yt-dlp here): what went wrong is said.
-    assert player_said["asked_False"] == {"errors": ["unrecognized file format"], "asked": [url], "ytdl": 0}
-    assert player_said["asked_source"] == {"errors": ["loading failed"], "asked": [], "ytdl": 0}
+    assert player_said["asked_False"] == {"errors": ["unrecognized file format"], "asked": [url]}
+    assert player_said["asked_source"] == {"errors": ["loading failed"], "asked": []}
 
 
 def test_the_window_tries_the_address_as_a_page_once_and_offers_no_download():
@@ -227,7 +207,7 @@ def test_never_for_a_sources_address_or_one_that_loaded(player_said):
     for case in ("source", "loaded", "next"):
         got = player_said[case]
         assert len(got["errors"]) == 1, (case, got)
-        assert not any(str(x).startswith("ytdl://") for x in got["loads"]), (case, got)
+        assert got["asked"] == [], (case, got)
 
 
 def test_whose_word_arms_it():

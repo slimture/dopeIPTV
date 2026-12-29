@@ -140,22 +140,14 @@ assert w.handle_command({"play": "https://www.twitch.tv/somechannel"}) == {"ok":
 assert not offers                                         # answered first, offered after
 assert wait(lambda: offers) and len(plays) == before      # nothing plays without yt-dlp
 if w.player is not None:
-    hooked = []
-    w.player.has_ytdl_hook = lambda: True
-    w.player.set_ytdl_path = hooked.append
     ytdlp.find = lambda *a, **k: ytdlp.Found("/opt/fake/yt-dlp", False)
-    w._play_address("https://www.twitch.tv/somechannel")
-    assert plays[-1] == ("ytdl://https://www.twitch.tv/somechannel", "twitch.tv/somechannel",
-                         "https://www.twitch.tv/somechannel", "web", False), plays[-1]
-    assert hooked == ["/opt/fake/yt-dlp"]
-    assert s.value(ytdlp.SETTING_CHECKED) is None         # the system's: never updated
-    # A libmpv without the hook: yt-dlp is asked by the app.
-    w.player.has_ytdl_hook = lambda: False
-    ytdlp.resolve = lambda path, url, **k: {"url": "https://video.example/live.m3u8",
-                                            "title": "Night stream", "live": True, "headers": {}}
+    asked = []
+    ytdlp.resolve = lambda path, url: asked.append(path) or {
+        "url": "https://video.example/live.m3u8", "title": "Night stream", "live": True, "headers": {}}
     w._play_address("https://www.youtube.com/watch?v=abc")
     assert wait(lambda: plays[-1][0] == "https://video.example/live.m3u8"), plays[-1]
     assert plays[-1][1:4] == ("Night stream", "https://www.youtube.com/watch?v=abc", "web")
+    assert s.value(ytdlp.SETTING_CHECKED) is None         # the system's: never updated
     w._web_fav_add("https://www.youtube.com/watch?v=abc")
     saved = w.web_favs.items()[0]
     assert saved["name"] == "Night stream" and saved["_live"] is True, saved
@@ -172,10 +164,9 @@ if w.player is not None:
     ytdlp.install = install
     ytdlp.update = lambda *a, **k: updates.append(1)
     ytdlp.find = lambda *a, **k: None
-    w.player.has_ytdl_hook = lambda: True
     w._play_address("https://kick.com/someone")
-    assert wait(lambda: plays[-1][0] == "ytdl://https://kick.com/someone"), plays[-1]
-    assert hooked[-1] == managed.path and s.value(ytdlp.SETTING_CHECKED)
+    assert wait(lambda: plays[-1][2] == "https://kick.com/someone"), plays[-1]
+    assert asked[-1] == managed.path and s.value(ytdlp.SETTING_CHECKED)
     # Just downloaded: no update check the same day.
     assert wait(lambda: True) and updates == []
 else:

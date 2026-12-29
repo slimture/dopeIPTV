@@ -138,8 +138,6 @@ def test_what_the_address_says_about_being_live():
     assert ytdlp.display_name("https://www.twitch.tv/somechannel/") == "twitch.tv/somechannel"
     assert ytdlp.display_name("https://www.youtube.com/watch?v=abc") == "youtube.com/watch"
     assert ytdlp.display_name("https://youtu.be/?v=abc") == "youtu.be?v=abc"
-    assert ytdlp.mpv_address("https://youtu.be/x") == "ytdl://https://youtu.be/x"
-    assert ytdlp.mpv_address("ytdl://https://youtu.be/x") == "ytdl://https://youtu.be/x"
 
 
 def test_the_release_file_for_each_computer():
@@ -334,47 +332,6 @@ def test_a_copy_swapped_under_the_same_size_and_time_is_never_run(tmp_path, rele
 
 
 @posix
-def test_mpv_runs_the_apps_copy_only_through_a_wrapper_that_hashes_it_first(tmp_path, releases):
-    """mpv's ytdl hook runs yt-dlp whenever it likes (a page, a stream that
-    failed): handed the app's copy, it gets a wrapper that hashes it before
-    each run, in a frozen build and from a checkout alike."""
-    import subprocess
-    ytdlp._HASHER.clear()
-    ytdlp.install(tmp_path, releases=releases.url, asset=ASSET)
-    found = ytdlp.find(True, tmp_path, which=lambda _n: None)
-    assert found is not None and found.managed
-    if ytdlp._hasher(ytdlp.system_env()) is None:
-        pytest.skip("no sha256sum, shasum or openssl here")
-    for frozen in (False, True):
-        path = ytdlp.hook_path(found, tmp_path, frozen=frozen)
-        assert path == str(tmp_path / "yt-dlp-run")
-        text = open(path).read()
-        assert hashlib.sha256(GOOD).hexdigest() in text
-        assert ("unset PYTHONHOME" in text) == frozen
-        done = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=30)
-        assert done.returncode == 0 and done.stdout.strip() == "2099.01.02"
-    marker = tmp_path / "yt-dlp.ran"
-    _swap_keeping_size_and_time(ytdlp.managed_path(tmp_path), _evil_like(GOOD))
-    done = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=30)
-    assert done.returncode == 1 and "no longer matches its checksum" in done.stderr
-    assert not marker.exists(), "the wrapper never ran it"
-    # The system's yt-dlp from a checkout: mpv is handed it as it is.
-    assert ytdlp.hook_path(Found("/usr/bin/yt-dlp", False), tmp_path, frozen=False) == "/usr/bin/yt-dlp"
-
-
-def test_no_program_to_hash_with_leaves_the_hook_as_it_was(tmp_path, monkeypatch):
-    """Where the system has nothing to hash with, a checkout hands mpv the
-    copy itself (hashed before each page the app opens), as before."""
-    ytdlp._HASHER.clear()
-    monkeypatch.setattr(ytdlp.shutil, "which", lambda *_a, **_k: None)
-    own = ytdlp.managed_path(tmp_path)
-    own.write_bytes(GOOD)
-    ytdlp._mark(tmp_path, "2099.01.02", hashlib.sha256(GOOD).hexdigest())
-    assert ytdlp.hook_path(Found(str(own), True), tmp_path, frozen=False) == str(own)
-    ytdlp._HASHER.clear()
-
-
-@posix
 def test_a_download_that_does_not_match_its_checksum_is_never_used(tmp_path):
     srv = Releases(body=GOOD + b"# tampered\n", sums_for=GOOD)
     try:
@@ -462,27 +419,6 @@ def test_the_stream_asked_of_yt_dlp_itself(tmp_path):
     assert e.value.reason == "missing"
 
 
-def test_the_wrapper_clears_the_bundles_library_paths():
-    text = ytdlp.wrapper_text("/home/me/.local/share/dopeiptv/yt-dlp/yt-dlp",
-                              {"LD_LIBRARY_PATH": "/usr/lib/it's", "PATH": "/usr/bin"})
-    assert text.startswith("#!/bin/sh\n")
-    assert "LD_LIBRARY_PATH='/usr/lib/it'\"'\"'s'; export LD_LIBRARY_PATH" in text
-    assert "unset PYTHONHOME" in text and "unset LD_PRELOAD" in text
-    assert "PATH=" not in text.replace("LD_LIBRARY_PATH=", "")
-    assert text.rstrip().endswith('exec /home/me/.local/share/dopeiptv/yt-dlp/yt-dlp "$@"')
-
-
-@posix
-def test_a_frozen_build_hands_mpv_the_wrapper(tmp_path):
-    found = Found("/usr/bin/yt-dlp", False)
-    assert ytdlp.hook_path(found, tmp_path, frozen=False) == "/usr/bin/yt-dlp"
-    path = ytdlp.hook_path(found, tmp_path, frozen=True)
-    assert path == str(tmp_path / "yt-dlp-run")
-    assert os.access(path, os.X_OK)
-    assert "exec /usr/bin/yt-dlp" in open(path).read()
-    assert ytdlp.hook_path(found, tmp_path, frozen=True) == path     # written once
-
-
 # -- offline mode: the page is never asked for --------------------------------------------
 
 @pytest.fixture
@@ -520,7 +456,7 @@ def test_a_web_page_offline_asks_nothing_and_says_it_needs_the_network(offline_o
     host = SimpleNamespace(_offline_refused=lambda kind="": said.append(kind),
                            _ytdlp_found=never, _web_item=lambda url, title=None: {"name": "x"},
                            _start_playback=never, _show_busy=never,
-                           player=SimpleNamespace(has_ytdl_hook=never), _web_gen=0)
+                           player=SimpleNamespace(), _web_gen=0)
     for external in (False, True):
         mw_webstreams._WebStreamsMixin._play_web(
             host, "https://www.youtube.com/watch?v=x", external=external)

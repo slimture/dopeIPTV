@@ -631,7 +631,7 @@ def test_the_web_hosts_lock_is_taken_again_by_its_own_thread():
             log_mod._web_lock.release()
     assert again
 
-def test_the_window_lines_name_a_web_play_by_its_host(caplog):
+def test_the_window_lines_name_a_web_play_by_its_host(caplog, monkeypatch):
     """main_window._play_open's line for what the player would not open and mw_webstreams' line naming the page: a web play by
     its scheme and host alone, resolved or not (kind "web" is enough)."""
     pytest.importorskip("PyQt6.QtWidgets")
@@ -657,7 +657,8 @@ def test_the_window_lines_name_a_web_play_by_its_host(caplog):
     assert len(refused) == 2 and all("https://rr3---sn-a.googlevideo.example" in m for m in refused)
 
     w = _window()
-    w.player = SimpleNamespace(has_ytdl_hook=lambda: True, set_ytdl_path=lambda p: None)
+    w.player, w.pool, w._show_busy = SimpleNamespace(), None, lambda *_a: None
+    monkeypatch.setattr("dopeiptv.ui.mw_webstreams.run_async", lambda *_a: None)
     w._ytdlp_found = lambda: FOUND
     w._kids_may_play = lambda kind, item: True
     w._play_web(PAGE + "&t=42&pp=token", item={"name": "A clip", "_kind": "web"})

@@ -667,9 +667,6 @@ class MPV:
     def _do_ao_reload(self) -> None:
         pass                    # the sound card is opened again by the player itself
 
-    # There are no scripts, so no script-message-to either: the app then
-    # asks yt-dlp itself (embedded.has_ytdl_hook).
-
     # Subtitles. Read and chosen at once: the player takes them from any thread,
     # and the app asks right after whether it took.
 

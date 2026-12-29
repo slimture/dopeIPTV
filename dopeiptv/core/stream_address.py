@@ -82,9 +82,8 @@ from urllib.parse import unquote, urlsplit
 from .log import log
 
 #: The network's media protocols as mpv names them: what a provider's
-#: stream comes over. Not ``ytdl://``: that runs yt-dlp on whatever page
-#: follows it - the app's own word for a web stream the person opened
-#: (core/ytdlp.mpv_address, which never passes a source), never a source's.
+#: stream comes over. Not ``ytdl://`` (yt-dlp run on whatever page follows
+#: it): never a source's.
 NETWORK = frozenset((
     "http", "https", "httpproxy", "rtsp", "rtsps", "rtmp", "rtmpe", "rtmps",
     "rtmpt", "rtmpte", "rtmpts", "rtp", "srtp", "udp", "mms", "mmsh",

@@ -85,16 +85,13 @@ def test_a_list_from_the_network_names_streams_and_nothing_of_this_computer():
 
 
 def test_yt_dlp_runs_on_a_web_stream_the_person_opened_never_on_a_source_s():
-    """ytdl:// hands the page after it to yt-dlp: the app's own word for an
-    address opened by hand (Open address, a saved web stream), never one a
+    """ytdl:// hands the page after it to yt-dlp: never an address a
     provider, a box or a playlist at a web address may give."""
-    from dopeiptv.core import ytdlp
     for address in ("ytdl://www.youtube.com/watch?v=x", "YTDL://evil.example/x",
                     "ytdl://http://127.0.0.1:8080/admin"):
         assert refusal(address, remote=True), address
         assert played(address, True) == ""
-    own = ytdlp.mpv_address("https://www.youtube.com/watch?v=x")
-    assert own.startswith("ytdl://")
+    own = "ytdl://https://www.youtube.com/watch?v=x"
     # The player's last look and a playlist file of one's own: as before.
     assert refusal(own, remote=False) == "" and played(own, False) == own
     c = _Fake("ytdl://www.youtube.com/watch?v=x")
