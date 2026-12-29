@@ -15,8 +15,9 @@ porting plan; that is in this file's history.)
   build on any other import (issue #19 was one).
 - The picture is drawn with OpenGL, the sound goes out through WASAPI, https
   is Schannel's.
-- **Hardware decoding: none yet.** The processor decodes, whatever Settings
-  says.
+- **Hardware decoding** goes through Direct3D 11, or Vulkan Video where that is
+  missing (H.264, HEVC, VP9, AV1). It is off by default, and not tried on a real
+  Windows computer yet.
 - `python3 dopeiptv.py --self-check` says whether the player loads and reads
   what it must, `--video-check` draws a test picture. `player/plattformar.sh
   windows` runs the player's own tests under Wine.

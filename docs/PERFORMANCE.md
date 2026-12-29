@@ -77,8 +77,8 @@ as a person comes back to it; then back on TV, nothing playing.
 
 What is left at idle: the recordings' look at what is due (every 5 s) and
 the keep of where a film got to (every 12 s). While a place is on screen:
-the text cursor of a focused field blinks (twice a second: Mine, Movies,
-Series, Search), Mine's page looks at what plays once a second, the guide
+the text cursor of a focused field blinks (twice a second: Home, Movies,
+Series, Search), Home's page looks at what plays once a second, the guide
 moves its clock line every 1.5 s.
 
 ### Long use (`test_perf_long_use.py`)
@@ -162,7 +162,7 @@ Fixed, each with a test that fails without it:
   its end, doing nothing unless the timeline was on screen: the largest
   share of the idle window's wakes. It runs only while the timeline is
   shown now (`ui/widgets.WhileShown`). (`tests/test_perf_idle.py`)
-- **The list's spinner behind a page.** Leaving TV for Mine, Local files or
+- **The list's spinner behind a page.** Leaving TV for Home, Local files or
   Recordings while the start's channel list was on its way left its
   spinner turning nine times a second behind the page until the list's job
   gave up (25 s). It turns only while it can be seen. (`tests/test_perf_idle.py`)
@@ -221,7 +221,7 @@ Found, and left - with why:
 - **A place switch keeps about 40 bytes** (17 KB after 450 switches, the
   count of objects flat): something growing in place; not found.
 - **The start's "Loading channels…"** stays at the sidebar's foot for up to
-  25 s when the start place is left for Mine while the first list loads:
+  25 s when the start place is left for Home while the first list loads:
   the list's answer is dropped for the new mode without ending its job
   (`mw_lists._load_items`). Only its spinner was fixed.
 - **A guide's parse is still ElementTree's**: 3.5 s for a week of 2 000

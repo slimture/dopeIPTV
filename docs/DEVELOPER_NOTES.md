@@ -83,7 +83,8 @@ been tried yet.
 ## Embedded player
 
 The embedded player is dopeplayer, the app's own (`player/`): it opens the
-stream, decodes it, plays the sound and draws the picture with OpenGL.
+stream, decodes it, plays the sound and draws the picture with OpenGL, or
+Metal on a Mac.
 `media/dope_core.py` is the app's side of it: a class `MPV` with properties,
 commands and events, and `MpvRenderContext`. The names are from the player the
 app used until 2.0.4, and so are `_MpvGLWidget`, `mpv` and `_libmpv` elsewhere
@@ -165,9 +166,11 @@ that driver it had. A pixel larger than the screen is the workaround
 other Qt players found for the same driver behaviour (a
 borderless window of the screen's size plus one pixel). The lasting fix
 would be to present through Direct3D 11 (DXGI's flip model), where this
-cannot happen - which dopeplayer does not do: it draws with OpenGL.
+cannot happen - which dopeplayer has for HDR alone (`player/src/show/dxgi.rs`):
+all else is drawn with OpenGL.
 
-Switched off (Settings > Picture & sound, or `DOPEIPTV_VIDEO_THREAD=0`), or
+Switched off with `DOPEIPTV_VIDEO_THREAD=0` (to find a fault: there is no
+setting, `core/video_mode.py`), or
 when the own thread cannot start (no threaded OpenGL, no GL context or render
 context, no frame shown), the old surface takes over: `_MpvGLWidget`
 subclasses `QOpenGLWidget` and feeds frames through `MpvRenderContext` on
@@ -252,11 +255,10 @@ through that context (its renderer and the result in the run's
 annotations), or skipped (exit 3) where the runner cannot try.
 
 Hardware decoding is off by default (`hwdec_mode`, `core/hwdec.py`): Vulkan
-Video on Linux with VA-API behind it (copied back, and not tried on a real card
-yet), Direct3D 11 on Windows with Vulkan Video behind it (H.264,
-HEVC, VP9, AV1; always copied back on Windows, which is not tried on a real
-card yet), VideoToolbox on macOS (H.264,
-HEVC). The processor takes over whenever the card cannot.
+Video on Linux with VA-API behind it, Direct3D 11 on Windows with Vulkan Video
+behind it (H.264, HEVC, VP9, AV1), VideoToolbox on macOS (H.264, HEVC). Direct,
+with no copy, is written for them all; it is tried on NVIDIA with Linux and on a
+Mac, not yet on AMD, Intel or Windows. The processor takes over whenever the card cannot.
 
 ## Recording
 
@@ -335,9 +337,9 @@ Two ways to rewind a live channel; `core/local_buffer.own_buffer` says
 which:
 
 1. **The app's own buffer** (everyone's, on disk; "Rewind live channels"
-   sets how far back): the `core/dvr_*` modules.  `DvrIngest` keeps one connection to the provider
-   and reconnects in runs, `DvrStore` writes rolling MPEG-TS segments under
-   a space budget (oldest first, also when the disk runs low), `DvrServer`
+   sets how far back): the `core/dvr_*` modules.  `Ingest` keeps one connection to the provider
+   and reconnects in runs, `SegmentStore` writes rolling MPEG-TS segments under
+   a space budget (oldest first, also when the disk runs low), `LocalServer`
    serves them to the player on 127.0.0.1 behind a random token, `DvrSession` ties
    the three together for one channel, and `DvrPool` keeps every channel's
    frozen history for the session within one budget.  `BufferRecorder`
@@ -401,7 +403,7 @@ nothing - while Nerd is off or nothing is set.
 
 ## Places
 
-Since 1.6.2 the sidebar is the app's structure and there is no Home: Mine,
+The sidebar is the app's structure: Home (`mitt` and `mine` in the code),
 TV, Movies, Series, Guide, Search, then Local files, Radio, Recordings
 (`core/places.py`, `ui/mw_places.py`). `_show_place(name)` is the one way to
 a place; a place with a page of its own answers through its hook
@@ -410,8 +412,8 @@ each True once shown), else the place shows its list under the shared
 header (`ui/media_cards.PageHeader`). Every place uses the same painted
 pieces (`ui/media_cards.py`): one view of uniform cells per list, pictures
 through the loaders only for what is on screen. The app opens where the
-person left off (`last_place`, each profile's own) or always on Mine
-(`start_place`); Home's settings were carried over once
+person left off (`last_place`, each profile's own) or always on Home
+(`start_place`); the settings of the Home from before 1.6.2 were carried over once
 (`places.retire_home`). A film has no page of its own: in Movies a click
 shows it in the detail column (its plot, cast and Continue with how far it
 got) and a double click or Enter plays it (`ui/mw_place_films.py`,
@@ -480,13 +482,12 @@ before committing:
 
 ```bash
 pip install ruff mypy pytest
-ruff check dopeiptv tests                    # lint: pyflakes + bugbear + C4
-mypy                                         # types (scoped, see pyproject)
-QT_QPA_PLATFORM=offscreen pytest -q          # the full suite, headless
+python3 tools/check.py --quick               # while working: lint, types, the tests of what changed
+python3 tools/check.py                       # before a push: lint, types, the whole suite twice
 ```
 
-The suite is import smoke tests + unit tests for pure logic (no GUI tests -
-they'd need a display server). `mypy` type-checks the pure-logic modules
+The suite runs without a screen: tests of the logic, of the windows built
+offscreen, and of the player playing. `mypy` type-checks the pure-logic modules
 today (`[tool.mypy] files` in `pyproject.toml`); grow that list as modules
 gain type hints. A release build also runs a GUI-less `--self-check` that
 loads the bundled player, and signs the list of the bundle's own files
@@ -506,8 +507,8 @@ into one that fails.
 AirPlay goes through Apple's own frameworks, so it is a macOS feature, and
 only the way Apple documents them - no private API, nothing reached inside
 Apple's views. `services/airplay_macos.py` makes an `AVPlayer` with
-`allowsExternalPlayback` and, after Cast, opens a small "AirPlay" window of
-its own (an `NSPanel`): an `AVPlayerLayer`, the player's video output, and
+`allowsExternalPlayback` and, after Cast, makes a small panel of its own that
+nobody sees (an `NSPanel`): an `AVPlayerLayer`, the player's video output, and
 AVKit's `AVRoutePickerView` with `player` set (macOS 10.15+), which is
 Apple's documented control for routing one AVPlayer's video. The user
 picks the Apple TV in Apple's menu, which the app opens by itself the way
@@ -600,7 +601,10 @@ A live channel plays live on an Apple TV: going back in it - the rewind
 buffer, the archive, the steps and the timeline, from the card, the phone
 remote or the media keys - is not offered there (`_cast_can_go_back` in
 `ui/mw_cast.py`, since 1.6.5), and a channel watched behind live is cast
-live. Each step back was a new stream the Apple TV started over: slow, and
+live. Where the channel plays here from the rewind buffer the TV reads it from
+there, about 20 seconds behind live (`CAST_RESERVE_S`, `_cast_reserve_feed`), so
+that an uneven stream is not seen; with a subtitle chosen it is the provider's
+own stream. Each step back was a new stream the Apple TV started over: slow, and
 its sound out of step with the picture. Pausing, films and episodes work as
 before, and a Chromecast still goes back.
 

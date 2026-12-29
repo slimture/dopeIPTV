@@ -110,8 +110,8 @@ dopeiptv/
     kodi.py            Kodi as a cast target over JSON-RPC (HTTP)
     mdns.py            mDNS discovery in plain Python (finds Kodi
                        and Chromecasts)
-    cast_bridge.py     Local bridge that re-encodes the audio a Chromecast
-                       refuses (E-AC-3) so the stream still casts
+    cast_bridge.py     Local bridge that remakes what a Chromecast refuses,
+                       sound or picture (H.264), so the stream still casts
     cast_feed.py       A cast's archive or rewind buffer in pieces, read into
                        one converter run: one growing playlist on the TV
     airplay_bridge.py  AirPlay: what goes to an Apple TV as it is, the rest
@@ -309,10 +309,10 @@ dopeiptv/
     genres.py          A programme's broad genre from its guide's categories
     sport.py           What sport is on now and later: the guide's sport
                        airings as events, one per title and start, sections
-    mitt.py            Mine's content: entries out of the stores, the filter,
+    mitt.py            Home's content: entries out of the stores, the filter,
                        favourites by habit, the queue's order, History by day,
                        the favourites' folders across every source
-    places.py          The app's places (Mine, TV, Movies, Series, Guide,
+    places.py          The app's places (Home, TV, Movies, Series, Guide,
                        Search, Local files, Radio, Recordings, Downloaded):
                        entries, modes, where the app opens, Home's settings
                        retired
@@ -395,7 +395,7 @@ dopeiptv/
                        flushed on the render thread (PyObjC, CGL); the
                        picture's own NSView, never the mouse's
     video_surface.py   _MpvGLWidget(QOpenGLWidget), the window-thread surface
-                       (fallback and switch); the Linux pop-out's raster mirror
+                       (the fallback); the Linux pop-out's raster mirror
     open_guard.py      Which stream each core was given, and whose it is
     rewind_bar.py      DVR row + timeshift timeline over the video
     dvr_player.py      The player's side of the app-kept buffer
@@ -491,7 +491,7 @@ dopeiptv/
     set_watch.py       Settings' WATCH pages (Playback, Picture and sound,
                        Guide, Multiview, Recording, Casting), each built the
                        first time it is needed
-    set_content.py     Settings' CONTENT pages (Sources, Mine, Local files,
+    set_content.py     Settings' CONTENT pages (Sources, Home, Local files,
                        Posters and info)
     set_services.py    Settings' SERVICES pages (Watch history, Sync,
                        Integrations)
@@ -636,13 +636,13 @@ dopeiptv/
     stats_window.py    The statistics window: tiles, two column charts, top lists
     mw_follow.py       Follow a series: new-episode checks and news
     mw_subtitles.py    Subtitles from OpenSubtitles; remembered per title
-    mw_places.py       The places and the way to each (no Home): a place's
+    mw_places.py       The places and the way to each: a place's
                        own page through its hook, else its list under the
                        shared header; the start where the person left off
-    mw_mitt.py         Mine's own page in the window: the stores read on a
+    mw_mitt.py         Home's own page in the window: the stores read on a
                        worker, everything played through the window's paths;
                        the folders of every source, changed in each - all or none
-    mitt_page.py       Mine's page itself: tiles, the queue, the timeline,
+    mitt_page.py       Home's page itself: tiles, the queue, the timeline,
                        the folders - painted views on media_cards' PlacePage
     mw_popular.py      Popular right now for Movies and Series, matched to
                        the source on a worker
@@ -785,8 +785,8 @@ why `ui/__init__` exposes `MainWindow` lazily so touching `ui.theme`,
 4. **Playback** goes through `EmbeddedPlayer` and the app's own player,
    dopeplayer (`player/`, a Rust library; `media/dope_core.py` is the app's
    side of it): it opens the stream, decodes it, plays the sound and draws the
-   picture with OpenGL, on a thread of its own into a native window - or,
-   switched off or as a fallback, inside a QOpenGLWidget on the window's
+   picture with OpenGL (Metal on a Mac), on a thread of its own into a native window - or,
+   where that cannot start, inside a QOpenGLWidget on the window's
    thread - in the app, or in a window of its own: the same program in a
    process of its own (`players.launch_window`, `ui/own_window.py`), which
    takes over what the app plays (`ui/window_takeover.py`) and writes where
@@ -837,7 +837,7 @@ why `ui/__init__` exposes `MainWindow` lazily so touching `ui.theme`,
   (`player/`, Rust with its standard library alone, built by
   `packaging/own_player.py`). From the system it takes TLS (OpenSSL on Linux,
   Schannel on Windows, Network.framework on macOS), sound (ALSA, with
-  PulseAudio's library beside it; WASAPI; Core Audio), OpenGL, and hardware
+  PulseAudio's library beside it; WASAPI; Core Audio), OpenGL or Metal, and hardware
   decoding (Vulkan Video or VA-API on Linux, Direct3D 11 or Vulkan Video on
   Windows, VideoToolbox on macOS)
 - PyObjC's MediaPlayer wrapper on macOS and PyWinRT's Windows.Media packages

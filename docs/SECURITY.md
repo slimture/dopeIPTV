@@ -2053,7 +2053,7 @@ or a playlist whose segments or key are on this computer, a link-local host or
 - for a source on the internet - the home network, gets a 502 and nothing is
 sent. Nerd's proxy, where it takes streams, is chained behind the bridge (an
 http proxy: `upstream`; with a socks or an https one, which no bridge can go
-through, nothing is opened or recorded at all, `cannot_take`), and without one
+through, nothing is opened or recorded at all, `upstream_of`), and without one
 the environment's `http_proxy`, but for the hosts `no_proxy` names
 (`system_proxy`): the way out stays the person's. A connection the client has
 left is closed at once, so a stalled provider's is not held against the
@@ -2538,7 +2538,7 @@ computer, a recording, an address opened by hand, or a row of a category
 the source does not list - however it is asked (`_start_playback`'s one
 door, `ui/mw_profiles._kids_may_play`; since 1.7.4 every external player
 the app starts asks it too, with the kind it plays - the lists' Open
-externally, a recording, a file, a station, Mine's titles, a series page's
+externally, a recording, a file, a station, Home's titles, a series page's
 episodes, a web page, before yt-dlp's offer -, held by
 tests/test_kids_external.py), and is left for a grown-up's
 profile and opens Settings only with a grown-up's PIN. A new one made
@@ -2558,7 +2558,7 @@ behind a grown-up's PIN as the rest: `core/profiles.only_allowed`,
 grown-up ticked for each source are shown or played, and nothing else -
 no other category, no radio. Rows and categories go through one rule
 (`ui/mw_profiles.KidsFilter`, its `category_ok`): the lists, the category
-column and its search, the favourites, Mine, History and Continue, the
+column and its search, the favourites, Home, History and Continue, the
 guide, the phone remote's lists and sections, the remote API, Home
 Assistant, multiview, the command palette and TV mode; the search across
 sources takes each source's own (`services/search_sources.Plan.allowed`,

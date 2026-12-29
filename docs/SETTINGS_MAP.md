@@ -56,7 +56,7 @@ TV** has the rewind limits and storage location.
   while that had a switch of its own, which goes on as it did until this one
   is turned off. See [matching rules and limits](FEATURES.md#switch-source-if-live-tv-stops).
 - Stream and buffer: `stream_format`; link → Nerd › Player
-  (channel start, buffer memory, HLS, low latency)
+  (HLS, low latency)
 - YouTube, Twitch and similar sites: `ytdlp_managed`; which yt-dlp is used,
   Download / Update now (`ytdlp_checked`: the last look for a newer one)
 - Rewind live TV: `live_rewind_minutes`, `live_rewind_space_gb`; where the
@@ -112,7 +112,7 @@ The tabs are **Subtitles** (languages, appearance and transcription),
   and a channel's own in Nerd's Channel settings), `video_sharpen`,
   `video_tonemapping`;
   link → Nerd › Player (passthrough, video sync, interpolation, audio delay
-  per channel, the picture on its own thread)
+  per channel)
 
 **Guide** (`guide`)
 - (untitled): `epg_upcoming_count`, `guide_now_line`, `guide_genre_colours` (the guide's
@@ -257,7 +257,7 @@ or "Shared" and where the shared one lives. Nerd's rows only while it is on.
   again, or another reception or region: the channels searched for anew),
   `conn_limit` 1 (one channel at a time, not shown); how many
   connections at once (Xtream, M3U, Stalker), option `conn_limit`: left out
-  for Automatic (what the provider says), 1-50, or `none` for no limit -
+  for Automatic (what the provider says), 1-10 (a higher one set elsewhere is kept), or `none` for no limit -
   the person's word wins over the provider's; Recordings may use another
   connection, option `rec_more` (`false`, left out when on - the default),
   shown only while the limit is above 1: off, a scheduled recording opens no
@@ -298,7 +298,7 @@ or "Shared" and where the shared one lives. Nerd's rows only while it is on.
   `home_addresses` (a list on the internet may name devices at home; off)
 
 **Home** (`mine`) - the place that holds favourites, Watch later and
-history (there is no Home since 1.6.2: its settings were carried over once
+history (the settings of the Home from before 1.6.2 were carried over once
 by `core/places.retire_home` - "Open Home at startup" became `start_place`
 = mitt, a popular shelf switched off stays off - and taken away)
 - Followed series: `follow_notify`; the followed series, stop following
@@ -404,10 +404,10 @@ and client-only view stay on one page.
   Where the server does not answer it says whether this computer can wake it,
   and Wake the server (an action, ui/mw_home_wake.py: a Wake-on-LAN packet to
   the home network the server is on, then the server asked for two minutes at
-  most; also in Me → Home server while it does not answer).
+  most; also in Home → Home server while it does not answer).
   Watching now lists active live channels and device names for paired adults
   while the page is open. The idle video area shows current broadcasts,
-  also available from Me → Home server. Join shares a
+  also available from Home → Home server. Join shares a
   visible channel of the active source and follows changes on that broadcast.
   May control what plays on the server computer grants remote control of the
   hosting window when creating a pairing code. Admin includes this permission.
@@ -681,7 +681,8 @@ while Nerd is on, and so are the link rows that lead to them.
 **Network** (`nerd_net`)
 - Who the app says it is: `nerd_user_agent`, `nerd_referer`, `nerd_headers`
 - Proxy: `nerd_proxy`, `nerd_proxy_player`
-- Connection: `nerd_ip_family`, `nerd_net_timeout`, `nerd_reconnect_max`,
+- Connection: `nerd_ip_family`, `nerd_net_timeout` and `nerd_reconnect_max` (both
+  locked: the player decides),
   `nerd_tls_strict` (check a server at home's certificate too - every
   internet stream's is checked already)
 - Own DNS: `nerd_dns`, `nerd_dns_url`, `nerd_dns_fallback`
@@ -707,10 +708,12 @@ while Nerd is on, and so are the link rows that lead to them.
 - Channel numbers: `nerd_numbers_keep`; number all, clear (`nerd_chno_<source id>`)
 
 **Player** (`nerd_player`)
-- Picture and sound: `nerd_spdif`, `nerd_video_sync`, `nerd_interpolation`;
+- Picture and sound: `nerd_spdif`, `nerd_video_sync`, `nerd_interpolation`
+  (locked: not in the player yet);
   `nerd_refresh_match` (the screen's refresh rate follows a video that fills it;
   off; Linux under X11 and Windows - core/refresh_rate.py)
-- Channel start and buffer: `nerd_probe`, `nerd_demux_max_mb`, `nerd_adelay_per_channel`,
+- Channel start and buffer: `nerd_probe` and `nerd_demux_max_mb` (both locked: the
+  player decides), `nerd_adelay_per_channel`,
   `nerd_rewind_player` (live channels rewound in the player's memory, at most
   10 minutes, instead of dopeIPTV's own buffer on disk - for a provider whose
   streams that buffer does not suit; `core/local_buffer.own_buffer`)

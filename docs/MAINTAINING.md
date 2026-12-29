@@ -261,9 +261,9 @@ Platform notes that are easy to forget:
   keys) before it ships.
 - AirPlay (macOS) comes through PyObjC's AVFoundation and AVKit in the same
   way, and `--self-check` fails a Mac bundle without them. A change in
-  `services/airplay_macos.py` is tried with a real Apple TV: the AirPlay
-  window and Apple's menu in it, a channel and a film, pause, seek, a zap
-  while it casts (the Apple TV stays picked, the window stays), the
+  `services/airplay_macos.py` is tried with a real Apple TV: Apple's
+  list opening by itself at the player, a channel and a film, pause, seek, a zap
+  while it casts (the Apple TV stays picked), the
   firewall's question (what only a real Mac shows: DEVELOPER_NOTES.md,
   AirPlay).
 
@@ -363,7 +363,7 @@ Only names here - the values are with the owner.
 | GitHub Actions secret `DOPEIPTV_OPENSUBTITLES_KEY` | bundled the same way for subtitle search | users must enter their own free OpenSubtitles key |
 | GitHub Actions secret `SIMKL_CLIENT_ID` | the client id of dopeIPTV's app at simkl.com/settings/developer (no secret is used: the PIN sign-in needs none), written into `dopeiptv/_simkl_key.py` (git-ignored) by every release build ("Bake built-in Simkl client id"); a client id public in the code, `PUBLIC_CLIENT_ID` (`providers/simkl.py`), wins over the file | nothing while `PUBLIC_CLIENT_ID` is set; with it empty too, Simkl is not offered in Settings |
 | Discord application | its application id is `DISCORD_APP_ID` in `dopeiptv/core/discord_rpc.py` (public, not a secret: discord.com/developers → Applications, named "dopeIPTV", since Discord shows "Watching <its name>"); a Rich Presence art asset named `dopeiptv` gives the status its picture | the Discord switch is not offered |
-| Trakt app registration | its client id is `DEFAULT_CLIENT_ID` in `providers/trakt.py`; the redirect goes through the website (see its README) | Trakt sign-in fails: there is no Settings row for a client id of one's own - only a build with `DEFAULT_CLIENT_ID` empty asks for one on Connect (`_trakt_creds_dialog` in `ui/mw_trakt.py`) |
+| Trakt app registration | its client id is `DEFAULT_CLIENT_ID` in `providers/trakt.py`; the redirect goes through the website (see its README) | Trakt sign-in fails: there is no Settings row for a client id of one's own - a build with `DEFAULT_CLIENT_ID` empty says so on Connect |
 | The web server | runs the site and its cron sync (website branch: `README.md`; how the server is set up: the private repository `slimture/dopeiptv-server`) | the site stops updating; the app is unaffected |
 | GitHub repository settings | releases, Actions, the Security tab for private reports | - |
 | Stripe (dopeIPTV's own account, under Solecraft AB) - the tip dialog | a tip and nothing else: once, any amount, nothing given for it (no key, no perk, no monthly support - from 22 November 2026; Stripe's rule for a tip is that it thanks for something already provided, and a reward would make it fundraising), in the site's tip dialog, paid through `donate/donate.py` (or a Payment Link of its own, `SUPPORT_TIP_URL`, while `SUPPORT_TIPS` is not on); the settings are the web server's, in `/usr/local/etc/iptv-site.conf` (`SUPPORT_TIPS`, `SUPPORT_TIP_URL`, `SUPPORT_TIP_HINT`), read by `sync-releases.sh` (the server's runbook, `slimture/dopeiptv-server`, "A tip alone"). `.github/FUNDING.yml` (the Sponsor button, shown with Settings → Features → Sponsorships ticked), the README's "Leave a tip" and the app's heart point at `dopeiptv.org/support/` | the site invites to no payment (the support page says "coming soon"); the app's heart still opens the support page |
