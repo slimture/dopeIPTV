@@ -71,14 +71,32 @@
 <p>Filmerna är gjorda av klipp ur SVT Open Content, Sveriges Television AB, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>. Vi har klippt ihop dem, kodat om dem och lagt till en streckkod och en ton.</p>
 
 <h2 id="beside">Bredvid mpv och VLC</h2>
-<p>Vi spelade samma filmer och kanaler i dopeplayer, mpv och VLC, på samma dator. Här är fem av mätningarna. Processorn avkodade och ritade bilden åt alla tre, så de gäller datorer utan grafikkort.</p>
+<p>Vi spelade samma filmer och kanaler i dopeplayer, mpv och VLC, på samma dator. Här är sju av mätningarna. Processorn avkodade och ritade bilden åt alla tre, så de gäller datorer utan grafikkort.</p>
 <!--pl:chart beside_uhd-->
 <!--pl:chart beside_cores-->
+<!--pl:chart beside_mem_hd-->
+<!--pl:chart beside_mem_uhd-->
+<details class="pl-how pl-all"><summary>Alla minnessiffror</summary><div class="pl-wide"><table><thead><tr><th scope="col">Film</th><th scope="col">Kärnor</th><th scope="col">dopeplayer</th><th scope="col">mpv</th><th scope="col">VLC</th></tr></thead><tbody>
+<tr><th scope="row">H.264 1080p</th><td>Alla</td><td><b>274</b> (270–288)</td><td>298 (298–299)</td><td>286 (284–288)</td></tr>
+<tr><th scope="row">H.264 1080i</th><td>Alla</td><td>323 (313–329)</td><td>316 (316–316)</td><td><b>296</b> (294–296)</td></tr>
+<tr><th scope="row">MPEG-2 1080i</th><td>Alla</td><td>218 (214–233)</td><td><b>206</b> (205–206)</td><td>210 (210–212)</td></tr>
+<tr><th scope="row">HEVC 1080p</th><td>Alla</td><td><b>278</b> (277–293)</td><td>394 (394–395)</td><td>444 (444–451)</td></tr>
+<tr><th scope="row">HEVC 4K</th><td>Alla</td><td><b>719</b> (717–728)</td><td>1068 (1067–1068)</td><td>1377 (1377–1382)</td></tr>
+<tr><th scope="row">VP9 1080p</th><td>Alla</td><td>222 (221–239)</td><td>240 (240–240)</td><td><b>212</b> (211–213)</td></tr>
+<tr><th scope="row">AV1 1080p</th><td>Alla</td><td>264 (262–264)</td><td>258 (257–258)</td><td><b>219</b> (215–219)</td></tr>
+<tr><th scope="row">H.264 1080p</th><td>Två</td><td><b>204</b> (200–223)</td><td>220 (220–221)</td><td>259 (258–264)</td></tr>
+<tr><th scope="row">H.264 1080i</th><td>Två</td><td>241 (241–256)</td><td><b>236</b> (232–236)</td><td>264 (260–265)</td></tr>
+<tr><th scope="row">MPEG-2 1080i</th><td>Två</td><td>214 (214–222)</td><td><b>203</b> (203–203)</td><td>207 (206–210)</td></tr>
+<tr><th scope="row">HEVC 1080p</th><td>Två</td><td><b>228</b> (228–266)</td><td>253 (253–253)</td><td>351 (346–354)</td></tr>
+<tr><th scope="row">HEVC 4K</th><td>Två</td><td>524 (524–529)</td><td><b>515</b> (515–515)</td><td>965 (964–972)</td></tr>
+<tr><th scope="row">VP9 1080p</th><td>Två</td><td><b>185</b> (184–186)</td><td>192 (192–192)</td><td>201 (199–202)</td></tr>
+<tr><th scope="row">AV1 1080p</th><td>Två</td><td>224 (222–249)</td><td>227 (227–228)</td><td><b>189</b> (189–189)</td></tr>
+</tbody></table></div><p>dopeplayer använde minst minne i sex av dessa fjorton, men tydligt bara i HEVC. För HD med radsprång (1080i), för MPEG-2 och för 4K på två kärnor använde mpv mindre, och VLC använde minst för AV1. mpv och VLC var inställda på att visa alla 50 bilder i sekunden i 1080i-filmerna, som dopeplayer gör; som standard visar de 25. Megabyte, median av fem varv, lägsta och högsta inom parentes.</p></details>
 <!--pl:chart beside_start-->
 <!--pl:chart beside_away-->
 <!--pl:chart beside_away_ts-->
 <p>Med MPEG-TS hade mpv och VLC inte kommit igång igen när mätningen slutade efter 22 sekunder. Det gäller deras standardinställningar. Med inställningar gjorda för IPTV kom båda igång: mpv stod still i 5,0 sekunder, lite kortare än dopeplayer, och VLC i 7,7.</p>
-<p>Vi är inte bäst på allt. När en kanal skickas direkt som MPEG-TS låg mpv 0,6 sekunder efter sändningen, och dopeplayer och VLC 1,8. För flera av HD-filmerna använde dopeplayer också mer minne än mpv.</p>
+<p>Vi är inte bäst på allt. När en kanal skickas direkt som MPEG-TS låg mpv 0,6 sekunder efter sändningen, och dopeplayer och VLC 1,8. För HD-filmer i MPEG-2 eller med radsprång använde dopeplayer också mer minne än mpv, och VLC använde minst för AV1.</p>
 <p>dopeplayer kördes i ett litet provprogram, inte i appen, så första bilden är inte appens egen starttid. Filmerna är gjorda av samma klipp som ovan, från Sveriges Television AB, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>.</p>
 
 <h2 id="limits">Vad siffrorna inte säger</h2>

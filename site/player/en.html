@@ -71,14 +71,32 @@
 <p>The films are made from clips of SVT Open Content, Sveriges Television AB, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>. We cut them together, encoded them again and added a bar code and a tone.</p>
 
 <h2 id="beside">Beside mpv and VLC</h2>
-<p>We played the same films and channels in dopeplayer, mpv and VLC, on the same computer. Here are five of the measurements. The processor decoded and drew the picture for all three, so they are about computers without a graphics card.</p>
+<p>We played the same films and channels in dopeplayer, mpv and VLC, on the same computer. Here are seven of the measurements. The processor decoded and drew the picture for all three, so they are about computers without a graphics card.</p>
 <!--pl:chart beside_uhd-->
 <!--pl:chart beside_cores-->
+<!--pl:chart beside_mem_hd-->
+<!--pl:chart beside_mem_uhd-->
+<details class="pl-how pl-all"><summary>All the memory figures</summary><div class="pl-wide"><table><thead><tr><th scope="col">Film</th><th scope="col">Cores</th><th scope="col">dopeplayer</th><th scope="col">mpv</th><th scope="col">VLC</th></tr></thead><tbody>
+<tr><th scope="row">H.264 1080p</th><td>All</td><td><b>274</b> (270–288)</td><td>298 (298–299)</td><td>286 (284–288)</td></tr>
+<tr><th scope="row">H.264 1080i</th><td>All</td><td>323 (313–329)</td><td>316 (316–316)</td><td><b>296</b> (294–296)</td></tr>
+<tr><th scope="row">MPEG-2 1080i</th><td>All</td><td>218 (214–233)</td><td><b>206</b> (205–206)</td><td>210 (210–212)</td></tr>
+<tr><th scope="row">HEVC 1080p</th><td>All</td><td><b>278</b> (277–293)</td><td>394 (394–395)</td><td>444 (444–451)</td></tr>
+<tr><th scope="row">HEVC 4K</th><td>All</td><td><b>719</b> (717–728)</td><td>1068 (1067–1068)</td><td>1377 (1377–1382)</td></tr>
+<tr><th scope="row">VP9 1080p</th><td>All</td><td>222 (221–239)</td><td>240 (240–240)</td><td><b>212</b> (211–213)</td></tr>
+<tr><th scope="row">AV1 1080p</th><td>All</td><td>264 (262–264)</td><td>258 (257–258)</td><td><b>219</b> (215–219)</td></tr>
+<tr><th scope="row">H.264 1080p</th><td>Two</td><td><b>204</b> (200–223)</td><td>220 (220–221)</td><td>259 (258–264)</td></tr>
+<tr><th scope="row">H.264 1080i</th><td>Two</td><td>241 (241–256)</td><td><b>236</b> (232–236)</td><td>264 (260–265)</td></tr>
+<tr><th scope="row">MPEG-2 1080i</th><td>Two</td><td>214 (214–222)</td><td><b>203</b> (203–203)</td><td>207 (206–210)</td></tr>
+<tr><th scope="row">HEVC 1080p</th><td>Two</td><td><b>228</b> (228–266)</td><td>253 (253–253)</td><td>351 (346–354)</td></tr>
+<tr><th scope="row">HEVC 4K</th><td>Two</td><td>524 (524–529)</td><td><b>515</b> (515–515)</td><td>965 (964–972)</td></tr>
+<tr><th scope="row">VP9 1080p</th><td>Two</td><td><b>185</b> (184–186)</td><td>192 (192–192)</td><td>201 (199–202)</td></tr>
+<tr><th scope="row">AV1 1080p</th><td>Two</td><td>224 (222–249)</td><td>227 (227–228)</td><td><b>189</b> (189–189)</td></tr>
+</tbody></table></div><p>dopeplayer used the least memory in six of these fourteen, clearly so only in HEVC. For interlaced HD (1080i), for MPEG-2 and for 4K on two cores mpv used less, and VLC used least for AV1. mpv and VLC were set to show all 50 pictures a second of the 1080i films, as dopeplayer does; as standard they show 25. Megabytes, median of five runs, lowest and highest in brackets.</p></details>
 <!--pl:chart beside_start-->
 <!--pl:chart beside_away-->
 <!--pl:chart beside_away_ts-->
 <p>With MPEG-TS, mpv and VLC had not started again when the measuring ended after 22 seconds. That is with their standard settings. With settings made for IPTV both did: mpv stood still for 5.0 seconds, a little less than dopeplayer, and VLC for 7.7.</p>
-<p>We are not best at everything. With a channel sent straight as MPEG-TS, mpv was 0.6 seconds behind the broadcast, and dopeplayer and VLC 1.8. For several of the HD films dopeplayer also used more memory than mpv.</p>
+<p>We are not best at everything. With a channel sent straight as MPEG-TS, mpv was 0.6 seconds behind the broadcast, and dopeplayer and VLC 1.8. For HD films in MPEG-2 or interlaced HD, dopeplayer also used more memory than mpv, and VLC used least for AV1.</p>
 <p>dopeplayer ran in a small test program, not in the app, so the first picture there is not the app's own start. The films are made of the same clips as above, from Sveriges Television AB, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>.</p>
 
 <h2 id="limits">What the numbers do not say</h2>

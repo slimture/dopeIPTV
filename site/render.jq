@@ -1785,12 +1785,12 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
             | def runs: "<b>\(.fps | pl_num($bl))</b> (\(.runs | min | pl_num($bl))–\(.runs | max | pl_num($bl)))";
               "<tr><th scope=\"row\">\(.format | h)</th><td>\($w["c_v" + .view] | h)</td><td>\(.ours | runs)</td><td>\(.ffmpeg | runs)</td><td>\(.ours.cpu | pl_num($bl)) s</td><td>\(.ffmpeg.cpu | pl_num($bl)) s</td></tr>\n"] | add)
         + "</tbody></table></div></details>\n"] | add;
-  # Beside mpv and VLC: four cards of what the tech page's charts measured,
+  # Beside mpv and VLC: six cards of what the tech page's charts measured,
   # the same numbers (tech.charts beside_*), in this language's own figures.
   def pl_beside($P; $w; $bl):
     ($F.formats[$bl] // {group: ",", digits: "0123456789"}) as $f
     | (if $f.group == "," then "." elif $f.group == "\u066c" then "\u066b" else "," end) as $dot
-    | [["uhd", "uhd"], ["cores", "hd"], ["start", "st"], ["away", "aw"]
+    | [["uhd", "uhd"], ["cores", "hd"], ["mem_hd", "rh"], ["mem_uhd", "ru"], ["start", "st"], ["away", "aw"]
         | . as [$c, $k] | $P.tech.charts["beside_" + $c] as $x
         | "        <li><h3>\($w["m_" + $k] | h)</h3><p>\($w["m_" + $k + "_s"] | h)</p>\n"
           + ([$x.rows | to_entries[] | .key as $i | .value

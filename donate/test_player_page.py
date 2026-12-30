@@ -154,7 +154,7 @@ def test_other_players_are_named_only_where_they_were_measured():
 def test_the_cards_beside_mpv_and_vlc_say_the_charts_numbers(tmp_path, lang):
     html = _render(tmp_path, "player", lang)
     part = html[html.index('id="pv-beside"'):html.index('id="pv-plays"')]
-    rows = [r for n in ("uhd", "cores", "start", "away") for r in _data()["tech"]["charts"]["beside_" + n]["rows"]]
+    rows = [r for n in ("uhd", "cores", "mem_hd", "mem_uhd", "start", "away") for r in _data()["tech"]["charts"]["beside_" + n]["rows"]]
     said = re.findall(r'<span class="pv-cv"><b>([^<]+)</b>', part)
     digits = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫,", "01234567890123456789..")
     assert [s.translate(digits) for s in said] == [r["en"][1] for r in rows]
@@ -163,6 +163,15 @@ def test_the_cards_beside_mpv_and_vlc_say_the_charts_numbers(tmp_path, lang):
         assert said == [r["sv"][1] for r in rows]
     assert 'href="/player/tech/#beside"' in part
     assert all("HLS" in _data()["text"][lang][k] for k in ("m_st_s", "m_aw_s"))
+
+
+def test_the_memory_is_told_where_dopeplayer_does_not_use_least_as_well():
+    for lang in ("en", "sv"):
+        table = _read("player", f"{lang}.html").split("<!--pl:chart beside_mem_uhd-->")[1].split("</details>")[0]
+        rows = re.findall(r"<tr><th scope=.row.>.*", table)
+        assert len(rows) == 14 and sum("<td><b>" in r.split("</td>")[1] for r in rows) == 6
+    for lang, words in _data()["text"].items():
+        assert "2.1.0" in words["m_fine"], lang
 
 
 def test_the_outage_over_mpeg_ts_says_how_the_others_do_with_iptv_settings():
