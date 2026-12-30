@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import os
 import struct
+import threading
+import time
 
 from dopeiptv.core import audiotags, lyrics, music
 
@@ -407,18 +409,48 @@ def test_a_scan_stops_when_cancelled_and_at_its_limits(tmp_path, monkeypatch):
 
 
 def test_a_walk_under_way_shows_what_it_has_and_keeps_what_was_shown(tmp_path):
-    for name in ("a", "b", "c"):
-        (tmp_path / f"{name}.mp3").write_bytes(b"x")
-    was = music.track_of(str(tmp_path / "c.mp3"), {"title": "Old"}, None, 1, 1)
+    names = [f"{n:02}.mp3" for n in range(40)]
+    for name in names:
+        (tmp_path / name).write_bytes(b"x")
+    was = music.track_of(str(tmp_path / "39.mp3"), {"title": "Old"}, None, 1, 1)
     away = music.track_of(str(tmp_path / "away.mp3"), {"title": "Away"}, None, 1, 1)
-    ticks = iter(range(100))
+    ticks = iter(range(1000))
     scan = music.Scan([str(tmp_path)], known=[was], clock=lambda: next(ticks))
     scan.showing([was], {"k": "cover"})
     scan.remember([away])
     assert not scan.step(3), "one folder of many songs does not hold the slice"
     tracks, covers = scan.so_far()
-    assert [os.path.basename(t.path) for t in tracks] == ["a.mp3", "c.mp3"]
+    assert [os.path.basename(t.path) for t in tracks] == [*names[:music.READERS], "39.mp3"]
     assert covers == {"k": "cover"}
     while not scan.step(3):
         pass
-    assert [os.path.basename(t.path) for t in scan.tracks] == ["a.mp3", "b.mp3", "c.mp3"]
+    assert [os.path.basename(t.path) for t in scan.tracks] == names
+
+
+def test_a_slow_share_s_songs_and_folders_are_read_several_at_once(tmp_path, monkeypatch):
+    """One at a time, a large share took as many round trips one after the other."""
+    for d in range(4):
+        (tmp_path / str(d)).mkdir()
+        for n in range(8):
+            (tmp_path / str(d) / f"{n}.mp3").write_bytes(b"x")
+    lock, now, most = threading.Lock(), {"probe": 0, "list": 0}, {"probe": 0, "list": 0}
+
+    def busy(kind):
+        with lock:
+            now[kind] += 1
+            most[kind] = max(most[kind], now[kind])
+        time.sleep(0.03)
+        with lock:
+            now[kind] -= 1
+    real = music._entries
+    monkeypatch.setattr(music, "_entries", lambda d: (busy("list"), real(d))[1])
+    scan = music.Scan([str(tmp_path)], probe=lambda _p: (busy("probe"), audiotags.Probe({}))[1])
+    while not scan.step():
+        pass
+    assert 1 < most["probe"] <= music.READERS and 1 < most["list"] <= music.READERS
+    want = [os.path.join(str(tmp_path), str(d), f"{n}.mp3") for d in range(4) for n in range(8)]
+    assert [t.path for t in scan.tracks] == want and scan.read == 32
+
+    gone = music.Scan([str(tmp_path)])
+    gone.cancel()
+    assert gone.step() and not gone.tracks, "cancelled: no reader is asked for anything more"

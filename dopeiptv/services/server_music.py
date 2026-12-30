@@ -9,6 +9,7 @@ import json
 import mimetypes
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from typing import Any
 
@@ -47,7 +48,29 @@ def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Tra
     found: list[tuple[music.Track, sl.Item]] = []
     total = len(state["audio_paths"])
     kept_at = time.monotonic()
-    for read, path in enumerate(state["audio_paths"]):
+
+    def read_one(path: str) -> music.Track | None:
+        if not _inside(folder.path, path):
+            return None
+        try:
+            st = os.stat(path, follow_symlinks=False)
+        except OSError:
+            return None
+        song = known.get(path)
+        if song is not None and song.size == st.st_size and song.mtime == st.st_mtime_ns:
+            return song
+        data = audiotags.probe(path)
+        tags = dict(data.tags)
+        # A disc folder at the root of a share must not disclose its parent.
+        if not tags.get("album") and os.path.normcase(music.album_folder(path)) == os.path.normcase(
+                os.path.dirname(folder.path)):
+            tags["album"] = folder.name
+        return music.track_of(path, tags, data.length, st.st_size, st.st_mtime_ns)
+
+    # A few at once: on a share nearly all the time is spent waiting for each.
+    readers = ThreadPoolExecutor(music.READERS, "server music")
+    paths = state["audio_paths"]
+    for read, (path, song) in enumerate(zip(paths, readers.map(read_one, paths), strict=True), 1):
         shelf.music_step(read, total)
         if cache and time.monotonic() - kept_at > KEEP_S:
             # What a large share's first reading has come to, for the next
@@ -57,26 +80,15 @@ def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Tra
                        + [t for t in previous if t.path not in read_now])
             kept_at = time.monotonic()
         if shelf._stop.is_set() or shelf._wake.is_set() and not enabled(shelf.api):
+            readers.shutdown(wait=False, cancel_futures=True)
             return []
-        if not _inside(folder.path, path):
+        if song is None:
             continue
-        try:
-            st = os.stat(path, follow_symlinks=False)
-        except OSError:
-            continue
-        song = known.get(path)
-        if song is None or song.size != st.st_size or song.mtime != st.st_mtime_ns:
-            data = audiotags.probe(path)
-            tags = dict(data.tags)
-            # A disc folder at the root of a share must not disclose its parent.
-            if not tags.get("album") and os.path.normcase(music.album_folder(path)) == os.path.normcase(
-                    os.path.dirname(folder.path)):
-                tags["album"] = folder.name
-            song = music.track_of(path, tags, data.length, st.st_size, st.st_mtime_ns)
         picture = state.get("dircover", {}).get(os.path.dirname(path), "")
         iid = shelf.ids.of("t_", sl.path_key(path))
         found.append((song, sl.Item(iid, path, folder.fid, "song", sl._words(song.title),
                                     picture=picture)))
+    readers.shutdown(wait=False)
     shelf.music_step(total, total)
     if cache and folder.fid not in shelf._unreadable and not shelf._stop.is_set():
         tracks = [t for t, _ in found]

@@ -30,6 +30,7 @@ import re
 import threading
 import time
 import unicodedata
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Iterable
 
@@ -40,6 +41,9 @@ from .palette_match import fold
 #: The most tracks the index keeps, and the most folders a scan walks.
 TRACKS_MAX = 100_000
 DIRS_MAX = 50_000
+#: Songs, or folders, read at once. On a share nearly all the time is spent
+#: waiting for the answer to each.
+READERS = 16
 #: The kept index's largest file.
 FILE_MAX = 64 * 1024 * 1024
 #: A text field's most characters.
@@ -511,6 +515,11 @@ def save_away(path: str, away: Away) -> bool:
 
 # -- the scan -----------------------------------------------------------------------------------
 
+def _entries(d: str) -> list[os.DirEntry[str]]:
+    with os.scandir(d) as it:
+        return list(it)
+
+
 class Scan:
     """Music found under *roots*, a slice at a time (``step``) on a worker.
     *known*: the index from before - a file whose size and modified time it
@@ -527,6 +536,8 @@ class Scan:
         self._clock = clock
         self._stack: list[str] = list(reversed(self.roots))
         self._files: list[os.DirEntry[str]] = []
+        self._readers = ThreadPoolExecutor(READERS, "music")
+        self._ahead: dict[str, Future[list[os.DirEntry[str]]]] = {}
         self._seen: set[str] = set()
         self.tracks: list[Track] = []
         self.covers: dict[str, str] = {}
@@ -548,6 +559,20 @@ class Scan:
 
     def cancel(self) -> None:
         self._cancel.set()
+        self._rest()
+
+    def _rest(self) -> None:
+        """The readers let go; what they have not begun is dropped."""
+        self._readers.shutdown(wait=False, cancel_futures=True)
+
+    def _look_ahead(self) -> None:
+        """The folders that come next listed at once, not one by one."""
+        for d in self._stack[-READERS:]:
+            if d not in self._ahead:
+                try:
+                    self._ahead[d] = self._readers.submit(_entries, d)
+                except RuntimeError:        # cancelled meanwhile
+                    return
 
     @property
     def cancelled(self) -> bool:
@@ -570,24 +595,29 @@ class Scan:
         while (self._files or self._stack) and not self._cancel.is_set():
             if self._clock() - t0 >= seconds:
                 return False
-            if self._files and len(self.tracks) < TRACKS_MAX:
-                self._file(self._files.pop())       # one at a time: a folder may hold thousands
+            room = min(READERS, TRACKS_MAX - len(self.tracks))
+            if self._files and room > 0:
+                # A few at once: a folder may hold thousands.
+                some = [self._files.pop() for _ in range(min(room, len(self._files)))]
+                self._take(some)
                 continue
             if self.dirs >= DIRS_MAX or len(self.tracks) >= TRACKS_MAX:
                 self.cut = True
                 self._stack.clear()
                 self._files.clear()
                 break
+            self._look_ahead()
             self._folder(self._stack.pop())
         self.done = True
+        self._rest()
         return True
 
     def _folder(self, d: str) -> None:
         self.dirs += 1
+        ahead = self._ahead.pop(d, None)
         try:
-            with os.scandir(d) as it:
-                entries = list(it)
-        except OSError:
+            entries = _entries(d) if ahead is None else ahead.result()
+        except (OSError, CancelledError):
             return
         names = [e.name for e in entries]
         subs: list[str] = []
@@ -619,20 +649,31 @@ class Scan:
         for s in sorted(subs, key=str.lower, reverse=True):
             self._stack.append(s)
 
-    def _file(self, e: os.DirEntry[str]) -> None:
-        path = os.path.normpath(e.path)
-        if path in self._seen:
+    def _take(self, files: list[os.DirEntry[str]]) -> None:
+        """*files* into the index in their order, read at once."""
+        todo = []
+        for e in files:
+            path = os.path.normpath(e.path)
+            if path not in self._seen:
+                self._seen.add(path)
+                todo.append((path, e))
+        try:
+            for track, new in self._readers.map(lambda x: self._file(*x), todo):
+                self.read += new
+                if track is not None:
+                    self.tracks.append(track)
+        except (RuntimeError, CancelledError):      # cancelled meanwhile
             return
-        self._seen.add(path)
+
+    def _file(self, path: str, e: os.DirEntry[str]) -> tuple[Track | None, bool]:
+        """One file, on a reader's thread: its track, and whether it was read."""
         try:
             st = e.stat(follow_symlinks=False)
         except OSError:
-            return
+            return None, False
         size, mtime = int(st.st_size), int(st.st_mtime)
         old = self._known.get(path)
         if old is not None and old.size == size and old.mtime == mtime:
-            self.tracks.append(old)
-            return
+            return old, False
         got = self._probe(path)
-        self.read += 1
-        self.tracks.append(track_of(path, got.tags, got.length, size, mtime))
+        return track_of(path, got.tags, got.length, size, mtime), True

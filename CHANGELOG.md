@@ -15,6 +15,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   for the next start. A large share showed nothing until all of it was read, and began
   from nothing if the app was closed before. An MP3's cover is no longer fetched only to
   read its title.
+  Songs and folders are read sixteen at a time, on the home server too.
 - *Watch only here* while the home server's computer holds the only connection has a
   third answer: play it on the server computer, and follow it here.
 - **The app has a player of its own.** Playing, recording, downloading,

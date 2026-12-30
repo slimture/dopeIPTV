@@ -21,7 +21,9 @@ from __future__ import annotations
 
 from PyQt6.QtCore import QEvent, QRect, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+)
 
 from ..core.music_lists import song_id
 from ..i18n import tr
@@ -306,6 +308,31 @@ class _QueueBar(QWidget):
         self.save_btn.setText(tr("music_save_list"))
 
 
+class _ReadingLine(QWidget):
+    """The folders being read: how far it has come, over a line that moves.
+    A row of its own - the header has no room for it in a narrow column."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(4, 2, 4, 2)
+        lay.setSpacing(6)
+        self.words = QLabel()
+        self.words.setTextFormat(Qt.TextFormat.PlainText)
+        self.words.setWordWrap(True)
+        lay.addWidget(self.words)
+        self.bar = QProgressBar(objectName="LoadBar")
+        self.bar.setRange(0, 0)                 # busy: no end known
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(3)
+        self.bar.setAccessibleName(tr("music_walking"))
+        lay.addWidget(self.bar)
+        self.restyle()
+
+    def restyle(self) -> None:
+        self.words.setStyleSheet(f"color:{P['text2']}; font-size:13px; background:transparent;")
+
+
 class MusicPlace(Libraries, ListPlace):
     """The place: Back while an album or an artist is open; the header with
     the filter, the sections and Grid / List; My stations; an album's or an
@@ -350,6 +377,9 @@ class MusicPlace(Libraries, ListPlace):
         return (self.new_list,)
 
     def _make_rows(self, loader) -> None:
+        self.reading = _ReadingLine()
+        self.add_row(self.reading)
+        self.reading.hide()
         self.stations = CardRow(tr("radio_cat_favorites"), loader, picture="poster")
         self.add_row(self.stations)
         self.head = MusicHead()
@@ -390,6 +420,11 @@ class MusicPlace(Libraries, ListPlace):
             self.header.set_view_key(current)
         sw.setAccessibleName(tr("nav_music"))
 
+    def set_reading(self, text: str) -> None:
+        """How far the reading of the folders has come; empty: none is."""
+        self.reading.words.setText(text)
+        self.reading.setVisible(bool(text))
+
     def show_queue(self, on: bool) -> None:
         """The queue in the cards' place, or the cards."""
         self.queue.setVisible(on)
@@ -397,10 +432,11 @@ class MusicPlace(Libraries, ListPlace):
         self.view.setVisible(not on)
         if on:
             self.head.hide()
+            self.set_reading("")
 
     def restyle(self) -> None:
         super().restyle()
-        for part in ("head", "queue_bar"):
+        for part in ("head", "queue_bar", "reading"):
             w = getattr(self, part, None)
             if w is not None:
                 w.restyle()
@@ -413,6 +449,7 @@ class MusicPlace(Libraries, ListPlace):
         self.head.retranslate()
         self.queue_bar.retranslate()
         self.new_list.setAccessibleName(tr("pl_dropped_title"))
+        self.reading.bar.setAccessibleName(tr("music_walking"))
         self.new_list.setToolTip(tr("pl_dropped_title"))
         self.queue.setAccessibleName(tr("music_queue"))
         self.queue.setAccessibleDescription(tr("music_queue_keys"))

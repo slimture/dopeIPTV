@@ -58,25 +58,23 @@ def test_the_first_walk_s_words_count_on_and_stop_with_it(monkeypatch):
     monkeypatch.setattr(mw_music.sip, "isdeleted", lambda _p: False)
     window = mw_music._MusicMixin()
     window._mu_init()
-    window._mu_page = SimpleNamespace(isVisible=lambda: True, set_note=said.append)
+    window._mu_scope = lambda: "albums"
+    window._mu_page = SimpleNamespace(isVisible=lambda: True, set_reading=said.append)
     window._mu_count_timer = SimpleNamespace(stop=lambda: stopped.append(True))
     scan = window._mu_scan = music.Scan(["/x"])
     scan.dirs = 1500
     window._mu_count_walk()
     assert said[-1].endswith("1500 folders") and not stopped
-    # Its first songs show: the header says how far it has come instead.
-    shelf, head = window._mu_shelf(mw_music.OWN), []
-    window._mu_page.header = SimpleNamespace(set_count=head.append)
-    window._mu_head_words = "2 albums"
-    shelf.tracks = scan.tracks = [music.track_of("/x/a.mp3", {})] * 7
+    # Its first songs show: the line stays while there are more to read.
+    window._mu_shelf(mw_music.OWN).tracks = scan.tracks = [music.track_of("/x/a.mp3", {})] * 7
     window._mu_count_walk()
-    assert not head, "a walk that reads nothing new says nothing"
+    assert said[-1] == "", "a walk that reads nothing new says nothing"
     scan.read = 7
     window._mu_count_walk()
-    assert head == ["2 albums · " + i18n.tr("local_scanning_n", files=7, folders=1500)]
+    assert said[-1].endswith("1500 folders · 7 songs")
     scan.done = True
     window._mu_count_walk()
-    assert len(said) == 1 and stopped
+    assert len(said) == 3 and stopped
 
 
 def test_a_long_first_walk_shows_and_keeps_its_songs_as_they_come(tmp_path, monkeypatch):
