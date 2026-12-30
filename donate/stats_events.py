@@ -7,7 +7,12 @@ so the admin page's Analysis tab can count them like everything else.
 
     q     a question of the help opened by hand        what: its id
     s     the help searched, once typing stopped       what: the words, hits
-    sec   a part of the front page scrolled into view   what: its id
+    sec   a part of a page scrolled into view           what: its id, after the
+          page's name but on the front page ("player:pv-beside")
+    fold  something folded out on a page                what: the part it is in
+    pick  a choice made with a page's buttons           what: page:choice
+    go    a link within the site followed               what: its page#part
+    open  a form opened, or the link to e-mail us       what: which one
     how   the install steps opened from a download card what: the system
     lang  the language switched                         what: from>to
     out   a link to another site followed               what: its host
@@ -20,7 +25,11 @@ import re
 
 _FORMS = {
     "q": re.compile(r"[a-z0-9][a-z0-9-]{0,59}"),
-    "sec": re.compile(r"[a-z0-9][a-z0-9-]{0,29}"),
+    "sec": re.compile(r"(?:[a-z0-9][a-z0-9-]{0,29}:)?[a-z0-9][a-z0-9-]{0,49}"),
+    "fold": re.compile(r"(?:[a-z0-9][a-z0-9-]{0,29}:)?[a-z0-9][a-z0-9-]{0,49}"),
+    "pick": re.compile(r"[a-z0-9][a-z0-9-]{0,29}:[a-z0-9-]{1,30}"),
+    "go": re.compile(r"/[a-z0-9/-]{0,40}(?:#[a-z0-9-]{1,50})?"),
+    "open": re.compile(r"feedback|review|mail"),
     "how": re.compile(r"linux|macos|windows"),
     "lang": re.compile(r"[a-z]{2,3}>[a-z]{2,3}"),
     "out": re.compile(r"[a-z0-9][a-z0-9.-]{1,79}"),

@@ -32,7 +32,14 @@
   // The site's languages (site/lang/*.json): a browser language outside
   // them sees the site in another.
   const SITE_LANGS = "ar de el en es fa fr he hi hr id it ja ko nl pl pt ru sr sv sw th tr uk ur vi zh".split(" ");
-  const SECTIONS = [["features", "Features"], ["shots", "Screenshots"], ["download", "Download"], ["donate", "Donate band"]];
+  // How many of *rows*, visits to the front page, got to its part *id* - of
+  // those since it is counted: [how many, of how many]. The tips' part was
+  // called "donate" until November 2026.
+  function reached(rows, id, since) {
+    const of = since ? rows.filter((r) => r.day >= since) : rows;
+    return [of.filter((r) => r.acts.some((a) => a[0] === "sec" && (a[1] === id || (id === "support" && a[1] === "donate")))).length, of.length];
+  }
+  const PAGES_SINCE = "2026-12-31";        // the first whole day every page told its parts
   const TIMES = [["unknown", "Time unknown"], ["<10 s", "Under 10 s"], ["10-30 s", "10-30 s"], ["30-60 s", "30 s - 1 min"],
                  ["1-3 min", "1-3 min"], ["3-10 min", "3-10 min"], ["10+ min", "10 min or more"]];
 
@@ -337,11 +344,12 @@
     if (home.length >= MIN && home.some((r) => r.acts.some((a) => a[0] === "sec"))) {
       const panel = patPanel("How far down the front page", mk("span", "pat-note", num.format(home.length) + " front-page visits"));
       const ul = mk("ul", "pat-rows pat-funnel");
-      [["", "Opened it"]].concat(SECTIONS).forEach(([id, label]) => {
-        const n = id ? home.filter((r) => r.acts.some((a) => a[0] === "sec" && a[1] === id)).length : home.length;
+      [["", "Opened it"]].concat(K.SECTIONS).forEach(([id, label, since]) => {
+        const [n, of] = id ? reached(home, id, since) : [home.length, home.length];
         const li = mk("li");
-        li.append(mk("span", "pat-k", label), patBar(n / home.length, ""), mk("span", "pat-v", pct(n / home.length)));
-        tip(li, [id ? "Reached " + label : "Opened the front page", num.format(n) + " of " + num.format(home.length) + " front-page visits"]);
+        li.append(mk("span", "pat-k", label), patBar(of ? n / of : 0, ""), mk("span", "pat-v", pct(of ? n / of : null)));
+        tip(li, [id ? "Reached " + label : "Opened the front page", num.format(n) + " of " + num.format(of) + " front-page visits",
+                 since ? "Counted from " + K.dayFmt.format(new Date(since + "T12:00:00")) : ""].filter(Boolean));
         ul.append(li);
       });
       panel.append(ul);
@@ -662,11 +670,27 @@
     const reach = mk("div");
     reach.append(mk("h3", "subhead", "How far down the front page"));
     const ul = mk("ul", "rank");
-    SECTIONS.forEach(([id, label]) => {
-      const n = home.filter((r) => r.acts.some((a) => a[0] === "sec" && a[1] === id)).length;
-      ul.append(barRow(label, pct(home.length ? n / home.length : null), home.length ? n / home.length : 0, num.format(n)));
+    K.SECTIONS.forEach(([id, label, since]) => {
+      const [n, of] = reached(home, id, since);
+      ul.append(barRow(label, pct(of ? n / of : null), of ? n / of : 0, num.format(n)));
     });
     reach.append(ul);
+    // Every other page's parts, the most read first, page by page: the
+    // share is of the visits to that page that could say it.
+    const byPage = new Map();
+    count("sec", (a) => a[1].indexOf(":") > 0).forEach(([what, n]) => {
+      const p = K.partOf(what);
+      if (!byPage.has(p.page)) { byPage.set(p.page, []); }
+      byPage.get(p.page).push([p.name, n]);
+    });
+    const others = Array.from(byPage.entries()).map(([page, rows]) => {
+      const of = Math.max(rows[0][1], cur.filter((r) => r.day >= PAGES_SINCE && r.paths.indexOf(page) >= 0).length);
+      const box2 = mk("div"), list = mk("ul", "rank");
+      box2.append(mk("h3", "subhead", "How far down: " + (K.PAGE_NAMES[page] || page) + " (" + num.format(of) + " visits)"));
+      rows.forEach(([name, n]) => list.append(barRow(name, pct(n / of), n / of, num.format(n))));
+      box2.append(list);
+      return [of, box2];
+    }).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
     const helpVisits = cur.filter((r) => r.paths.indexOf("/help/") >= 0).length;
     lists.append(reach,
       listOf("Help questions opened" + (helpVisits ? " (" + num.format(helpVisits) + " help visits)" : ""), count("q"), K.helpName),
@@ -674,7 +698,12 @@
       listOf("Searched the help", count("s"), (q) => "“" + q + "”"),
       listOf("Install steps opened", count("how"), (k) => ({ linux: "Linux", macos: "macOS", windows: "Windows" }[k] || k)),
       listOf("Language switched", count("lang"), (k) => k.split(">").map(lang).join(" → ")),
-      listOf("Links followed to other sites", count("out")));
+      listOf("Links followed within the site", count("go"), K.goName),
+      listOf("Links followed to other sites", count("out")),
+      listOf("Forms opened", count("open"), (k) => { const s = (K.OPENED[k] || k).replace(/^the /, ""); return s.charAt(0).toUpperCase() + s.slice(1); }),
+      listOf("Folded out", count("fold"), K.partName),
+      listOf("Choices made on a page", count("pick"), K.partName),
+      ...others);
     box.append(lists);
   }
 

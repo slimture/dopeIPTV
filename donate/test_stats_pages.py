@@ -108,6 +108,82 @@ def test_a_view_of_the_new_pages_is_kept_on_the_visit():
     assert day["views"] == 8
 
 
+# -- what a page tells beside its view (public/events.js, stats_events.py) --
+
+def _events_js() -> str:
+    with open(os.path.join(ROOT, "public", "events.js"), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def test_every_page_loads_events_js_too():
+    tpls = os.path.join(ROOT, "site", "templates")
+    for name in sorted(os.listdir(tpls)):
+        if name.endswith(".html") and name != "nav.html":
+            with open(os.path.join(tpls, name), encoding="utf-8") as fh:
+                assert "{{v:eventsjs}}" in fh.read(), name
+    with open(os.path.join(ROOT, "public", "android", "privacy", "index.html"), encoding="utf-8") as fh:
+        assert '<script src="/events.js' in fh.read()
+
+
+def test_every_part_with_a_section_of_its_own_is_one_the_page_can_tell():
+    """A section without an id, or with none on its heading, is read by
+    nobody as far as the statistics know: the player and the home server on
+    the front page were so until 30 December 2026."""
+    tpls = os.path.join(ROOT, "site", "templates")
+    for name in ("index", "player", "server"):
+        with open(os.path.join(tpls, f"{name}.html"), encoding="utf-8") as fh:
+            secs = re.findall(r"<section\b.*?</section>", fh.read(), re.S)
+        assert len(secs) > 4
+        for sec in secs[1:]:                    # the first is the page as it opens
+            assert re.match(r'<section[^>]*\bid="[a-z0-9-]+"', sec) or re.search(r'<h2[^>]*\bid="[a-z0-9-]+"', sec), sec[:90]
+    with open(os.path.join(tpls, "index.html"), encoding="utf-8") as fh:
+        front = re.findall(r'<section id="([a-z0-9-]+)"', fh.read())
+    with open(os.path.join(HERE, "admin", "admin.js"), encoding="utf-8") as fh:
+        named = re.findall(r'\["([a-z0-9-]+)", "', fh.read().split("const SECTIONS = [")[1].split("];")[0])
+    assert set(front) | {"apps", "reviews", "support"} == set(named)
+    assert [s for s in named if s in front] == front
+
+
+def test_what_a_page_tells_is_kept_and_nothing_else():
+    import stats_events as se
+    good = [("sec", "own"), ("sec", "player:pv-beside"), ("sec", "android-privacy:what-the-app-asks-your-permission-for"),
+            ("fold", "transparency:logins"), ("pick", "player:on-mac"), ("go", "/"), ("go", "/#download"),
+            ("go", "/player/tech/#beside"), ("open", "feedback"), ("open", "review"), ("open", "mail")]
+    for ev, what in good:
+        assert se.clean(ev, what, None) == [ev, what], what
+    for ev, what in (("sec", "a:b:c"), ("sec", "<b>"), ("pick", "on-mac"), ("go", "//evil.example"), ("go", "/?q=words"),
+                     ("go", "https://a.example/"), ("go", "/dl.php"), ("open", "my words"), ("open", ""), ("typed", "x")):
+        assert se.clean(ev, what, None) is None, what
+    js = _events_js()
+    assert set(re.findall(r'once\("([a-z]+)"', js)) - {"support"} == set(se.EVENTS)
+    # A form's words, a field's value: never read but the help's search.
+    assert re.findall(r"\b\w+\.value\b", js) == ["box.value"]
+
+
+def test_the_parts_and_links_are_kept_on_the_visit():
+    sc, root = base._module()
+    lines = [base._view(), base._line("/hit?p=%2F&ev=sec&x=own"), base._line("/hit?p=%2F&ev=go&x=%2Fplayer%2F"),
+             base._line("/hit?p=%2Fplayer%2F&ev=view&l=en"), base._line("/hit?p=%2Fplayer%2F&ev=sec&x=player%3Apv-beside"),
+             base._line("/hit?p=%2Fplayer%2F&ev=pick&x=player%3Aon-mac"), base._line("/hit?p=%2Fplayer%2F&ev=go&x=%2Fx%3Fq%3D1")]
+    base._write(root, "stats.log", lines)
+    base._run(sc)
+    visit, = base._json(root, "visits", base.TODAY + ".json")
+    assert [a[1:] for a in visit["acts"]] == [["sec", "own"], ["go", "/player/"], ["sec", "player:pv-beside"], ["pick", "player:on-mac"]]
+
+
+def test_a_tip_button_is_told_once():
+    """nav.js tells that the tip dialog opened; events.js then says nothing,
+    and tells it itself only where the button leads to the page instead."""
+    js = _events_js()
+    skip = js.index('if (tipDialog && a.hasAttribute("data-tip-dialog")')
+    assert skip < js.index('once("support"')
+    nav = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "public", "nav.js"), encoding="utf-8").read()
+    assert nav.count('iptvHit("support")') == 1
+    want = re.search(r"var DIALOG = !!\((.*?)\);", nav, re.S)[1]
+    mine = re.search(r"var tipDialog = !!\((.*?)\);", js, re.S)[1]
+    assert want.split() == mine.split()
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):

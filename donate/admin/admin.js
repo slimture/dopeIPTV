@@ -1801,7 +1801,36 @@
   }
   // What a visitor did on a page (public/events.js, donate/stats_events.py):
   // [time, event, what, hits].
-  const SECTION_NAMES = { features: "Features", shots: "Screenshots", download: "Download", donate: "the donate band" };
+  // The front page's parts, as they come on it, each with the first whole
+  // day it was counted (before, a visit could not say it got there).
+  const FULL = "2026-12-31";
+  const SECTIONS = [["tvmode", "TV mode", FULL], ["features", "Features"], ["own", "dopeplayer", FULL], ["server", "Home server", FULL],
+    ["apps", "Phone and TV apps", FULL], ["music", "Music", FULL], ["reviews", "Reviews", FULL], ["download", "Download"],
+    ["support", "Leave a tip"], ["built", "Built with", FULL]];
+  const PART_NAMES = { shots: "Screenshots", donate: "Leave a tip", top: "the top", "pv-fast": "Less risk of stutter",
+    "pv-numbers": "The numbers", "pv-cmp": "Beside FFmpeg", "pv-beside": "Beside mpv and VLC", "pv-plays": "The formats",
+    "pv-how": "How it works", "pv-tests": "The tests", beside: "Beside mpv and VLC", ffmpeg: "Beside FFmpeg",
+    "sp-faq-h": "Questions and answers", "aps-faq": "Questions and answers", "on-pc": "FFmpeg: PC", "on-mac": "FFmpeg: Mac",
+    "view-1": "FFmpeg: 1 core", "view-2": "FFmpeg: 2 cores", "view-all": "FFmpeg: all cores", "view-4k": "FFmpeg: 4K",
+    "dev-pc": "How it works: computer", "dev-apple": "How it works: Apple", "for-pc": "Formats: computer", "for-ap": "Formats: Apple",
+    "g-1": "Tests: the computer app", "g-2": "Tests: dopeplayer", "g-3": "Tests: the Apple apps" };
+  SECTIONS.forEach(([id, name]) => { PART_NAMES[id] = PART_NAMES[id] || name; });
+  const slugOf = (path) => path.replace(/^\/|\/$/g, "").replace(/\//g, "-");
+  const PAGE_OF = {};
+  Object.keys(PAGE_NAMES).forEach((p) => { PAGE_OF[slugOf(p)] = p; });
+  // "player:pv-beside": its page and its own name.
+  function partOf(what) {
+    const i = String(what).indexOf(":"), id = String(what).slice(i + 1);
+    const plain = id.replace(/^(pv|ap|aps|apsrc|sp)-/, "").replace(/-h$/, "").replace(/-/g, " ");
+    return { page: i < 0 ? "/" : PAGE_OF[what.slice(0, i)] || "/" + what.slice(0, i) + "/",
+             name: PART_NAMES[id] || plain.charAt(0).toUpperCase() + plain.slice(1) };
+  }
+  function partName(what) { const p = partOf(what); return (p.page === "/" ? "" : (PAGE_NAMES[p.page] || p.page) + ": ") + p.name; }
+  function goName(to) {
+    const [path, part] = String(to).split("#");
+    return (PAGE_NAMES[path] || path) + (part ? " \u2192 " + (path === "/help/" && data && data.help && data.help[part] || partOf(part).name) : "");
+  }
+  const OPENED = { feedback: "the feedback form", review: "the review form", mail: "the link to e-mail us" };
   const SYSTEMS = { linux: "Linux", macos: "macOS", windows: "Windows" };
   function helpName(id) { return (data && data.help && data.help[id]) || id; }
   function actText(a) {
@@ -1810,7 +1839,11 @@
       case "q": return "Opened the help question \u201c" + helpName(a[2]) + "\u201d";
       case "s": return "Searched the help for \u201c" + a[2] + "\u201d" +
         (a[3] >= 0 ? " \u00b7 " + (a[3] === 0 ? "nothing found" : a[3] + (a[3] === 1 ? " answer" : " answers")) : "");
-      case "sec": return "Scrolled down to " + (SECTION_NAMES[a[2]] || a[2]);
+      case "sec": return "Scrolled down to " + partName(a[2]);
+      case "fold": return "Folded out something under " + partName(a[2]);
+      case "pick": return "Chose " + partName(a[2]);
+      case "go": return "Followed the link to " + goName(a[2]);
+      case "open": return "Opened " + (OPENED[a[2]] || a[2]);
       case "how": return "Opened the install steps for " + (SYSTEMS[a[2]] || a[2]);
       case "lang": { const p = String(a[2]).split(">"); return "Switched the language from " + lang(p[0]) + " to " + lang(p[1]); }
       case "out": return "Followed a link to " + a[2];
@@ -2516,7 +2549,7 @@
     navCount: navCount, homeCount: homeCount, tipsSaid: tipsSaid,
     $: $, mk: mk, svg: svg, num: num, dayFmt: dayFmt, flag: flag, countryName: countryName, duration: duration,
     showTip: showTip, hideTip: hideTip, tipRow: tipRow, PAGE_NAMES: PAGE_NAMES, langNames: langNames,
-    helpName: helpName, writeHash: writeHash, step: navStep, back: back, from: from, listCard: listCard, rankList: rankList,
+    helpName: helpName, SECTIONS: SECTIONS, partOf: partOf, partName: partName, goName: goName, OPENED: OPENED, writeHash: writeHash, step: navStep, back: back, from: from, listCard: listCard, rankList: rankList,
     showFiltered: (by, value, label) => { navStep(); showFiltered(by, value, label); },
     showGroup: (label, keys, withRobots) => { navStep(); showGroup(label, keys, withRobots); },
     busy: busyHere, decoded: decoded,
