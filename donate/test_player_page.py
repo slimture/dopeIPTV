@@ -162,6 +162,13 @@ def test_the_cards_beside_mpv_and_vlc_say_the_charts_numbers(tmp_path, lang):
     if lang == "sv":
         assert said == [r["sv"][1] for r in rows]
     assert 'href="/player/tech/#beside"' in part
+    assert all("HLS" in _data()["text"][lang][k] for k in ("m_st_s", "m_aw_s"))
+
+
+def test_the_outage_over_mpeg_ts_says_how_the_others_do_with_iptv_settings():
+    for lang, said in (("en", ("5.0", "7.7")), ("sv", ("5,0", "7,7"))):
+        after = _read("player", f"{lang}.html").split("<!--pl:chart beside_away_ts-->")[1].split("</p>")[0]
+        assert "IPTV" in after and all(n in after for n in said)
 
 
 def test_the_formats_are_ticks_and_dashes():
