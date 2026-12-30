@@ -244,11 +244,12 @@ class SongControls(QWidget):
                 put(btn, QRect(center + n * step - 18, y + 6, 36, 36),
                     np.stars or btn in (self.prev, self.next), mirror=False)
             y += 61
-            tabs = w - 34
+            # As much room on the other side as the arrow takes: the words in the middle.
+            tabs = w - 68
             split = tabs // 2 if np.words else tabs
-            put(self.upcoming, QRect(rect.x(), y, split, 30))
-            put(self.lyrics, QRect(rect.x() + split, y, tabs - split, 30), bool(np.words))
-            put(self.queue, QRect(rect.x() + tabs + 2, y, 32, 30))
+            put(self.upcoming, QRect(rect.x() + 34, y, split, 30))
+            put(self.lyrics, QRect(rect.x() + 34 + split, y, tabs - split, 30), bool(np.words))
+            put(self.queue, QRect(rect.x() + w - 32, y, 32, 30))
             y += 37
             area = QRect(rect.x(), y, w, max(0, rect.bottom() - y + 1))
             words = bool(np.words and self.lyrics.isChecked())

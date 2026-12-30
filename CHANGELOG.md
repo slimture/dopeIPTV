@@ -12,6 +12,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - *Your account seems to be playing on another device* no longer shows when the provider
   says there is room on the account and hangs up by itself, nor for an unsteady network
   while the rewind buffer is on.
+- *Queue* and *Lyrics* under a song stand in the middle again.
 
 ## [2.1.0]
 

@@ -218,3 +218,32 @@ def test_a_long_queue_s_songs_are_made_only_as_they_are_drawn():
     assert (rows[0].artist, rows[0].seconds, rows[0].key, rows[0].mark) == ("A1", 1, "k1", None)
     assert (rows[2].key, rows[2].mark) == ("", "mark")
     assert set(asked) == {"c1", "c3"} and rows[-1].artist == "A4999"
+
+
+def test_the_queues_words_stand_in_the_middle_beside_their_arrow():
+    """The arrow at the end took its room from one side alone, and the words
+    stood left of the pause button over them."""
+    from types import SimpleNamespace
+
+    from PyQt6.QtCore import QRect, Qt
+
+    from dopeiptv.core.lyrics import Lyrics
+    from dopeiptv.media.song_controls import SongControls
+    from dopeiptv.ui.theme import P
+
+    for way in (Qt.LayoutDirection.LeftToRight, Qt.LayoutDirection.RightToLeft):
+        for wide in (300, 569):
+            for words in (None, Lyrics([(0.0, "la")], True)):
+                host = QWidget()
+                host.setLayoutDirection(way)
+                host.resize(wide, 800)
+                c = SongControls(host, None)
+                np = NowPlaying("Song", ["Artist", "Album"], coming="Next", following=("More",),
+                                music=True, song_key="k", words=words)
+                card = SimpleNamespace(geometry=lambda: QRect(0, 0, wide, 800), showing=np, full_song=lambda: True)
+                c.place(card, QRect(40, 480, wide - 80, 300), P)
+                tabs = c.upcoming.geometry().united(c.lyrics.geometry() if words else QRect())
+                pause = c.pause.geometry()
+                assert abs(tabs.left() + tabs.right() - pause.left() - pause.right()) <= 2, (way, wide, words)
+                assert not tabs.intersects(c.queue.geometry())
+                host.deleteLater()
