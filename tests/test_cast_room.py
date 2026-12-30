@@ -246,12 +246,15 @@ def test_a_full_disk_stops_a_channel_too_and_the_tv_plays_what_was_made(player, 
 def test_a_tv_that_asks_twice_at_once_gets_one_converter(player):
     player.make = [mp4(2_000_000, then=60)]
     b, got = CastBridge(), []
+    all_there = threading.Barrier(3)
     try:
         url = b.start("http://p/live/u/pw/1.ts")
 
         def ask():
             with urllib.request.urlopen(url, timeout=20) as r:
                 got.append(len(r.read(100_000)))
+                # Nobody leaves before all have come: the last reader's leaving ends the converter.
+                all_there.wait(20)
         asks = [threading.Thread(target=ask) for _ in range(3)]
         for t in asks:
             t.start()
