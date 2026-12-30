@@ -69,6 +69,7 @@
     "/apple/leave": "Apple waiting list (left)", "/android/": "Android app",
     "/android/privacy/": "Android app's privacy",
     "/android/waitlist": "Android waiting list (sent)", "/android/leave": "Android waiting list (left)",
+    "/player/": "The player", "/player/tech/": "The player's technology",
     "/privacy/": "Privacy", "/terms/": "Terms",
     "/payments/": "Payment terms", "/about/": "About", "/404/": "Page not found" };
 
