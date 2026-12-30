@@ -6,7 +6,8 @@
 
 <p align="center">
   <b>The IPTV player for Linux, macOS and Windows.</b><br>
-  Instant channel changes, smooth playback and an interface that stays out of the way.
+  Instant channel changes, smooth playback and an interface that stays out of the way.<br>
+  Plays with <b>dopeplayer</b>, its own player.
 </p>
 
 <p align="center">
@@ -19,6 +20,7 @@
 
 <p align="center">
   <a href="https://dopeiptv.org/features/?ref=github">Features</a> &nbsp;·&nbsp;
+  <a href="https://dopeiptv.org/player/?ref=github">dopeplayer</a> &nbsp;·&nbsp;
   <a href="https://dopeiptv.org/server/?ref=github">Home server</a> &nbsp;·&nbsp;
   <a href="https://dopeiptv.org/apple/?ref=github">iPhone &amp; Apple TV</a> &nbsp;·&nbsp;
   <a href="https://dopeiptv.org/help/?ref=github">Help</a> &nbsp;·&nbsp;
@@ -94,6 +96,23 @@ Record, a full guide, casting to Chromecast, smart TVs and Kodi, local
 files, private viewing and a lot more. **[See everything dopeIPTV does →](https://dopeiptv.org/features/?ref=github)**
 
 **Works with** Xtream Codes · M3U / M3U8 · Stalker · XMLTV · Enigma2 · Tvheadend · HDHomeRun · SAT>IP · VDR · DVBViewer · NextPVR · MythTV · Plex · Jellyfin · Emby · Chromecast · DLNA – and the built-in demo channels, to look around with nothing set up.
+
+## dopeplayer: a player of its own
+
+The picture and the sound come from **dopeplayer**, the app's own player. It is
+written in Rust with nothing but Rust's standard library, and has taken the
+place of mpv and FFmpeg.
+
+- **Keeps going** – it learns how evenly each channel arrives, keeps the reserve
+  it needs and takes up a lost connection by itself. There is no buffer to set.
+- **Plays what you have** – H.264, HEVC, AV1, VP9, MPEG-2 and more, with sound
+  from AAC and MP3 to Dolby Digital Plus, DTS and TrueHD.
+- **One player for everything** – it also records and downloads, on Linux,
+  macOS and Windows alike.
+- **Open like the rest** – the source is in [`player/`](player), under the GPL-3.
+
+**[What it plays and how it was tested →](https://dopeiptv.org/player/?ref=github)** ·
+**[How it works inside →](https://dopeiptv.org/player/tech/?ref=github)**
 
 ## Your music. Your queue.
 
