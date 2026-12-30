@@ -6,7 +6,7 @@ line cannot open the page to everyone - and a header sent straight to the
 service's socket (X-Admin-User) proves nothing once the first admin exists.
 
     GET /admin/            the page (admin/index.html, admin.css, admin.js)
-    GET /admin/data?days=N the numbers for the last N days (7, 30, 90, 365;
+    GET /admin/data?days=N the numbers for the last N days (7, 30, 90, 182, 365;
                            0 for everything kept)
     GET /admin/visits?day=YYYY-MM-DD&span=day|week|month|year
                                        the visits of that day, week, month or year,
@@ -50,6 +50,7 @@ STATIC = {
     "/admin/admin.css": ("admin.css", "text/css; charset=utf-8"),
     "/admin/admin.js": ("admin.js", "application/javascript; charset=utf-8"),
     "/admin/analysis.js": ("analysis.js", "application/javascript; charset=utf-8"),
+    "/admin/trends.js": ("trends.js", "application/javascript; charset=utf-8"),
     "/admin/account.js": ("account.js", "application/javascript; charset=utf-8"),
     "/admin/builds.js": ("builds.js", "application/javascript; charset=utf-8"),
     "/admin/feedback.js": ("feedback.js", "application/javascript; charset=utf-8"),
@@ -219,7 +220,7 @@ def donations(key: str, api_version: str = "", max_age: int = 300) -> dict:
 
 # -- the page's numbers -----------------------------------------------------------
 
-RANGES = (7, 30, 90, 365, 0)        # days; 0 = everything kept
+RANGES = (7, 30, 90, 182, 365, 0)        # days; 0 = everything kept
 
 
 
@@ -273,6 +274,11 @@ def _part_of_month(whole: int, weeks: dict, have: set, want: set, count) -> int:
         return 0
     if have <= want:
         return whole
+    if len({_week(d) for d in inside}) == 1:    # a part of one week: along that week's own curve
+        w = _week(next(iter(inside)))
+        wdays = {d for d in have if _week(d) == w}
+        if wdays < have and weeks.get(w):
+            return _part_of_month(int(weeks[w]), {}, wdays, inside, count)
     least, most, covered = 0, 0, set()
     for w, n in weeks.items():
         wdays = {d for d in have if _week(d) == w}
@@ -666,6 +672,18 @@ def _summed(per_day: dict, days: list) -> dict:
     return out
 
 
+def counted_since(stats: dict, per_day: dict, stats_dir: str) -> dict:
+    """The first day each thing was counted, None where nothing is yet:
+    visits, downloads, the app's copies told apart by the server ("apps")
+    and by their own words ("copies"), the robots by today's rules, and the
+    oldest visit still kept one by one."""
+    def first(has) -> str | None:
+        return min((d for d, row in per_day.items() if has(row)), default=None)
+    return {"visits": first(lambda r: r.get("visitors")), "downloads": first(lambda r: r.get("downloads")),
+            "apps": stats.get("apps_since"), "copies": stats.get("count_since"),
+            "robots": stats.get("rules_since"), "kept": min(visit_days(stats_dir), default=None)}
+
+
 def data(days: int, stats_dir: str, downloads_json: str, key: str, api_version: str = "") -> dict:
     """The numbers for the last *days* days (0: all of them): totals and
     the same span before it, a series per day - per week for a year, per
@@ -678,14 +696,16 @@ def data(days: int, stats_dir: str, downloads_json: str, key: str, api_version: 
     frozen = _load(os.path.join(stats_dir, "uniques-months.json"), {})
     per_day = {d: _net(row) for d, row in (stats.get("days") or {}).items()}
     today = datetime.now().astimezone().date()  # the server's day, as the logs' dates
-    if days:
-        first = today - timedelta(days=days - 1)
-    else:
-        first = date.fromisoformat(min(per_day)) if per_day else today
+    # A day before counting began is no day of none: the period then begins
+    # with the first day counted (and "asked" says what was asked for).
+    asked = today - timedelta(days=days - 1) if days else None
+    first = date.fromisoformat(min(per_day)) if per_day else asked or today
+    first = max(first, asked) if asked else first
     span = (today - first).days + 1
     step = "day" if span <= 120 else "week" if span <= 550 else "month"
 
     sums: dict = {k: {} for k in LISTS}
+    since = counted_since(stats, per_day, stats_dir)
     totals = dict.fromkeys(SUMMED, 0)
     buckets: dict = {}
     bucket_days: dict = {}
@@ -729,13 +749,17 @@ def data(days: int, stats_dir: str, downloads_json: str, key: str, api_version: 
     # many just before it - and only where all of those were counted, or the
     # change would be the counting's own beginning.
     whole = before = None
-    prev_days = [(first - timedelta(days=i)).isoformat() for i in range(1, days)]
+    prev_days = [(asked - timedelta(days=i)).isoformat() for i in range(1, days)] if asked else []
     if prev_days and per_day and min(per_day) <= prev_days[-1]:
         whole, before = (_summed(per_day, ds) for ds in (range_days[:-1], prev_days))
+        # Days judged by the rules of before on one side alone: a part of the
+        # change can be the robots' (trends.py says it the same way).
+        before["rules"] = bool(since["robots"] and prev_days[-1] < since["robots"])
 
     don = donations(key, api_version)
-    since = datetime.combine(first, datetime.min.time()).astimezone().timestamp()
-    in_range = [r for r in don.get("list", []) if r["t"] >= since]
+    # A payment comes from Stripe, which knew of them before anything was counted.
+    begin = datetime.combine(asked, datetime.min.time()).astimezone().timestamp() if asked else 0
+    in_range = [r for r in don.get("list", []) if r["t"] >= begin]
     by_cur: dict = {}
     for r in in_range:
         by_cur[r["currency"]] = by_cur.get(r["currency"], 0) + r["amount"]
@@ -779,6 +803,8 @@ def data(days: int, stats_dir: str, downloads_json: str, key: str, api_version: 
         "by_channel": by_channel(stats_dir, first.isoformat(), today.isoformat()),
         "days": days,
         "first": first.isoformat(),
+        "counted": span,                        # days of the period since counting began
+        "since": since,
         "step": step,
         "updated": stats.get("updated"),
         "geo": bool(stats.get("geo")),
@@ -822,9 +848,10 @@ def by_channel(stats_dir: str, first: str, last: str) -> list:
         r["timed"] += timed
         r["downloaded"] += downloaded
         r["donate"] += donate
+    from analysis import whole
     for day in visit_days(stats_dir):
         if first <= day <= last:
-            for v in _visits_file(stats_dir, day):
+            for v in whole(_visits_file(stats_dir, day)):   # a file fetched later is its visit's
                 if v.get("pages") and v.get("kind") != "robot":
                     add(v.get("channel", ""), len(v["pages"]), v.get("time", 0), bool(v.get("downloads")),
                         any(e[1] == "donate" for e in v.get("events") or []), v.get("time", 0) > 0)

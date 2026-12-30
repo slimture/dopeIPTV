@@ -123,7 +123,8 @@ def test_an_admin_can_say_a_visit_was_a_person_or_a_robot():
     day = _json(root, "stats.json")["days"][TODAY]
     assert day["visits"] == 1 and day["robots"]["visitors"] == 1
     # The next run keeps the admin's word.
-    _write(root, "stats.log", [_view(ip="81.2.69.161", ua=UA.replace("140.0", "141.0"))])
+    second = _view(ip="81.2.69.161", ua=UA.replace("140.0", "141.0"))
+    _write(root, "stats.log", [second, second.replace("ev=view", "ev=act")])
     _run(sc)
     kept = {v["id"]: v for v in _json(root, "visits", TODAY + ".json")}
     assert kept[first["id"]]["kind"] == "robot"
@@ -131,10 +132,82 @@ def test_an_admin_can_say_a_visit_was_a_person_or_a_robot():
     assert sc.set_judgement(TODAY, first["id"], first["start"], "person")
     kept = {v["id"]: v for v in _json(root, "visits", TODAY + ".json")}
     assert kept[first["id"]]["kind"] == "person"
-    assert _json(root, "stats.json")["days"][TODAY]["people"] == 2, "it, and the other with two pages"
+    assert _json(root, "stats.json")["days"][TODAY]["people"] == 2, "it, and the other, who moved"
     assert sc.set_judgement(TODAY, first["id"], first["start"], "")
     kept = {v["id"]: v for v in _json(root, "visits", TODAY + ".json")}
     assert "set" not in kept[first["id"]] and kept[first["id"]]["kind"] == "unknown"
+
+
+def test_two_pages_or_a_while_are_no_proof_of_a_person():
+    sc, _root = _module()
+    v = {"browser": "Firefox", "bv": "145", "os": "Linux", "pages": [[0, "/", 9], [9, "/help/", 9]], "time": 18}
+    assert sc.judge(dict(v), {}) == ("unknown", "pages")
+    assert sc.judge(dict(v, pages=v["pages"][:1]), {}) == ("unknown", "time")
+    assert sc.judge(dict(v, pages=v["pages"][:1], time=0, returning=2), {}) == ("unknown", "returning")
+    assert sc.judge(dict(v, downloads=[[5, "x.deb"]]), {}) == ("person", "download")
+    # The robots' own signs - and a move outweighs each of them.
+    for sign, why in (("dc", "dc"), ("auto", "screen"), ("daily", "daily")):
+        assert sc.judge(dict(v, **{sign: 1}), {}) == ("robot", why)
+        assert sc.judge(dict(v, **{sign: 1}, acted=True), {}) == ("person", "acted")
+        assert sc.judge(dict(v, **{sign: 1}, known=1), {}) == ("person", "known")
+    # A file fetched from a data centre, after a page or not.
+    fetched = {"downloads": [[5, "x.deb"]], "_page_today": True, "browser": "Firefox", "bv": "145", "os": "Linux"}
+    assert sc.judge(dict(fetched), {}) == ("person", "download")
+    assert sc.judge(dict(fetched, dc=1), {}) == ("robot", "dc")
+
+
+def test_the_screens_only_a_program_s_browser_has():
+    sc, _root = _module()
+    odd = sc.automatic_screen
+    assert odd(0, 0, "Linux", "Computer") and odd(800, 600, "Windows 10/11", "Computer")
+    assert odd(1280, 720, "iOS 13", "Mobile"), "wider than any iPhone"
+    assert not odd(390, 844, "iOS 18", "Mobile") and not odd(1920, 1080, "Linux", "Computer")
+    assert not odd(800, 600, "Android 14", "Tablet") and not odd(820, 1180, "iPadOS 18", "Tablet")
+
+
+def test_a_data_centre_is_told_and_only_that_is_kept():
+    sc, root = _module()
+
+    class Nets:
+        def lookup(self, ip):
+            return {"81.2.69.160": {"autonomous_system_number": 24940, "autonomous_system_organization": "Hetzner"},
+                    "81.2.69.161": {"autonomous_system_number": 3301, "autonomous_system_organization": "Telia"},
+                    "81.2.69.162": {"autonomous_system_number": 13335, "autonomous_system_organization": "Cloudflare, Inc."},
+                    "81.2.69.163": {"autonomous_system_number": 7, "autonomous_system_organization": "Small VPS Ltd"},
+                    }.get(ip)
+    assert sc.hosting("81.2.69.160") is False, "without the list nobody is judged by it"
+    sc._database = lambda path, held: Nets() if path == sc.NET_DB else None
+    assert [sc.hosting("81.2.69.16" + x) for x in "01239"] == [True, False, False, True, False]
+    centre = _view(ip="81.2.69.160")
+    _write(root, "stats.log", [centre, _view(ip="81.2.69.161", ua=UA.replace("140.0", "141.0"))])
+    _run(sc)
+    kept = _json(root, "visits", TODAY + ".json")
+    assert sorted((v["kind"], v["why"], v.get("dc")) for v in kept) == [("robot", "dc", 1), ("unknown", "", None)]
+    for name in ("Hetzner", "24940", "Telia", "3301", "81.2.69"):
+        assert name not in json.dumps(kept) + json.dumps(_json(root, "stats.json")), name
+    # Somebody on a VPN moves the pointer: a person.
+    _write(root, "stats.log", [centre.replace("ev=view", "ev=act")])
+    _run(sc)
+    assert [v["why"] for v in _json(root, "visits", TODAY + ".json") if v.get("dc")] == ["acted"]
+
+
+def test_who_comes_every_day_and_never_moves_is_a_robot():
+    sc, _root = _module()
+    import sketch
+    days = [f"2027-01-{n:02d}" for n in range(1, 8)]
+    mark, other = "a" * 12, "b" * 12
+    visits = sc.Visits({d: {"p": sketch.encode(sketch.of([other] if d == days[2] else []))} for d in days[:-1]})
+
+    def last(who, **k):
+        v = dict({"id": who, "pages": [[0, "/", 0]], "returning": 6}, **k)
+        sc._by_the_visitor([v], days[-1], visits)
+        return v
+    assert last(mark).get("daily") == 1 and "daily" not in last(mark, returning=4)
+    assert last(other).get("known") == 1 and "daily" not in last(other), "moved once this month"
+    assert "daily" not in last(mark, acted=True)
+    two = [{"id": mark, "pages": [[0, "/", 0]], "returning": 6}, {"id": mark, "pages": [[0, "/", 0]], "acted": True}]
+    sc._by_the_visitor(two, days[-1], visits)
+    assert two[0].get("known") == 1
 
 
 def test_an_old_browser_says_how_far_behind_it_is():

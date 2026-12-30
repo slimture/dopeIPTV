@@ -346,7 +346,8 @@ CODE: dict[str, list[dict]] = {
          # where a run makes it before any key or line is touched.
          "with": [{"repo": "site", "path": "donate/stats_collect.py", "names": ["SWAP_HELD", "_swap_holds"]},
                   {"repo": "site", "path": "donate/stats_collect.py",
-                   "from": r"^def collect\(", "to": r'^    SWAP_HELD\["said"\] = False'}]},
+                   "from": r"^def collect\(", "to": r'^    SWAP_HELD\["said"\] = False'},
+                  {"repo": "site", "path": "donate/stats_collect.py", "names": ["hosting"]}]},
         {"id": "sketch", "repo": "site", "path": "donate/sketch.py",
          "names": ["BITS", "spots", "add", "has", "count"]},
         {"id": "kept", "repo": "site", "path": "donate/stats_collect.py",
@@ -355,7 +356,7 @@ CODE: dict[str, list[dict]] = {
                    "from": r"^    if ev in \(\"donate\", \"donated\"\):", "to": r"^        return$"}]},
         {"id": "anon", "repo": "site", "path": "donate/stats_collect.py",
          "names": ["sketches_file", "freeze_months", "FUNNEL", "funnel_of", "FOLD", "month_names", "fold_day",
-                   "_forget_old", "_gone", "left_behind", "sweep_left"]},
+                   "visits_over", "_folds", "_forget_old", "_gone", "left_behind", "sweep_left"]},
         {"id": "apps", "repo": "site", "path": "donate/stats_collect.py",
          "names": ["APP_CHECKS", "app_of", "app_seen", "_app_check"]},
     ],

@@ -45,30 +45,30 @@ def _module(extra: str = ""):
     return stats_collect, stats
 
 
-def test_visits_are_never_kept_past_thirty_days():
-    sc, _dir = _module("STATS_VISITS_DAYS=60\n")
-    assert sc.VISITS_DAYS_MAX == 30 and sc.VISITS_DAYS == 30
-    sc, _dir = _module("STATS_VISITS_DAYS=31\n")
-    assert sc.VISITS_DAYS == 30, "a longer one is cut to it"
+def test_visits_are_never_kept_past_a_year():
+    sc, _dir = _module("STATS_VISITS_DAYS=600\n")
+    assert sc.VISITS_DAYS_MAX == 365 and sc.VISITS_DAYS == 365
+    sc, _dir = _module("STATS_VISITS_DAYS=366\n")
+    assert sc.VISITS_DAYS == 365, "a longer one is cut to it"
     sc, _dir = _module("STATS_VISITS_DAYS=7\n")
     assert sc.VISITS_DAYS == 7, "shorter is allowed"
     sc, _dir = _module("STATS_VISITS_DAYS=0\n")
     assert sc.VISITS_DAYS == 1
     sc, _dir = _module("STATS_VISITS_DAYS=forever\n")
-    assert sc.VISITS_DAYS == 30
+    assert sc.VISITS_DAYS == 365
     sc, _dir = _module()
-    assert sc.VISITS_DAYS == 30, "without the setting"
+    assert sc.VISITS_DAYS == 365, "without the setting"
     # The admin page and the start line take the cut value, not the file's.
     src = open(os.path.join(HERE, "donate.py"), encoding="utf-8").read()
-    assert 'body["visits_days"] = int(getattr(stats_collect, "VISITS_DAYS", 30))' in src
+    assert 'body["visits_days"] = int(getattr(stats_collect, "VISITS_DAYS", 365))' in src
     assert 'CONF.get("STATS_VISITS_DAYS", "7")' not in src
     assert '"14"' not in src.split("def start_statistics", 1)[-1].split("\ndef ", 1)[0]
     # The admin page says how long single visits are kept from what it is
     # told, and its own word before that is the same.
     js = open(os.path.join(HERE, "admin", "admin.js"), encoding="utf-8").read()
-    assert "data.visits_days) || 30" in js and "data.visits_days) || 7" not in js
+    assert "data.visits_days) || 365" in js and "data.visits_days) || 7" not in js
     page = open(os.path.join(HERE, "admin", "index.html"), encoding="utf-8").read()
-    assert '<span id="kept">30 days</span>' in page
+    assert '<span id="kept">a year</span>' in page
     assert "visits kept {stats_collect.VISITS_DAYS} days" in src
 
 
@@ -228,27 +228,34 @@ def test_swap_is_asked_of_the_system():
     sc._SWAP.update(at=1e18, answer={"state": "none", "plain": []})
 
 
-def test_thirty_days_means_thirty_dates():
-    # Today and the 29 days before it are kept; the 30th day back is gone at
-    # the first run that day - a visit is never kept past 30 days.
+def test_a_year_means_365_dates_and_what_was_promised_thirty_is_gone_then():
+    # Today and the 364 days before it are kept - but a day before
+    # LONGER_FROM was promised to be gone after 30, and is.
     sc, _dir = _module()
     os.makedirs(sc.VISITS_DIR)
+    new = date.fromisoformat(sc.LONGER_FROM)
+    before = new - timedelta(days=1)
+    for day, limit in ((new, 365), (new + timedelta(days=200), 365), (before, 30), (date(2026, 12, 5), 30)):
+        assert not sc.visits_over(day.isoformat(), day + timedelta(days=limit - 1)), day
+        assert sc.visits_over(day.isoformat(), day + timedelta(days=limit)), day
+    for today, kept, gone in ((new + timedelta(days=364), new, None), (new + timedelta(days=365), None, new),
+                              (new + timedelta(days=28), before, None), (new + timedelta(days=29), new, before)):
+        for day in filter(None, (kept, gone)):
+            with open(os.path.join(sc.VISITS_DIR, day.isoformat() + ".json"), "w") as fh:
+                json.dump([], fh)
+        files = [os.path.join(sc.VISITS_DIR, gone.isoformat() + ".json")] if gone else []
+        assert sc.left_behind(today) == files
+        data = {"days": {d.isoformat(): {"views": 1} for d in (kept, gone) if d}}
+        sc._forget_old(data, today)
+        assert [f for f in files if os.path.exists(f)] == []
+        assert kept is None or os.path.exists(os.path.join(sc.VISITS_DIR, kept.isoformat() + ".json"))
+        # Its lists folded once its month has ended too.
+        assert gone is None or data["days"][gone.isoformat()].get("folded") == 1
+        assert kept is None or "folded" not in data["days"][kept.isoformat()]
+    # By the real clock from here.
     today = date.today()
-    kept = (today - timedelta(days=sc.VISITS_DAYS - 1)).isoformat()
-    gone = (today - timedelta(days=sc.VISITS_DAYS)).isoformat()
-    for day in (kept, gone):
-        with open(os.path.join(sc.VISITS_DIR, day + ".json"), "w") as fh:
-            json.dump([], fh)
-    assert sc.left_behind() == [os.path.join(sc.VISITS_DIR, gone + ".json")]
-    data = {"days": {kept: {"views": 1}, gone: {"views": 1}}}
-    sc._forget_old(data)
-    assert os.path.exists(os.path.join(sc.VISITS_DIR, kept + ".json"))
-    assert not os.path.exists(os.path.join(sc.VISITS_DIR, gone + ".json"))
-    # Its lists folded once its month has ended too.
-    assert data["days"][gone].get("folded") == (1 if gone[:7] < today.strftime("%Y-%m") else None)
-    assert "folded" not in data["days"][kept]
     os.makedirs(sc.UPDATES_DIR)
-    old_update = (today - timedelta(days=sc.UPDATES_DAYS)).isoformat()
+    old_update = (today - timedelta(days=sc.UPDATES_DAYS + 1)).isoformat()
     with open(os.path.join(sc.UPDATES_DIR, old_update + ".json"), "w") as fh:
         json.dump([], fh)
     assert os.path.join(sc.UPDATES_DIR, old_update + ".json") in sc.left_behind()

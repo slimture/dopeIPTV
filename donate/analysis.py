@@ -42,7 +42,7 @@ def _visits(stats_dir: str, day: str) -> list:
 FILES_MAX = 40              # a visit's files named; how many there were is beside them
 
 
-def _whole(visits: list) -> list:
+def whole(visits: list) -> list:
     """A day's visits with what was downloaded on the visit that saw a page.
     A file fetched after the visit's half hour is kept as a visit of its own
     without a page (stats_collect.py): here it goes to the same visitor's
@@ -99,9 +99,11 @@ def rows(stats_dir: str, days: int) -> dict:
     today = datetime.now().astimezone().date()
     first = (today - timedelta(days=days - 1)).isoformat() if days > 0 else ""
     out = []
-    for day in _days(stats_dir, first):
-        out += [row(v, day) for v in _whole(_visits(stats_dir, day))]
-    return {"fields": list(FIELDS), "rows": out, "first": first, "last": today.isoformat()}
+    kept = _days(stats_dir, first)
+    for day in kept:
+        out += [row(v, day) for v in whole(_visits(stats_dir, day))]
+    return {"fields": list(FIELDS), "rows": out, "first": first, "last": today.isoformat(),
+            "since": kept[0] if kept else ""}
 
 
 PICK_MAX = 1000             # the visitor log draws no more at once
